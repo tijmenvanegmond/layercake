@@ -225,6 +225,11 @@ export interface Block {
   /** Derived after every action: inside some city's reach, or has a district on it. */
   owned: boolean;
   vision: Vision;
+  /** Shared planets (shared.ts): held by another faction on this ring (its id, or "player"). Synced from that faction's
+   *  own view every month: it yields nothing here, isn't owned, can't be built on, and city borders stop at it. */
+  holder?: string;
+  /** Taken by force (ground war): yours even without a city in reach. */
+  taken?: boolean;
 }
 
 /** 0 = unknown, 1 = seen from orbit (terrain, height), 2 = surveyed (deposit too). */
@@ -255,6 +260,13 @@ export interface GameState {
    *  Goods up to this amount are never sent down to make room. Without it, the queue's waiting goods count. */
   wants?: Partial<Stock>;
   techs: string[];
+  /** An enemy fleet holds this colony's orbit (set by the empire each month, see war.ts): the surface economy runs,
+   *  but launches stop, freighters can't reach the depot, and the shipyard waits. */
+  blockaded?: boolean;
+  /** Ground war (ground.ts): this colony's units (raised by its cities, or landed), and months of winning toward the
+   *  next block, per enemy faction on the ring. */
+  units?: number;
+  push?: Record<string, number>;
   tick: number;
   /** Recent happenings, newest last (capped). The UI shows new entries as toasts. */
   log: LogEntry[];

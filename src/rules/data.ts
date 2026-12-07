@@ -208,6 +208,61 @@ export const FREIGHT = {
   perColony: 4,
 };
 /** Freighter hulls: built at any landed colony's shipyard, from orbital stock. Every new colony gets one (the colony ship's tender). */
+/** Warships: built at a colony's shipyard from orbital goods, they fly in stacks along FTL lanes (warships ignore
+ *  blockades) and draw upkeep from their side's depots. See war.ts. */
+export const WARSHIP = {
+  cost: { alloys: 50, minerals: 30, energy: 20 } as Partial<Stock>,
+  buildMonths: 4,
+  hp: 30,
+  /** Damage each ship deals per month of battle (focused on the weakest enemy ship). */
+  attack: 10,
+  /** Months per FTL lane hop (moving inside a system is free). */
+  perHop: 3,
+  /** Per ship per month, from a depot in the system or one lane away. */
+  upkeep: { energy: 1, alloys: 0.5 } as Partial<Stock>,
+  /** Hull points back per month at a system with one of your (unblockaded) colonies, when upkeep is paid. */
+  repair: 5,
+  /** Hull points lost per month out of supply. */
+  attrition: 3,
+};
+export const WAR = {
+  /** Extra damage for a fleet fighting in a system where its side has a colony. */
+  defence: 0.5,
+  /** Share of each good a blockaded depot loses to raiders every month. */
+  raid: 0.1,
+  /** Relation lost by declaring war. */
+  declarePenalty: 30,
+  /** Nobody talks peace before this many months of war. */
+  minMonths: 12,
+  /** After this many months a rival takes peace even when it thinks it is winning. */
+  weary: 48,
+  /** Relation after peace (above hostile, so the next war isn't immediate). */
+  peaceRelation: -30,
+  /** Rivals start building warships below this relation (or once at war)... */
+  aiArmBelow: -30,
+  /** ...declare war when hostile and holding this many... */
+  aiReady: 3,
+  /** ...and keep at most this many. */
+  aiFleet: 5,
+};
+
+/** Ground war on a planet's ring (ground.ts). Units are troops: cities raise them, troop ships carry them. */
+export const GROUND = {
+  /** Units a month each city raises per level, up to `cap` per level (for its own side of the ring). */
+  raise: 0.25,
+  cap: 3,
+  /** In a month of fighting, each side loses this share of the other side's units (simultaneous). */
+  attrition: 0.2,
+  /** A troop ship: built at a shipyard from orbital goods, it lands `units` on an enemy colony whose orbit you hold. */
+  troopShip: { cost: { alloys: 30, food: 40, minerals: 20 } as Partial<Stock>, buildMonths: 3, units: 10 },
+  /** Months of winning to take one block: 1, +1 across a cliff, + the city's level for a city. */
+  cliffExtra: 1,
+};
+
+/** Shared planets (shared.ts): a ring several factions settle. Per border edge (two neighbouring blocks held by two
+ *  factions), every month: with a trade pact both sides gain `exchange` research; without one, relations sour by `tension`. */
+export const SHARED = { exchange: 0.5, tension: 0.05 };
+
 export const FREIGHTER = { hold: 25, cost: { alloys: 30, minerals: 20 } as Partial<Stock>, buildMonths: 2 };
 
 export const SYSTEM = {

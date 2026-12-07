@@ -1,0 +1,156 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { GROUND, SHARED } from "./data.ts";
+import { check, economy, settle } from "./engine.ts";
+import { checkInvade, checkSend, colonyOn, invade, othersOn, sendShip, tickEmpire, withColony } from "./empire.ts";
+import type { Empire } from "./empire.ts";
+import { sysOf } from "./galaxy.ts";
+import { beaten, fight, garrisonCap, nextTarget, raise } from "./ground.ts";
+import { borders, freeLand, holders, syncRing } from "./shared.ts";
+import type { GameState } from "./types.ts";
+import { newWarship } from "./war.ts";
+import { fly, richColony } from "./testkit.ts";
+
+/** A flat, fully scanned ring of n blocks with a level-1 city at each of `cities`. */
+function ring(cities: number[], n = 10): GameState {
+  const { e, a } = richColony();
+  const s = colonyOn(e, a)!.state;
+  const blocks = s.blocks.slice(0, n).map((b, i) => ({ ...b, terrain: "plains", height: 1, vision: 2 as const, owned: false, holder: undefined, taken: undefined,
+    district: cities.includes(i) ? "city" : null, building: null, level: cities.includes(i) ? 1 : 0, border: 3, growth: 0 }));
+  return settle({ ...s, blocks, orbit: blocks.map(() => []), queue: [], units: 0 });
+}
+/** You (city on 0) and the Veyl (city on 5) on one ring of 10: you hold 8..2, they hold 3..7. */
+const pair = () => syncRing([{ by: "player", state: ring([0]) }, { by: "veyl", state: ring([5]) }]);
+
+test("shared ring: each side sees the other's land as theirs, and borders stop where they meet", () => {
+  const [you, them] = pair();
+  assert.deepEqual(you.blocks.map((b) => (b.holder ? "V" : b.owned ? "Y" : ".")).join(""), "YYYVVVVVYY");
+  assert.deepEqual(them.blocks.map((b) => (b.holder ? "P" : b.owned ? "V" : ".")).join(""), "PPPVVVVVPP");
+  assert.equal(you.blocks[5].district, "city", "you see their city");
+  assert.equal(check(you, { kind: "district", id: "farm", block: 4 }), "Held by enemy troops");
+  assert.equal(economy(you).workersSupply, economy(ring([0])).workersSupply, "their city houses none of your workers");
+  assert.deepEqual([...borders([{ by: "player", state: you }, { by: "veyl", state: them }])], [["player|veyl", 2]]);
+  // a bigger city can't push its border into their land
+  const grown = settle({ ...you, blocks: you.blocks.map((b, i) => (i === 0 ? { ...b, level: 3, border: 4 } : b)) });
+  assert.equal(grown.blocks[3].owned, false);
+  assert.equal(freeLand([{ by: "player", state: you }, { by: "veyl", state: them }], 10), 0);
+});
+
+test("two new claims on one block: a district beats bare reach", () => {
+  const a = ring([0]), b = ring([4]);
+  // both reach block 2 (0+2 and 4-2): the Veyl farm there wins it
+  const withFarm = settle({ ...b, blocks: b.blocks.map((x, i) => (i === 2 ? { ...x, district: "farm" } : x)) });
+  const who = holders([{ by: "player", state: a }, { by: "veyl", state: withFarm }]);
+  assert.equal(who[2], 1);
+  assert.equal(who[1], 0);
+});
+
+test("cities raise units up to their cap", () => {
+  let s = ring([0]);
+  assert.equal(garrisonCap(s), GROUND.cap);
+  for (let k = 0; k < 40; k++) s = raise(s);
+  assert.equal(s.units, GROUND.cap);
+});
+
+test("ground war: the stronger side takes border blocks one by one; cities cost their level", () => {
+  let [you, them] = pair();
+  you = { ...you, units: 30 }; them = { ...them, units: 2 };
+  assert.deepEqual(nextTarget(you, "veyl"), { block: 3, cost: 1 });
+  let months = 0;
+  while (!beaten(them) && months < 40) {
+    const r = fight(you, "player", them, "veyl");
+    [you, them] = syncRing([{ by: "player", state: r.a }, { by: "veyl", state: r.b }]);
+    months++;
+  }
+  assert.ok(beaten(them), "no city, no units");
+  assert.equal(you.blocks[5].district, "city");
+  assert.ok(you.blocks[5].owned && you.blocks[5].taken, "their city is yours, taken by force");
+  assert.ok(months >= 4, "five blocks, the city costing 2");
+});
+
+/** You and the first rival, landed side by side on its home planet. */
+function sideBySide(pact = false): { e: Empire; planet: number } {
+  let { e } = richColony();
+  const r = e.rivals[0], planet = r.colonies[0].planet;
+  e = { ...e, known: [...e.known, sysOf(planet)], ships: e.ships + 1, rivals: e.rivals.map((x, i) => (i === 0 ? { ...x, met: true, relation: 60, pact } : x)) };
+  assert.equal(checkSend(e, planet), null, "you can settle beside them");
+  e = fly(sendShip(e, planet));
+  let s = colonyOn(e, planet)!.state;
+  assert.ok(s.blocks.some((b) => b.holder === r.id), "you see their land from orbit");
+  for (let i = 0; i < s.blocks.length && s.scansLeft > 0; i += 5) s = { ...s, scansLeft: s.scansLeft - 1, blocks: s.blocks.map((b, k) => (Math.abs(k - i) <= 2 ? { ...b, vision: Math.max(b.vision, 1) as 0 | 1 | 2 } : b)) };
+  const site = s.blocks.findIndex((b, k) => !check(s, { kind: "land", block: k }));
+  assert.ok(site >= 0);
+  assert.equal(check(s, { kind: "land", block: s.blocks.findIndex((b) => b.holder) }), "Held by enemy troops");
+  e = withColony(e, planet, { ...s, phase: "colony", scansLeft: 0, blocks: s.blocks.map((b, k) => (k === site ? { ...b, district: "city", level: 1, border: 0 } : b)) });
+  e = withColony(e, planet, settle(colonyOn(e, planet)!.state));
+  return { e, planet };
+}
+
+test("settle beside a rival on its planet: both views agree on who holds what", () => {
+  let { e, planet } = sideBySide();
+  for (let m = 0; m < 3; m++) e = tickEmpire(e);
+  const you = colonyOn(e, planet)!.state, them = othersOn(e, planet)[0].state;
+  you.blocks.forEach((b, i) => {
+    if (b.owned) assert.equal(them.blocks[i].holder, "player", `block ${i}`);
+    if (them.blocks[i].owned) assert.equal(b.holder, e.rivals[0].id, `block ${i}`);
+  });
+  assert.ok(e.news.some((n) => /shared/.test(n.text)));
+});
+
+test("shared borders: a pact trades research across them, no pact breeds tension", () => {
+  for (const pact of [false, true]) {
+    let { e, planet } = sideBySide(pact);
+    // grow your city until the borders meet
+    const s = colonyOn(e, planet)!.state;
+    e = withColony(e, planet, settle({ ...s, blocks: s.blocks.map((b) => (b.district === "city" && !b.holder ? { ...b, level: 4, border: 9 } : b)) }));
+    const views = [{ by: "player", state: colonyOn(e, planet)!.state }, ...othersOn(e, planet)];
+    const edges = borders(views).get(["player", e.rivals[0].id].sort().join("|")) ?? 0;
+    assert.ok(edges > 0, "borders touch");
+    const before = e.rivals[0].relation;
+    const e2 = tickEmpire(e);
+    if (pact) assert.ok(e2.rivals[0].relation >= before);
+    else assert.ok(e2.rivals[0].relation <= before - SHARED.tension * edges + 0.001);
+  }
+});
+
+test("at peace, colonies sharing a planet don't fight", () => {
+  let { e, planet } = sideBySide();
+  e = withColony(e, planet, { ...colonyOn(e, planet)!.state, units: 50 });
+  const theirs = othersOn(e, planet)[0].state.blocks.filter((b) => b.owned).length;
+  for (let m = 0; m < 6; m++) e = tickEmpire(e);
+  assert.ok(othersOn(e, planet)[0].state.blocks.filter((b) => b.owned).length >= theirs);
+});
+
+/** You at war with the first rival, with a fleet holding its home orbit and plenty of goods. */
+function siege(): { e: Empire; a: number; target: number } {
+  let { e, a } = richColony();
+  const r = e.rivals[0], target = r.colonies[0].planet;
+  e = { ...e, known: [...e.known, sysOf(target)], warships: [0, 1, 2, 3, 4].map((i) => newWarship(i + 900, sysOf(target))),
+    rivals: e.rivals.map((x, i) => (i === 0 ? { ...x, met: true, relation: -90, war: { since: e.month }, warships: [] } : x)) };
+  return { e: tickEmpire(e), a, target };
+}
+
+test("you can invade an enemy colony whose orbit you hold: a beachhead, then the planet", () => {
+  let { e, a, target } = siege();
+  assert.equal(e.rivals[0].colonies[0].state.blockaded, true);
+  assert.equal(checkInvade(e, a, e.rivals[1].colonies[0].planet), "You aren't at war with them");
+  assert.equal(checkInvade(e, a, target), null);
+  for (let m = 0; m < 200 && e.rivals[0].colonies.some((c) => c.planet === target); m++) {
+    if (!e.yards.length && !checkInvade(e, a, target)) e = invade(e, a, target);
+    e = tickEmpire(e);
+    if (m < 40 && colonyOn(e, target)) assert.ok(colonyOn(e, target)!.state.blocks.some((b) => b.taken), "a beachhead");
+  }
+  assert.ok(colonyOn(e, target), "the planet is yours");
+  assert.ok(!e.rivals[0].colonies.some((c) => c.planet === target));
+  assert.ok(colonyOn(e, target)!.state.blocks.some((b) => b.district === "city" && b.owned));
+  assert.ok(e.news.some((n) => /colony fell/.test(n.text)));
+});
+
+test("a rival holding your orbit sends troops by the same rules", () => {
+  let { e, a } = richColony();
+  const lots = { minerals: 2000, energy: 2000, food: 2000, alloys: 2000, research: 0 };
+  e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, met: true, relation: -90, war: { since: 0 }, warships: [0, 1, 2].map((k) => newWarship(500 + k, sysOf(a))),
+    colonies: r.colonies.map((c) => ({ ...c, state: { ...c.state, orbitStock: lots } })) } : r)) };
+  for (let m = 0; m < 8 && !e.rivals[0].yards.some((y) => y.kind === "troops"); m++) e = tickEmpire(e);
+  assert.ok(e.rivals[0].yards.some((y) => y.kind === "troops" && y.target === a));
+});

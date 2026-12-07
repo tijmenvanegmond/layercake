@@ -76,6 +76,41 @@ Tijmen asked for separate stock on the planet and off it, build times, travel ti
 - **Depots don't jam** (Tijmen: a depot full of other goods left no room for what a build needed). Each month, goods nobody waits for (beyond waiting builds, yards and 6 months of upkeep) go down to the surface by themselves, most plentiful first, when the depot is over capacity or a launch up needs room. Goods with their own launch order up aren't sent down to make room for another. Launches for goods that builds wait for go first. Uses the free down capacity; the Logistics panel says what went down and which goods fill a nearly full depot.
 - **Saves are at version 9.** Share flags and same-system routes are dropped; each colony's orbital stock becomes its starter depot.
 
+## War, slice 1: orbital war (2026-12-07, Tijmen: "a thread for war"; all reversible)
+
+Tijmen didn't describe the feel yet, so this follows the default plan: war grows out of logistics. Ground war is next (see below).
+
+- **Warships** are built at any landed colony's shipyard from orbital goods (50 alloys, 30 minerals, 20 energy, 4 months), one job at a time like every ship. They sit in stacks at systems and fly along FTL lanes, 3 months a hop. Warships ignore blockades.
+- **Supply**: each warship pays 1 energy and 0.5 alloys a month from a depot of its side in its system or one lane away, and repairs 5 hull a month at home. Out of supply it loses 3 hull a month (30 hull: about 10 months). A fleet blockading an enemy colony lives off the raid instead.
+- **Battle** is monthly, deterministic and simultaneous: each ship deals 10 to the weakest enemy ship in the system, +50% in a system where its side has a colony (defenders win even fights).
+- **Holding an orbit**: a fleet alone in a system holds it against the side it is at war with.
+  - Their colonies there are **blockaded**: the surface economy keeps running, but launches stop both ways, freighters can't reach the depot (and it no longer counts toward the system's goods), the shipyard waits, and **raiders take 10% of every good in the depot each month** (the goods are lost, not stolen; looting into your own depots can come with trade).
+  - Their **civilian ships** in that system (freighters with their cargo and hull, colony ships, survey ships) are destroyed, and their new flights route around it (`laneOpen` now takes the held systems). Routes with no open way show "every lane there is blockaded".
+- **War and peace**: you can declare war on any faction you've met (ends a pact, relation drops to hostile and 30 more). Peace needs 12 months of war, and the rival takes it only when its fleet is no stronger than yours, or after 48 months whatever happens. Peace puts relation at least at -30.
+- **Rivals use the same rules**: they build warships at their shipyards (lifting the goods for them) once relation is below -30, up to 5. When hostile (below -50) with 3 ships they declare war. At war they defend their own systems first, otherwise strike your least defended, nearest colony system with everything parked at home, and sue for peace once their fleet is gone. Rivals don't fight each other yet.
+- **Rival economy fixes** found while testing (they were too poor to ever build a warship): rivals only save minerals for ships once they make 6 a month, ground-scan past their border when out of room, deep-survey for deposits when they need mines, and build industry only with 4+ spare minerals a month. They are still slow; a fuller AI pass is worth its own thread.
+- **UI**: galaxy map shows fleets (⚔n, yours gold, theirs in their colour) parked and in flight; the galaxy panel lists your fleets, the faction rows have Declare war / Offer peace, and a picked system shows who has warships there and "Send n from X" buttons. Colony panels show warships in the system, a + Warship button, and a red banner while blockaded.
+- **Saves are at version 10.** Nobody has warships and nobody is at war.
+
+## Shared planets and ground war (2026-12-07, Tijmen picked "fronts on the ring" and then: "sharing planets is a USP"; all reversible)
+
+- **A planet can hold several factions' colonies.** Each faction keeps its own colony there (stockpiles, depot, build queue, garrison, fog, orbit slots); the ground is one ring and every block belongs to at most one of them. `src/rules/shared.ts` syncs the views every month and after every action: a block a faction owns in its own view (city reach, a district, or taken in war) shows in every other view with `holder` and a copy of what stands on it. Holder blocks yield nothing to you, aren't yours, can't be built on, and **city borders stop at them, so borders grow until they meet**. Two claims on one free block in the same month: a district beats bare reach, then you win ties.
+- **Settling beside someone**: a colony ship can go to any surveyed rocky world with free land, including one a rival holds. From orbit you see their land; you can only land on free ground. Settling their system still costs relation (as before). Rivals do the same, but prefer empty worlds.
+- **Living with neighbours** (per border edge, every month): with a trade pact both sides get +0.5 research; without one, relations drop 0.05. At war, the border is the front.
+- **Units**: every city raises 0.25 units a month per level for its colony, up to 3 per level ("🪖 Garrison" on the colony panel).
+- **Ground war is between colonies on one ring.** Two colonies at war that share a border both lose 20% of the other's units each month, then whoever has more works on the cheapest enemy block next to its own: 1 month, +1 across a cliff, + the city's level for a city. A block taken in war is `taken` (yours without a city in reach), and a taken city raises units for its new holder. **A colony with no city and no units left falls**: its land goes to the strongest side at war with it there, and its freighters, yards and routes are lost. Without a war nothing fights, so a peace simply freezes the border.
+- **Invasions**: a troop ship (30 alloys, 40 food, 20 minerals, 3 months) carries 10 units to an enemy colony whose orbit your fleet holds (when ordered and when it lands; troop ships are civilian flights and can be intercepted). If you already have a colony on that planet they reinforce it; otherwise they land a **beachhead**: a new colony of yours holding only the enemy block farthest from their cities. Send one from the enemy planet's panel on the system map ("Invasion").
+- **Rivals** land troops by the same rules when their fleet holds one of your colonies' orbits, and a beaten rival now **asks** for peace instead of ending the war itself ("Accept peace" on its faction row).
+- **UI**: other factions' blocks are hatched in their colour on your ring; a planet's panel on the system map shows a bar of who holds which block and how much is free; colony panels list each neighbour on the planet with the pact/tension effect, or the ground war.
+- **Not yet**: sharing orbital structures across a lane (a shared space elevator), competing for deep layers, joint projects, rivals fighting each other, and a stronger rival economy (rivals still expand slowly, so they rarely reach your planets on their own).
+
+## War graphics (2026-12-07, Tijmen: "we're going to need some graphics for war"; all reversible)
+- All procedural SVG plus WebAudio, no asset files, in src/ui/war.ts (static marks) and src/ui/warfx.ts (one-off effects, from a diff of the state before and after each month).
+- Fleets: a ship silhouette per faction colour, stacked up to 5 with a count badge, parked beside the star on the galaxy map and beside the planet in the system map. A held system gets a pulsing dashed blockade ring in the holder's colour.
+- Effects: warships lost and intercepted flights explode, raids throw sparks and a "-n raided" label off the depot, troop landings drop pods onto the beachhead block.
+- Planet ring: enemy blocks get a hatched overlay, active fronts a dashed line with muzzle flashes, the block being taken fills with progress, and garrison pips sit by each side's cities.
+- Turning points (war declared, peace, a city or colony taken or lost) get a banner, a horn and screen shake. Reduced-motion turns the animations off.
+
 ## Pillars (every feature must serve one)
 
 1. **Adjacency is everything.** Placement puzzles at every scale.

@@ -87,6 +87,8 @@ export function routeStatus(e: Empire, r: Route): { text: string; stalled: boole
   if (flying) return { text: `in flight, lands in ${Math.max(0, flying.arrive - e.month)} mo`, stalled: false };
   const want = wanted(e, r);
   if (want < 1) return { text: "destination stocked", stalled: false };
+  if (landedAt(e, r.from)?.state.blockaded || landedAt(e, r.to)?.state.blockaded) return { text: "blockaded by an enemy fleet", stalled: true };
+  if (!pathBetween(e.galaxy, sysOf(r.from), sysOf(r.to), e.avoid ?? []).length) return { text: "every lane there is blockaded", stalled: true };
   const from = landedAt(e, r.from);
   if (!from || from.state.orbitStock[r.resource] < 1) return { text: `nothing to carry at ${planetOf(e.galaxy, r.from)?.name}`, stalled: true };
   const hulls = hullsAt(e, r.from);
@@ -115,8 +117,9 @@ export function requestsOf(e: Empire, c: Colony): Partial<Stock> {
 /** The rest of the system's depots, less what their own requests need: what a colony here can count on getting. */
 export function nearbyFor(e: Empire, planet: number): Stock {
   const out = zero();
+  if (e.colonies.find((c) => c.planet === planet)?.state.blockaded) return out; // cut off from the rest of the system
   for (const c of landedIn(e, sysOf(planet))) {
-    if (c.planet === planet) continue;
+    if (c.planet === planet || c.state.blockaded) continue;
     const own = requestsOf(e, c);
     for (const k of LIFTABLE) out[k] += Math.max(0, c.state.orbitStock[k] - (own[k] ?? 0));
   }
@@ -147,12 +150,14 @@ export const deliveriesTo = (e: Empire, planet: number) => (e.fleet ?? []).filte
 
 // ------------------------------------------------------------------ the dispatcher
 const r2 = (x: number) => Math.round(x * 100) / 100;
-const legs = (e: Empire, a: number, b: number) => (a === b ? 0 : travelTime(e.galaxy, a, b));
+const legs = (e: Empire, a: number, b: number) => (a === b ? 0 : travelTime(e.galaxy, a, b, e.avoid ?? []));
 
 /** One month of freight: lane routes by priority, then in-system hauls to requests, then overflow. Each trip is a Flight. */
 export function dispatch(e: Empire): Empire {
   if (!(e.hulls ?? []).length) return e;
-  const cols = new Map(e.colonies.filter((c) => c.state.phase === "colony").map((c) => [c.planet, c]));
+  // a blockaded depot is cut off: nothing flies to or from it; lanes through enemy-held systems are avoided
+  const cols = new Map(e.colonies.filter((c) => c.state.phase === "colony" && !c.state.blockaded).map((c) => [c.planet, c]));
+  const avoid = e.avoid ?? [];
   const stocks = new Map([...cols].map(([p, c]) => [p, { ...c.state.orbitStock }]));
   const fleet = [...(e.fleet ?? [])];
   const hulls = e.hulls.map((h) => ({ ...h }));
@@ -167,8 +172,8 @@ export function dispatch(e: Empire): Empire {
     while (n > 0 && src.energy < fee(n) + (k === "energy" ? n : 0)) n -= 1;
     if (n < 1) return 0;
     src[k] -= n; src.energy -= fee(n);
-    const out = legs(e, h.home, from), there = travelTime(e.galaxy, from, to), back = legs(e, to, h.home);
-    const f: Flight = { kind: "freight", from, to, depart: e.month + out, arrive: e.month + out + there, cargo: { resource: k, amount: n }, hull: h.id, path: pathBetween(e.galaxy, sysOf(from), sysOf(to)) };
+    const out = legs(e, h.home, from), there = travelTime(e.galaxy, from, to, avoid), back = legs(e, to, h.home);
+    const f: Flight = { kind: "freight", from, to, depart: e.month + out, arrive: e.month + out + there, cargo: { resource: k, amount: n }, hull: h.id, path: pathBetween(e.galaxy, sysOf(from), sysOf(to), avoid) };
     if (route !== undefined) f.route = route;
     fleet.push(f);
     h.busyUntil = e.month + out + there + back;
@@ -180,6 +185,7 @@ export function dispatch(e: Empire): Empire {
   // 1. lane routes: each colony's own freighters, highest priority first (one trip per route per month)
   for (const r of [...(e.routes ?? [])].sort((a, b) => b.priority - a.priority || a.id - b.id)) {
     if (!stocks.has(r.from) || !stocks.has(r.to)) continue;
+    if (!pathBetween(e.galaxy, sysOf(r.from), sysOf(r.to), avoid).length) continue; // every way there is blockaded
     const h = hulls.find((x) => x.home === r.from && x.busyUntil <= e.month);
     if (!h) continue;
     const want = r.rule.kind === "fixed" ? r.rule.amount : Math.max(0, r.rule.level - stocks.get(r.to)![r.resource] - inFlight(r.to, r.resource));
