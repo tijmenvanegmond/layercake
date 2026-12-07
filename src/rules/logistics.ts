@@ -12,8 +12,8 @@
 // - War hooks: flights carry their path (galaxy.ts laneOpen decides which lanes can be flown), cargo sits in the flight
 //   until it lands (so it can be intercepted), and deliver() drops cargo whose destination is gone. A depot is a colony
 //   orbit, so blockading or taking an orbit cuts it out.
-import { FREIGHT, FREIGHTER, HULLS, INTERSTELLAR_FREIGHT_MULT } from "./data.ts";
-import { depotCapacity, depotUsed, economy, LIFTABLE, waitingFor } from "./engine.ts";
+import { FREIGHT, FREIGHTER, HULLS, INTERSTELLAR_FREIGHT_MULT, WARSHIP } from "./data.ts";
+import { depotCapacity, depotUsed, economy, freeSurface, launchesBlocked, LIFTABLE, waitingFor } from "./engine.ts";
 import { pathBetween, planetOf, sysOf, travelTime } from "./galaxy.ts";
 import { RESOURCES } from "./types.ts";
 import type { Resource, Stock } from "./types.ts";
@@ -128,6 +128,17 @@ export function requestsOf(e: Empire, c: Colony): Partial<Stock> {
     const burn = -use.reduce((t, o) => t + Math.min(0, o.yield[k] ?? 0), 0);
     if (burn > 0) out[k] = (out[k] ?? 0) + burn * UPKEEP_MONTHS;
   }
+  // warships parked over this planet draw upkeep from its depot
+  const ships = (e.warships ?? []).filter((w) => w.to === undefined && w.planet === c.planet).length;
+  if (ships) for (const [k, v] of Object.entries(WARSHIP.upkeep) as [Resource, number][]) out[k] = (out[k] ?? 0) + ships * v * UPKEEP_MONTHS;
+  // outbound lane routes (and trade routes that sell) want a trip's worth ready in orbit
+  for (const r of e.routes ?? []) {
+    if (r.from !== c.planet) continue;
+    // a trip's worth of goods (selling or carrying), and the energy for its freight fee (buying flies out empty)
+    const trip = r.rule.kind === "fixed" ? r.rule.amount : FREIGHTER.hold;
+    if (r.trade?.side !== "buy") out[r.resource] = (out[r.resource] ?? 0) + trip;
+    out.energy = (out.energy ?? 0) + Math.ceil(trip * freightRate(r.from, r.to));
+  }
   return out;
 }
 /** The rest of the system's depots, less what their own requests need: what a colony here can count on getting. */
@@ -148,7 +159,11 @@ export function withNearby(e: Empire): Empire {
 /** Goods a colony can count on: its own depot plus the spare in the rest of its system. */
 export function available(e: Empire, planet: number): Stock {
   const c = e.colonies.find((x) => x.planet === planet)!, n = nearbyFor(e, planet), out = zero();
-  for (const k of RESOURCES) out[k] = c.state.orbitStock[k] + n[k];
+  // launches bring surface goods up by themselves: count what this surface has free, less what its shipyards already wait for
+  const yards: Partial<Stock> = {};
+  for (const y of e.yards ?? []) if (y.planet === planet) for (const [k, v] of Object.entries(y.waiting ?? {}) as [Resource, number][]) yards[k] = (yards[k] ?? 0) + v;
+  const lifts = c.state.phase === "colony" && !launchesBlocked(c.state);
+  for (const k of RESOURCES) out[k] = c.state.orbitStock[k] + n[k] + (lifts && LIFTABLE.includes(k) ? Math.max(0, freeSurface(c.state, k) - (yards[k] ?? 0)) : 0);
   return out;
 }
 

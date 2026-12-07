@@ -5,7 +5,7 @@ import { CITY, COLONY_SHIP, DIPLOMACY, FREIGHT, FREIGHTER, GROUND, HULLS, MARKET
 import { beachhead, beaten, fight, landingSite, raise } from "./ground.ts";
 import { borders, freeLand, syncRing } from "./shared.ts";
 import type { View } from "./shared.ts";
-import { aiExport, aiLand, aiLift, aiMonth, aiShipyard, aiTrade } from "./ai.ts";
+import { aiExport, aiLand, aiMonth, aiShipyard, aiTrade } from "./ai.ts";
 import { check, countOrbital, economy, LIFTABLE, newGame, order, settle as settleRing, TECH_BY_ID, techMult, techSum, tick, yardsBlocked } from "./engine.ts";
 import { generateGalaxy, laneNeighbours, pathBetween, pid, planetOf, sysOf, travelTime } from "./galaxy.ts";
 import { available, deliver, dispatch, newHull, withNearby } from "./logistics.ts";
@@ -488,7 +488,7 @@ function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: LogEntry
     if (!first || s.phase !== "colony") return aiExport(aiMonth(s));
     // ships come from a shipyard in orbit: the first colony puts one up before anything else
     s = aiShipyard(s);
-    s = aiExport(aiLift(s, want));
+    s = aiExport(s); // launches lift what its ships and builds wait for by themselves
     const grown = s.blocks.some((b) => b.district === "city" && b.level >= COLONY_SHIP.minCityLevel);
     // grow the economy before saving: a colony living on its base yield would save forever and never build
     const keep = economy(s).net.minerals < AI_SAVE_FROM ? 0
