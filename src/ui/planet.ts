@@ -1,5 +1,5 @@
 // The planet view: the ring as SVG wedges, cliffs, synergy arcs and the orbit stacks.
-import { holderColor, holderName } from "./war.ts";
+import { groundSvg, holderColor, holderName } from "./war.ts";
 import { planetOf } from "../rules/galaxy.ts";
 import { SCAN_RADIUS } from "../rules/data.ts";
 import { activeSynergies, apply, queueEta, queuedOn, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, isCliff, mateOf, ORBITAL_BY_ID, ringDist, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
@@ -113,6 +113,7 @@ export function renderPlanet(eco: Economy) {
   }
   for (const s of eco.synergies) if (!afterKeys.has(key(s))) out += link(n, ui.state.blocks, s, nextSlot(s), "dim");
 
+  if (ui.colony !== null) out += groundSvg(ui.colony, shown);
   out += renderOrbit(shown, eco);
   svg.innerHTML = out;
 }

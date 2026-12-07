@@ -66,6 +66,32 @@ export function flashPath(d: string, color: string) {
   an.onfinish = () => p.remove();
 }
 
+/** A big centred banner for war's turning points (a planet falls, troops land, war is declared). */
+export function banner(text: string, color: string) {
+  if (!layer) return;
+  const g = el("g", { class: "fx-banner" });
+  const bg = el("rect", { x: 140, y: 452, width: 720, height: 76, rx: 14, fill: "#070a14", "fill-opacity": 0.82, stroke: color, "stroke-width": 2 });
+  const t = el("text", { x: 500, y: 491, fill: color, "font-size": text.length > 56 ? 17 : text.length > 38 ? 21 : 28, class: "fx-banner-text" });
+  t.textContent = text;
+  g.append(bg, t);
+  layer.appendChild(g);
+  const a = g.animate([{ opacity: 0, transform: "scale(.85)" }, { opacity: 1, transform: "scale(1.02)", offset: 0.12 }, { opacity: 1, transform: "scale(1)", offset: 0.8 }, { opacity: 0, transform: "scale(1)" }],
+    { duration: reduced ? 1800 : 2600, easing: "ease-out", fill: "forwards" });
+  a.onfinish = () => g.remove();
+}
+
+/** A drop pod streaking in from (x0, y0) to (x1, y1); `land` runs when it hits. */
+export function pod(x0: number, y0: number, x1: number, y1: number, color: string, land: () => void) {
+  if (!layer || reduced) { land(); return; }
+  const a = (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI;
+  const g = el("g", { class: "fx-pod" });
+  g.innerHTML = `<path d="M-26 0 L-4 -2.5 L-4 2.5 Z" fill="#ffd9a0" opacity=".8"/><path d="M8 0 L-4 -5 L-6 0 L-4 5 Z" fill="${color}" stroke="#fff" stroke-width="1"/>`;
+  layer.appendChild(g);
+  const an = g.animate([{ transform: `translate(${x0}px,${y0}px) rotate(${a}deg) scale(.6)` }, { transform: `translate(${x1}px,${y1}px) rotate(${a}deg) scale(1.2)` }],
+    { duration: 700, easing: "cubic-bezier(.5,0,.9,.6)", fill: "forwards" });
+  an.onfinish = () => { g.remove(); land(); };
+}
+
 export function shake(strength = 6) {
   if (!shakeTarget || reduced) return;
   const s = strength;
@@ -157,5 +183,9 @@ export const sfx = {
   good: () => { tone(587, 0.15, "sine", 0.06); tone(880, 0.25, "sine", 0.05, 0.1); },
   bad: () => { tone(220, 0.3, "sawtooth", 0.04, 0, 150); },
   border: () => tone(660, 0.12, "sine", 0.035),
+  boom: () => { noise(0.45, 0.13); tone(70, 0.4, "sawtooth", 0.06, 0, 35); },
+  zap: () => { tone(1400, 0.12, "square", 0.03, 0, 300); noise(0.1, 0.05, 0.05); },
+  pod: () => { tone(900, 0.5, "sine", 0.04, 0, 120); noise(0.35, 0.12, 0.5); tone(60, 0.3, "sawtooth", 0.07, 0.5, 30); },
+  horn: () => { tone(196, 0.5, "sawtooth", 0.05); tone(147, 0.7, "sawtooth", 0.05, 0.25); },
   win: () => { [523, 659, 784, 1047, 784, 1047].forEach((f, k) => tone(f, 0.25, "triangle", 0.07, k * 0.12)); },
 };

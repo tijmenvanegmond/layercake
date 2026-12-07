@@ -3,6 +3,7 @@ import { colonyOn, landed, tickEmpire } from "../rules/empire.ts";
 import type { Empire } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { checkWin, tickFeedback } from "./feedback.ts";
+import { warFeedback } from "./warfx.ts";
 import { initFx, sfx, toast } from "./fx.ts";
 import { render, renderNewGame } from "./render.ts";
 import { clockRuns, save, ui } from "./state.ts";
@@ -43,6 +44,7 @@ function frame(now: number) {
     while (acc >= 1) { ui.empire = tickEmpire(ui.empire); acc -= 1; }
     if (ui.view === "planet") tickFeedback(before, ui.state);
     newsFromElsewhere(was);
+    warFeedback(was, ui.empire);
     // your first colony ship arriving anywhere: go straight to it
     const fresh = ui.empire.colonies.find((c) => !colonyOn(was, c.planet));
     if (fresh && (ui.colony === null || !colonyOn(ui.empire, ui.colony))) {

@@ -6,7 +6,7 @@ import { beachhead, beaten, fight, landingSite, raise } from "./ground.ts";
 import { borders, freeLand, syncRing } from "./shared.ts";
 import type { View } from "./shared.ts";
 import { aiLand, aiLift, aiMonth } from "./ai.ts";
-import { check, economy, LIFTABLE, newGame, order, tick } from "./engine.ts";
+import { check, economy, LIFTABLE, newGame, order, settle as settleRing, tick } from "./engine.ts";
 import { generateGalaxy, laneNeighbours, pathBetween, pid, planetOf, sysOf, travelTime } from "./galaxy.ts";
 import { available, deliver, dispatch, newHull, withNearby } from "./logistics.ts";
 import type { Hull, Route } from "./logistics.ts";
@@ -568,6 +568,8 @@ function landings(e: Empire, news: LogEntry[]): Empire {
       if (site < 0) { if (mine) news.push({ tick: e.month, text: `Your troops found nowhere to land on ${p.name}`, kind: "bad" }); continue; }
       const state = beachhead(newGame(p.seed, p.size, p.planetClass), target.state, owner, site, f.units ?? 0, techsOf(next, by));
       next = addColony(next, by, { planet: f.to, state });
+      // the defender's own view loses the block at once (as in a fight)
+      next = setColony(next, owner, f.to, settleRing({ ...target.state, blocks: target.state.blocks.map((b, i) => (i === site ? { ...b, holder: by, owned: false, taken: undefined, border: 0, growth: 0 } : b)) }));
     }
     next = syncPlanets(next, f.to);
     if (mine || owner === "player") news.push({ tick: e.month, text: mine ? `${f.units} of your troops landed on ${p.name}` : `${sideName(by)} landed ${f.units} troops on ${p.name}!`, kind: mine ? "good" : "bad" });

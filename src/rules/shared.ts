@@ -15,13 +15,14 @@ const same = (a: Block, b: Block) => a.terrain === b.terrain && a.height === b.h
   && a.building === b.building && a.level === b.level && a.holder === b.holder && a.vision === b.vision && a.owned === b.owned && !a.taken === !b.taken;
 
 /** Who holds each block of a shared ring: an index into `views`, or -1 for free land.
- *  Two new claims on one block in the same month: a district beats bare reach, then the earlier view wins. */
+ *  Two claims on one block: a block taken in war beats everything, then a district beats bare reach, then the earlier view wins. */
 export function holders(views: View[]): number[] {
   const n = views[0]?.state.blocks.length ?? 0;
   return Array.from({ length: n }, (_, i) => {
     const claims = views.map((v, k) => (v.state.phase === "colony" && mine(v.state.blocks[i]) ? k : -1)).filter((k) => k >= 0);
     if (claims.length < 2) return claims[0] ?? -1;
-    return [...claims].sort((a, b) => Number(!!views[b].state.blocks[i].district) - Number(!!views[a].state.blocks[i].district) || a - b)[0];
+    const rank = (k: number) => (views[k].state.blocks[i].taken ? 2 : 0) + (views[k].state.blocks[i].district ? 1 : 0);
+    return [...claims].sort((a, b) => rank(b) - rank(a) || a - b)[0];
   });
 }
 

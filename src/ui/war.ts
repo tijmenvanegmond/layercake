@@ -4,10 +4,14 @@ import { GROUND, SHARED, WARSHIP } from "../rules/data.ts";
 import { fronts, garrisonCap } from "../rules/ground.ts";
 import { checkBuildWarship, checkInvade, checkMove, colonyOn, fleetTime, landed, othersOn, RIVAL_BY_ID, rivalOn, stationed, travelTime } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
-import { planetOf, sysOf } from "../rules/galaxy.ts";
+import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import type { Warship } from "../rules/war.ts";
 import type { Resource } from "../rules/types.ts";
 import { systemXY } from "./galaxy.ts";
+import { planetPos } from "./system.ts";
+import { ang, bands, CX, CY, T0, wedge, xy } from "./util.ts";
+import { nextTarget } from "../rules/ground.ts";
+import type { GameState } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { RES_SHORT } from "./util.ts";
 
@@ -87,31 +91,134 @@ export function blockadeLine(k: number) {
   return `<div class="blockade">⛔ Blockaded${who ? ` by the ${who}` : ""}: the surface still works, but launches stop, freighters can't reach this depot, the shipyard waits, and raiders take a tenth of the depot every month. Send warships to break it.</div>`;
 }
 
-/** Fleets on the galaxy map: stacks parked at systems (yours gold, theirs in their colour), and stacks in flight. */
+// ------------------------------------------------------------------ graphics
+/** A warship silhouette pointing right (+x), about 20 units long. */
+const SHIP = "M11 0 L-4 -6 L-2 -2 L-9 -2.6 L-9 2.6 L-2 2 L-4 6 Z";
+/** A fleet: up to three silhouettes in a V, turned toward `deg`, with a count badge for bigger fleets. */
+export function fleetGlyph(x: number, y: number, deg: number, n: number, color: string, title: string, scale = 1) {
+  const slots = [[0, 0], [-11, -9], [-11, 9]].slice(0, Math.min(3, n));
+  const ships = slots.map(([dx, dy]) => `<g transform="translate(${dx} ${dy})"><circle class="engine" cx="-10" r="2.4" fill="${color}"/><path d="${SHIP}" fill="${color}" stroke="#070a14" stroke-width="1.2"/></g>`).join("");
+  return `<g class="fleet"><title>${title}</title><g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${deg.toFixed(0)}) scale(${scale})">${ships}</g>`
+    + (n > 1 ? `<text class="fleet-n" x="${(x + 15 * scale).toFixed(1)}" y="${(y - 13 * scale).toFixed(1)}" fill="${color}">${n}</text>` : "") + `</g>`;
+}
+const toward = (p: [number, number], q: [number, number]) => (Math.atan2(q[1] - p[1], q[0] - p[0]) * 180) / Math.PI;
+type Side = { id: string; color: string; name: string; ws: Warship[] };
+const sidesSeen = (): Side[] => [{ id: "player", color: YOU, name: "You", ws: ui.empire.warships ?? [] },
+  ...ui.empire.rivals.map((r) => ({ id: r.id, color: RIVAL_BY_ID[r.id].color, name: RIVAL_BY_ID[r.id].name, ws: r.warships ?? [] }))];
+const canSee = (sd: Side, s: number) => sd.id === "player" || ui.empire.known.includes(s);
+/** Colonies (any side) blockaded in a system, with who holds their orbit. */
+function blockadesIn(s: number) {
+  const out: { planet: number; color: string }[] = [];
+  for (const c of ui.empire.colonies) if (sysOf(c.planet) === s && c.state.blockaded) {
+    const by = ui.empire.rivals.find((r) => stationed(r.warships ?? [], s).length);
+    out.push({ planet: c.planet, color: by ? RIVAL_BY_ID[by.id].color : "#ff6b6b" });
+  }
+  for (const r of ui.empire.rivals) for (const c of r.colonies) if (sysOf(c.planet) === s && c.state.blockaded) out.push({ planet: c.planet, color: YOU });
+  return out;
+}
+
+/** Fleets on the galaxy map: stacks parked at systems and in flight, and pulsing rings where an orbit is held. */
 export function galaxyFleets() {
   let out = "";
-  const stacks = (ws: Warship[], color: string, side: number, who: string) => {
+  const sides = sidesSeen();
+  ui.empire.galaxy.systems.forEach((_, s) => {
+    if (!ui.empire.known.includes(s)) return;
+    const b = blockadesIn(s);
+    if (!b.length) return;
+    const [x, y] = systemXY(s);
+    out += `<circle class="blockade-ring" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="34" stroke="${b[0].color}"><title>An orbit here is blockaded</title></circle>`;
+  });
+  sides.forEach((sd, k) => {
     const at = new Map<number, Warship[]>();
-    for (const w of ws) if (w.to === undefined) at.set(w.at, [...(at.get(w.at) ?? []), w]);
+    for (const w of sd.ws) if (w.to === undefined) at.set(w.at, [...(at.get(w.at) ?? []), w]);
     for (const [s, list] of at) {
-      if (who !== "you" && !ui.empire.known.includes(s)) continue;
-      const [x, y] = systemXY(s);
-      out += `<g class="wfleet"><text x="${(x + side * 22).toFixed(1)}" y="${(y - 16).toFixed(1)}" fill="${color}">⚔${list.length}</text><title>${who}: ${list.length} warship${list.length === 1 ? "" : "s"} at ${sname(s)}, hull ${hull(list)}</title></g>`;
+      if (!canSee(sd, s)) continue;
+      const [x, y] = systemXY(s), a = -2.3 + k * 1.6;
+      out += fleetGlyph(x + Math.cos(a) * 30, y + Math.sin(a) * 30, -90, list.length, sd.color, `${sd.name}: ${list.length} warship${list.length === 1 ? "" : "s"} at ${sname(s)}, hull ${hull(list)}`, 0.8);
     }
     const flying = new Map<string, Warship[]>();
-    for (const w of ws) if (w.to !== undefined) { const key = `${w.at}-${w.to}-${w.arrive}`; flying.set(key, [...(flying.get(key) ?? []), w]); }
+    for (const w of sd.ws) if (w.to !== undefined) { const key = `${w.at}-${w.to}-${w.arrive}`; flying.set(key, [...(flying.get(key) ?? []), w]); }
     for (const list of flying.values()) {
       const w = list[0];
-      if (who !== "you" && !ui.empire.known.includes(w.at) && !ui.empire.known.includes(w.to!)) continue;
+      if (!canSee(sd, w.at) && !canSee(sd, w.to!)) continue;
       const p = systemXY(w.at), q = systemXY(w.to!);
       const t = Math.min(1, Math.max(0, (ui.empire.month - w.depart!) / Math.max(1, w.arrive! - w.depart!)));
-      const x = p[0] + (q[0] - p[0]) * t, y = p[1] + (q[1] - p[1]) * t;
-      out += `<path class="flight-line war" d="M${p[0].toFixed(1)} ${p[1].toFixed(1)} L${q[0].toFixed(1)} ${q[1].toFixed(1)}" stroke="${color}"/>`
-        + `<g class="wfleet"><text x="${x.toFixed(1)}" y="${y.toFixed(1)}" fill="${color}">⚔${list.length}</text><title>${who}: ${list.length} warship${list.length === 1 ? "" : "s"} → ${sname(w.to!)}, ${Math.max(0, w.arrive! - ui.empire.month)} months</title></g>`;
+      out += `<path class="flight-line war" d="M${p[0].toFixed(1)} ${p[1].toFixed(1)} L${q[0].toFixed(1)} ${q[1].toFixed(1)}" stroke="${sd.color}"/>`
+        + fleetGlyph(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, toward(p, q), list.length, sd.color, `${sd.name}: ${list.length} warship${list.length === 1 ? "" : "s"} → ${sname(w.to!)}, ${Math.max(0, w.arrive! - ui.empire.month)} months`, 0.8);
+    }
+  });
+  return out;
+}
+
+/** Where a side's parked fleet sits on a system map: over the enemy colony it blockades, else over its own colony, else near the edge. */
+export function fleetAnchor(sideId: string, s: number, k: number): [number, number] {
+  const held = blockadesIn(s).filter((b) => (sideId === "player") === (b.color === YOU));
+  const own = (sideId === "player" ? ui.empire.colonies : ui.empire.rivals.find((r) => r.id === sideId)?.colonies ?? []).find((c) => sysOf(c.planet) === s);
+  const p = held[0]?.planet ?? own?.planet;
+  if (p !== undefined) { const [x, y] = planetPos(idxOf(p)); return [x + (k ? 30 : -30), y - 34]; }
+  const a = -2.4 + k * 1.2;
+  return [CX + Math.cos(a) * 440, CY + Math.sin(a) * 440];
+}
+/** Fleets and blockade rings on a system map. */
+export function systemFleets(s: number) {
+  let out = "";
+  for (const b of blockadesIn(s)) {
+    const [x, y] = planetPos(idxOf(b.planet));
+    out += `<circle class="blockade-ring" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="30" stroke="${b.color}"><title>Blockaded: no launches, no freight, depot raided</title></circle>`;
+  }
+  sidesSeen().forEach((sd, k) => {
+    const here = stationed(sd.ws, s);
+    if (!here.length || !canSee(sd, s)) return;
+    const [x, y] = fleetAnchor(sd.id, s, k);
+    out += `<g class="hover-bob">${fleetGlyph(x, y, k ? 200 : -20, here.length, sd.color, `${sd.name}: ${here.length} warship${here.length === 1 ? "" : "s"}, hull ${hull(here)}`, 1.1)}</g>`;
+  });
+  return out;
+}
+
+/** The ground war on the viewed ring: animated front lines on borders at war, the block each side is taking, and unit pips by the cities. */
+export function groundSvg(planet: number, s: GameState) {
+  if (s.phase !== "colony") return "";
+  const n = s.blocks.length, others = othersOn(ui.empire, planet);
+  let out = "";
+  const top = (i: number) => bands(s.blocks[i].height).building[1];
+  const own = (i: number) => s.blocks[i].owned && !s.blocks[i].holder;
+  const fill = (i: number, frac: number, color: string, title: string) => {
+    const bb = bands(s.blocks[i].height), r0 = bb.district[0], r1 = r0 + (bb.building[1] - r0) * Math.min(1, frac);
+    return `<path class="taking" d="${wedge(n, i, [r0, r1])}" fill="${color}"><title>${title}</title></path>`;
+  };
+  for (const o of others) {
+    const r = ui.empire.rivals.find((x) => x.id === o.by);
+    if (!r?.war) continue;
+    const color = holderColor(o.by);
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const edge = (own(i) && s.blocks[j].holder === o.by) || (own(j) && s.blocks[i].holder === o.by);
+      if (!edge) continue;
+      const a = ang(n, i) + Math.PI / n, r1 = Math.max(top(i), top(j)) + 6;
+      // a jagged line from the ground up, marching, with gunfire flickering along it
+      const zig = [T0, (T0 + r1) / 2 - 20, (T0 + r1) / 2 + 10, r1].map((rr, k) => { const [x, y] = xy(rr, a + (k % 2 ? 0.025 : -0.025)); return `${k ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`; }).join(" ");
+      out += `<path class="front-line" d="${zig}" stroke="${color}"/><path class="front-line mine" d="${zig}" stroke="${YOU}"/>`;
+      for (let k = 0; k < 3; k++) { const [x, y] = xy(T0 + 30 + k * ((r1 - T0 - 40) / 2), a); out += `<circle class="muzzle" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" style="animation-delay:${((i * 7 + k * 3) % 10) / 10}s"/>`; }
+    }
+    // the block each side is working on, filled up to how far along it is
+    const mine = nextTarget(s, o.by), theirs = nextTarget(o.state, "player");
+    if (mine && (s.push?.[o.by] ?? 0) > 0) out += fill(mine.block, (s.push![o.by]) / mine.cost, YOU, `Your troops are taking this block: ${s.push![o.by]} of ${mine.cost} months`);
+    if (theirs && (o.state.push?.player ?? 0) > 0) out += fill(theirs.block, (o.state.push!.player) / theirs.cost, color, `Enemy troops are taking this block: ${o.state.push!.player} of ${theirs.cost} months`);
+  }
+  // unit pips by each city: yours from your garrison, theirs from their colony's
+  const pips = (units: number, holder: string | undefined, color: string) => {
+    const cs = s.blocks.map((b, i) => (b.district === "city" && b.holder === holder && (holder || b.owned) ? i : -1)).filter((i) => i >= 0);
+    const levels = cs.reduce((t, i) => t + s.blocks[i].level, 0);
+    for (const i of cs) {
+      const k = Math.min(8, Math.round((units * s.blocks[i].level) / Math.max(1, levels)));
+      for (let p = 0; p < k; p++) {
+        const a = ang(n, i) + (p - (k - 1) / 2) * Math.min(0.05, (1.6 * Math.PI) / n / Math.max(4, k)), [x, y] = xy(top(i) + 13, a);
+        out += `<path class="unit-pip" d="M${(x - 3.5).toFixed(1)} ${(y + 2).toFixed(1)} L${x.toFixed(1)} ${(y - 3).toFixed(1)} L${(x + 3.5).toFixed(1)} ${(y + 2).toFixed(1)}" stroke="${color}"/>`;
+      }
     }
   };
-  stacks(ui.empire.warships ?? [], YOU, -1, "you");
-  ui.empire.rivals.forEach((r) => stacks(r.warships ?? [], RIVAL_BY_ID[r.id].color, 1, RIVAL_BY_ID[r.id].name));
+  pips(s.units ?? 0, undefined, YOU);
+  for (const o of others) pips(o.state.units ?? 0, o.by, holderColor(o.by));
   return out;
 }
 
