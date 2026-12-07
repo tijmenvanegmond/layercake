@@ -354,7 +354,8 @@ export interface GameState {
   /** Ground war (ground.ts): this colony's units (raised by its cities, or landed), and months of winning toward the
    *  next block, per enemy faction on the ring. */
   units?: number;
-  /** A colony that began as a beachhead (ground.ts); if it falls before it holds a city, its landing was wiped out. */
+  /** A colony that began as a troop landing (ground.ts), not a colony ship: if it falls, the invasion failed (the news
+   *  says the landing force was wiped out, never that a colony fell), even if it took cities on the way. */
   beachhead?: boolean;
   /** Specialist troops (armor, engineers, commandos), trained by buildings. */
   troops?: Troops;

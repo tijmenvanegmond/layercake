@@ -239,3 +239,39 @@ test("rivals wait after a failed landing before sending troops again", () => {
     colonies: r.colonies.map((c) => ({ ...c, state: withShipyard({ ...c.state, orbitStock: lots }) })) } : r)) };
   for (let m = 0; m < 8; m++) { e = tickEmpire(e); assert.ok(!e.rivals[0].yards.some((y) => y.kind === "troops"), `month ${m}: still waiting`); }
 });
+
+test("regression: one line for a landing beaten as it touches down, and no troops linger off the ring", () => {
+  let { e, a, target } = siege();
+  e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, colonies: r.colonies.map((c) => (c.planet === target ? { ...c, state: { ...c.state, units: 40 } } : c)) } : r)) };
+  e = { ...e, fleet: [...e.fleet, { kind: "troops", from: a, to: target, depart: e.month, arrive: e.month + 1, units: 9, path: [sysOf(a), sysOf(target)] }] };
+  for (let m = 0; m < 12; m++) {
+    const before = e.news.length;
+    e = tickEmpire(e);
+    const month = e.news.slice(before).map((n) => n.text);
+    if (month.some((t) => /wiped out/.test(t))) assert.ok(!month.some((t) => /landed|took/.test(t)), month.join(" | "));
+    const c = colonyOn(e, target);
+    assert.ok(!c || c.state.blocks.some((b) => b.owned && !b.holder), `month ${m}: a foothold with no land left is gone`);
+  }
+  assert.ok(!colonyOn(e, target));
+  assert.doesNotMatch(e.news.map((n) => n.text).join(" | "), /colony fell/);
+});
+
+test("regression: a foothold that took a city and was then thrown back is a failed landing, not a fallen colony", () => {
+  let { e, a, target } = siege();
+  e = { ...e, fleet: [...e.fleet, { kind: "troops", from: a, to: target, depart: e.month, arrive: e.month + 1, units: 6, path: [sysOf(a), sysOf(target)] }] };
+  e = tickEmpire(e);
+  const c = colonyOn(e, target)!;
+  assert.ok(c && c.state.beachhead, "landed");
+  // taking a city keeps it an invasion: the flag stays
+  const won = fight({ ...c.state, units: 50 }, "player", e.rivals[0].colonies.find((x) => x.planet === target)!.state, e.rivals[0].id);
+  assert.ok(won.a.beachhead);
+  // say the foothold holds a city now; then the defenders rally and throw it back
+  e = withColony(e, target, { ...c.state, units: 0, troops: {}, blocks: c.state.blocks.map((b) => (b.owned && !b.holder ? { ...b, district: "city", level: 1 } : b)) });
+  e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, colonies: r.colonies.map((x) => (x.planet === target ? { ...x, state: { ...x.state, units: 80 } } : x)) } : r)) };
+  const before = e.news.length;
+  for (let m = 0; m < 40 && colonyOn(e, target); m++) e = tickEmpire(e);
+  const fresh = e.news.slice(before).map((n) => n.text).join(" | ");
+  assert.ok(!colonyOn(e, target), "thrown back: " + fresh);
+  assert.match(fresh, /landing force was wiped out/);
+  assert.doesNotMatch(fresh, /colony fell/);
+});
