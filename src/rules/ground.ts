@@ -112,6 +112,7 @@ export function fight(a: GameState, aBy: string, b: GameState, bBy: string): Fig
     took = { by: wBy, block: t.block, city: w.blocks[t.block].district === "city" };
     [w, l] = flip(w, l, wBy, t.block);
     w = { ...w, push: { ...w.push, [lBy]: 0 } };
+    if (took.city && w.beachhead) w = { ...w, beachhead: undefined }; // a foothold with a city is a colony now
   } else w = { ...w, push: { ...w.push, [lBy]: progress } };
   return aWins ? { a: w, b: l, text: [], took } : { a: l, b: w, text: [], took };
 }
@@ -148,5 +149,5 @@ export function beachhead(fresh: GameState, enemyView: GameState, enemyBy: strin
     return own(e) ? { ...seen, district: e.district, building: e.building, level: e.level, holder: enemyBy, owned: false } : seen;
   });
   const zero = { minerals: 0, energy: 0, food: 0, alloys: 0, research: 0 };
-  return settle({ ...fresh, phase: "colony", scansLeft: 0, blocks, units, troops, techs, stock: { ...zero }, orbitStock: { ...zero } });
+  return settle({ ...fresh, phase: "colony", scansLeft: 0, blocks, units, troops, beachhead: true, techs, stock: { ...zero }, orbitStock: { ...zero } });
 }

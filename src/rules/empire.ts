@@ -2,7 +2,7 @@
 // (its own ring, stock and borders); the empire ticks them together, shares research between them,
 // and runs freight routes. Pure, like the engine.
 import { CITY, COLONY_SHIP, DIPLOMACY, FREIGHT, FREIGHTER, GROUND, HULLS, MARKET, SHARED, INTERSTELLAR_FREIGHT_MULT, RIVALS, SURVEY_SHIP, WARSHIP } from "./data.ts";
-import { beachhead, beaten, fight, flakLosses, landingSite, raise } from "./ground.ts";
+import { beachhead, beaten, fight, flakLosses, landingSite, raise, strength } from "./ground.ts";
 import { borders, freeLand, syncRing } from "./shared.ts";
 import type { View } from "./shared.ts";
 import { aiExport, aiLand, aiMonth, aiShipyard, aiTrade } from "./ai.ts";
@@ -106,6 +106,8 @@ export interface Rival {
   avoid?: number[];
   /** At war with you since this month (null or missing: at peace). */
   war?: { since: number; suing?: boolean } | null;
+  /** After a landing that was shot down or wiped out, no new troop ship before this month. */
+  invadeAfter?: number;
   credits?: number;
   /** Its own lane and trade routes. */
   routes?: Route[];
@@ -510,9 +512,15 @@ function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: LogEntry
   if (r.war && !(r.yards ?? []).length) {
     // holding one of your colonies' orbits: send troops
     const x = asEmpire(e, r);
-    const target = e.colonies.find((c) => c.state.blockaded && (r.warships ?? []).some((w) => w.to === undefined && w.at === sysOf(c.planet)));
+    // not straight after a failed landing, not while troops are on the way, and only with a fair chance of getting a
+    // foothold: what would land after flak must match half the defenders (reinforcing a foothold is always worth it)
+    const ready = (r.invadeAfter ?? 0) <= month && !(r.fleet ?? []).some((f) => f.kind === "troops");
+    const target = ready ? e.colonies.find((c) => c.state.blockaded && (r.warships ?? []).some((w) => w.to === undefined && w.at === sysOf(c.planet))) : undefined;
     const yard = target && x.colonies.find((c) => !checkInvade(x, c.planet, target.planet));
-    if (target && yard) r = backToRival(r, invade(x, yard.planet, target.planet));
+    const foothold = target && r.colonies.some((c) => c.planet === target.planet);
+    const load = (yard ? yard.state.troops : undefined) ?? {}, inf = GROUND.troopShip.units + techSum(empireTechs(x), "troopUnits");
+    const lands = target ? strength({ units: inf, troops: load }) - flakLosses(target.state, inf, load).lost * 1.5 : 0;
+    if (target && yard && (foothold || lands >= strength(target.state) * GROUND.aiOdds)) r = backToRival(r, invade(x, yard.planet, target.planet));
   }
   if (arming && !(r.yards ?? []).length) {
     const x = asEmpire(e, r), yard = x.colonies.find((c) => !checkBuildWarship(x, c.planet));
@@ -670,7 +678,8 @@ function landings(e: Empire, news: LogEntry[]): Empire {
     drops.push({ planet: f.to, block: home ? (front >= 0 ? front : Math.max(0, home.state.blocks.findIndex((b) => b.owned))) : site, by, owner,
       units: f.units ?? 0, troops: f.troops ?? {}, lost, lostInfantry: flak.infantry, lostTroops: flak.troops });
     if (landed <= 0) {
-      if (mine || owner === "player") news.push({ tick: e.month, text: mine ? `All ${sent} of your troops were shot down over ${p.name}` : `Your defences shot down all ${sent} of ${sideName(by)}'s troops over ${p.name}!`, kind: mine ? "bad" : "good" });
+      if (!mine) next = { ...next, rivals: next.rivals.map((r) => (r.id === by ? { ...r, invadeAfter: e.month + GROUND.retryMonths } : r)) };
+      if (mine || owner === "player") news.push({ tick: e.month, text: mine ? `${sent === 1 ? "Your only troop pod was" : `All ${sent} of your troop pods were`} shot down over ${p.name}` : `Your defences shot down all ${sent} of ${sideName(by)}'s troop pods over ${p.name}!`, kind: mine ? "bad" : "good" });
       continue;
     }
     if (home) {
@@ -715,8 +724,13 @@ function groundWar(e: Empire, news: LogEntry[]): Empire {
       if (!foes.length) continue;
       const w = [...foes].sort((x, y) => (y.state.units ?? 0) - (x.state.units ?? 0))[0];
       next = setColony(next, w.by, planet, { ...w.state, blocks: w.state.blocks.map((b) => (b.holder === v.by ? { ...b, holder: undefined, taken: true } : b)) });
+      // a beachhead that never took a city is wiped out; a settled colony (or one that held a city) falls
+      const landing = !!v.state.beachhead;
       next = syncPlanets(dropColony(next, v.by, planet), planet);
-      if (v.by === "player" || w.by === "player") news.push({ tick: e.month, text: w.by === "player" ? `${name}: the ${sideName(v.by).replace("the ", "")} colony fell. The planet's land is yours` : `${name}: your colony fell to ${sideName(w.by)}`, kind: w.by === "player" ? "good" : "bad" });
+      if (v.by !== "player") next = { ...next, rivals: next.rivals.map((r) => (r.id === v.by ? { ...r, invadeAfter: e.month + GROUND.retryMonths } : r)) };
+      const them = sideName(v.by).replace("the ", "");
+      if (v.by === "player") news.push({ tick: e.month, text: landing ? `${name}: your landing force was wiped out by ${sideName(w.by)}` : `${name}: your colony fell to ${sideName(w.by)}`, kind: "bad" });
+      else if (w.by === "player") news.push({ tick: e.month, text: landing ? `${name}: the ${them} landing force was wiped out. Their troops are gone from your planet` : `${name}: the ${them} colony was conquered. Its land is yours`, kind: "good" });
     }
   }
   return shareTechs(next);
