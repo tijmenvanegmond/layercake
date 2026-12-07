@@ -25,7 +25,7 @@ function partners(relation = 20) {
   const them = theirs(e).planet;
   e = { ...e, known: [...e.known, sysOf(them)], rivals: e.rivals.map((r, i) => (i ? r : { ...r, met: true, relation })) };
   e = setPact(e, e.rivals[0].id, true);
-  e = setOrbit(e, a, { minerals: 500, alloys: 200, food: 150, energy: 300 });
+  e = setOrbit(e, a, { minerals: 100, alloys: 100, food: 60, energy: 120 }); // within the depot (400): a full depot sends goods down by itself
   e = setTheirs(e, { minerals: 600, alloys: 30, food: 300, energy: 200 }, 1000);
   return { e, a, them };
 }
@@ -140,7 +140,7 @@ test("deals warm relations, and goods and credits are conserved between the two 
 
 test("your embargo keeps rival buyers away from that good", () => {
   let { e, a } = partners();
-  e = setOrbit(e, a, { food: 400 });
+  e = setOrbit(e, a, { food: 200 });
   const view = (x: Empire) => asEmpire(x, x.rivals[0]);
   const wantsFood = (x: Empire) => aiTrade(view(setTheirs(x, { food: 0 }))).routes.some((r) => r.trade?.side === "buy" && r.resource === "food" && r.to === a);
   assert.ok(wantsFood(e), "they come to buy your spare food");
