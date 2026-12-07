@@ -1,0 +1,285 @@
+// Shared types for the rules. Pure data: no DOM, no randomness, no time.
+
+export const RESOURCES = ["minerals", "energy", "food", "alloys", "research"] as const;
+export type Resource = (typeof RESOURCES)[number];
+
+/** Per-tick amounts. Positive = produced, negative = upkeep / input. `workers`: positive = provided, negative = jobs. */
+export type Yield = Partial<Record<Resource | "workers", number>>;
+/** Fractional bonus on a block's positive output, e.g. { food: 0.5 } = +50% food. */
+export type Mult = Partial<Record<Resource, number>>;
+export type Stock = Record<Resource, number>;
+
+export interface Effect {
+  add?: Yield;
+  mult?: Mult;
+}
+
+export interface TerrainDef {
+  id: string;
+  name: string;
+  color: string;
+  /** Tech needed before a district can go on this terrain. */
+  needsTech?: string;
+  /** Heights a freshly seeded block of this terrain can have (picked at random). */
+  heights: number[];
+  /** Chance (0..1) per deposit type when seeding. */
+  deposits: Record<string, number>;
+}
+
+export interface DistrictDef {
+  id: string;
+  name: string;
+  short: string;
+  color: string;
+  terrain: string[];
+  /** Also allowed on any block with a deposit underneath. */
+  anyDeposit?: boolean;
+  /** Tech needed before it can be built. */
+  tech?: string;
+  cost: number; // minerals
+  yield: Yield;
+}
+
+export interface BuildingDef {
+  id: string;
+  name: string;
+  short: string;
+  districts: string[];
+  cost: number; // minerals
+  effect: Effect;
+  desc: string;
+  tech?: string;
+  /** Orbital structures over this block cost this fraction less. */
+  orbitDiscount?: number;
+}
+
+/** A district placed on a given terrain gets this on top. */
+export interface TerrainBonusDef {
+  district: string;
+  /** Only when this building is on the block. */
+  building?: string;
+  /** Set at least one of terrain / deposit / minHeight; every one that is set must match. */
+  terrain?: string;
+  deposit?: string;
+  minHeight?: number;
+  /** Effect is applied once per height level at or above minHeight. */
+  perLevel?: boolean;
+  effect: Effect;
+  desc: string;
+}
+
+/** Matches one side of a neighbour pair. Every field that is set must match. */
+export interface Match {
+  terrain?: string;
+  deposit?: string;
+  district?: string;
+  building?: string;
+}
+
+/** Fires once for every pair of neighbouring blocks where one matches `a` and the other `b`. */
+export interface SynergyDef {
+  id: string;
+  name: string;
+  a: Match;
+  b: Match;
+  onA?: Effect;
+  onB?: Effect;
+  desc: string;
+  /** Negative synergies are drawn in red. */
+  bad?: boolean;
+}
+
+export interface TechDef {
+  id: string;
+  name: string;
+  cost: number; // research
+  desc: string;
+}
+
+export interface TerrainActionDef {
+  id: string;
+  name: string;
+  from: string;
+  to: string;
+  tech?: string;
+  /** Paid in energy. */
+  cost: number;
+  /** One-off minerals gained. */
+  minerals: number;
+  /** Height the block gets afterwards (default: unchanged). */
+  height?: number;
+  desc: string;
+}
+
+export interface DepositDef {
+  id: string;
+  name: string;
+  color: string;
+}
+
+/** Digging lowers a block by one level and digs up whatever deposit is under it. */
+export interface DigDef {
+  /** Energy per dig. */
+  cost: number;
+  /** Minerals from the rock itself. */
+  minerals: number;
+  /** One-off payout for digging out a deposit (the deposit is gone afterwards). */
+  payout: Record<string, Yield>;
+  /** Digging a block this high needs this tech. */
+  highTech: { height: number; tech: string };
+}
+
+export interface OrbitalDef {
+  id: string;
+  name: string;
+  short: string;
+  cost: Partial<Record<Resource, number>>;
+  effect: Effect;
+  /** Only as the first (lowest) structure over a block. */
+  lowOnly?: boolean;
+  /** Multiplier applied to the anchor block (the block under this end of the lane). */
+  anchor?: Effect;
+  /** On build: surveys every block within this many steps of the anchor. */
+  surveyRadius?: number;
+  desc: string;
+  tech?: string;
+}
+
+/** Fires for every pair of orbital structures in the same lane (a block and its opposite share one lane). */
+export interface OrbitSynergyDef {
+  id: string;
+  name: string;
+  a: string;
+  b: string;
+  onA?: Effect;
+  onB?: Effect;
+  desc: string;
+}
+
+/** Something that happens out of the blue. Picked by weight every EVENTS.every months (seeded, so replays match). */
+export interface EventDef {
+  id: string;
+  weight: number;
+  /** Added to the stockpile (negative = lost). */
+  stock?: Partial<Stock>;
+  /** Special effects on a random block you hold. */
+  special?: "new_deposit" | "uplift";
+  text: string;
+  good: boolean;
+}
+
+export interface LogEntry { tick: number; text: string; kind: "good" | "bad" | "info" }
+
+export type Zone = "hot" | "temperate" | "cold";
+export interface PlanetClassDef {
+  id: string;
+  name: string;
+  /** Where around a star this class forms. */
+  zone: Zone;
+  color: string;
+  desc: string;
+  weights: Record<string, number>;
+}
+
+/** A star kind: luminosity shifts where the temperate zone sits. */
+export interface StarDef {
+  id: string;
+  name: string;
+  color: string;
+  luminosity: number;
+  weight: number;
+}
+
+/** One body in a generated system. Gas giants can't be landed on (yet). */
+export interface SystemPlanet {
+  name: string;
+  /** Orbit distance in AU. */
+  orbit: number;
+  zone: Zone;
+  kind: "rocky" | "gas";
+  planetClass: string;
+  size: number;
+  seed: number;
+}
+
+export interface StarSystem {
+  seed: number;
+  name: string;
+  star: string;
+  planets: SystemPlanet[];
+}
+
+export interface Block {
+  terrain: string;
+  /** 0 (sea level) .. MAX_HEIGHT. Neighbours CLIFF or more apart share no synergies. */
+  height: number;
+  /** What lies underground: "none", "minerals", "crystals". */
+  deposit: string;
+  district: string | null;
+  building: string | null;
+  /** City level (1..CITY.maxLevel) when the district is a city, else 0. A city claims blocks within `level` steps. */
+  level: number;
+  /** City border: how many steps it has grown so far (up to its reach), and months of growth toward the next step. */
+  border: number;
+  growth: number;
+  /** Derived after every action: inside some city's reach, or has a district on it. */
+  owned: boolean;
+  vision: Vision;
+}
+
+/** 0 = unknown, 1 = seen from orbit (terrain, height), 2 = surveyed (deposit too). */
+export type Vision = 0 | 1 | 2;
+
+export interface GameState {
+  seed: number;
+  planetClass: string;
+  /** "orbit": scanning and choosing a landing site. "colony": the game proper. */
+  phase: "orbit" | "colony";
+  scansLeft: number;
+  blocks: Block[];
+  /** Orbital structures stacked outward over each block: orbit[block][level]. No cap; higher costs more.
+   *  Block i and block i + n/2 share one lane. */
+  orbit: string[][];
+  /** Goods on the ground: districts, buildings and the city draw from here. */
+  stock: Stock;
+  /** Goods in orbit: orbital structures, ships and freight draw from here. Research is data and always lands on the surface. */
+  orbitStock: Stock;
+  /** Standing launch orders, run every month within the colony's launch capacity. */
+  lifts: Lift[];
+  /** Construction queue: one builder works on the first order; the rest wait. Costs are paid when ordered. */
+  queue: Order[];
+  /** Goods in the other depots of this system (set by the empire each month; not this planet's to spend directly,
+   *  but orders can count on them: freighters bring them here). */
+  nearby?: Stock;
+  techs: string[];
+  tick: number;
+  /** Recent happenings, newest last (capped). The UI shows new entries as toasts. */
+  log: LogEntry[];
+  /** Month of the next random event. */
+  nextEvent: number;
+}
+
+/** A standing order to move goods between the surface and orbit every month (up costs energy; down is free). */
+export interface Lift { resource: Resource; amount: number; up: boolean }
+/** A paid build waiting for (or under) construction. */
+export interface Order {
+  action: Action; left: number; total: number;
+  /** What was taken so far (refunded on cancel). */
+  paid: { surface: Partial<Stock>; orbit: Partial<Stock> };
+  /** Orbital goods still to arrive at this depot before work can start (freighters bring them from other depots). */
+  waiting?: Partial<Stock>;
+}
+
+export type Action =
+  | { kind: "district"; id: string; block: number }
+  | { kind: "building"; id: string; block: number }
+  | { kind: "terrain"; id: string; block: number }
+  | { kind: "demolish"; block: number }
+  | { kind: "dig"; block: number }
+  | { kind: "scan"; block: number }
+  | { kind: "land"; block: number }
+  | { kind: "upgrade"; block: number }
+  | { kind: "survey"; block: number }
+  | { kind: "deep"; block: number }
+  | { kind: "orbital"; id: string; block: number }
+  | { kind: "research"; id: string };

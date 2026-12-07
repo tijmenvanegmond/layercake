@@ -1,0 +1,160 @@
+// UI state: one mutable store shared by every UI module, plus versioned saves.
+// The rules in ../rules stay pure; everything here is what the browser remembers between clicks.
+import { colonyOn, newEmpire, spawnRivals, withColony } from "../rules/empire.ts";
+import { nearbyFor } from "../rules/logistics.ts";
+import type { Empire } from "../rules/empire.ts";
+import { generateGalaxy, idxOf, sysOf } from "../rules/galaxy.ts";
+import { goalReached, newGame } from "../rules/engine.ts";
+import { FREIGHT, FREIGHTER, START_ORBIT } from "../rules/data.ts";
+import type { Action, GameState, StarSystem } from "../rules/types.ts";
+
+export type BlockTool = "demolish" | "dig" | "scan" | "land" | "upgrade" | "survey" | "deep";
+export type Tool =
+  | { kind: "district" | "building" | "terrain" | "orbital"; id: string }
+  | { kind: BlockTool }
+  | null;
+/** A block, or an orbital structure (level) stacked over a block. */
+export type Target = { block: number; level?: number };
+
+// ------------------------------------------------------------------ saves
+/** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
+export const SAVE_VERSION = 9;
+const SAVE_KEY = "radial-planets-save";
+const LEGACY_KEY = "radial-planets-save-v9";
+export type Save = { version: number; empire: Empire; colony: number | null };
+// eslint-style any: migrations deal with old, untyped shapes
+const MIGRATIONS: Record<number, (s: any) => any> = {
+  // v1 {sys, colony, state}: one planet game -> v2 {empire, colony}
+  1: (s) => ({ version: 2, empire: { sys: s.sys, colonies: s.colony === null ? [] : [{ planet: s.colony, state: s.state }] }, colony: s.colony }),
+  // v2 -> v3: colony ships are built now, and freight routes exist
+  2: (s) => ({ ...s, version: 3, empire: { ...s.empire, ships: Math.max(1, s.empire.colonies.length), routes: [] } }),
+  // v3 -> v4: the old single system becomes system 0 (home) of a new galaxy; planet ids stay the same there
+  3: (s) => {
+    const galaxy = generateGalaxy(s.empire.sys.seed);
+    galaxy.systems[0] = s.empire.sys;
+    const { sys: _old, ...rest } = s.empire;
+    return { ...s, version: 4, empire: { ...rest, galaxy, known: [0] } };
+  },
+  // v4 -> v5: rival factions, a galaxy month counter and galaxy news
+  4: (s) => ({ ...s, version: 5, empire: { ...s.empire, rivals: spawnRivals(s.empire.galaxy),
+    month: Math.max(0, ...s.empire.colonies.map((c: any) => c.state.tick)), news: [] } }),
+  // v5 -> v6: logistics. Old stock stays on the surface; every colony gets the starting orbital cargo, no launch orders, an empty build queue
+  5: (s) => {
+    const colony = (c: any) => ({ ...c, state: { ...c.state, orbitStock: { ...START_ORBIT }, lifts: [], queue: [] } });
+    return { ...s, version: 6, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
+      rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
+  },
+  // v6 -> v7: travel. Nothing in flight yet, empty shipyards; freight routes now carry a cargo per trip (at least the smallest hold)
+  6: (s) => ({ ...s, version: 7, empire: { ...s.empire, fleet: [], yards: [],
+    routes: s.empire.routes.map((r: any) => ({ ...r, amount: Math.max(FREIGHT.amounts[0], r.amount), ready: 0 })),
+    rivals: s.empire.rivals.map((r: any) => ({ ...r, fleet: [], yards: [] })) } }),
+  // v7 -> v8: the logistics foundation. Freighters become hulls: one per landed colony plus one per old route (at its source).
+  // Old routes become fixed-cargo routes; nobody shares with the system yet.
+  7: (s) => {
+    let id = 1;
+    const hulls: any[] = [];
+    for (const c of s.empire.colonies) if (c.state.phase === "colony") hulls.push({ id: id++, home: c.planet, hold: FREIGHTER.hold, busyUntil: 0 });
+    const snap = (n: number) => FREIGHT.amounts.reduce((best, a) => (Math.abs(a - n) < Math.abs(best - n) ? a : best), FREIGHT.amounts[0]);
+    const routes = s.empire.routes.map((r: any) => {
+      hulls.push({ id: id++, home: r.from, hold: FREIGHTER.hold, busyUntil: 0 });
+      return { id: id++, from: r.from, to: r.to, resource: r.resource, rule: { kind: "fixed", amount: snap(r.amount) }, priority: 0 };
+    });
+    return { ...s, version: 8, empire: { ...s.empire, routes, hulls, nextId: id, shares: [],
+      rivals: s.empire.rivals.map((r: any) => ({ ...r, hulls: [], nextId: 1 })) } };
+  },
+  // v8 -> v9: system depots. Each colony's orbital stock is now its starter depot; goods inside a system move by
+  // freighter on their own, so in-system routes and the share toggle go away (lane routes stay)
+  8: (s) => {
+    const { shares: _gone, ...empire } = s.empire;
+    return { ...s, version: 9, empire: { ...empire, routes: empire.routes.filter((r: any) => Math.floor(r.from / 100) !== Math.floor(r.to / 100)) } };
+  },
+};
+
+export function migrate(raw: unknown): Save | null {
+  let s = raw as any;
+  if (!s || typeof s !== "object") return null;
+  if (s.version === undefined && s.sys && s.state) s = { ...s, version: 1 }; // the pre-versioning v9 shape
+  while (s.version < SAVE_VERSION) {
+    const step = MIGRATIONS[s.version];
+    if (!step) return null;
+    s = step(s);
+  }
+  return s.version === SAVE_VERSION && s.empire?.galaxy && Array.isArray(s.empire.colonies) ? (s as Save) : null;
+}
+
+function load(): Save | null {
+  try {
+    return migrate(JSON.parse(localStorage.getItem(SAVE_KEY) ?? localStorage.getItem(LEGACY_KEY) ?? "null"));
+  } catch { return null; }
+}
+
+const firstRocky = (x: StarSystem) => x.planets.find((p) => p.kind === "rocky")!;
+/** A stand-in planet so views always have a GameState before any ship has gone anywhere. */
+const placeholder = (x: StarSystem) => { const p = firstRocky(x); return newGame(p.seed, p.size, p.planetClass); };
+
+const saved = load();
+let spare: GameState | null = null;
+
+export const ui = {
+  empire: saved?.empire ?? newEmpire(Date.now() % 100000),
+  /** The galaxy-wide planet id whose colony is being viewed, or null before any ship has gone out. */
+  colony: (saved?.colony ?? null) as number | null,
+  /** The system being viewed (on the system map, or the viewed colony's system). */
+  at: 0,
+  get sys(): StarSystem { return this.empire.galaxy.systems[this.at]; },
+  /** The viewed colony's planet game. */
+  get state(): GameState {
+    const c = this.colony !== null ? colonyOn(this.empire, this.colony) : null;
+    // the viewed colony sees the spare goods in the rest of its system's depots (orbital builds can count on them)
+    return c ? (c.state.phase === "colony" ? { ...c.state, nearby: nearbyFor(this.empire, c.planet) } : c.state) : (spare ??= placeholder(this.empire.galaxy.systems[0]));
+  },
+  set state(s: GameState) {
+    if (this.colony !== null && colonyOn(this.empire, this.colony)) this.empire = withColony(this.empire, this.colony, s);
+    else spare = s;
+  },
+  view: "system" as "galaxy" | "system" | "planet",
+  /** Planet index (within ui.at) picked on the system map. */
+  selected: null as number | null,
+  /** System picked on the galaxy map. */
+  gsel: null as number | null,
+  tool: null as Tool,
+  /** The open context menu: what it is for and where it was clicked (screen px). */
+  menu: null as { target: Target; x: number; y: number } | null,
+  /** A menu choice being hovered: the planet view previews it. */
+  preview: null as Action | null,
+  hover: null as Target | null,
+  pinned: null as Target | null,
+  /** ticks per second, 0 = paused */
+  speed: 1,
+  won: false,
+};
+ui.view = ui.colony === null ? "system" : "planet";
+ui.at = ui.colony === null ? 0 : sysOf(ui.colony);
+ui.selected = ui.colony === null ? null : idxOf(ui.colony);
+ui.tool = ui.state.phase === "orbit" ? { kind: "scan" } : null;
+ui.won = goalReached(ui.state);
+
+/** Start over in a fresh system. */
+export function resetEmpire(seed: number) {
+  ui.empire = newEmpire(seed); spare = null;
+  Object.assign(ui, { menu: null, preview: null, colony: null, at: 0, selected: null, gsel: null, view: "system", won: false, pinned: null, tool: null });
+}
+
+/** The galaxy clock runs once anything is happening: a landed colony, a ship in flight, a ship on the slipway. */
+export const clockRuns = () => ui.empire.colonies.some((c) => c.state.phase === "colony") || (ui.empire.fleet ?? []).length > 0 || (ui.empire.yards ?? []).length > 0;
+
+export function save() {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ version: SAVE_VERSION, empire: ui.empire, colony: ui.colony } satisfies Save));
+  } catch { /* storage blocked: play without saving */ }
+}
+
+export function actionFor(t: Tool, target: Target | null): Action | null {
+  if (!t || !target) return null;
+  if (t.kind === "orbital") return { kind: "orbital", id: t.id, block: target.block };
+  if (target.level !== undefined) return null; // block tools don't act on orbit structures
+  if ("id" in t) return { kind: t.kind, id: t.id, block: target.block };
+  return { kind: t.kind, block: target.block };
+}
+export const sameTarget = (a: Target | null, b: Target | null) => JSON.stringify(a) === JSON.stringify(b);
+export const hoverBlock = () => (ui.hover && ui.hover.level === undefined ? ui.hover.block : null);

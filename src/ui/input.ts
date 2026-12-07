@@ -1,0 +1,327 @@
+// Mouse, keyboard and button input, plus the cursor tooltip.
+import { COLONY_SHIP, FREIGHTER, SCAN_RADIUS, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { actionName, cancelOrder, order, setLift, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { addRoute, buildShip, colonyOn, landed, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter } from "../rules/empire.ts";
+import { idxOf, pid, planetOf, sysOf } from "../rules/galaxy.ts";
+import type { Route } from "../rules/logistics.ts";
+import { RESOURCES } from "../rules/types.ts";
+import type { Action, Resource } from "../rules/types.ts";
+import { checkWin, feedback, orderFeedback, reject } from "./feedback.ts";
+import { closeMenu, menuAction, menuEl, openMenu } from "./menu.ts";
+import { ring, sfx, shake, toast, toggleMute } from "./fx.ts";
+import { HOTKEYS, render, renderNewGame, TOOL_TEXT, toolKey } from "./render.ts";
+import { actionFor, clockRuns, resetEmpire, sameTarget, save, ui } from "./state.ts";
+import type { BlockTool, Target, Tool } from "./state.ts";
+import { className, planetColor, planetPos, planetR, STAR_BY_ID } from "./system.ts";
+import { toggleNav } from "./nav.ts";
+import { $, CX, CY, galaxySvg, RES_SHORT, signed, svg, sysSvg } from "./util.ts";
+
+// ------------------------------------------------------------------ tooltip
+export const tip = $("tip");
+export function toolName(t: NonNullable<Tool>) {
+  if (t.kind === "district") return DISTRICT_BY_ID[t.id].name;
+  if (t.kind === "building") return BUILDING_BY_ID[t.id].name;
+  if (t.kind === "orbital") return ORBITAL_BY_ID[t.id].name;
+  if (t.kind === "terrain") return TERRAIN_ACTIONS.find((x) => x.id === t.id)!.name;
+  return TOOL_TEXT[t.kind][0];
+}
+export function tipHtml(): string {
+  if (!ui.hover) return "";
+  const a = actionFor(ui.tool, ui.hover);
+  if (a && ui.tool) {
+    const why = check(ui.state, a);
+    if (why) return `<b class="neg">✗ ${toolName(ui.tool)}</b><div>${why}</div>`;
+    if (a.kind === "scan" || a.kind === "survey" || a.kind === "deep") return `<b class="pos">✓ ${toolName(ui.tool)}</b><div>${revealText(a.kind, a.block)}</div><div class="zero">click to scan</div>`;
+    const p = ui.state.phase === "colony" ? preview(ui.state, a) : null;
+    const delta = p ? RESOURCES.filter((k) => Math.abs(p[k]) >= 0.05).map((k) => `${signed(p[k])} ${RES_SHORT[k]}`).join(" ") : "";
+    return `<b class="pos">✓ ${toolName(ui.tool)}</b>${delta ? `<div>${delta} /mo</div>` : ""}<div class="zero">click to do it</div>`;
+  }
+  if (ui.hover.level !== undefined) { const id = ui.state.orbit[ui.hover.block][ui.hover.level]; return id ? `<b>${ORBITAL_BY_ID[id].name}</b>` : ""; }
+  const b = ui.state.blocks[ui.hover.block];
+  if (b.vision === 0) return `<b>Block ${ui.hover.block + 1}</b><div class="zero">unknown</div>`;
+  const parts = [TERRAIN_BY_ID[b.terrain].name + (b.height ? ` h${b.height}` : ""), b.vision >= 2 && b.deposit !== "none" ? DEPOSIT_BY_ID[b.deposit].name : "",
+    b.district ? DISTRICT_BY_ID[b.district].name + (b.district === "city" ? ` L${b.level}` : "") : "", b.building ? BUILDING_BY_ID[b.building].name : ""].filter(Boolean);
+  return `<b>Block ${ui.hover.block + 1}${b.owned ? "" : " · wild"}</b><div>${parts.join(" · ")}</div>`;
+}
+export function moveTip(e: MouseEvent) {
+  const html = tipHtml();
+  tip.style.display = html ? "block" : "none";
+  if (!html) return;
+  if (tip.innerHTML !== html) tip.innerHTML = html;
+  const w = tip.offsetWidth;
+  tip.style.left = `${Math.min(e.clientX + 16, innerWidth - w - 8)}px`;
+  tip.style.top = `${e.clientY + 18}px`;
+}
+
+// ------------------------------------------------------------------ input
+export function targetOf(e: Event): Target | null {
+  const el = e.target as Element;
+  const g = el.closest("[data-i]");
+  if (g) return { block: Number(g.getAttribute("data-i")) };
+  const s = el.closest("[data-pip]");
+  if (s) { const [block, level] = s.getAttribute("data-pip")!.split("-").map(Number); return { block, level }; }
+  return null;
+}
+export function doAction(a: Action) {
+  const before = ui.state;
+  ui.state = order(ui.state, a); save();
+  if (ui.state.queue.length > before.queue.length) orderFeedback(before, ui.state, a);
+  else feedback(before, ui.state, a);
+  if (a.kind === "scan" && ui.state.scansLeft === 0) ui.tool = { kind: "land" };
+  if (a.kind === "land") ui.tool = null;
+  checkWin();
+}
+svg.addEventListener("mousemove", (e) => {
+  const t = targetOf(e);
+  if (!sameTarget(t, ui.hover)) { ui.hover = t; render(); }
+  moveTip(e);
+});
+svg.addEventListener("mouseleave", () => { ui.hover = null; tip.style.display = "none"; render(); });
+svg.addEventListener("click", (e) => {
+  const t = targetOf(e);
+  if (!t) { ui.pinned = null; closeMenu(); render(); return; }
+  if (!ui.tool && ui.state.phase === "colony") {
+    // no tool armed: open the context menu for this block or orbit slot (a second click on the same spot closes it)
+    if (ui.menu && sameTarget(ui.menu.target, t)) closeMenu(); else { openMenu(t, e.clientX, e.clientY); sfx.click(); }
+    render();
+    return;
+  }
+  const a = actionFor(ui.tool, t);
+  const why = a ? check(ui.state, a) : null;
+  if (a && !why) doAction(a);
+  else { if (a && why) reject(t, why); ui.pinned = t; }
+  render();
+  moveTip(e);
+});
+svg.addEventListener("contextmenu", (e) => { e.preventDefault(); closeMenu(); ui.tool = ui.state.phase === "orbit" ? ui.tool : null; render(); });
+
+// the context menu: hovering a choice previews it on the planet; clicking orders it (shift keeps it as the tool)
+menuEl.addEventListener("mouseover", (e) => {
+  const el = (e.target as Element).closest("[data-mi]");
+  const a = el ? menuAction(Number(el.getAttribute("data-mi"))) : null;
+  if (JSON.stringify(a) !== JSON.stringify(ui.preview)) { ui.preview = a; render(); }
+});
+menuEl.addEventListener("mouseleave", () => { if (ui.preview) { ui.preview = null; render(); } });
+menuEl.addEventListener("click", (e) => {
+  const el = (e.target as Element).closest("[data-mi]");
+  if (!el) return;
+  e.stopPropagation();
+  const a = menuAction(Number(el.getAttribute("data-mi")));
+  if (!a || !("block" in a)) return;
+  const why = check(ui.state, a);
+  if (why) { reject({ block: a.block, level: a.kind === "orbital" ? ui.state.orbit[a.block].length : undefined }, why); return; }
+  doAction(a);
+  if (e.shiftKey) ui.tool = "id" in a ? ({ kind: a.kind, id: a.id } as NonNullable<Tool>) : ({ kind: a.kind } as NonNullable<Tool>);
+  closeMenu();
+  render();
+});
+
+export function pickTool(next: NonNullable<Tool>) {
+  closeMenu();
+  const same = ui.tool && toolKey(ui.tool) === toolKey(next);
+  ui.tool = same && ui.state.phase === "colony" ? null : next;
+  sfx.click();
+}
+document.addEventListener("keydown", (e) => {
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toUpperCase();
+  if (e.key === "Escape") { if (ui.menu) closeMenu(); else goUp(); render(); return; }
+  if (e.key === " ") { e.preventDefault(); if (clockRuns()) { ui.speed = ui.speed ? 0 : 1; sfx.click(); render(); } return; }
+  if (e.key === "Tab" && ui.empire.colonies.length) { e.preventDefault(); cycleView(); render(); return; }
+  if (k === "M") { toast(toggleMute() ? "🔇 Sound off" : "🔊 Sound on"); render(); return; }
+  if (ui.view !== "planet") return;
+  const orbitKinds = ["scan", "land"];
+  const hit = Object.entries(HOTKEYS).find(([key, v]) => v === k && orbitKinds.includes(key) === (ui.state.phase === "orbit"));
+  if (!hit) return;
+  const [kind, id] = hit[0].split(":");
+  const next = (id ? { kind, id } : { kind }) as NonNullable<Tool>;
+  const tech = id && kind === "district" ? DISTRICT_BY_ID[id].tech : undefined;
+  if (tech && !ui.state.techs.includes(tech)) { sfx.error(); toast(`🔒 Needs ${TECH_BY_ID[tech].name}`, "bad"); return; }
+  pickTool(next);
+  render();
+});
+document.addEventListener("click", (e) => {
+  const el = (e.target as Element).closest("button");
+  if (!el) return;
+  if (el.dataset.tool) {
+    const k = el.dataset.tool as NonNullable<Tool>["kind"];
+    const id = el.dataset.id;
+    pickTool(k === "district" || k === "building" || k === "terrain" || k === "orbital" ? { kind: k, id: id! } : { kind: k as BlockTool });
+  } else if (el.dataset.speed) { ui.speed = Number(el.dataset.speed); sfx.click(); }
+  else if (el.dataset.mute !== undefined) toggleMute();
+  else if (el.dataset.view === "system") { showSystem(ui.colony !== null ? sysOf(ui.colony) : ui.at); sfx.click(); }
+  else if (el.dataset.view === "galaxy") { ui.view = "galaxy"; ui.gsel = ui.at; sfx.click(); }
+  else if (el.dataset.view === "planet" && ui.colony !== null) { viewColony(ui.colony); sfx.click(); }
+  else if (el.dataset.sys) { ui.gsel = Number(el.dataset.sys); sfx.click(); }
+  else if (el.dataset.navToggle !== undefined) toggleNav();
+  else if (el.dataset.navPlanet) {
+    const id = Number(el.dataset.navPlanet);
+    if (colonyOn(ui.empire, id)) viewColony(id);
+    else { showSystem(sysOf(id)); ui.selected = idxOf(id); }
+    sfx.click();
+  }
+  else if (el.dataset.navSys) {
+    const s = Number(el.dataset.navSys);
+    if (ui.empire.known.includes(s)) showSystem(s); else { ui.view = "galaxy"; ui.gsel = s; }
+    sfx.click();
+  }
+  else if (el.dataset.pact) {
+    const on = el.dataset.on === "1", why = on ? checkPact(ui.empire, el.dataset.pact) : null;
+    if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = setPact(ui.empire, el.dataset.pact, on); save(); const n = ui.empire.news.at(-1)!; toast(n.text, n.kind); if (on) sfx.synergy(); else sfx.bad(); }
+  }
+  else if (el.dataset.opensys) { showSystem(Number(el.dataset.opensys)); sfx.click(); }
+  else if (el.dataset.survey) {
+    const target = Number(el.dataset.survey), from = Number(($("sv-from") as HTMLSelectElement).value);
+    const why = checkSurvey(ui.empire, from, target);
+    if (why) { sfx.error(); toast(why, "bad"); }
+    else { ui.empire = survey(ui.empire, from, target); save(); sfx.scan(); const f = ui.empire.fleet[ui.empire.fleet.length - 1]; toast(`🛰 Survey ship launched: reaches the system in ${f.arrive - f.depart} months`, "good"); }
+  }
+  else if (el.dataset.planet) { pickPlanet(Number(el.dataset.planet)); return; }
+  else if (el.dataset.colonize !== undefined && ui.selected !== null) colonize(ui.selected);
+  else if (el.dataset.goto !== undefined) { viewColony(pid(ui.at, ui.selected!)); sfx.click(); }
+  else if (el.dataset.buildship) {
+    const k = Number(el.dataset.buildship), why = checkBuildShip(ui.empire, k);
+    if (why) { sfx.error(); toast(why, "bad"); }
+    else {
+      ui.empire = buildShip(ui.empire, k); save();
+      sfx.land(); shake(4);
+      toast(`🚀 Colony ship on the slipway: ready in ${COLONY_SHIP.buildMonths} months`, "good");
+    }
+  }
+  else if (el.dataset.addroute) {
+    const val = (id: string) => ($(id) as HTMLSelectElement).value;
+    const [kind, n] = val("rt-rule").split(":");
+    const r = { from: Number(el.dataset.addroute), to: Number(val("rt-to")), resource: val("rt-res") as Resource,
+      rule: (kind === "keep" ? { kind: "keep", level: Number(n) } : { kind: "fixed", amount: Number(n) }) as Route["rule"] };
+    const why = checkRoute(ui.empire, r);
+    if (why) { sfx.error(); toast(why, "bad"); }
+    else { ui.empire = addRoute(ui.empire, r); save(); sfx.orbit(); toast(`Freight route to ${planetOf(ui.empire.galaxy, r.to)!.name}: ${r.rule.kind === "fixed" ? `${r.rule.amount} ${r.resource} a trip` : `keep ${r.rule.level} ${r.resource} stocked`}, ${2 * travelTime(ui.empire.galaxy, r.from, r.to)} months a round trip`, "good"); }
+  }
+  else if (el.dataset.unroute) { ui.empire = removeRoute(ui.empire, Number(el.dataset.unroute)); save(); sfx.demolish(); }
+  else if (el.dataset.prio) {
+    const r = ui.empire.routes.find((x) => x.id === Number(el.dataset.prio));
+    if (r) { ui.empire = setPriority(ui.empire, r.id, Math.max(0, r.priority + Number(el.dataset.d))); save(); sfx.click(); }
+  }
+  else if (el.dataset.buildfreighter) {
+    const k = Number(el.dataset.buildfreighter), why = checkBuildFreighter(ui.empire, k);
+    if (why) { sfx.error(); toast(why, "bad"); }
+    else { ui.empire = buildFreighter(ui.empire, k); save(); sfx.build(); toast(`🚚 Freighter on the slipway: ready in ${FREIGHTER.buildMonths} months`, "good"); }
+  }
+  else if (el.dataset.tech) doAction({ kind: "research", id: el.dataset.tech });
+  else if (el.dataset.mclose !== undefined) closeMenu();
+  else if (el.dataset.cancel) {
+    const o = ui.state.queue[Number(el.dataset.cancel)];
+    if (o) { ui.state = cancelOrder(ui.state, Number(el.dataset.cancel)); save(); sfx.demolish(); toast(`Cancelled ${actionName(o.action)}: costs refunded`); }
+  }
+  else if (el.dataset.addlift !== undefined) {
+    const val = (id: string) => ($(id) as HTMLSelectElement).value;
+    const l = { resource: val("lf-res") as Resource, amount: Number(val("lf-amt")), up: val("lf-dir") === "up" };
+    ui.state = setLift(ui.state, l); save(); sfx.orbit();
+    toast(`${l.up ? "⬆ Launching" : "⬇ Landing"} ${l.amount} ${l.resource} a month`, "good");
+  }
+  else if (el.dataset.unlift) { ui.state = { ...ui.state, lifts: ui.state.lifts.filter((_, k) => k !== Number(el.dataset.unlift)) }; save(); sfx.demolish(); }
+  else if (el.id === "ng-go") {
+    resetEmpire(Number(($("ng-seed") as HTMLInputElement).value) || 1);
+    save(); renderNewGame();
+    sfx.scan(); ring(CX, CY, STAR_BY_ID[ui.sys.star].color, 480, 4, 1200);
+    toast(`New galaxy. Home system: ${ui.sys.name}, ${ui.sys.planets.length} planets around a ${STAR_BY_ID[ui.sys.star].name.toLowerCase()}.`);
+  } else return;
+  render();
+});
+
+export function colonize(k: number) {
+  const id = pid(ui.at, k);
+  const why = checkSend(ui.empire, id);
+  if (why) { sfx.error(); toast(why, "bad"); return; }
+  const p = ui.sys.planets[k];
+  ui.empire = sendShip(ui.empire, id);
+  if (ui.colony !== null && !colonyOn(ui.empire, ui.colony)) { closeMenu(); ui.colony = null; ui.view = "system"; } // the ship left the planet you were looking at
+  ui.selected = k;
+  save();
+  sfx.orbit();
+  const f = ui.empire.fleet[ui.empire.fleet.length - 1];
+  const [x, y] = planetPos(k);
+  ring(x, y, CLASS_BY_ID[p.planetClass].color, 60, 3);
+  toast(`🚀 Colony ship launched to ${p.name} (${className(p)}, ${p.size} blocks): arrives in ${f.arrive - f.depart} months`, "good");
+}
+// Maps re-render on every click, which swaps the clicked element and breaks the browser's dblclick,
+// so double-clicks are detected here: the same target clicked twice within DOUBLE_MS.
+const DOUBLE_MS = 400;
+let lastClick = { key: "", at: 0 };
+function isDouble(key: string) {
+  const now = performance.now(), dbl = lastClick.key === key && now - lastClick.at < DOUBLE_MS;
+  lastClick = dbl ? { key: "", at: 0 } : { key, at: now };
+  return dbl;
+}
+galaxySvg.addEventListener("click", (e) => {
+  const g = (e.target as Element).closest("[data-gsys]");
+  const s = g ? Number(g.getAttribute("data-gsys")) : null;
+  if (s !== null && isDouble(`g${s}`) && ui.empire.known.includes(s)) { showSystem(s); sfx.click(); render(); return; }
+  ui.gsel = s;
+  if (g) sfx.click();
+  render();
+});
+sysSvg.addEventListener("click", (e) => {
+  const g = (e.target as Element).closest("[data-planet]");
+  if (!g) { ui.selected = null; render(); return; }
+  const k = Number(g.getAttribute("data-planet"));
+  if (isDouble(`p${ui.at}:${k}`)) { openPlanet(k); render(); return; }
+  pickPlanet(k);
+});
+export function pickPlanet(k: number) {
+  ui.selected = k;
+  sfx.click();
+  const [x, y] = planetPos(k);
+  ring(x, y, planetColor(ui.sys.planets[k]), planetR(ui.sys.planets[k]) + 40, 3);
+  render();
+}
+
+/** Show a colony's planet. */
+function viewColony(k: number) {
+  closeMenu();
+  ui.colony = k; ui.at = sysOf(k); ui.selected = idxOf(k); ui.view = "planet"; ui.pinned = null; ui.hover = null;
+  ui.tool = ui.state.phase === "orbit" ? { kind: "scan" } : null;
+  ui.won = goalReached(ui.state);
+}
+/** Tab: each colony in turn → its system map → the galaxy → the first colony again. */
+function cycleView() {
+  const ks = ui.empire.colonies.map((c) => c.planet).sort((a, b) => a - b);
+  if (ui.view === "galaxy") viewColony(ks[0]);
+  else if (ui.view === "system") { ui.view = "galaxy"; ui.gsel = ui.at; }
+  else {
+    const next = ks.find((k) => k > ui.colony!);
+    if (next === undefined) showSystem(sysOf(ui.colony!)); else viewColony(next);
+  }
+  sfx.click();
+}
+function showSystem(s: number) {
+  closeMenu();
+  ui.view = "system"; ui.at = s;
+  ui.selected = ui.colony !== null && sysOf(ui.colony) === s ? idxOf(ui.colony) : null;
+}
+
+/** Double-click a planet: go to your colony there, or to the ship you sent; otherwise just select it. */
+export function openPlanet(k: number) {
+  const id = pid(ui.at, k);
+  if (colonyOn(ui.empire, id)) { viewColony(id); sfx.click(); }
+  else { ui.selected = k; }
+}
+
+/** Esc: drop the tool, else clear the selection, else go up a level (planet → system → galaxy). */
+function goUp() {
+  if (ui.view === "planet") {
+    if (ui.tool && ui.state.phase === "colony") ui.tool = null;
+    else if (ui.colony !== null && ui.state.phase === "colony") showSystem(sysOf(ui.colony));
+  } else if (ui.view === "system") {
+    if (ui.selected !== null) ui.selected = null; else { ui.view = "galaxy"; ui.gsel = ui.at; }
+  } else ui.gsel = null;
+}
+
+/** What a scan would uncover, without giving away what is there. */
+function revealText(kind: "scan" | "survey" | "deep", block: number) {
+  const n = ui.state.blocks.length;
+  if (kind === "deep") return "Reveals what lies underground here";
+  if (kind === "survey") return "Reveals this block's terrain and height";
+  const fresh = ui.state.blocks.filter((b, i) => ringDist(n, i, block) <= SCAN_RADIUS && b.vision === 0).length;
+  return fresh ? `Reveals ${fresh} unknown block${fresh === 1 ? "" : "s"} (of ${2 * SCAN_RADIUS + 1})` : "Nothing new: all already seen";
+}

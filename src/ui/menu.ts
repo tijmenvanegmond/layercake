@@ -1,0 +1,97 @@
+// The context build menu: click a block or an orbit slot and see only what can go there.
+// Options that almost fit (short of goods, a missing tech, a busy builder) are greyed with the reason; the rest are hidden.
+import { BUILDINGS, DISTRICTS, ORBITALS, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { actionName, buildTime, check, costOf, DEPOSIT_BY_ID, DISTRICT_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, preview, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { RESOURCES } from "../rules/types.ts";
+import type { Action, GameState, Resource, Stock } from "../rules/types.ts";
+import { ui } from "./state.ts";
+import type { Target } from "./state.ts";
+import { $, fmt, RES_SHORT } from "./util.ts";
+
+export const menuEl = $("menu");
+let items: Action[] = [];
+
+export function openMenu(t: Target, x: number, y: number) { ui.menu = { target: t, x, y }; ui.pinned = t; }
+export function closeMenu() { ui.menu = null; ui.preview = null; menuEl.style.display = "none"; }
+export const menuAction = (k: number) => items[k] ?? null;
+
+const lots = Object.fromEntries(RESOURCES.map((k) => [k, 1e9])) as Stock;
+/** Shown greyed when the only problem is something you can fix: goods, tech, a busy builder. */
+const fixable = (why: string) => /^Needs |Under construction|queue full|Already building/.test(why);
+
+function candidates(s: GameState, t: Target): [string, Action[]][] {
+  const block = t.block;
+  if (t.level !== undefined) return [["Add to this orbit", ORBITALS.map((o) => ({ kind: "orbital", id: o.id, block }))]];
+  const b = s.blocks[block];
+  return [
+    ["Scan", [{ kind: "survey", block }, { kind: "deep", block }]],
+    ["City", [{ kind: "upgrade", block }, { kind: "district", id: "city", block }]],
+    ["Districts", DISTRICTS.filter((d) => d.id !== "city").map((d) => ({ kind: "district", id: d.id, block }))],
+    ["Buildings", b.district ? BUILDINGS.map((x) => ({ kind: "building", id: x.id, block })) : []],
+    ["Shape the land", [...TERRAIN_ACTIONS.map((x) => ({ kind: "terrain", id: x.id, block }) as Action), { kind: "dig", block }]],
+    ["Remove", [{ kind: "demolish", block }]],
+  ];
+}
+
+const costText = (c: { surface: Partial<Stock>; orbit: Partial<Stock> }) => [
+  ...Object.entries(c.surface).map(([k, v]) => `${v}${RES_SHORT[k as Resource]}`),
+  ...Object.entries(c.orbit).map(([k, v]) => `${v}${RES_SHORT[k as Resource]}🛰`),
+].join(" ");
+
+function itemHtml(s: GameState, a: Action, k: number, why: string | null) {
+  const time = buildTime(s, a), c = costText(costOf(s, a));
+  const wait = time ? queueEta(s, s.queue.length - 1) : 0;
+  const p = preview(why ? { ...s, stock: lots, orbitStock: lots, queue: [] } : s, a);
+  const delta = p ? RESOURCES.filter((r) => Math.abs(p[r]) >= 0.05).map((r) => `${p[r] > 0 ? "+" : ""}${fmt(p[r])}${RES_SHORT[r]}`).join(" ") : "";
+  const name = a.kind === "upgrade" ? `Grow city to level ${s.blocks[a.block].level + 1}` : a.kind === "demolish" ? (s.blocks[a.block].building ? "Demolish building" : "Demolish district")
+    : a.kind === "district" && a.id === "city" && !s.blocks[a.block].owned ? "Found a new city" : actionName(a);
+  const timeText = time ? `⏱ ${time} mo${wait ? ` (+${wait} queued)` : ""}` : "instant";
+  const title = [delta && `When done: ${delta} per month`, a.kind === "orbital" ? ORBITAL_BY_ID[a.id].desc : ""].filter(Boolean).join(". ");
+  return `<button class="mi ${why ? "off" : ""}" data-mi="${k}" title="${title}"><span class="mn">${name}</span>`
+    + `<small>${[c, timeText].filter(Boolean).join(" · ")}${delta ? ` · <span class="pos">${delta}/mo</span>` : ""}</small>`
+    + `${why ? `<small class="why">✗ ${why}</small>` : ""}</button>`;
+}
+
+function headerHtml(s: GameState, t: Target) {
+  const n = s.blocks.length, b = s.blocks[t.block];
+  if (t.level !== undefined) {
+    const stack = s.orbit[t.block], cap = launchCapacity(s);
+    return `<h4>Orbit over block ${t.block + 1} <small>lane with block ${mateOf(n, t.block) + 1}</small></h4>`
+      + `<div class="mz">${stack.length ? `Stack: ${stack.map((x) => ORBITAL_BY_ID[x].name).join(" → ")}` : "Empty orbit"} · paid from orbit 🛰 (launch ⬆${cap.up}/mo)</div>`;
+  }
+  const bits = b.vision === 0 ? ["unknown ground"] : [TERRAIN_BY_ID[b.terrain].name + (b.height ? ` h${b.height}` : ""),
+    b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "underground unknown", b.district ? DISTRICT_BY_ID[b.district].name + (b.district === "city" ? ` L${b.level}` : "") : "", b.building ?? ""];
+  return `<h4>Block ${t.block + 1} <small>${b.owned ? "yours" : "outside your borders"}</small></h4><div class="mz">${bits.filter(Boolean).join(" · ")}</div>`;
+}
+
+export function renderMenu() {
+  const m = ui.menu;
+  if (!m || ui.view !== "planet" || ui.state.phase !== "colony") { if (menuEl.style.display !== "none") closeMenu(); return; }
+  const s = ui.state, t = m.target;
+  items = [];
+  let html = headerHtml(s, t) + `<button class="mclose" data-mclose title="Close (Esc)">✕</button>`;
+  const q = queuedOn(s, t.block, t.level !== undefined);
+  if (q) {
+    const k = s.queue.indexOf(q);
+    html += `<div class="mq">⚒ ${actionName(q.action)}: done in ${queueEta(s, k)} mo <button data-cancel="${k}">Cancel (refund)</button></div>`;
+  }
+  let any = false;
+  for (const [group, acts] of candidates(s, t)) {
+    const rows = acts.map((a) => {
+      const why = check(s, a);
+      if (why) { const base = check({ ...s, stock: lots, orbitStock: lots, queue: [] }, a); if (base && !fixable(base)) return ""; if (!fixable(why)) return ""; }
+      items.push(a);
+      return itemHtml(s, a, items.length - 1, why);
+    }).join("");
+    if (rows) { any = true; html += `<div class="mg">${group}</div>${rows}`; }
+  }
+  if (!any && !q) html += `<div class="mz">${t.level === undefined && s.blocks[t.block].vision === 0 ? "Unknown ground: ground-scan it from a block next to it that you hold." : "Nothing can be built here right now."}</div>`;
+  if (menuEl.innerHTML !== html) menuEl.innerHTML = html;
+  menuEl.style.display = "block";
+  const w = menuEl.offsetWidth, h = menuEl.offsetHeight;
+  menuEl.style.left = `${Math.max(8, Math.min(m.x + 14, innerWidth - w - 8))}px`;
+  menuEl.style.top = `${Math.max(8, Math.min(m.y - 20, innerHeight - h - 8))}px`;
+}
+
+/** Money text for toasts. */
+export const short = (c: Partial<Stock>) => Object.entries(c).map(([k, v]) => `${fmt(v)}${RES_SHORT[k as Resource]}`).join(" ");

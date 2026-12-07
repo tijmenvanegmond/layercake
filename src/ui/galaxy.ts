@@ -1,0 +1,108 @@
+// The galaxy map: star systems on the galaxy ring, FTL lanes, and the side panel for surveying.
+import { SURVEY_SHIP } from "../rules/data.ts";
+import { checkPact, checkSurvey, HOME, landed, mood, RIVAL_BY_ID, surveyable, travelTime } from "../rules/empire.ts";
+import { fleetList, flights, galaxyShips } from "./fleet.ts";
+import type { Rival } from "../rules/empire.ts";
+import { DIPLOMACY } from "../rules/data.ts";
+import { pid, planetOf, sysOf } from "../rules/galaxy.ts";
+import type { Resource } from "../rules/types.ts";
+import { ui } from "./state.ts";
+import { routeRow, STAR_BY_ID } from "./system.ts";
+import { logisticsReport } from "../rules/logistics.ts";
+import { CX, CY, galaxySvg, RES_SHORT, setHtml } from "./util.ts";
+
+const R = 430;
+export function systemXY(s: number): [number, number] {
+  const p = ui.empire.galaxy.pos[s];
+  return [CX + Math.cos(p.a) * p.r * R, CY + Math.sin(p.a) * p.r * R];
+}
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const coloniesIn = (s: number) => ui.empire.colonies.filter((c) => sysOf(c.planet) === s);
+/** Rivals you can see holding this system (you must know the system). */
+const rivalsIn = (s: number) => (ui.empire.known.includes(s) ? ui.empire.rivals.filter((r) => r.colonies.some((c) => sysOf(c.planet) === s)) : []);
+const rcolor = (r: Rival) => RIVAL_BY_ID[r.id].color;
+const rname = (r: Rival) => (r.met ? RIVAL_BY_ID[r.id].name : "Unknown faction");
+
+export function renderGalaxy() {
+  const g = ui.empire.galaxy, known = new Set(ui.empire.known), next = new Set(surveyable(ui.empire));
+  let out = `<defs><radialGradient id="gcore"><stop offset="0" stop-color="#fff3d6" stop-opacity=".55"/><stop offset=".25" stop-color="#9a7cff" stop-opacity=".18"/><stop offset="1" stop-color="#3a2a7a" stop-opacity="0"/></radialGradient></defs>`;
+  out += `<circle cx="${CX}" cy="${CY}" r="260" fill="url(#gcore)" class="gcore"/>`;
+  out += `<circle class="galaxy-ring" cx="${CX}" cy="${CY}" r="${R * 0.84}"/>`;
+  for (const [a, b] of g.lanes) {
+    const [x1, y1] = systemXY(a), [x2, y2] = systemXY(b);
+    const cls = known.has(a) && known.has(b) ? "lane-known" : known.has(a) || known.has(b) ? "lane-edge" : "lane-dark";
+    out += `<line class="ftl ${cls}" x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"/>`;
+  }
+  g.systems.forEach((sys, s) => {
+    const [x, y] = systemXY(s);
+    const k = known.has(s), cols = coloniesIn(s).length;
+    const color = k ? STAR_BY_ID[sys.star].color : "#3a4060";
+    const cls = ["gsys", k ? "known" : "unknown", next.has(s) ? "next" : "", s === ui.gsel ? "sel" : "", cols ? "held" : ""].join(" ");
+    const theirs = rivalsIn(s);
+    out += `<g class="${cls}" data-gsys="${s}"><circle class="halo" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="26"/>`
+      + theirs.map((r, k) => `<circle class="claim" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${18 + k * 5}" stroke="${rcolor(r)}"/>`).join("")
+      + `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${k ? 11 : 7}" fill="${color}"/>`
+      + `<text class="gname" x="${x.toFixed(1)}" y="${(y + 30).toFixed(1)}">${k ? sys.name : "?"}${s === HOME ? " ⌂" : ""}${cols ? ` 🏠${cols > 1 ? cols : ""}` : ""}</text>`
+      + `<title>${k ? `${sys.name}: ${STAR_BY_ID[sys.star].name}, ${sys.planets.length} planets${theirs.length ? `; held by ${theirs.map(rname).join(", ")}` : ""}` : "Unsurveyed system"}</title></g>`;
+  });
+  out += galaxyShips();
+  galaxySvg.innerHTML = out;
+}
+
+export function renderGalaxySide() {
+  const g = ui.empire.galaxy, known = ui.empire.known;
+  setHtml("tools", `<h3>Galaxy</h3><div class="zero" style="font-size:12px">${known.length} of ${g.systems.length} systems surveyed · ${plural(ui.empire.colonies.filter(landed).length, "colony", "colonies")}. Survey ships reveal systems one FTL lane out from the ones you know. Click a system.</div>`
+    + `<h3 style="margin-top:10px">Factions</h3>${ui.empire.rivals.map(factionRow).join("")}`
+    + logisticsOverview()
+    + `<h3 style="margin-top:10px">In flight</h3>${fleetList(flights(), "Nothing in flight.")}`);
+  const s = ui.gsel;
+  let html = "";
+  if (s === null) html = `<h3>Pick a system</h3><div>Bright stars are surveyed. Dashed lanes lead to systems you can survey next.</div>`;
+  else if (known.includes(s)) {
+    const sys = g.systems[s];
+    const rocky = sys.planets.filter((p) => p.kind === "rocky").length;
+    html = `<h3>${sys.name}</h3><div>${STAR_BY_ID[sys.star].name} · ${sys.planets.length} planets (${rocky} rocky)</div>`;
+    const cols = coloniesIn(s);
+    if (cols.length) html += `<div class="zero" style="font-size:12px;margin-top:4px">Your colonies: ${cols.map((c) => planetOf(g, c.planet)!.name).join(", ")}</div>`;
+    for (const r of rivalsIn(s)) html += `<div style="font-size:12px;margin-top:4px;color:${rcolor(r)}">⚑ ${rname(r)}: ${r.colonies.filter((c) => sysOf(c.planet) === s).map((c) => planetOf(g, c.planet)!.name).join(", ")}</div>`;
+    html += `<button data-opensys="${s}" class="big">Open the system map</button>`;
+  } else {
+    html = `<h3>Unsurveyed system</h3>`;
+    const from = ui.empire.colonies.filter(landed);
+    const cost = Object.entries(SURVEY_SHIP.cost).map(([r, v]) => `${v} ${RES_SHORT[r as Resource]}`).join(" ");
+    if (!surveyable(ui.empire).includes(s)) html += `<div class="zero">No FTL lane reaches it from a system you know. Survey closer systems first.</div>`;
+    else if (!from.length) html += `<div class="zero">Land a colony first: survey ships launch from colonies.</div>`;
+    else {
+      const def = ui.colony !== null && from.some((c) => c.planet === ui.colony) ? ui.colony : from[0].planet;
+      const why = checkSurvey(ui.empire, def, s);
+      html += `<div>Send a survey ship (${cost}) to reveal its star and planets.</div>`
+        + `<div class="row" style="margin-top:6px">From <select id="sv-from">${from.map((c) => `<option value="${c.planet}" ${c.planet === def ? "selected" : ""}>${planetOf(g, c.planet)!.name} (${travelTime(g, c.planet, pid(s, 0))} mo)</option>`).join("")}</select></div>`
+        + `<button data-survey="${s}" class="big" ${why ? "disabled" : ""} title="${why ?? ""}">🛰 Survey this system <small>${cost}${why ? ` · ${why}` : ""}</small></button>`;
+    }
+  }
+  setHtml("info", html);
+  setHtml("techs", "");
+  setHtml("synergies", "");
+}
+
+/** Every route, freighter count, and where goods are stuck or short, empire-wide. */
+function logisticsOverview() {
+  const rep = logisticsReport(ui.empire);
+  const name = (p: number) => planetOf(ui.empire.galaxy, p)!.name;
+  const short = rep.shortages.map((s) => `<div class="neg" style="font-size:12px">⚠ ${name(s.planet)}: short of ${s.resource} ${s.where === "orbit" ? "in orbit 🛰" : "on the surface"}</div>`).join("");
+  return `<h3 style="margin-top:10px">Logistics</h3>`
+    + `<div class="zero" style="font-size:12px">🚚 ${rep.hulls.total} freighters · ${rep.hulls.docked} docked · ${rep.hulls.away} away · ${rep.routes.length} routes${rep.stalled.length ? ` · <span class="neg">${rep.stalled.length} stalled</span>` : ""}</div>`
+    + (rep.routes.length ? rep.routes.sort((a, b) => Number(b.stalled) - Number(a.stalled)).map((r) => routeRow(r.route, null)).join("") : `<div class="zero" style="font-size:12px">No lane routes. Inside a system, freighters haul between depots by themselves; lane routes (from a colony's system map) link systems.</div>`)
+    + rep.waiting.map((w) => `<div style="font-size:12px" class="${w.coming ? "" : "neg"}">📦 ${name(w.planet)} waits for ${Math.round(w.missing)} ${w.resource}${w.coming ? ` (${Math.round(w.coming)} on the way)` : ": nothing on the way"}</div>`).join("")
+    + short;
+}
+
+function factionRow(r: Rival) {
+  if (!r.met) return `<div class="faction unknown"><span class="dot" style="background:#3a4060"></span>Unknown faction <small>not met yet: survey further</small></div>`;
+  const why = checkPact(ui.empire, r.id);
+  const m = mood(r);
+  const btn = r.pact ? `<button data-pact="${r.id}" data-on="0" title="Ending a pact costs relation">End pact</button>`
+    : `<button data-pact="${r.id}" data-on="1" ${why ? `disabled title="${why}"` : ""}>Trade pact</button>`;
+  return `<div class="faction"><span class="dot" style="background:${rcolor(r)}"></span><b>${rname(r)}</b> ${btn}`
+    + `<small><span class="mood ${m}">${m}</span> · relation ${Math.round(r.relation)} · ${r.colonies.length} ${r.colonies.length === 1 ? "colony" : "colonies"}${r.pact ? ` · pact: +${DIPLOMACY.pactResearch} 🔬/month per colony` : ""}</small></div>`;
+}

@@ -1,0 +1,324 @@
+// All game content lives here. Change balance by editing these tables; the engine reads nothing else.
+// Ported from the Stellaris mod's tools/generate.py (terrain, districts, buildings, terrain bonuses,
+// synergies, techs, terrain actions), with Stellaris jobs/modifiers turned into direct per-tick yields.
+import type {
+  BuildingDef, DepositDef, EventDef, OrbitalDef, OrbitSynergyDef, DigDef, DistrictDef, PlanetClassDef, StarDef, Stock, SynergyDef, TechDef,
+  TerrainActionDef, TerrainBonusDef, TerrainDef,
+} from "./types.ts";
+
+export const MAX_HEIGHT = 3;
+/** Neighbours this many levels apart (or more) are separated by a cliff and share no synergies. */
+export const CLIFF = 2;
+
+export const TERRAIN: TerrainDef[] = [
+  { id: "plains", name: "Plains", color: "#a08a5a", heights: [1, 1, 2], deposits: { minerals: 0.12, crystals: 0.04, oil: 0.1 } },
+  { id: "fertile", name: "Fertile Soil", color: "#5f8f3e", heights: [1], deposits: { minerals: 0.06 } },
+  { id: "mountain", name: "Mountains", color: "#7d7480", heights: [3], deposits: { minerals: 0.5, crystals: 0.12 } },
+  { id: "water", name: "Water", color: "#2f6fa8", needsTech: "ocean_platforms", heights: [0], deposits: { oil: 0.2 } },
+  { id: "ore", name: "Ore Vein", color: "#9a4f3a", heights: [1, 2], deposits: { minerals: 1 } },
+  { id: "geothermal", name: "Geothermal Vent", color: "#c9762a", heights: [1, 2], deposits: { crystals: 0.25 } },
+];
+
+export const DEPOSITS: DepositDef[] = [
+  { id: "none", name: "Bare rock", color: "#2a2438" },
+  { id: "minerals", name: "Mineral deposit", color: "#b0603e" },
+  { id: "crystals", name: "Rare crystals", color: "#a46be0" },
+  { id: "oil", name: "Oil field", color: "#3d3a4a" },
+];
+
+export const DISTRICTS: DistrictDef[] = [
+  { id: "city", name: "City", short: "Ci", color: "#d9d4c7", terrain: ["plains", "fertile", "mountain", "water"], cost: 150,
+    yield: { workers: 4, food: -1, energy: -1 } },
+  { id: "industry", name: "Industrial", short: "In", color: "#c0563f", terrain: ["plains", "mountain", "ore", "water"], cost: 150,
+    yield: { workers: -2, minerals: -2, energy: -1, alloys: 2 } },
+  { id: "farm", name: "Agricultural", short: "Ag", color: "#79b84a", terrain: ["plains", "fertile", "water"], cost: 100,
+    yield: { workers: -2, food: 4 } },
+  { id: "mine", name: "Mining", short: "Mi", color: "#9a8fa6", terrain: ["mountain", "ore"], anyDeposit: true, cost: 100,
+    yield: { workers: -2, minerals: 4, energy: -1 } },
+  { id: "energy", name: "Generator", short: "En", color: "#e8c33a", terrain: ["plains", "mountain", "geothermal", "water"], cost: 100,
+    yield: { workers: -2, energy: 4 } },
+];
+
+export const BUILDINGS: BuildingDef[] = [
+  { id: "arcology", name: "Arcology", short: "Arc", districts: ["city"], cost: 200, tech: "arcology_project",
+    effect: { add: { workers: 3, energy: -1 } }, desc: "+3 workers" },
+  { id: "observatory", name: "Observatory", short: "Obs", districts: ["city"], cost: 150,
+    effect: { add: { research: 1, energy: -1 } }, desc: "+1 research, +1 more per height level" },
+  { id: "spaceport", name: "Spaceport", short: "Spt", districts: ["city"], cost: 250, tech: "orbital_logistics", orbitDiscount: 0.3,
+    effect: { add: { alloys: 1, energy: -2 } }, desc: "+1 alloy; orbit over this block costs 30% less" },
+  { id: "lab", name: "Research Campus", short: "Lab", districts: ["city"], cost: 150,
+    effect: { add: { workers: -1, research: 3, energy: -1 } }, desc: "+3 research" },
+  { id: "park", name: "Biosphere Park", short: "Prk", districts: ["city"], cost: 100,
+    effect: { add: { workers: 1, food: 1 } }, desc: "+1 worker, +1 food" },
+  { id: "foundry", name: "Foundry", short: "Fnd", districts: ["industry"], cost: 200,
+    effect: { add: { workers: -1, minerals: -1, alloys: 2 } }, desc: "+2 alloys from 1 mineral" },
+  { id: "recycler", name: "Recycler", short: "Rcy", districts: ["industry"], cost: 150,
+    effect: { add: { minerals: 2 } }, desc: "+2 minerals" },
+  { id: "purifier", name: "Water Purifier", short: "Pur", districts: ["farm"], cost: 100,
+    effect: { add: { food: 2, energy: -1 } }, desc: "+2 food for 1 energy" },
+  { id: "smelter", name: "Smelter", short: "Sme", districts: ["mine"], cost: 200,
+    effect: { add: { minerals: -2, energy: -1, alloys: 2 } }, desc: "Turns 2 minerals into 2 alloys on site" },
+  { id: "battery", name: "Battery Bank", short: "Bat", districts: ["energy"], cost: 100,
+    effect: { add: { energy: 2 } }, desc: "+2 energy" },
+  { id: "hydroponics", name: "Hydroponics Bay", short: "Hyd", districts: ["farm"], cost: 150,
+    effect: { mult: { food: 0.5 } }, desc: "+50% food here" },
+  { id: "refinery", name: "Ore Refinery", short: "Ref", districts: ["mine"], cost: 150,
+    effect: { mult: { minerals: 0.5 } }, desc: "+50% minerals here" },
+  { id: "power_plant", name: "Power Plant", short: "Pwr", districts: ["energy"], cost: 150,
+    effect: { mult: { energy: 0.5 } }, desc: "+50% energy here" },
+];
+
+export const TERRAIN_BONUSES: TerrainBonusDef[] = [
+  { district: "farm", terrain: "fertile", effect: { add: { food: 2 } }, desc: "Farm on fertile soil: +2 food" },
+  { district: "mine", deposit: "minerals", effect: { add: { minerals: 2 } }, desc: "Mine on a mineral deposit: +2 minerals" },
+  { district: "mine", deposit: "crystals", effect: { add: { research: 3 } }, desc: "Mine on rare crystals: +3 research" },
+  { district: "mine", terrain: "ore", effect: { add: { minerals: 1 } }, desc: "Surface ore vein: +1 mineral" },
+  { district: "energy", minHeight: 2, perLevel: true, effect: { add: { energy: 1 } }, desc: "Wind on high ground: +1 energy per level above 1" },
+  { district: "farm", minHeight: 3, effect: { mult: { food: -0.5 } }, desc: "Farming on peaks: -50% food" },
+  { district: "energy", terrain: "geothermal", effect: { add: { energy: 3 } }, desc: "Generator on a vent: +3 energy" },
+  { district: "mine", terrain: "mountain", effect: { add: { minerals: 1 } }, desc: "Mine in the mountains: +1 mineral" },
+  { district: "city", terrain: "mountain", effect: { add: { workers: -1 } }, desc: "City in the mountains: -1 worker" },
+  { district: "farm", terrain: "water", effect: { add: { food: 1 } }, desc: "Aquaculture: +1 food" },
+  { district: "mine", deposit: "oil", effect: { add: { energy: 5 }, mult: { minerals: -0.75 } }, desc: "Oil well: +5 energy, little ore" },
+  { district: "city", building: "observatory", minHeight: 1, perLevel: true, effect: { add: { research: 1 } }, desc: "Observatory up high: +1 research per height level" },
+];
+
+export const SYNERGIES: SynergyDef[] = [
+  { id: "ore_feed", name: "Ore feed", a: { district: "mine" }, b: { building: "foundry" },
+    onB: { add: { alloys: 2 } }, desc: "Mine next to a Foundry: Foundry +2 alloys" },
+  { id: "campus", name: "Campus", a: { building: "lab" }, b: { building: "lab" },
+    onA: { add: { research: 2 } }, onB: { add: { research: 2 } }, desc: "Two Research Campuses side by side: +2 research each" },
+  { id: "smog", name: "Smog", a: { district: "industry" }, b: { district: "farm" }, bad: true,
+    onB: { mult: { food: -0.25 } }, desc: "Industry next to a farm: farm -25% food" },
+  { id: "green_belt", name: "Green belt", a: { building: "park" }, b: { building: "arcology" },
+    onB: { add: { workers: 2 } }, desc: "Park next to an Arcology: Arcology +2 workers" },
+  { id: "grid_tie", name: "Grid tie", a: { building: "power_plant" }, b: { district: "industry" },
+    onB: { add: { alloys: 1 } }, desc: "Power Plant next to industry: +1 alloy" },
+  { id: "irrigation", name: "Irrigation", a: { terrain: "water" }, b: { district: "farm" },
+    onB: { add: { food: 1 } }, desc: "Farm next to water: +1 food" },
+  { id: "dust", name: "Mining dust", a: { district: "mine" }, b: { district: "city" }, bad: true,
+    onB: { add: { workers: -1 } }, desc: "Mine next to a city: city -1 worker" },
+  { id: "vent_tap", name: "Vent tap", a: { terrain: "geothermal" }, b: { district: "industry" },
+    onB: { mult: { alloys: 0.25 } }, desc: "Industry next to a vent: +25% alloys" },
+  { id: "commute", name: "Commuters", a: { district: "city" }, b: { district: "industry" },
+    onB: { add: { alloys: 1 } }, desc: "City next to industry: +1 alloy" },
+  { id: "pipeline", name: "Pipeline", a: { district: "mine", deposit: "oil" }, b: { district: "industry" },
+    onB: { add: { alloys: 1, energy: 1 } }, desc: "Oil well next to industry: +1 alloy, +1 energy" },
+  { id: "skyline", name: "Skyline", a: { building: "arcology" }, b: { building: "arcology" },
+    onA: { add: { workers: 1 } }, onB: { add: { workers: 1 } }, desc: "Arcologies side by side: +1 worker each" },
+  { id: "star_lab", name: "Star lab", a: { building: "observatory" }, b: { building: "lab" },
+    onB: { add: { research: 2 } }, desc: "Observatory next to a Research Campus: +2 research" },
+  { id: "waste_heat", name: "Waste heat", a: { building: "power_plant" }, b: { district: "farm" },
+    onB: { add: { food: 2 } }, desc: "Power Plant warms a neighbouring farm: +2 food" },
+  { id: "hum", name: "Grid hum", a: { district: "energy" }, b: { building: "park" }, bad: true,
+    onB: { add: { workers: -1 } }, desc: "Generator next to a park: park -1 worker" },
+];
+
+export const TECHS: TechDef[] = [
+  { id: "ocean_platforms", name: "Ocean Platforms", cost: 40, desc: "Districts can be built on water." },
+  { id: "deep_excavation", name: "Deep Excavation", cost: 80, desc: "Mountain peaks (height 3) can be dug down." },
+  { id: "land_reclamation", name: "Land Reclamation", cost: 120, desc: "Empty water can be drained into fertile soil." },
+  { id: "arcology_project", name: "Arcology Project", cost: 60, desc: "Unlocks the Arcology." },
+  { id: "orbital_logistics", name: "Orbital Logistics", cost: 100, desc: "Unlocks the Spaceport and the Zero-G Foundry." },
+  { id: "elevator_theory", name: "Elevator Theory", cost: 160, desc: "Unlocks the Space Elevator." },
+  { id: "deep_core", name: "Deep Core Sensors", cost: 90, desc: "Deep surveys cost half." },
+];
+
+export const TERRAIN_ACTIONS: TerrainActionDef[] = [
+  { id: "reclaim", name: "Reclaim", from: "water", to: "fertile", tech: "land_reclamation", cost: 80, minerals: 0, height: 1,
+    desc: "Water to fertile soil at height 1" },
+];
+
+/** Dig: lower an empty block by one level. Mountains and ore veins become plains; any deposit is dug out for a one-off payout. */
+export const DIG: DigDef = {
+  cost: 20,
+  minerals: 30,
+  payout: { minerals: { minerals: 200 }, crystals: { research: 60 }, oil: { energy: 250 } },
+  highTech: { height: 3, tech: "deep_excavation" },
+};
+
+export const PLANET_CLASSES: PlanetClassDef[] = [
+  { id: "continental", name: "Continental", zone: "temperate", color: "#4f9cff", desc: "Balanced land and sea.", weights: { plains: 30, fertile: 20, mountain: 10, water: 35, ore: 5, geothermal: 3 } },
+  { id: "ocean", name: "Ocean", zone: "temperate", color: "#2f7fd8", desc: "Mostly sea with scattered islands. Rich in oil, hungry for Ocean Platforms.", weights: { plains: 14, fertile: 12, mountain: 4, water: 65, ore: 2, geothermal: 3 } },
+  { id: "tropical", name: "Tropical", zone: "temperate", color: "#4fcf7a", desc: "Lush and fertile, few minerals.", weights: { plains: 20, fertile: 40, mountain: 8, water: 25, ore: 2, geothermal: 5 } },
+  { id: "desert", name: "Desert", zone: "hot", color: "#ffb35c", desc: "Dry plains and ore, little food.", weights: { plains: 45, fertile: 8, mountain: 20, water: 5, ore: 12, geothermal: 8 } },
+  { id: "volcanic", name: "Volcanic", zone: "hot", color: "#ff6a3d", desc: "Vents and peaks everywhere: energy and cliffs.", weights: { plains: 20, fertile: 3, mountain: 30, water: 3, ore: 14, geothermal: 30 } },
+  { id: "arctic", name: "Arctic", zone: "cold", color: "#bfe8ff", desc: "Frozen plains and mountains.", weights: { plains: 35, fertile: 8, mountain: 25, water: 15, ore: 10, geothermal: 5 } },
+  { id: "barren", name: "Barren", zone: "cold", color: "#b49a86", desc: "Dead rock full of ore.", weights: { plains: 40, fertile: 5, mountain: 25, water: 5, ore: 15, geothermal: 10 } },
+];
+
+/** Star kinds. Luminosity scales where the temperate band sits (in AU, ~0.75-1.6 x sqrt(L)). */
+export const STARS: StarDef[] = [
+  { id: "red", name: "Red dwarf", color: "#ff7a5c", luminosity: 0.15, weight: 30 },
+  { id: "orange", name: "Orange star", color: "#ffb15c", luminosity: 0.5, weight: 25 },
+  { id: "yellow", name: "Yellow star", color: "#ffe27a", luminosity: 1, weight: 30 },
+  { id: "white", name: "White star", color: "#f2f6ff", luminosity: 3, weight: 10 },
+  { id: "blue", name: "Blue giant", color: "#8fb8ff", luminosity: 10, weight: 5 },
+];
+/** Colony ships: you start with one; more are built at a colony with a grown city. */
+export const COLONY_SHIP = {
+  start: 1,
+  cost: { minerals: 200, alloys: 60, food: 50 } as Partial<Stock>,
+  minCityLevel: 2,
+  /** Months in the shipyard. */
+  buildMonths: 6,
+};
+/** Flight times in months: a base, plus distance from the star (in AU) to fly in and out of a system, plus each FTL lane hop. */
+export const TRAVEL = { base: 1, perAU: 0.6, perHop: 4 };
+/** The galaxy: systems spaced around a ring, joined to their ring neighbours plus a few long FTL lanes across. */
+export const GALAXY = { systems: 12, chords: 3, minChordGap: 3 };
+/** A survey ship reveals one unknown system on an FTL lane from a system you know. */
+export const SURVEY_SHIP = { cost: { alloys: 20, energy: 40 } as Partial<Stock>, prepMonths: 1 };
+/** Freight between systems costs this much more per unit. */
+export const INTERSTELLAR_FREIGHT_MULT = 2;
+
+/** Rival factions: AI empires on the same rules. Relations run -100..100. */
+export const RIVALS = [
+  { id: "veyl", name: "Veyl Concord", color: "#e0607a" },
+  { id: "osk", name: "Osk Directorate", color: "#4fd1c5" },
+];
+export const DIPLOMACY = {
+  /** Months between a rival's big decisions (ships, surveys). */
+  thinkEvery: 12,
+  /** Relation lost per month for each pair of colonies in the same or lane-adjacent systems. */
+  friction: 0.25,
+  /** Relation gained per month while a trade pact holds. */
+  pactWarmth: 0.5,
+  /** A pact needs at least this relation. */
+  pactMin: -10,
+  /** Research per month each colony gets from every trade pact. */
+  pactResearch: 1,
+  /** Settling a system the other side already holds costs this much relation. */
+  intrusion: 30,
+  /** Hostile below this. */
+  hostile: -50,
+};
+
+/** Freight: freighters (hulls you build and own) carry one cargo per trip from orbit to orbit and fly back empty.
+ *  Each colony's idle freighters serve its routes by priority, then balance its system if it shares. Fees are orbital energy at the source. */
+export const FREIGHT = {
+  energyPerUnit: 0.2,
+  /** Cargo per trip for a "fixed" route (capped by the hold). */
+  amounts: [5, 10, 25, 50],
+  /** Stock levels for a "keep" route: top the destination up to this. */
+  keepLevels: [50, 100, 200, 500],
+  /** Balancing trips smaller than this aren't worth flying. */
+  shareMin: 5,
+  /** Routes allowed out of one colony. */
+  perColony: 4,
+};
+/** Freighter hulls: built at any landed colony's shipyard, from orbital stock. Every new colony gets one (the colony ship's tender). */
+export const FREIGHTER = { hold: 25, cost: { alloys: 30, minerals: 20 } as Partial<Stock>, buildMonths: 2 };
+
+export const SYSTEM = {
+  planets: { min: 4, max: 7 },
+  /** Temperate band, in AU scaled by sqrt(luminosity). */
+  temperate: [0.75, 1.6] as const,
+  /** Beyond this (scaled AU) bodies are mostly gas giants. */
+  frostLine: 2.7,
+  gasChance: 0.7,
+  rockySize: { min: 8, max: 24 },
+  syllables: ["ka", "lo", "ve", "ri", "tan", "sol", "mer", "ix", "ae", "dor", "nu", "zel", "or", "phi", "ra", "the", "ul", "cy"],
+};
+
+
+export const START_STOCK: Stock = { minerals: 400, energy: 60, food: 40, alloys: 0, research: 0 };
+/** What the colony ship leaves parked in orbit when it lands: enough for a first orbital or two. */
+export const START_ORBIT: Stock = { minerals: 120, energy: 30, food: 10, alloys: 40, research: 0 };
+
+/** Surface <-> orbit launches. Capacity is units per month; going down is free and twice as fast as going up. */
+export const LAUNCH = {
+  /** Shuttles from the colony itself. */
+  base: 10,
+  /** Per Spaceport building. */
+  spaceport: 20,
+  /** Per Space Elevator. */
+  elevator: 50,
+  /** Surface energy per unit lifted up (with an elevator: elevatorEnergy). */
+  upEnergy: 0.25,
+  elevatorEnergy: 0.1,
+  downMult: 2,
+  amounts: [1, 2, 5, 10, 20, 50],
+};
+
+/** Orbital depots: every colony's orbit stores goods for the whole system. Launches stop when it is full;
+ *  freighters move overflow to depots with room. */
+export const DEPOT = { base: 400, perDepot: 600 };
+
+/** Build times in months. One builder per colony works through the queue in order. */
+export const BUILD_TIME = {
+  district: 3, city: 4, building: 4, terrain: 3, dig: 2,
+  /** City growth: base + the new level. */
+  upgrade: 2,
+  /** Orbital: base + perLevel x the slot's height (higher is slower). */
+  orbital: 4, orbitalPerLevel: 2,
+  /** Orders waiting at once. */
+  queueMax: 6,
+};
+
+// ------------------------------------------------------------------ landing
+/** Orbital scan sweeps before landing; each reveals terrain and height of the block clicked and SCAN_RADIUS either side. */
+export const SCANS = 3;
+export const SCAN_RADIUS = 2;
+/** Cities claim land: a city of level L holds every block within L + baseReach steps, but only blocks that have been
+ *  scanned (from orbit or by a ground scan): reach stops at the first unknown block. A step across a cliff counts as cliffSteps.
+ *  Upgrading to level L costs upgradeCost[L] minerals; every level above 1 adds perLevel to the city's yield. */
+export const CITY = {
+  maxLevel: 4,
+  baseReach: 1,
+  /** A new city's border starts this many steps out, then grows one step every growMonths * (border) months. */
+  startBorder: 1,
+  growMonths: 6,
+  cliffSteps: 2,
+  upgradeCost: [0, 0, 250, 450, 700],
+  perLevel: { workers: 2, energy: -1, food: -1 },
+};
+/** Surface scan of a block next to one you hold: reveals terrain and height, so borders can grow into it. */
+export const SURVEY_COST = 8; // energy
+/** Deep survey of any block you've seen: reveals the deposit underneath. Needed before founding a city outside your borders. */
+export const DEEP_COST = 25; // energy (half with Deep Core Sensors)
+
+// ------------------------------------------------------------------ events
+export const EVENTS_EVERY = { min: 20, max: 35 }; // months between events
+export const EVENTS: EventDef[] = [
+  { id: "meteors", weight: 3, stock: { minerals: 120 }, text: "Meteor shower! +120 minerals scooped up", good: true },
+  { id: "harvest", weight: 3, stock: { food: 80 }, text: "Bumper harvest: +80 food", good: true },
+  { id: "eureka", weight: 2, stock: { research: 40 }, text: "Eureka moment: +40 research", good: true },
+  { id: "flare", weight: 2, stock: { energy: -50 }, text: "Solar flare fried the grid: -50 energy", good: false },
+  { id: "blight", weight: 2, stock: { food: -40 }, text: "Crop blight: -40 food", good: false },
+  { id: "vein", weight: 2, special: "new_deposit", text: "Geologists found a new mineral deposit", good: true },
+  { id: "uplift", weight: 1, special: "uplift", text: "A tremor pushed the ground up one level", good: false },
+];
+
+// ------------------------------------------------------------------ orbit
+// Every block has an orbit stacked outward over it, with no cap. Block i and the block opposite it (i + n/2) share one
+// lane, which is why planet sizes are even. Holding either block of a lane lets you build over both.
+// Each structure higher up costs more: cost * (1 + ORBIT_COST_STEP * level).
+export const ORBIT_COST_STEP = 0.5;
+export const ORBITALS: OrbitalDef[] = [
+  { id: "depot", name: "Orbital Depot", short: "Dep", cost: { minerals: 60, alloys: 20 }, effect: {},
+    desc: "Stores 600 more goods in orbit here (each colony starts with a 400-unit depot)" },
+  { id: "satellite", name: "Survey Satellite", short: "Sat", cost: { minerals: 100 }, surveyRadius: 3,
+    effect: { add: { energy: -1 } }, desc: "Surveys every block within 3 of the block below" },
+  { id: "solar", name: "Solar Array", short: "Sol", cost: { alloys: 30 }, effect: { add: { energy: 4 } }, desc: "+4 energy" },
+  { id: "habitat", name: "Orbital Habitat", short: "Hab", cost: { alloys: 60 }, effect: { add: { workers: 4, food: -2 } }, desc: "+4 workers, eats 2 food" },
+  { id: "zero_g", name: "Zero-G Foundry", short: "ZeG", cost: { alloys: 50 }, tech: "orbital_logistics",
+    effect: { add: { workers: -2, minerals: -2, energy: -1, alloys: 4 } }, desc: "+4 alloys from 2 minerals" },
+  { id: "elevator", name: "Space Elevator", short: "Elv", cost: { alloys: 100, minerals: 200 }, lowOnly: true, tech: "elevator_theory",
+    effect: { add: { energy: -2 } }, anchor: { mult: { minerals: 0.5, energy: 0.5, food: 0.5, alloys: 0.5, research: 0.5 } },
+    desc: "Lowest slot only. The block below gets +50% output" },
+];
+export const ORBIT_SYNERGIES: OrbitSynergyDef[] = [
+  { id: "freight", name: "Freight line", a: "elevator", b: "zero_g", onB: { add: { alloys: 2 } }, desc: "Zero-G Foundry in the same lane as an Elevator: +2 alloys" },
+  { id: "dock", name: "Docking ring", a: "habitat", b: "solar", onA: { add: { workers: 1 } }, desc: "Habitat in the same lane as a Solar Array: +1 worker" },
+  { id: "power_beam", name: "Power beam", a: "solar", b: "zero_g", onB: { add: { energy: 1 } }, desc: "Solar Array in the same lane as a Zero-G Foundry: foundry +1 energy" },
+];
+/** The colony itself: a small base yield so a bad start never softlocks. */
+export const BASE_YIELD = { minerals: 2, energy: 1, food: 1, research: 1 };
+/** Sizes are rounded to even numbers so the orbit lane's two ends both sit over a block. */
+export const MIN_BLOCKS = 6;
+export const MAX_BLOCKS = 30;
+/** Fraction of the mineral cost returned on demolish. */
+export const REFUND = 0.5;
+/** Win: hold every block and have at least one structure in every lane. */
+export const GOAL = "Hold every block and put a structure in every orbit lane";

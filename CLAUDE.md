@@ -1,0 +1,18 @@
+# Layercake (web; formerly Radial Planets)
+
+The project is called Layercake since 2026-12-07. Keep the localStorage keys (radial-planets-save etc.) unchanged so saves survive.
+
+Standalone browser game: a planet as a ring of blocks (terrain / district / building) with neighbour synergies. Successor to the Stellaris mod in ../stellaris-radial-planets, which was dropped because the game used too much RAM on Tijmen's PC.
+
+## Rules for working here
+
+- Keep the machine light: the only dev dependencies are vite, typescript and @types/node. Tests use `node --test`, not vitest/jest. Ask before adding packages.
+- All content and balance lives in `src/rules/data.ts`. The engine (`src/rules/engine.ts`) is pure: no DOM, no Date, no Math.random (use `rng(seed)`). The UI never computes rules itself; it calls `economy`, `check`, `apply`, `preview`.
+- `npm test` and `npm run typecheck` must pass before handing anything over. When you change a mechanic on purpose, update `engine.test.ts`; the last test is a smoke test that a simple greedy bot makes alloys on at least half of 8 seeds per planet class (it can't dig or replan, so cliffs box it in sometimes).
+- Imports use explicit `.ts` extensions (needed for `node --test` type stripping). Only erasable TypeScript syntax: no enums, no namespaces, no parameter properties.
+- Don't install node_modules from a Linux shell into this Windows folder (native binaries differ); Tijmen runs `npm install` on Windows.
+
+## Design direction
+
+Built: height + deposits + dig, fog + orbital scan + landing, growing city borders (border grows in tick() up to reach = level + 1, scanned blocks only, cliffs cost 2; ownership is derived in settle()), ground scan, new cities allowed on ground-scanned land outside borders, an unlimited orbit stack over every block, with block i and i + n/2 sharing one lane (so sizes are even). Surface scan vs deep survey, oil, seeded random events (engine stays pure: state.log + state.nextEvent), research unlocks. Each game is a generated star system (src/rules/system.ts, data in STARS/SYSTEM); Empire layer in src/rules/empire.ts over a galaxy (src/rules/galaxy.ts); planets are addressed galaxy-wide as system*100+index (pid/sysOf/idxOf), colonies are {planet, state}. UI state is one store `ui` in src/ui/state.ts (ui.state is a getter/setter onto the viewed colony). Logistics: GameState has stock (surface) and orbitStock, standing lifts and a construction queue; the player uses order() (paid now, built over months), apply() is the instant version for tests, previews and hypotheticals. Empire has fleet (flights with depart/arrive months and a path of systems) and yards; travelTime()/pathBetween()/laneOpen() live in galaxy.ts. Each colony orbit is a depot (capacity via depotCapacity); orbital goods count system-wide through state.nearby (withNearby/nearbyFor), orders and yards wait for missing goods, and the dispatcher hauls them with the nearest idle freighter (requests, overflow, then lane routes, which only run between systems). All freight goes through src/rules/logistics.ts (hulls, depots, requests, routes, dispatch, deliver); trade and war should build on it rather than adding parallel transport. The planet build UI is the context menu in src/ui/menu.ts. Saves are versioned: bump SAVE_VERSION and add a MIGRATIONS step instead of changing the save key. Direction: Radial 4X (see ROADMAP.md). UI juice lives in src/ui/fx.ts (overlay SVG so planet re-renders never cut effects; WebAudio synth, no asset files).
+Not built yet (from the mod plan): more landings later in the game, and block-by-block surface warfare. Don't start these without Tijmen's go.

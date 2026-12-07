@@ -1,0 +1,65 @@
+// Browser entry: wires up effects, then runs the game clock.
+import { colonyOn, landed, tickEmpire } from "../rules/empire.ts";
+import type { Empire } from "../rules/empire.ts";
+import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
+import { checkWin, tickFeedback } from "./feedback.ts";
+import { initFx, sfx, toast } from "./fx.ts";
+import { render, renderNewGame } from "./render.ts";
+import { clockRuns, save, ui } from "./state.ts";
+import { $ } from "./util.ts";
+
+import "./input.ts"; // registers mouse, keyboard and button handlers
+
+initFx($("fx") as unknown as SVGSVGElement, $("toasts"), $("stage"));
+
+// ------------------------------------------------------------------ backdrop
+function starfield() {
+  let r = 1234567;
+  const rand = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+  let dots = "";
+  for (let k = 0; k < 220; k++) {
+    const x = (rand() * 1600).toFixed(0), y = (rand() * 1000).toFixed(0), s = (rand() ** 3 * 1.6 + 0.3).toFixed(2), o = (0.25 + rand() * 0.65).toFixed(2);
+    dots += `<circle cx='${x}' cy='${y}' r='${s}' fill='%23${rand() < 0.15 ? "ffd9a8" : rand() < 0.3 ? "a8c4ff" : "ffffff"}' fill-opacity='${o}'/>`;
+  }
+  $("planet-wrap").style.backgroundImage = `url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 1000' preserveAspectRatio='xMidYMid slice'>${dots}</svg>")`;
+}
+
+// ------------------------------------------------------------------ loop
+/** Toasts for what happened at colonies you aren't looking at. */
+function newsFromElsewhere(was: Empire) {
+  for (const c of ui.empire.colonies) {
+    if (ui.view === "planet" && c.planet === ui.colony) continue;
+    const old = new Set(colonyOn(was, c.planet)?.state.log ?? []);
+    for (const e of c.state.log ?? []) if (!old.has(e)) toast(`${planetOf(ui.empire.galaxy, c.planet)!.name}: ${e.text}`, e.kind);
+  }
+}
+
+let last = performance.now(), acc = 0;
+function frame(now: number) {
+  acc += ui.speed && clockRuns() ? ((now - last) / 1000) * ui.speed : 0;
+  last = now;
+  if (acc >= 1) {
+    const before = ui.state, was = ui.empire;
+    while (acc >= 1) { ui.empire = tickEmpire(ui.empire); acc -= 1; }
+    if (ui.view === "planet") tickFeedback(before, ui.state);
+    newsFromElsewhere(was);
+    // your first colony ship arriving anywhere: go straight to it
+    const fresh = ui.empire.colonies.find((c) => !colonyOn(was, c.planet));
+    if (fresh && (ui.colony === null || !colonyOn(ui.empire, ui.colony))) {
+      Object.assign(ui, { colony: fresh.planet, at: sysOf(fresh.planet), selected: idxOf(fresh.planet), view: "planet", tool: { kind: "scan" }, pinned: null, menu: null });
+      sfx.orbit(); setTimeout(sfx.scan, 250);
+    }
+    const seen = new Set(was.news ?? []); // news made by your own clicks was toasted already
+    for (const n of ui.empire.news ?? []) if (!seen.has(n)) { toast(n.text, n.kind, 6000); if (n.kind === "bad") sfx.bad(); else sfx.good(); }
+    checkWin();
+    save();
+    render();
+  }
+  requestAnimationFrame(frame);
+}
+starfield();
+renderNewGame();
+render();
+if (ui.colony === null && !ui.empire.fleet.length) toast(`Your colony ship has reached the ${ui.sys.name} system. Pick a world to settle. (M mutes sound)`);
+else if (ui.state.phase === "orbit" && ui.state.scansLeft > 0) toast("Your colony ship is in orbit. Scan the surface, then pick a landing site. (M mutes sound)");
+requestAnimationFrame(frame);

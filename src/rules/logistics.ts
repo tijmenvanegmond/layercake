@@ -1,0 +1,259 @@
+// Logistics: the one cargo model that trade and war build on. Pure, like the engine.
+//
+// - Depots: every colony's orbit is a depot (orbitStock, capacity from engine.depotCapacity). A system's orbital goods
+//   are the sum of its depots: anything in the system can count on them, but goods are only used where they physically are.
+// - Requests: queued orbital builds and shipyard jobs wait for goods at their colony's depot (Order.waiting, Yard.waiting);
+//   orbital upkeep asks for a few months' buffer. Nothing is used until it has arrived.
+// - Hulls: freighters you build and own, each with a home colony and a hold. The dispatcher, every month:
+//   1. lane routes between systems (from, to, resource, rule: fixed cargo or keep-stocked, priority) take their freighters;
+//   2. in each system, idle freighters haul from the depot with the most to spare to whoever requests goods;
+//   3. overflow (a depot over capacity) goes to the depot with most room.
+//   A hull flies home -> source (empty), source -> destination (loaded), and back home. Fees are energy at the source.
+// - War hooks: flights carry their path (galaxy.ts laneOpen decides which lanes can be flown), cargo sits in the flight
+//   until it lands (so it can be intercepted), and deliver() drops cargo whose destination is gone. A depot is a colony
+//   orbit, so blockading or taking an orbit cuts it out.
+import { FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT } from "./data.ts";
+import { depotCapacity, depotUsed, economy, LIFTABLE, waitingFor } from "./engine.ts";
+import { pathBetween, planetOf, sysOf, travelTime } from "./galaxy.ts";
+import { RESOURCES } from "./types.ts";
+import type { Resource, Stock } from "./types.ts";
+import type { Colony, Empire, Flight } from "./empire.ts";
+
+export interface Hull {
+  id: number;
+  /** The colony it docks at and serves. */
+  home: number;
+  hold: number;
+  /** Month it is docked at home again (<= now: docked). */
+  busyUntil: number;
+}
+export type Rule = { kind: "fixed"; amount: number } | { kind: "keep"; level: number };
+export interface Route {
+  id: number;
+  from: number;
+  to: number;
+  resource: Resource;
+  rule: Rule;
+  /** Higher goes first when freighters are short. */
+  priority: number;
+}
+
+export const newHull = (id: number, home: number): Hull => ({ id, home, hold: FREIGHTER.hold, busyUntil: 0 });
+const landedAt = (e: Empire, p: number): Colony | null => e.colonies.find((c) => c.planet === p && c.state.phase === "colony") ?? null;
+/** Orbital energy per unit carried (more between systems). */
+export const freightRate = (from: number, to: number) => FREIGHT.energyPerUnit * (sysOf(from) === sysOf(to) ? 1 : INTERSTELLAR_FREIGHT_MULT);
+export const hullsAt = (e: Empire, p: number) => (e.hulls ?? []).filter((h) => h.home === p);
+/** Freighters based anywhere in a system. */
+export const hullsIn = (e: Empire, system: number) => (e.hulls ?? []).filter((h) => sysOf(h.home) === system);
+export const docked = (e: Empire, h: Hull) => h.busyUntil <= e.month;
+/** Cargo of `k` already flying to `to`. */
+export const inbound = (e: Empire, to: number, k: Resource) => (e.fleet ?? []).reduce((t, f) => t + (f.cargo && f.to === to && f.cargo.resource === k ? f.cargo.amount : 0), 0);
+
+// ------------------------------------------------------------------ routes
+export function checkRoute(e: Empire, r: Omit<Route, "id" | "priority">): string | null {
+  if (!landedAt(e, r.from) || !landedAt(e, r.to)) return "Both ends need a landed colony";
+  if (r.from === r.to) return "Pick another colony";
+  if (sysOf(r.from) === sysOf(r.to)) return "Inside a system, freighters haul between depots by themselves";
+  if (!LIFTABLE.includes(r.resource)) return "Unknown cargo";
+  if (r.rule.kind === "fixed" ? !FREIGHT.amounts.includes(r.rule.amount) : !FREIGHT.keepLevels.includes(r.rule.level)) return "Unknown rule";
+  if (!pathBetween(e.galaxy, sysOf(r.from), sysOf(r.to)).length) return "No open lane between them";
+  if ((e.routes ?? []).filter((x) => x.from === r.from).length >= FREIGHT.perColony) return `At most ${FREIGHT.perColony} routes out of one colony`;
+  if ((e.routes ?? []).some((x) => x.from === r.from && x.to === r.to && x.resource === r.resource)) return "That route already exists";
+  return null;
+}
+export function addRoute(e: Empire, r: Omit<Route, "id" | "priority"> & { priority?: number }): Empire {
+  const why = checkRoute(e, r);
+  if (why) throw new Error(why);
+  const id = e.nextId ?? 1;
+  return { ...e, routes: [...(e.routes ?? []), { priority: 0, ...r, id }], nextId: id + 1 };
+}
+export const removeRoute = (e: Empire, id: number): Empire => ({ ...e, routes: e.routes.filter((r) => r.id !== id) });
+export const setPriority = (e: Empire, id: number, priority: number): Empire => ({ ...e, routes: e.routes.map((r) => (r.id === id ? { ...r, priority } : r)) });
+
+/** How much a route wants to carry on its next trip, before hold, source stock and fees. */
+export function wanted(e: Empire, r: Route): number {
+  if (r.rule.kind === "fixed") return r.rule.amount;
+  const to = landedAt(e, r.to);
+  return to ? Math.max(0, r.rule.level - to.state.orbitStock[r.resource] - inbound(e, r.to, r.resource)) : 0;
+}
+/** Average units a month one freighter moves on this route at most: a full trip (hold or fixed cargo) per round trip. */
+export function routeThroughput(e: Empire, r: Route) {
+  const cargo = r.rule.kind === "fixed" ? Math.min(r.rule.amount, FREIGHTER.hold) : FREIGHTER.hold;
+  return cargo / (2 * travelTime(e.galaxy, r.from, r.to));
+}
+/** What a route is doing right now, for the UI and the bottleneck list. `stalled` means goods want to move but can't. */
+export function routeStatus(e: Empire, r: Route): { text: string; stalled: boolean } {
+  const flying = (e.fleet ?? []).find((f) => f.route === r.id);
+  if (flying) return { text: `in flight, lands in ${Math.max(0, flying.arrive - e.month)} mo`, stalled: false };
+  const want = wanted(e, r);
+  if (want < 1) return { text: "destination stocked", stalled: false };
+  const from = landedAt(e, r.from);
+  if (!from || from.state.orbitStock[r.resource] < 1) return { text: `nothing to carry at ${planetOf(e.galaxy, r.from)?.name}`, stalled: true };
+  const hulls = hullsAt(e, r.from);
+  if (!hulls.length) return { text: "no freighter: build one here", stalled: true };
+  if (!hulls.some((h) => docked(e, h))) return { text: `freighters busy (back in ${Math.min(...hulls.map((h) => h.busyUntil)) - e.month} mo)`, stalled: true };
+  return { text: "loading", stalled: false };
+}
+
+// ------------------------------------------------------------------ depots and requests
+const zero = () => Object.fromEntries(RESOURCES.map((k) => [k, 0])) as Stock;
+const landedIn = (e: Empire, system: number) => e.colonies.filter((c) => c.state.phase === "colony" && sysOf(c.planet) === system);
+/** Months of orbital upkeep each depot asks to keep on hand. */
+export const UPKEEP_MONTHS = 6;
+
+/** What a colony's depot asks for: goods its queued builds and shipyard wait for, plus an upkeep buffer for its orbitals. */
+export function requestsOf(e: Empire, c: Colony): Partial<Stock> {
+  const out: Partial<Stock> = { ...waitingFor(c.state) };
+  for (const y of e.yards ?? []) if (y.planet === c.planet) for (const [k, v] of Object.entries(y.waiting ?? {}) as [Resource, number][]) if (v > 0) out[k] = (out[k] ?? 0) + v;
+  const use = economy(c.state).orbit.flat();
+  for (const k of LIFTABLE) {
+    const burn = -use.reduce((t, o) => t + Math.min(0, o.yield[k] ?? 0), 0);
+    if (burn > 0) out[k] = (out[k] ?? 0) + burn * UPKEEP_MONTHS;
+  }
+  return out;
+}
+/** The rest of the system's depots, less what their own requests need: what a colony here can count on getting. */
+export function nearbyFor(e: Empire, planet: number): Stock {
+  const out = zero();
+  for (const c of landedIn(e, sysOf(planet))) {
+    if (c.planet === planet) continue;
+    const own = requestsOf(e, c);
+    for (const k of LIFTABLE) out[k] += Math.max(0, c.state.orbitStock[k] - (own[k] ?? 0));
+  }
+  return out;
+}
+/** Refresh every colony's view of the other depots in its system (engine checks count on them). */
+export function withNearby(e: Empire): Empire {
+  return { ...e, colonies: e.colonies.map((c) => (c.state.phase === "colony" ? { ...c, state: { ...c.state, nearby: nearbyFor(e, c.planet) } } : c)) };
+}
+/** Goods a colony can count on: its own depot plus the spare in the rest of its system. */
+export function available(e: Empire, planet: number): Stock {
+  const c = e.colonies.find((x) => x.planet === planet)!, n = nearbyFor(e, planet), out = zero();
+  for (const k of RESOURCES) out[k] = c.state.orbitStock[k] + n[k];
+  return out;
+}
+
+/** A system's orbital goods: every depot (held, capacity), the total, and cargo flying between them. */
+export function systemOrbit(e: Empire, system: number) {
+  const held = zero(), moving = zero();
+  const here = landedIn(e, system);
+  const depots = here.map((c) => ({ planet: c.planet, stock: c.state.orbitStock, used: depotUsed(c.state), capacity: depotCapacity(c.state) }));
+  for (const c of here) for (const k of RESOURCES) held[k] += c.state.orbitStock[k];
+  for (const f of e.fleet ?? []) if (f.cargo && sysOf(f.to) === system && sysOf(f.from) === system) moving[f.cargo.resource] += f.cargo.amount;
+  return { held, moving, colonies: here.length, depots, capacity: depots.reduce((t, d) => t + d.capacity, 0) };
+}
+/** Freight flying to this colony (for "arriving in n months" on build queues and shipyards). */
+export const deliveriesTo = (e: Empire, planet: number) => (e.fleet ?? []).filter((f) => f.cargo && f.to === planet);
+
+// ------------------------------------------------------------------ the dispatcher
+const r2 = (x: number) => Math.round(x * 100) / 100;
+const legs = (e: Empire, a: number, b: number) => (a === b ? 0 : travelTime(e.galaxy, a, b));
+
+/** One month of freight: lane routes by priority, then in-system hauls to requests, then overflow. Each trip is a Flight. */
+export function dispatch(e: Empire): Empire {
+  if (!(e.hulls ?? []).length) return e;
+  const cols = new Map(e.colonies.filter((c) => c.state.phase === "colony").map((c) => [c.planet, c]));
+  const stocks = new Map([...cols].map(([p, c]) => [p, { ...c.state.orbitStock }]));
+  const fleet = [...(e.fleet ?? [])];
+  const hulls = e.hulls.map((h) => ({ ...h }));
+  const inFlight = (to: number, k: Resource) => fleet.reduce((t, f) => t + (f.cargo && f.to === to && f.cargo.resource === k ? f.cargo.amount : 0), 0);
+  const idle = (system: number) => hulls.filter((h) => h.busyUntil <= e.month && sysOf(h.home) === system && cols.has(h.home));
+
+  /** Hull h flies home -> from (empty), loads up to n of k, flies to `to`, then home. Returns what it loaded. */
+  const fly = (h: Hull, from: number, to: number, k: Resource, n: number, route?: number) => {
+    const src = stocks.get(from)!;
+    n = Math.floor(Math.min(n, h.hold, src[k]));
+    const fee = (x: number) => x * freightRate(from, to);
+    while (n > 0 && src.energy < fee(n) + (k === "energy" ? n : 0)) n -= 1;
+    if (n < 1) return 0;
+    src[k] -= n; src.energy -= fee(n);
+    const out = legs(e, h.home, from), there = travelTime(e.galaxy, from, to), back = legs(e, to, h.home);
+    const f: Flight = { kind: "freight", from, to, depart: e.month + out, arrive: e.month + out + there, cargo: { resource: k, amount: n }, hull: h.id, path: pathBetween(e.galaxy, sysOf(from), sysOf(to)) };
+    if (route !== undefined) f.route = route;
+    fleet.push(f);
+    h.busyUntil = e.month + out + there + back;
+    return n;
+  };
+  /** The idle hull in this system closest to `from`. */
+  const nearestHull = (system: number, from: number) => idle(system).sort((a, b) => legs(e, a.home, from) - legs(e, b.home, from))[0];
+
+  // 1. lane routes: each colony's own freighters, highest priority first (one trip per route per month)
+  for (const r of [...(e.routes ?? [])].sort((a, b) => b.priority - a.priority || a.id - b.id)) {
+    if (!stocks.has(r.from) || !stocks.has(r.to)) continue;
+    const h = hulls.find((x) => x.home === r.from && x.busyUntil <= e.month);
+    if (!h) continue;
+    const want = r.rule.kind === "fixed" ? r.rule.amount : Math.max(0, r.rule.level - stocks.get(r.to)![r.resource] - inFlight(r.to, r.resource));
+    if (want >= 1) fly(h, r.from, r.to, r.resource, want, r.id);
+  }
+
+  // 2. in each system: haul to requests from the depot with most to spare
+  const systems = new Set([...cols.keys()].map(sysOf));
+  for (const s of systems) {
+    const members = [...cols.keys()].filter((p) => sysOf(p) === s);
+    if (members.length < 2) continue;
+    const asks = new Map(members.map((p) => [p, requestsOf(e, cols.get(p)!)]));
+    const spare = (p: number, k: Resource) => stocks.get(p)![k] - (asks.get(p)![k] ?? 0);
+    for (const p of members) for (const k of LIFTABLE) {
+      let need = (asks.get(p)![k] ?? 0) - stocks.get(p)![k] - inFlight(p, k);
+      while (need >= 1) {
+        const src = members.filter((q) => q !== p && spare(q, k) >= 1).sort((a, b) => spare(b, k) - spare(a, k))[0];
+        if (src === undefined) break;
+        const h = nearestHull(s, src);
+        if (!h) break;
+        const n = fly(h, src, p, k, Math.min(need, spare(src, k)));
+        if (n < 1) break;
+        need -= n;
+      }
+    }
+    // 3. overflow: a depot over capacity sends its most plentiful good to the depot with most room
+    for (const p of members) {
+      const c = cols.get(p)!, over = LIFTABLE.reduce((t, k) => t + Math.max(0, stocks.get(p)![k]), 0) - depotCapacity(c.state);
+      if (over < 1) continue;
+      const room = (q: number) => depotCapacity(cols.get(q)!.state) - LIFTABLE.reduce((t, k) => t + Math.max(0, stocks.get(q)![k] + inFlight(q, k)), 0);
+      const dst = members.filter((q) => q !== p && room(q) >= 1).sort((a, b) => room(b) - room(a))[0];
+      const k = [...LIFTABLE].sort((a, b) => spare(p, b) - spare(p, a))[0];
+      const h = dst === undefined ? undefined : nearestHull(s, p);
+      if (h) fly(h, p, dst!, k, Math.min(over, room(dst!), spare(p, k)));
+    }
+  }
+  return {
+    ...e, fleet, hulls,
+    colonies: e.colonies.map((c) => {
+      const st = stocks.get(c.planet);
+      if (!st) return c;
+      for (const k of RESOURCES) st[k] = r2(st[k]);
+      return { ...c, state: { ...c.state, orbitStock: st } };
+    }),
+  };
+}
+
+/** A freight flight lands: the cargo goes into the destination's orbit (lost if that colony is gone). */
+export function deliver(e: Empire, f: Flight): Empire {
+  if (!f.cargo || !landedAt(e, f.to)) return e;
+  const { resource: k, amount } = f.cargo;
+  return { ...e, colonies: e.colonies.map((c) => (c.planet === f.to ? { ...c, state: { ...c.state, orbitStock: { ...c.state.orbitStock, [k]: r2(c.state.orbitStock[k] + amount) } } } : c)) };
+}
+
+// ------------------------------------------------------------------ overview
+/** Everything the logistics overview shows: routes with their status, hulls, and where goods are stuck or short. */
+export function logisticsReport(e: Empire) {
+  const routes = (e.routes ?? []).map((r) => ({ route: r, ...routeStatus(e, r), throughput: routeThroughput(e, r) }));
+  const hulls = e.hulls ?? [];
+  const shortages = e.colonies.filter((c) => c.state.phase === "colony").flatMap((c) => {
+    const eco = economy(c.state);
+    return [...eco.shortages.map((k) => ({ planet: c.planet, resource: k, where: "surface" as const })),
+      ...eco.orbitShortages.map((k) => ({ planet: c.planet, resource: k, where: "orbit" as const }))];
+  });
+  const waiting = e.colonies.filter((c) => c.state.phase === "colony").flatMap((c) => {
+    const ask = { ...waitingFor(c.state) };
+    for (const y of e.yards ?? []) if (y.planet === c.planet) for (const [k, v] of Object.entries(y.waiting ?? {}) as [Resource, number][]) ask[k] = (ask[k] ?? 0) + v;
+    return (Object.entries(ask) as [Resource, number][]).filter(([k, v]) => v - c.state.orbitStock[k] >= 1)
+      .map(([k, v]) => ({ planet: c.planet, resource: k, missing: r2(v - c.state.orbitStock[k]), coming: inbound(e, c.planet, k) }));
+  });
+  return {
+    routes, waiting,
+    stalled: routes.filter((r) => r.stalled),
+    hulls: { total: hulls.length, docked: hulls.filter((h) => docked(e, h)).length, away: hulls.filter((h) => !docked(e, h)).length },
+    shortages,
+  };
+}

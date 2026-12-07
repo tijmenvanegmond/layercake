@@ -1,0 +1,161 @@
+// Juice: particles and floating text on an overlay SVG (so re-rendering the planet never cuts an effect short),
+// toasts, screen shake and tiny synthesized sounds. Nothing here touches game state.
+
+const NS = "http://www.w3.org/2000/svg";
+const MUTE_KEY = "radial-planets-muted";
+
+let layer: SVGSVGElement | null = null;
+let toastBox: HTMLElement | null = null;
+let shakeTarget: HTMLElement | null = null;
+const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+export function initFx(fx: SVGSVGElement, toasts: HTMLElement, shake: HTMLElement) {
+  layer = fx; toastBox = toasts; shakeTarget = shake;
+}
+
+function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>): SVGElementTagNameMap[K] {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+  return e;
+}
+
+/** Floating text that rises and fades. */
+export function floatText(x: number, y: number, text: string, color: string, opts: { size?: number; delay?: number; rise?: number } = {}) {
+  if (!layer) return;
+  const t = el("text", { x, y, fill: color, "font-size": opts.size ?? 22, class: "fx-text" });
+  t.textContent = text;
+  layer.appendChild(t);
+  const a = t.animate(
+    [{ opacity: 0, transform: "translateY(4px) scale(.7)" }, { opacity: 1, transform: "translateY(-6px) scale(1.1)", offset: 0.15 },
+      { opacity: 1, transform: `translateY(-${(opts.rise ?? 40) * 0.6}px) scale(1)`, offset: 0.6 }, { opacity: 0, transform: `translateY(-${opts.rise ?? 40}px) scale(1)` }],
+    { duration: 1400, delay: opts.delay ?? 0, easing: "ease-out", fill: "both" });
+  a.onfinish = () => t.remove();
+}
+
+/** A spray of particles flying outward from a point. */
+export function burst(x: number, y: number, color: string, count = 14, spread = 60) {
+  if (!layer) return;
+  if (reduced) count = Math.min(count, 4);
+  for (let k = 0; k < count; k++) {
+    const a = Math.random() * Math.PI * 2, d = spread * (0.4 + Math.random() * 0.8);
+    const r = 2 + Math.random() * 3.5;
+    const c = el("circle", { cx: x, cy: y, r, fill: color, class: "fx-spark" });
+    layer.appendChild(c);
+    const an = c.animate(
+      [{ transform: "translate(0,0) scale(1)", opacity: 1 }, { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d}px) scale(.2)`, opacity: 0 }],
+      { duration: 500 + Math.random() * 450, easing: "cubic-bezier(.15,.7,.3,1)", fill: "forwards" });
+    an.onfinish = () => c.remove();
+  }
+}
+
+/** An expanding ring (shockwave). */
+export function ring(x: number, y: number, color: string, to = 80, width = 4, duration = 700) {
+  if (!layer) return;
+  const c = el("circle", { cx: x, cy: y, r: to, fill: "none", stroke: color, "stroke-width": width, class: "fx-ring", "vector-effect": "non-scaling-stroke" });
+  layer.appendChild(c);
+  const an = c.animate([{ transform: "scale(.05)", opacity: 0.95 }, { transform: "scale(1)", opacity: 0 }], { duration, easing: "ease-out", fill: "forwards" });
+  an.onfinish = () => c.remove();
+}
+
+/** Briefly flash an SVG path (e.g. a wedge outline) on the overlay. */
+export function flashPath(d: string, color: string) {
+  if (!layer) return;
+  const p = el("path", { d, fill: color, stroke: "#fff", "stroke-width": 2, class: "fx-flash" });
+  layer.appendChild(p);
+  const an = p.animate([{ opacity: 0.85 }, { opacity: 0 }], { duration: 650, easing: "ease-out", fill: "forwards" });
+  an.onfinish = () => p.remove();
+}
+
+export function shake(strength = 6) {
+  if (!shakeTarget || reduced) return;
+  const s = strength;
+  shakeTarget.animate(
+    [{ transform: "translate(0,0)" }, { transform: `translate(${-s}px,${s / 2}px)` }, { transform: `translate(${s}px,${-s / 2}px)` },
+      { transform: `translate(${-s / 2}px,0)` }, { transform: `translate(${s / 3}px,${s / 3}px)` }, { transform: "translate(0,0)" }],
+    { duration: 320, easing: "ease-out" });
+}
+
+export function toast(text: string, kind: "good" | "bad" | "info" | "syn" = "info", ms = 4200) {
+  if (!toastBox) return;
+  const d = document.createElement("div");
+  d.className = `toast ${kind}`;
+  d.textContent = text;
+  toastBox.prepend(d);
+  while (toastBox.children.length > 5) toastBox.lastElementChild!.remove();
+  d.animate([{ opacity: 0, transform: "translateY(-10px) scale(.96)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "ease-out" });
+  setTimeout(() => {
+    const a = d.animate([{ opacity: 1 }, { opacity: 0, transform: "translateX(30px)" }], { duration: 300, fill: "forwards" });
+    a.onfinish = () => d.remove();
+  }, ms);
+}
+
+/** Pulse an HTML element (e.g. a resource counter). */
+export function pulse(e: Element | null, color: string) {
+  if (!e) return;
+  (e as HTMLElement).animate(
+    [{ transform: "scale(1)", color: "inherit" }, { transform: "scale(1.25)", color }, { transform: "scale(1)", color: "inherit" }],
+    { duration: 450, easing: "ease-out" });
+}
+
+// ------------------------------------------------------------------ sound
+let ctx: AudioContext | null = null;
+let muted = (() => { try { return localStorage.getItem(MUTE_KEY) === "1"; } catch { return false; } })();
+export const isMuted = () => muted;
+export function toggleMute() {
+  muted = !muted;
+  try { localStorage.setItem(MUTE_KEY, muted ? "1" : "0"); } catch { /* storage blocked */ }
+  return muted;
+}
+
+function tone(freq: number, dur: number, type: OscillatorType = "sine", vol = 0.08, delay = 0, slideTo?: number) {
+  if (muted) return;
+  try {
+    ctx ??= new AudioContext();
+    if (ctx.state === "suspended") void ctx.resume();
+    const t0 = ctx.currentTime + delay;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t0);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g).connect(ctx.destination);
+    o.start(t0); o.stop(t0 + dur + 0.02);
+  } catch { /* no audio available */ }
+}
+
+function noise(dur: number, vol = 0.06, delay = 0) {
+  if (muted) return;
+  try {
+    ctx ??= new AudioContext();
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 2;
+    const src = ctx.createBufferSource(), g = ctx.createGain(), f = ctx.createBiquadFilter();
+    f.type = "lowpass"; f.frequency.value = 900;
+    g.gain.value = vol;
+    src.buffer = buf;
+    src.connect(f).connect(g).connect(ctx.destination);
+    src.start(ctx.currentTime + delay);
+  } catch { /* no audio available */ }
+}
+
+export const sfx = {
+  build: () => { tone(330, 0.09, "triangle", 0.09); tone(495, 0.12, "triangle", 0.08, 0.06); noise(0.08, 0.04); },
+  building: () => { tone(440, 0.08, "square", 0.04); tone(660, 0.08, "square", 0.04, 0.05); tone(880, 0.14, "triangle", 0.06, 0.1); },
+  orbit: () => { tone(520, 0.25, "sine", 0.07, 0, 1040); tone(780, 0.2, "sine", 0.04, 0.08); },
+  demolish: () => { noise(0.25, 0.09); tone(160, 0.2, "sawtooth", 0.04, 0, 70); },
+  dig: () => { noise(0.18, 0.1); tone(110, 0.16, "square", 0.04); noise(0.12, 0.06, 0.12); },
+  scan: () => { tone(900, 0.35, "sine", 0.05, 0, 300); tone(1200, 0.08, "sine", 0.03, 0.3); },
+  land: () => { noise(0.6, 0.12); tone(90, 0.5, "sawtooth", 0.06, 0, 45); tone(392, 0.3, "triangle", 0.07, 0.45); tone(523, 0.4, "triangle", 0.07, 0.6); },
+  error: () => { tone(180, 0.12, "square", 0.05); tone(140, 0.16, "square", 0.05, 0.08); },
+  click: () => tone(700, 0.035, "triangle", 0.035),
+  synergy: () => { [523, 659, 784].forEach((f, k) => tone(f, 0.22, "sine", 0.06, k * 0.07)); },
+  research: () => { [392, 523, 659, 784].forEach((f, k) => tone(f, 0.18, "triangle", 0.06, k * 0.06)); },
+  good: () => { tone(587, 0.15, "sine", 0.06); tone(880, 0.25, "sine", 0.05, 0.1); },
+  bad: () => { tone(220, 0.3, "sawtooth", 0.04, 0, 150); },
+  border: () => tone(660, 0.12, "sine", 0.035),
+  win: () => { [523, 659, 784, 1047, 784, 1047].forEach((f, k) => tone(f, 0.25, "triangle", 0.07, k * 0.12)); },
+};

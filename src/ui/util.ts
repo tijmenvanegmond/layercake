@@ -1,0 +1,75 @@
+// Shared UI helpers: DOM access, number formatting, resource labels and the ring geometry.
+import type { ActiveSynergy } from "../rules/engine.ts";
+import type { Block, Match, Resource } from "../rules/types.ts";
+
+export const RES_SHORT: Record<Resource, string> = { minerals: "⛏", energy: "⚡", food: "🌾", alloys: "⚙", research: "🔬" };
+export const RES_COLOR: Record<Resource, string> = { minerals: "#e0b070", energy: "#ffe066", food: "#8fe07a", alloys: "#c0c8e0", research: "#9fc4ff" };
+export const RES_ICON: Record<Resource | "workers", string> = {
+  minerals: "⛏ Minerals", energy: "⚡ Energy", food: "🌾 Food", alloys: "⚙ Alloys", research: "🔬 Research", workers: "👷 Workers",
+};
+
+
+export const $ = (id: string) => document.getElementById(id)!;
+export const svg = $("planet") as unknown as SVGSVGElement;
+export const sysSvg = $("system") as unknown as SVGSVGElement;
+export const galaxySvg = $("galaxy") as unknown as SVGSVGElement;
+/** Only touch the DOM when a panel's HTML actually changed (keeps hover states and animations alive). */
+export const lastHtml = new Map<string, string>();
+export function setHtml(id: string, html: string) {
+  if (lastHtml.get(id) === html) return;
+  lastHtml.set(id, html);
+  $(id).innerHTML = html;
+}
+
+export const fmt = (x: number) => (Math.abs(x) >= 100 ? Math.round(x).toString() : (Math.round(x * 10) / 10).toString());
+export const signed = (x: number) => `<span class="${x > 0 ? "pos" : x < 0 ? "neg" : "zero"}">${x > 0 ? "+" : ""}${fmt(x)}</span>`;
+
+// ------------------------------------------------------------------ geometry
+// Block 0 sits on the left. Orbit structures stack outward beyond each block's building band.
+export const CX = 500;
+export const CY = 500;
+export const DEPOSIT_BAND = [150, 186] as const;
+export const T0 = 190;
+export const T_BASE = 24;
+export const T_STEP = 16;
+export const D_W = 50;
+export const B_W = 46;
+export const GAP = 4;
+export const ORBIT_R0 = 390;
+export const ORBIT_STEP = 27;
+export const ORBIT_SHOWN = 4;
+export type Layer = "terrain" | "district" | "building";
+export function bands(height: number): Record<Layer, [number, number]> {
+  const t1 = T0 + T_BASE + height * T_STEP, d1 = t1 + GAP + D_W;
+  return { terrain: [T0, t1], district: [t1 + GAP, d1], building: [d1 + GAP, d1 + GAP + B_W] };
+}
+export const ang = (n: number, i: number) => Math.PI + (2 * Math.PI * i) / n;
+export const xy = (r: number, a: number): [number, number] => [CX + r * Math.cos(a), CY + r * Math.sin(a)];
+export const pt = (r: number, a: number) => xy(r, a).map((v) => v.toFixed(1)).join(",");
+
+export function wedge(n: number, i: number, [r0, r1]: readonly [number, number]): string {
+  const half = Math.PI / n, a = ang(n, i);
+  const g0 = 2 / r0, g1 = 2 / r1; // ~2px gap between wedges at either edge
+  return `M${pt(r1, a - half + g1)} A${r1},${r1} 0 0 1 ${pt(r1, a + half - g1)} `
+    + `L${pt(r0, a + half - g0)} A${r0},${r0} 0 0 0 ${pt(r0, a - half + g0)} Z`;
+}
+
+export const layerOf = (m: Match): Layer => (m.building ? "building" : m.district ? "district" : "terrain");
+
+/** Arc across the shared edge of two neighbouring blocks, in the layer the synergy cares about. */
+export function link(n: number, blocks: Block[], s: ActiveSynergy, k: number, cls: string): string {
+  const order: Layer[] = ["terrain", "district", "building"];
+  const layer = order[Math.max(order.indexOf(layerOf(s.synergy.a)), order.indexOf(layerOf(s.synergy.b)))];
+  const r = Math.min(bands(blocks[s.a].height)[layer][1], bands(blocks[s.b].height)[layer][1]) - 9 - k * 9;
+  let a0 = ang(n, s.a), a1 = ang(n, s.b);
+  if (Math.abs(a1 - a0) > Math.PI) { if (a0 < a1) a0 += 2 * Math.PI; else a1 += 2 * Math.PI; }
+  const [from, to] = a0 < a1 ? [a0, a1] : [a1, a0];
+  const span = (to - from) * 0.3, mid = (from + to) / 2;
+  return `<path class="link ${s.synergy.bad ? "bad" : "good"} ${cls}" d="M${pt(r, mid - span)} A${r},${r} 0 0 1 ${pt(r, mid + span)}"><title>${s.synergy.desc}</title></path>`;
+}
+
+export function labelClass(hex: string) {
+  const v = parseInt(hex.slice(1), 16);
+  const lum = 0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255);
+  return lum < 120 ? "lbl light" : "lbl";
+}

@@ -1,0 +1,196 @@
+// The system map: the star, orbits and planets, and the side panel for picking a world.
+import { checkBuildFreighter, checkBuildShip, checkSend, colonyOn, eta, landed, systemOrbit, launchSite, RIVAL_BY_ID, rivalOn, routeThroughput, shipInOrbit, shipsLeft, travelTime } from "../rules/empire.ts";
+import { deliveriesTo, docked, hullsAt, routeStatus } from "../rules/logistics.ts";
+import type { Route } from "../rules/logistics.ts";
+import { fleetList, flights, systemShips } from "./fleet.ts";
+import { COLONY_SHIP, FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT, STARS, SYSTEM } from "../rules/data.ts";
+import { pid, planetOf, sysOf } from "../rules/galaxy.ts";
+import { CLASS_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import type { GameState, Resource, SystemPlanet } from "../rules/types.ts";
+import { ui } from "./state.ts";
+import { CX, CY, fmt, RES_SHORT, setHtml, sysSvg, xy } from "./util.ts";
+
+// ------------------------------------------------------------------ system view
+export const STAR_BY_ID = Object.fromEntries(STARS.map((s) => [s.id, s]));
+export const GAS_COLOR = "#d9a066";
+export const planetColor = (p: SystemPlanet) => (p.kind === "gas" ? GAS_COLOR : CLASS_BY_ID[p.planetClass].color);
+export const className = (p: SystemPlanet) => (p.kind === "gas" ? "Gas giant" : CLASS_BY_ID[p.planetClass].name);
+export function orbitR(k: number) {
+  const ps = ui.sys.planets, lo = Math.log(ps[0].orbit), hi = Math.log(ps[ps.length - 1].orbit);
+  return 110 + (hi > lo ? (Math.log(ps[k].orbit) - lo) / (hi - lo) : 0.5) * 360;
+}
+export const auR = (au: number) => {
+  const ps = ui.sys.planets, lo = Math.log(ps[0].orbit), hi = Math.log(ps[ps.length - 1].orbit);
+  return 110 + ((Math.log(au) - lo) / (hi - lo || 1)) * 360;
+};
+export const period = (k: number) => 70 + k * 45; // seconds per orbit on screen
+export const startAngle = (p: SystemPlanet) => (p.seed % 360);
+export const planetR = (p: SystemPlanet) => (p.kind === "gas" ? 24 : 7 + p.size * 0.5);
+/** Where planet k is drawn right now (matches the CSS spin). */
+export function planetPos(k: number): [number, number] {
+  const a = ((startAngle(ui.sys.planets[k]) + (360 * ((performance.now() / 1000) % period(k))) / period(k)) * Math.PI) / 180;
+  return xy(orbitR(k), a);
+}
+
+export function renderSystem() {
+  const star = STAR_BY_ID[ui.sys.star];
+  const t = performance.now() / 1000;
+  const lum = Math.sqrt(star.luminosity);
+  const [z0, z1] = [auR(SYSTEM.temperate[0] * lum), auR(SYSTEM.temperate[1] * lum)];
+  let out = `<defs><radialGradient id="sun"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="${star.color}"/><stop offset="1" stop-color="${star.color}" stop-opacity="0"/></radialGradient>`
+    + `<linearGradient id="gas" x1="0" y1="0" x2="0" y2="1">${[0, 0.2, 0.35, 0.55, 0.7, 0.85, 1].map((o, k) => `<stop offset="${o}" stop-color="${k % 2 ? "#b77a45" : "#e8c08a"}"/>`).join("")}</linearGradient>`
+    + `<radialGradient id="shade" cx=".2" cy=".5" r=".95"><stop offset=".35" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".8"/></radialGradient></defs>`;
+  // the temperate band, where a colony does best
+  const zr = Math.max(0, (z0 + z1) / 2), zw = Math.max(2, z1 - z0);
+  out += `<circle class="zone" cx="${CX}" cy="${CY}" r="${zr.toFixed(1)}" stroke-width="${zw.toFixed(1)}"><title>Temperate zone</title></circle>`;
+  ui.sys.planets.forEach((_, k) => { out += `<circle class="orbit-line ${k === ui.selected ? "sel" : ""}" cx="${CX}" cy="${CY}" r="${orbitR(k).toFixed(1)}"/>`; });
+  const sr = 26 + Math.min(40, star.luminosity * 6);
+  out += `<circle class="sun-glow" cx="${CX}" cy="${CY}" r="${sr * 3}" fill="url(#sun)"/><circle cx="${CX}" cy="${CY}" r="${sr * 0.55}" fill="${star.color}"/>`;
+  ui.sys.planets.forEach((p, k) => {
+    const r = planetR(p), x = CX + orbitR(k);
+    const cls = ["sys-planet", k === ui.selected ? "sel" : "", colonyOn(ui.empire, pid(ui.at, k)) ? "home" : "", p.kind].join(" ");
+    const owner = rivalOn(ui.empire, pid(ui.at, k));
+    out += `<g class="spin" style="animation-duration:${period(k)}s;animation-delay:-${(t % period(k)).toFixed(2)}s"><g transform="rotate(${startAngle(p)} ${CX} ${CY})">`
+      + `<g class="${cls}" data-planet="${k}"><circle class="halo" cx="${x}" cy="${CY}" r="${r + 9}"/>`
+      + (owner ? `<circle class="claim" cx="${x}" cy="${CY}" r="${r + 5}" stroke="${RIVAL_BY_ID[owner.id].color}"/>` : "")
+      + `<circle cx="${x}" cy="${CY}" r="${r}" fill="${p.kind === "gas" ? "url(#gas)" : planetColor(p)}"/>`
+      + `<circle class="shade" cx="${x}" cy="${CY}" r="${r}"/>`
+      + `<title>${p.name}: ${className(p)}${p.kind === "rocky" ? `, ${p.size} blocks` : ""}</title></g></g></g>`;
+  });
+  out += `<text class="core-text" x="${CX}" y="${CY + sr + 26}" font-size="20" font-weight="700">${ui.sys.name}</text>`;
+  out += `<text class="core-text" x="${CX}" y="${CY + sr + 46}" font-size="13" fill-opacity=".7">${star.name}</text>`;
+  out += systemShips(ui.at);
+  sysSvg.innerHTML = out;
+}
+
+export const ZONE_TEXT: Record<string, string> = { hot: "Hot inner orbit", temperate: "Temperate zone", cold: "Cold outer orbit" };
+export function terrainMix(p: SystemPlanet) {
+  const w = CLASS_BY_ID[p.planetClass].weights, total = Object.values(w).reduce((a, b) => a + b, 0);
+  return Object.entries(w).sort((a, b) => b[1] - a[1]).slice(0, 3)
+    .map(([t, v]) => `<span class="sw" style="background:${TERRAIN_BY_ID[t].color}"></span>${TERRAIN_BY_ID[t].name} ${Math.round((v / total) * 100)}%`).join(" · ");
+}
+const RES_LIST = ["minerals", "energy", "food", "alloys", "research"] as const;
+function stockLine(st: GameState) {
+  return `<div title="On the surface">🏔 ${RES_LIST.map((k) => `${RES_SHORT[k]} ${fmt(st.stock[k])}`).join(" · ")}</div>`
+    + `<div title="In orbit: ships, freight and orbitals use this">🛰 ${RES_LIST.filter((k) => k !== "research").map((k) => `${RES_SHORT[k]} ${fmt(st.orbitStock[k])}`).join(" · ")}</div>`;
+}
+
+const pname = (id: number) => planetOf(ui.empire.galaxy, id)!.name;
+/** One route as a row: direction, rule, timing, status, priority and cancel. */
+export function routeRow(r: Route, k: number | null) {
+  const t = travelTime(ui.empire.galaxy, r.from, r.to), st = routeStatus(ui.empire, r);
+  const rule = r.rule.kind === "fixed" ? `${r.rule.amount} ${RES_SHORT[r.resource]} a trip` : `keep ${r.rule.level} ${RES_SHORT[r.resource]} there`;
+  const ends = k === null ? `${pname(r.from)} → ${pname(r.to)}` : r.from === k ? `→ ${pname(r.to)}` : `← ${pname(r.from)}`;
+  return `<div class="route ${st.stalled ? "stalled" : ""}"><span>${ends}: ${rule}</span>`
+    + `<small>${t} mo each way · ≈${routeThroughput(ui.empire, r).toFixed(1)}/mo per freighter${sysOf(r.from) !== sysOf(r.to) ? " · interstellar" : ""} · <span class="${st.stalled ? "neg" : "zero"}">${st.text}</span></small>`
+    + `<span class="rbtns"><button data-prio="${r.id}" data-d="1" title="Higher priority: gets freighters first">▲${r.priority}</button><button data-prio="${r.id}" data-d="-1" title="Lower priority">▼</button><button data-unroute="${r.id}" title="Cancel route">✕</button></span></div>`;
+}
+
+/** Freighters at a colony: how many, docked or away, and a button to build another. */
+export function hullLine(k: number) {
+  const hs = hullsAt(ui.empire, k), home = hs.filter((h) => docked(ui.empire, h)).length;
+  const yard = (ui.empire.yards ?? []).find((y) => y.planet === k && y.kind === "freighter");
+  const why = checkBuildFreighter(ui.empire, k);
+  const cost = Object.entries(FREIGHTER.cost).map(([r, v]) => `${v}${RES_SHORT[r as Resource]}`).join(" ");
+  return `<div class="hulls">🚚 ${hs.length} freighter${hs.length === 1 ? "" : "s"} (${home} docked, hold ${FREIGHTER.hold})`
+    + (yard ? ` · one more in ${yard.left} mo` : ` <button data-buildfreighter="${k}" ${why ? "disabled" : ""} title="${why ?? `Build a freighter: ${cost} from orbit, ${FREIGHTER.buildMonths} months`}">+ Freighter <small>${cost}🛰</small></button>`) + `</div>`;
+}
+
+function freightPanel(k: number) {
+  const routes = ui.empire.routes.filter((r) => r.from === k || r.to === k);
+  const others = ui.empire.colonies.filter((c) => landed(c) && sysOf(c.planet) !== sysOf(k));
+  let html = `<h3 style="margin-top:10px">Freight</h3>${hullLine(k)}${deliveryLines(k)}`
+    + `<div class="zero" style="font-size:12px">Inside ${ui.empire.galaxy.systems[sysOf(k)].name}, freighters haul between depots by themselves: to builds and shipyards waiting for goods, and overflow to depots with room. Lane routes link to colonies in other systems.</div>`;
+  html += routes.map((r) => routeRow(r, k)).join("");
+  if (!others.length) return html + `<div class="zero" style="font-size:12px">Settle another system to open a lane route (fees ${FREIGHT.energyPerUnit * INTERSTELLAR_FREIGHT_MULT} ⚡ a unit).</div>`;
+  return html + `<div class="row" style="margin-top:4px">Lane route: <select id="rt-res">${RES_LIST.filter((r) => r !== "research").map((r) => `<option value="${r}">${RES_SHORT[r]} ${r}</option>`).join("")}</select>
+    to <select id="rt-to">${others.map((c) => `<option value="${c.planet}">${pname(c.planet)} (${travelTime(ui.empire.galaxy, k, c.planet)} mo)</option>`).join("")}</select></div>
+    <div class="row"><select id="rt-rule">${FREIGHT.amounts.map((a) => `<option value="fixed:${a}">carry ${a} a trip</option>`).join("")}${FREIGHT.keepLevels.map((a) => `<option value="keep:${a}">keep ${a} stocked there</option>`).join("")}</select>
+    <button data-addroute="${k}">Add route</button></div>`;
+}
+
+/** Freight on its way to this colony's depot, with ETAs. */
+export function deliveryLines(k: number) {
+  const fs = deliveriesTo(ui.empire, k);
+  if (!fs.length) return "";
+  return `<div class="deliv">${fs.sort((a, b) => a.arrive - b.arrive).map((f) => `📦 ${f.cargo!.amount}${RES_SHORT[f.cargo!.resource]} from ${pname(f.from)} · ${Math.max(0, f.arrive - ui.empire.month)} mo`).join("<br>")}</div>`;
+}
+
+/** The system's orbital inventory: the total, then each depot's fill. */
+export function systemOrbitLine(s: number) {
+  const o = systemOrbit(ui.empire, s);
+  if (!o.colonies) return "";
+  const res = RES_LIST.filter((k) => k !== "research");
+  const moving = res.filter((k) => o.moving[k] > 0);
+  const depots = o.depots.map((d) => {
+    const pct = Math.min(100, Math.round((d.used / d.capacity) * 100));
+    return `<div class="depot"><span>${pname(d.planet)}</span><span class="dbar"><span style="width:${pct}%" class="${d.used > d.capacity ? "over" : ""}"></span></span><small>${fmt(d.used)}/${d.capacity}</small></div>`;
+  }).join("");
+  return `<div class="sysorb" title="Orbital goods belong to the whole system: they are stored in depots (every colony's orbit) and freighters bring them where they are used">`
+    + `<b>🛰 ${ui.empire.galaxy.systems[s].name} depots</b>: ${res.map((k) => `${RES_SHORT[k]} ${fmt(o.held[k] + o.moving[k])}`).join(" · ")}`
+    + `${moving.length ? `<small>in flight between depots: ${moving.map((k) => `${fmt(o.moving[k])}${RES_SHORT[k]}`).join(" ")}</small>` : ""}${depots}</div>`;
+}
+
+export function shipButton(k: number) {
+  const yard = (ui.empire.yards ?? []).find((y) => y.planet === k);
+  if (yard && yard.waiting && Object.values(yard.waiting).some((v) => (v ?? 0) > 0)) return `<div class="qrow active"><span>⏳ Shipyard (${yard.kind ?? "colony"} ${yard.kind === "freighter" ? "" : "ship"}) waiting for ${Object.entries(yard.waiting).filter(([, v]) => (v ?? 0) > 0).map(([r, v]) => `${fmt(v!)}${RES_SHORT[r as Resource]}`).join(" ")}</span></div>${deliveryLines(k)}`;
+  if (yard && yard.kind !== "freighter") return `<div class="qrow active"><span class="qfill" style="width:${Math.round(((COLONY_SHIP.buildMonths - yard.left) / COLONY_SHIP.buildMonths) * 100)}%"></span><span>🚀 Colony ship on the slipway</span><span class="eta">${yard.left} mo</span></div>`;
+  const why = checkBuildShip(ui.empire, k);
+  const cost = Object.entries(COLONY_SHIP.cost).map(([r, v]) => `${v} ${RES_SHORT[r as Resource]}`).join(" ");
+  return `<button data-buildship="${k}" class="big" ${why ? "disabled" : ""} title="${why ?? ""}">🚀 Build a colony ship <small>${cost} in orbit · ⏱ ${COLONY_SHIP.buildMonths} mo${why ? ` · ${why}` : ""}</small></button>`;
+}
+
+function fleetBlock() {
+  const here = flights().filter(({ f }) => sysOf(f.from) === ui.at || sysOf(f.to) === ui.at);
+  return here.length ? `<h3 style="margin-top:10px">In flight</h3>${fleetList(here)}` : "";
+}
+
+export function renderSystemSide() {
+  const star = STAR_BY_ID[ui.sys.star];
+  const spare = shipsLeft(ui.empire);
+  const badge = (k: number) => {
+    const o = rivalOn(ui.empire, pid(ui.at, k));
+    if (o) return ` <span style="color:${RIVAL_BY_ID[o.id].color}">⚑</span>`;
+    const c = colonyOn(ui.empire, pid(ui.at, k)); return c ? (landed(c) ? " 🏠" : " 🚀") : ""; };
+  const sub = (p: SystemPlanet, k: number) => {
+    const c = colonyOn(ui.empire, pid(ui.at, k));
+    if (c && landed(c)) return `month ${c.state.tick} · ${c.state.blocks.filter((b) => b.owned).length}/${c.state.blocks.length} blocks held`;
+    return `${className(p)}${p.kind === "rocky" ? ` · ${p.size} blocks` : ""} · ${p.orbit} AU`;
+  };
+  setHtml("tools", `<h3>${ui.sys.name} system · ${star.name}</h3>${systemOrbitLine(ui.at)}`
+    + `<div class="zero" style="font-size:12px;margin-bottom:6px">${ui.empire.colonies.filter(landed).length} ${ui.empire.colonies.filter(landed).length === 1 ? "colony" : "colonies"} · ${spare > 0 ? `<b class="pos">${spare} colony ship${spare > 1 ? "s" : ""} ready</b>` : "no spare colony ship"}</div>`
+    + `<div class="plist">${ui.sys.planets.map((p, k) =>
+    `<button data-planet="${k}" class="${k === ui.selected ? "on" : ""}"><span class="dot" style="background:${planetColor(p)}"></span><b>${p.name}</b>${badge(k)}<small>${sub(p, k)}</small></button>`).join("")}</div>`
+    + fleetBlock());
+  let html = "";
+  const p = ui.selected !== null ? ui.sys.planets[ui.selected] : null;
+  if (!p) html = ui.empire.colonies.length ? `<h3>${ui.sys.name}</h3><div>Click a planet to see it. Tab cycles through your colonies, then the system and galaxy maps.</div>`
+    : `<h3>Pick a world</h3><div>Your colony ship has arrived at ${ui.sys.name}. Click a planet to look at it, then send the ship. Temperate worlds (inside the faint green band) are the easiest start; hot and cold ones have harsher terrain and richer ore.</div>`;
+  else {
+    const k = ui.selected!, id = pid(ui.at, k);
+    html = `<h3>${p.name}</h3><div><b>${className(p)}</b> · ${ZONE_TEXT[p.zone]} · ${p.orbit} AU${p.kind === "rocky" ? ` · ${p.size} blocks` : ""}</div>`;
+    if (p.kind === "gas") html += `<div class="zero" style="margin-top:4px">No surface to land on. Gas giants can't be colonised yet.</div>`;
+    else {
+      const here = colonyOn(ui.empire, id);
+      if (here && landed(here)) {
+        html += `<div style="margin-top:4px">${stockLine(here.state)}</div>`;
+        html += `<button data-goto class="big">Go to this colony (month ${here.state.tick})</button>`;
+        html += shipButton(id) + freightPanel(id);
+      } else {
+        html += `<div style="margin-top:4px">${CLASS_BY_ID[p.planetClass].desc}</div><div class="zero" style="font-size:12px;margin-top:4px">Expected terrain: ${terrainMix(p)}</div>`;
+        const why = checkSend(ui.empire, id);
+        const coming = ui.empire.fleet.find((f) => f.kind === "colony" && f.to === id);
+        if (here) html += `<button data-goto class="big">Back to the ship in orbit</button>`;
+        else if (coming) html += `<div class="pos" style="margin-top:6px">🚀 Your colony ship arrives in ${eta(ui.empire, coming)} month${eta(ui.empire, coming) === 1 ? "" : "s"}.</div>`;
+        else if (why) html += `<div class="zero" style="margin-top:6px">${why}.</div>`;
+        else {
+          const from = spare > 0 ? launchSite(ui.empire, id) : shipInOrbit(ui.empire)!.planet, t = travelTime(ui.empire.galaxy, from, id);
+          html += `<button data-colonize class="big">${spare > 0 ? "Send a colony ship here" : "Redirect the ship here"} <small>⏱ ${t} month${t === 1 ? "" : "s"} from ${pname(from)}</small></button>`;
+        }
+      }
+    }
+  }
+  setHtml("info", html);
+  setHtml("techs", "");
+  setHtml("synergies", "");
+}
