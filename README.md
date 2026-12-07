@@ -11,7 +11,7 @@ A small browser game. Your planet's surface is a ring of blocks, one per point o
 
 **Galaxy.** Every new game generates a ring galaxy of 12 star systems joined by FTL lanes. You start knowing only your home system; survey ships (20 alloys, 40 energy, from a colony's orbit) fly out and reveal systems one lane out when they arrive, and colony ships can settle any rocky planet in a surveyed system. Freight between systems costs double. Tab cycles colonies → system map → galaxy map.
 
-**Rivals.** Two AI factions play the same rules elsewhere on the ring: they grow their planets, build ships, survey and settle. Meet them by surveying their systems. Relations sour when your colonies crowd theirs; a trade pact adds research to every colony on both sides. War comes later.
+**Rivals.** Two AI factions play the same rules elsewhere on the ring: they grow their planets, build ships, survey and settle. Meet them by surveying their systems. Relations sour when your colonies crowd theirs; a trade pact adds research to every colony on both sides. Below -50 they are hostile: with warships they declare war (see Controls → War).
 
 **Star system.** Each system is generated from its seed: a star (red dwarf to blue giant) and 4 to 7 planets. Distance from the star, scaled by its brightness, decides each planet's zone (hot, temperate, cold) and so its class: desert or volcanic close in; continental, ocean or tropical in the temperate band (always at least one); arctic or barren further out; gas giants past the frost line, which can't be landed on yet. Pick a planet on the system map and send the colony ship; you can redirect it until you land. Ships take months to fly (more across FTL lanes); the maps and the sidebar show them in flight with their ETA. More colony ships are built in 6 months at a colony with a level 2 city (200 minerals, 60 alloys, 50 food, from orbit). Orbital goods sit in depots shared across each system; freighters (one per colony to start, more from its shipyard) fly routes from orbit to orbit and back, carrying one cargo per trip (energy per unit at the source), and research is shared. Tab cycles from the system map through your colonies.
 
@@ -41,6 +41,7 @@ Needs Node 22.18 or newer (the tests run TypeScript directly).
 - Builds go into the colony's construction queue (one builder, up to 6 orders, paid when ordered, full refund on cancel). Scaffolding on the ring shows the months left.
 - The Logistics panel shows the surface (🏔) and orbital (🛰) stock and the launch capacity. Set standing launch orders there, such as ⬆ 10 alloys a month.
 - Depots: every colony's orbit is a depot (400, +600 per Orbital Depot), and orbital goods are shared across the system. Builds and shipyards draw on every depot in the system; what isn't local is fetched by the nearest idle freighter, and the queue shows "waiting for…" with the ETA. Freighters also move overflow out of full depots. Between systems, add lane routes on a colony's system map: a resource, a destination in another system, and a rule ("carry 25 a trip" or "keep 100 stocked there"); ▲▼ set priority. The galaxy panel's Logistics section lists every route, stalled ones first with the reason, plus waiting jobs and shortages.
+- War: build warships at a colony (+ Warship, from orbit). On the galaxy map pick a system and "Send n from X" to move a fleet; faction rows have Declare war / Offer peace. A fleet alone in an enemy system blockades its colonies (no launches, no freight, shipyard stops, 10% of the depot raided a month) and destroys its freighters, colony and survey ships passing through. Warships pay upkeep from a depot in their system or one lane away, or wear down.
 - Double-click drills down: a system on the galaxy map opens its system map, and your colony on a system map opens the planet. Esc goes back up a level (after dropping the tool or clearing the selection).
 - The left sidebar lists neighbours: other planets in this system and systems one FTL lane away, with who holds them. Click to jump; ◀ hides it.
 - While a scan tool is armed, hovering shows its footprint (pulsing blue = still unknown) and the tooltip says how many unknown blocks it would uncover. It never shows what is underneath before you scan.
@@ -64,6 +65,7 @@ Each colony has a surface stockpile (districts, buildings, cities) and an orbita
 | `src/rules/*.test.ts` | Rule tests (engine, system, empire) |
 | `src/rules/galaxy.ts` | Pure seeded galaxy: systems on a ring, FTL lanes, galaxy-wide planet ids |
 | `src/rules/empire.ts` | Pure empire layer: galaxy, known systems, colonies, ships, flights and travel times, shipyards, survey, freighters, rivals and diplomacy, `tickEmpire` |
+| `src/rules/war.ts` | Pure war: warships, battles, blockades, interception, depot raids, supply, war and peace, the rivals' war plans |
 | `src/rules/logistics.ts` | Pure logistics: freighter hulls, routes (fixed cargo or keep-stocked, with priority), system depots and requests, the monthly dispatcher (auto-haul in a system, overflow, lane routes), delivery, overview report |
 | `src/rules/testkit.ts` | Shared helpers for the rule tests |
 | `src/rules/ai.ts` | Greedy planet planner used by rivals and the smoke test |
@@ -72,6 +74,7 @@ Each colony has a surface stockpile (districts, buildings, cities) and an orbita
 | `src/ui/render.ts` | Header bar, side panels, and the switch between planet and system view |
 | `src/ui/planet.ts` | Planet ring: wedges, cliffs, synergy arcs, orbit stacks |
 | `src/ui/system.ts` | System map and its side panel |
+| `src/ui/war.ts` | Warship lines, blockade banner, fleets on the galaxy map, fleet orders |
 | `src/ui/menu.ts` | The context build menu for blocks and orbit slots |
 | `src/ui/fleet.ts` | Ships in flight on the maps, and fleet lists with ETAs |
 | `src/ui/nav.ts` | Left sidebar: neighbouring planets and systems, your ships in flight |

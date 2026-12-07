@@ -1,6 +1,6 @@
 // The galaxy map: star systems on the galaxy ring, FTL lanes, and the side panel for surveying.
 import { SURVEY_SHIP } from "../rules/data.ts";
-import { checkPact, checkSurvey, HOME, landed, mood, RIVAL_BY_ID, surveyable, travelTime } from "../rules/empire.ts";
+import { checkDeclare, checkPeace, checkPact, checkSurvey, HOME, landed, mood, RIVAL_BY_ID, surveyable, travelTime } from "../rules/empire.ts";
 import { fleetList, flights, galaxyShips } from "./fleet.ts";
 import type { Rival } from "../rules/empire.ts";
 import { DIPLOMACY } from "../rules/data.ts";
@@ -9,6 +9,7 @@ import type { Resource } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { routeRow, STAR_BY_ID } from "./system.ts";
 import { logisticsReport } from "../rules/logistics.ts";
+import { atWarSince, fleetsOverview, galaxyFleets, systemWarPanel, warButtons } from "./war.ts";
 import { CX, CY, galaxySvg, RES_SHORT, setHtml } from "./util.ts";
 
 const R = 430;
@@ -45,7 +46,7 @@ export function renderGalaxy() {
       + `<text class="gname" x="${x.toFixed(1)}" y="${(y + 30).toFixed(1)}">${k ? sys.name : "?"}${s === HOME ? " ⌂" : ""}${cols ? ` 🏠${cols > 1 ? cols : ""}` : ""}</text>`
       + `<title>${k ? `${sys.name}: ${STAR_BY_ID[sys.star].name}, ${sys.planets.length} planets${theirs.length ? `; held by ${theirs.map(rname).join(", ")}` : ""}` : "Unsurveyed system"}</title></g>`;
   });
-  out += galaxyShips();
+  out += galaxyShips() + galaxyFleets();
   galaxySvg.innerHTML = out;
 }
 
@@ -53,6 +54,7 @@ export function renderGalaxySide() {
   const g = ui.empire.galaxy, known = ui.empire.known;
   setHtml("tools", `<h3>Galaxy</h3><div class="zero" style="font-size:12px">${known.length} of ${g.systems.length} systems surveyed · ${plural(ui.empire.colonies.filter(landed).length, "colony", "colonies")}. Survey ships reveal systems one FTL lane out from the ones you know. Click a system.</div>`
     + `<h3 style="margin-top:10px">Factions</h3>${ui.empire.rivals.map(factionRow).join("")}`
+    + fleetsOverview()
     + logisticsOverview()
     + `<h3 style="margin-top:10px">In flight</h3>${fleetList(flights(), "Nothing in flight.")}`);
   const s = ui.gsel;
@@ -65,6 +67,7 @@ export function renderGalaxySide() {
     const cols = coloniesIn(s);
     if (cols.length) html += `<div class="zero" style="font-size:12px;margin-top:4px">Your colonies: ${cols.map((c) => planetOf(g, c.planet)!.name).join(", ")}</div>`;
     for (const r of rivalsIn(s)) html += `<div style="font-size:12px;margin-top:4px;color:${rcolor(r)}">⚑ ${rname(r)}: ${r.colonies.filter((c) => sysOf(c.planet) === s).map((c) => planetOf(g, c.planet)!.name).join(", ")}</div>`;
+    html += systemWarPanel(s);
     html += `<button data-opensys="${s}" class="big">Open the system map</button>`;
   } else {
     html = `<h3>Unsurveyed system</h3>`;
@@ -100,9 +103,9 @@ function logisticsOverview() {
 function factionRow(r: Rival) {
   if (!r.met) return `<div class="faction unknown"><span class="dot" style="background:#3a4060"></span>Unknown faction <small>not met yet: survey further</small></div>`;
   const why = checkPact(ui.empire, r.id);
-  const m = mood(r);
-  const btn = r.pact ? `<button data-pact="${r.id}" data-on="0" title="Ending a pact costs relation">End pact</button>`
-    : `<button data-pact="${r.id}" data-on="1" ${why ? `disabled title="${why}"` : ""}>Trade pact</button>`;
+  const m = r.war ? "hostile" : mood(r);
+  const btn = warButtons(r, checkDeclare(ui.empire, r.id), checkPeace(ui.empire, r.id)) + " " + (r.war ? "" : r.pact ? `<button data-pact="${r.id}" data-on="0" title="Ending a pact costs relation">End pact</button>`
+    : `<button data-pact="${r.id}" data-on="1" ${why ? `disabled title="${why}"` : ""}>Trade pact</button>`);
   return `<div class="faction"><span class="dot" style="background:${rcolor(r)}"></span><b>${rname(r)}</b> ${btn}`
-    + `<small><span class="mood ${m}">${m}</span> · relation ${Math.round(r.relation)} · ${r.colonies.length} ${r.colonies.length === 1 ? "colony" : "colonies"}${r.pact ? ` · pact: +${DIPLOMACY.pactResearch} 🔬/month per colony` : ""}</small></div>`;
+    + `<small><span class="mood ${m}">${m}</span> · relation ${Math.round(r.relation)} · ${r.colonies.length} ${r.colonies.length === 1 ? "colony" : "colonies"}${r.pact ? ` · pact: +${DIPLOMACY.pactResearch} 🔬/month per colony` : ""}${atWarSince(r)}</small></div>`;
 }

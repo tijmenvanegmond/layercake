@@ -208,6 +208,44 @@ export const FREIGHT = {
   perColony: 4,
 };
 /** Freighter hulls: built at any landed colony's shipyard, from orbital stock. Every new colony gets one (the colony ship's tender). */
+/** Warships: built at a colony's shipyard from orbital goods, they fly in stacks along FTL lanes (warships ignore
+ *  blockades) and draw upkeep from their side's depots. See war.ts. */
+export const WARSHIP = {
+  cost: { alloys: 50, minerals: 30, energy: 20 } as Partial<Stock>,
+  buildMonths: 4,
+  hp: 30,
+  /** Damage each ship deals per month of battle (focused on the weakest enemy ship). */
+  attack: 10,
+  /** Months per FTL lane hop (moving inside a system is free). */
+  perHop: 3,
+  /** Per ship per month, from a depot in the system or one lane away. */
+  upkeep: { energy: 1, alloys: 0.5 } as Partial<Stock>,
+  /** Hull points back per month at a system with one of your (unblockaded) colonies, when upkeep is paid. */
+  repair: 5,
+  /** Hull points lost per month out of supply. */
+  attrition: 3,
+};
+export const WAR = {
+  /** Extra damage for a fleet fighting in a system where its side has a colony. */
+  defence: 0.5,
+  /** Share of each good a blockaded depot loses to raiders every month. */
+  raid: 0.1,
+  /** Relation lost by declaring war. */
+  declarePenalty: 30,
+  /** Nobody talks peace before this many months of war. */
+  minMonths: 12,
+  /** After this many months a rival takes peace even when it thinks it is winning. */
+  weary: 48,
+  /** Relation after peace (above hostile, so the next war isn't immediate). */
+  peaceRelation: -30,
+  /** Rivals start building warships below this relation (or once at war)... */
+  aiArmBelow: -30,
+  /** ...declare war when hostile and holding this many... */
+  aiReady: 3,
+  /** ...and keep at most this many. */
+  aiFleet: 5,
+};
+
 export const FREIGHTER = { hold: 25, cost: { alloys: 30, minerals: 20 } as Partial<Stock>, buildMonths: 2 };
 
 export const SYSTEM = {

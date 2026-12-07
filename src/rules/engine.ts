@@ -336,7 +336,7 @@ export function economy(state: GameState): Economy {
   const launch: Launch = { capUp: cap.up, capDown: cap.down, usedUp: 0, usedDown: 0, energyPerUnit: cap.energyPerUnit, moved: [], energy: 0, cleared: {} };
   const sur = Object.fromEntries(RESOURCES.map((k) => [k, state.stock[k] + net[k]])) as Record<Resource, number>;
   const orb = Object.fromEntries(RESOURCES.map((k) => [k, orbitStock[k] + orbitNet[k]])) as Record<Resource, number>;
-  const lifts = state.phase === "colony" ? state.lifts ?? [] : [];
+  const lifts = state.phase === "colony" && !state.blockaded ? state.lifts ?? [] : []; // a blockade stops every launch
   const capacity = depotCapacity(state);
   const used = () => LIFTABLE.reduce((t, r) => t + Math.max(0, orb[r]), 0);
   const wants: Partial<Stock> = { ...waitingFor(state) }; // orders placed since the empire last set state.wants count too
@@ -354,7 +354,7 @@ export function economy(state: GameState): Economy {
       launch.cleared[k] = (launch.cleared[k] ?? 0) + amt;
     }
   };
-  if (state.phase === "colony") { clear(used() - capacity, false); clear(used() - capacity, true); }
+  if (state.phase === "colony" && !state.blockaded) { clear(used() - capacity, false); clear(used() - capacity, true); }
   // goods that builds wait for go up first
   const short = (k: Resource) => (wants[k] ?? 0) > orb[k];
   const seq = lifts.map((_, i) => i).sort((a, b) => Number(short(lifts[b].resource)) - Number(short(lifts[a].resource)));

@@ -255,6 +255,9 @@ export interface GameState {
    *  Goods up to this amount are never sent down to make room. Without it, the queue's waiting goods count. */
   wants?: Partial<Stock>;
   techs: string[];
+  /** An enemy fleet holds this colony's orbit (set by the empire each month, see war.ts): the surface economy runs,
+   *  but launches stop, freighters can't reach the depot, and the shipyard waits. */
+  blockaded?: boolean;
   tick: number;
   /** Recent happenings, newest last (capped). The UI shows new entries as toasts. */
   log: LogEntry[];

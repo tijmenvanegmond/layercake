@@ -45,14 +45,15 @@ export function generateGalaxy(seed: number): Galaxy {
 export const laneNeighbours = (g: Galaxy, s: number) => g.lanes.flatMap(([a, b]) => (a === s ? [b] : b === s ? [a] : []));
 
 // ------------------------------------------------------------------ travel
-/** War hook: whether a lane can be flown right now. Always open until blockades exist. */
-export const laneOpen = (_g: Galaxy, _a: number, _b: number) => true;
+/** Whether a lane can be flown right now: civilian ships (freight, colony and survey ships) won't enter a system
+ *  whose orbit an enemy fleet holds (`avoid`, see war.ts). Warships pass `[]` and fly anywhere. */
+export const laneOpen = (_g: Galaxy, _a: number, b: number, avoid: readonly number[] = []) => !avoid.includes(b);
 /** The systems on the shortest open path between two systems, both ends included (empty if none). */
-export function pathBetween(g: Galaxy, a: number, b: number): number[] {
+export function pathBetween(g: Galaxy, a: number, b: number, avoid: readonly number[] = []): number[] {
   const prev = new Map<number, number>([[a, a]]), todo = [a];
   while (todo.length && !prev.has(b)) {
     const s = todo.shift()!;
-    for (const t of laneNeighbours(g, s)) if (!prev.has(t) && laneOpen(g, s, t)) { prev.set(t, s); todo.push(t); }
+    for (const t of laneNeighbours(g, s)) if (!prev.has(t) && laneOpen(g, s, t, avoid)) { prev.set(t, s); todo.push(t); }
   }
   if (!prev.has(b)) return [];
   const path = [b];
@@ -60,10 +61,10 @@ export function pathBetween(g: Galaxy, a: number, b: number): number[] {
   return path;
 }
 /** FTL lane hops between two systems (Infinity if no open path). */
-export const hops = (g: Galaxy, a: number, b: number) => { const p = pathBetween(g, a, b); return p.length ? p.length - 1 : Infinity; };
+export const hops = (g: Galaxy, a: number, b: number, avoid: readonly number[] = []) => { const p = pathBetween(g, a, b, avoid); return p.length ? p.length - 1 : Infinity; };
 /** Months to fly between two planets: across a system, or out to the jump point, along the lanes, and in again. */
-export function travelTime(g: Galaxy, from: number, to: number): number {
+export function travelTime(g: Galaxy, from: number, to: number, avoid: readonly number[] = []): number {
   const a = planetOf(g, from)!, b = planetOf(g, to)!;
   const au = sysOf(from) === sysOf(to) ? Math.abs(a.orbit - b.orbit) : a.orbit + b.orbit;
-  return Math.max(1, Math.round(TRAVEL.base + TRAVEL.perAU * au + TRAVEL.perHop * hops(g, sysOf(from), sysOf(to))));
+  return Math.max(1, Math.round(TRAVEL.base + TRAVEL.perAU * au + TRAVEL.perHop * hops(g, sysOf(from), sysOf(to), avoid)));
 }

@@ -1,6 +1,7 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
-import { COLONY_SHIP, FREIGHTER, SCAN_RADIUS, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { COLONY_SHIP, FREIGHTER, SCAN_RADIUS, TERRAIN_ACTIONS, WARSHIP } from "../rules/data.ts";
 import { actionName, cancelOrder, order, setLift, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { buildWarship, checkBuildWarship, checkDeclare, checkMove, checkPeace, declareWar, moveFleet, offerPeace } from "../rules/empire.ts";
 import { addRoute, buildShip, colonyOn, landed, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter } from "../rules/empire.ts";
 import { idxOf, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import type { Route } from "../rules/logistics.ts";
@@ -201,6 +202,24 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.prio) {
     const r = ui.empire.routes.find((x) => x.id === Number(el.dataset.prio));
     if (r) { ui.empire = setPriority(ui.empire, r.id, Math.max(0, r.priority + Number(el.dataset.d))); save(); sfx.click(); }
+  }
+  else if (el.dataset.buildwarship) {
+    const k = Number(el.dataset.buildwarship), why = checkBuildWarship(ui.empire, k);
+    if (why) { sfx.error(); toast(why, "bad"); }
+    else { ui.empire = buildWarship(ui.empire, k); save(); sfx.build(); toast(`⚔ Warship on the slipway: ready in ${WARSHIP.buildMonths} months`, "good"); }
+  }
+  else if (el.dataset.movefleet) {
+    const from = Number(el.dataset.movefleet), to = Number(el.dataset.to), why = checkMove(ui.empire, from, to);
+    if (why) { sfx.error(); toast(why, "bad"); }
+    else { ui.empire = moveFleet(ui.empire, from, to); save(); sfx.click(); toast(`⚔ Fleet under way to ${ui.empire.galaxy.systems[to].name}`, "info"); }
+  }
+  else if (el.dataset.war) {
+    const why = checkDeclare(ui.empire, el.dataset.war);
+    if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = declareWar(ui.empire, el.dataset.war); save(); shake(6); sfx.bad(); const n = ui.empire.news.at(-1)!; toast(n.text, n.kind); }
+  }
+  else if (el.dataset.peace) {
+    const why = checkPeace(ui.empire, el.dataset.peace);
+    if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = offerPeace(ui.empire, el.dataset.peace); save(); sfx.synergy(); const n = ui.empire.news.at(-1)!; toast(n.text, n.kind); }
   }
   else if (el.dataset.buildfreighter) {
     const k = Number(el.dataset.buildfreighter), why = checkBuildFreighter(ui.empire, k);

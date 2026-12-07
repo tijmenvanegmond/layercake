@@ -76,6 +76,26 @@ Tijmen asked for separate stock on the planet and off it, build times, travel ti
 - **Depots don't jam** (Tijmen: a depot full of other goods left no room for what a build needed). Each month, goods nobody waits for (beyond waiting builds, yards and 6 months of upkeep) go down to the surface by themselves, most plentiful first, when the depot is over capacity or a launch up needs room. Goods with their own launch order up aren't sent down to make room for another. Launches for goods that builds wait for go first. Uses the free down capacity; the Logistics panel says what went down and which goods fill a nearly full depot.
 - **Saves are at version 9.** Share flags and same-system routes are dropped; each colony's orbital stock becomes its starter depot.
 
+## War, slice 1: orbital war (2026-12-07, Tijmen: "a thread for war"; all reversible)
+
+Tijmen didn't describe the feel yet, so this follows the default plan: war grows out of logistics. Ground war is next (see below).
+
+- **Warships** are built at any landed colony's shipyard from orbital goods (50 alloys, 30 minerals, 20 energy, 4 months), one job at a time like every ship. They sit in stacks at systems and fly along FTL lanes, 3 months a hop. Warships ignore blockades.
+- **Supply**: each warship pays 1 energy and 0.5 alloys a month from a depot of its side in its system or one lane away, and repairs 5 hull a month at home. Out of supply it loses 3 hull a month (30 hull: about 10 months). A fleet blockading an enemy colony lives off the raid instead.
+- **Battle** is monthly, deterministic and simultaneous: each ship deals 10 to the weakest enemy ship in the system, +50% in a system where its side has a colony (defenders win even fights).
+- **Holding an orbit**: a fleet alone in a system holds it against the side it is at war with.
+  - Their colonies there are **blockaded**: the surface economy keeps running, but launches stop both ways, freighters can't reach the depot (and it no longer counts toward the system's goods), the shipyard waits, and **raiders take 10% of every good in the depot each month** (the goods are lost, not stolen; looting into your own depots can come with trade).
+  - Their **civilian ships** in that system (freighters with their cargo and hull, colony ships, survey ships) are destroyed, and their new flights route around it (`laneOpen` now takes the held systems). Routes with no open way show "every lane there is blockaded".
+- **War and peace**: you can declare war on any faction you've met (ends a pact, relation drops to hostile and 30 more). Peace needs 12 months of war, and the rival takes it only when its fleet is no stronger than yours, or after 48 months whatever happens. Peace puts relation at least at -30.
+- **Rivals use the same rules**: they build warships at their shipyards (lifting the goods for them) once relation is below -30, up to 5. When hostile (below -50) with 3 ships they declare war. At war they defend their own systems first, otherwise strike your least defended, nearest colony system with everything parked at home, and sue for peace once their fleet is gone. Rivals don't fight each other yet.
+- **Rival economy fixes** found while testing (they were too poor to ever build a warship): rivals only save minerals for ships once they make 6 a month, ground-scan past their border when out of room, deep-survey for deposits when they need mines, and build industry only with 4+ spare minerals a month. They are still slow; a fuller AI pass is worth its own thread.
+- **UI**: galaxy map shows fleets (⚔n, yours gold, theirs in their colour) parked and in flight; the galaxy panel lists your fleets, the faction rows have Declare war / Offer peace, and a picked system shows who has warships there and "Send n from X" buttons. Colony panels show warships in the system, a + Warship button, and a red banner while blockaded.
+- **Saves are at version 10.** Nobody has warships and nobody is at war.
+
+### Ground war (next; Tijmen 2026-12-07)
+
+Tijmen picked **fronts on the ring**: troops land on a block and the front spreads block by block like city borders (cliffs cost 2), cities resist, and taking every city flips the colony. Plus **shared planets**: two factions can hold cities on the same ring, cities raise units, and war can be fought on one planet alone.
+
 ## Pillars (every feature must serve one)
 
 1. **Adjacency is everything.** Placement puzzles at every scale.

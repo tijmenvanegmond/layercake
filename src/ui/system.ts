@@ -3,7 +3,8 @@ import { checkBuildFreighter, checkBuildShip, checkSend, colonyOn, eta, landed, 
 import { deliveriesTo, docked, hullsAt, routeStatus } from "../rules/logistics.ts";
 import type { Route } from "../rules/logistics.ts";
 import { fleetList, flights, systemShips } from "./fleet.ts";
-import { COLONY_SHIP, FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT, STARS, SYSTEM } from "../rules/data.ts";
+import { COLONY_SHIP, FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT, STARS, SYSTEM, WARSHIP } from "../rules/data.ts";
+import { blockadeLine, warLine } from "./war.ts";
 import { pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import { CLASS_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { GameState, Resource, SystemPlanet } from "../rules/types.ts";
@@ -134,6 +135,7 @@ export function systemOrbitLine(s: number) {
 export function shipButton(k: number) {
   const yard = (ui.empire.yards ?? []).find((y) => y.planet === k);
   if (yard && yard.waiting && Object.values(yard.waiting).some((v) => (v ?? 0) > 0)) return `<div class="qrow active"><span>⏳ Shipyard (${yard.kind ?? "colony"} ${yard.kind === "freighter" ? "" : "ship"}) waiting for ${Object.entries(yard.waiting).filter(([, v]) => (v ?? 0) > 0).map(([r, v]) => `${fmt(v!)}${RES_SHORT[r as Resource]}`).join(" ")}</span></div>${deliveryLines(k)}`;
+  if (yard && yard.kind === "warship") return `<div class="qrow active"><span class="qfill" style="width:${Math.round(((WARSHIP.buildMonths - yard.left) / WARSHIP.buildMonths) * 100)}%"></span><span>⚔ Warship on the slipway</span><span class="eta">${yard.left} mo</span></div>`;
   if (yard && yard.kind !== "freighter") return `<div class="qrow active"><span class="qfill" style="width:${Math.round(((COLONY_SHIP.buildMonths - yard.left) / COLONY_SHIP.buildMonths) * 100)}%"></span><span>🚀 Colony ship on the slipway</span><span class="eta">${yard.left} mo</span></div>`;
   const why = checkBuildShip(ui.empire, k);
   const cost = Object.entries(COLONY_SHIP.cost).map(([r, v]) => `${v} ${RES_SHORT[r as Resource]}`).join(" ");
@@ -175,7 +177,7 @@ export function renderSystemSide() {
       if (here && landed(here)) {
         html += `<div style="margin-top:4px">${stockLine(here.state)}</div>`;
         html += `<button data-goto class="big">Go to this colony (month ${here.state.tick})</button>`;
-        html += shipButton(id) + freightPanel(id);
+        html += blockadeLine(id) + shipButton(id) + warLine(id) + freightPanel(id);
       } else {
         html += `<div style="margin-top:4px">${CLASS_BY_ID[p.planetClass].desc}</div><div class="zero" style="font-size:12px;margin-top:4px">Expected terrain: ${terrainMix(p)}</div>`;
         const why = checkSend(ui.empire, id);

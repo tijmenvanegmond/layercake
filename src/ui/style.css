@@ -252,3 +252,9 @@ button.share.on { border-color: var(--good); background: #1e3b2e; }
 .depot .dbar span { display: block; height: 100%; background: #7fa8ff; }
 .depot .dbar span.over { background: var(--bad); }
 .deliv { font-size: 12px; color: #ffd36b; margin: 2px 0 4px; }
+
+/* war */
+.blockade { font-size: 12px; margin: 4px 0; padding: 5px 7px; border-radius: 6px; background: rgba(224, 96, 96, .14); border: 1px solid rgba(224, 96, 96, .5); color: #ffb3b3; }
+button.danger { border-color: rgba(224, 96, 96, .6); color: #ffb3b3; }
+.wfleet text { font-size: 15px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: #070a14; stroke-width: 3px; pointer-events: all; }
+.flight-line.war { stroke-dasharray: 2 5; stroke-width: 2; opacity: .8; }

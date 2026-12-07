@@ -1,4 +1,5 @@
 // Renders the header bar and side panels, and dispatches to the planet or system view.
+import { warLine } from "./war.ts";
 import { planetOf, sysOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
@@ -155,7 +156,7 @@ function logisticsPanel(eco: Economy) {
     <select id="lf-amt">${LAUNCH.amounts.map((a) => `<option>${a}</option>`).join("")}</select>
     <select id="lf-res">${LIFTABLE.map((r) => `<option value="${r}">${RES_SHORT[r]} ${r}</option>`).join("")}</select>
     <span>/mo</span><button data-addlift>Set</button></div>
-    ${ui.colony !== null ? depotLine(L) + hullLine(ui.colony) + deliveryLines(ui.colony) : ""}${systemOrbitLine(sys)}`;
+    ${ui.colony !== null ? depotLine(L) + hullLine(ui.colony) + warLine(ui.colony) + deliveryLines(ui.colony) : ""}${systemOrbitLine(sys)}`;
 }
 
 export function yieldList(y: Partial<Record<string, number>>) {
