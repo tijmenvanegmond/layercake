@@ -51,17 +51,6 @@ export function aiMonth(s: GameState): GameState {
   return city >= 0 ? order(s, { kind: "upgrade", block: city }) : s;
 }
 
-/** Standing launch orders that fill orbit up to `want` (and stop once it is there). */
-export function aiLift(s: GameState, want: Partial<Stock>): GameState {
-  if (s.phase !== "colony") return s;
-  const cap = launchCapacity(s).up, waiting = waitingFor(s);
-  for (const k of LIFTABLE) {
-    const gap = Math.max(0, Math.ceil((want[k] ?? 0) + (waiting[k] ?? 0) - s.orbitStock[k]));
-    s = setLift(s, { resource: k as Resource, amount: Math.min(gap, cap), up: true });
-  }
-  return s;
-}
-
 /** No shipyard yet (built or queued): order one in mid orbit over the first block that takes it. Goods missing in
  *  orbit are waited for, so this also tells the lifts what to bring up. */
 export function aiShipyard(s: GameState): GameState {
@@ -69,7 +58,7 @@ export function aiShipyard(s: GameState): GameState {
   const lots = { ...s, orbitStock: { minerals: 1e9, energy: 1e9, food: 1e9, alloys: 1e9, research: 0 } };
   const k = s.blocks.findIndex((_, block) => !check(lots, { kind: "orbital", id: "shipyard", block, layer: 1 }));
   if (k < 0) return s;
-  // order it with what is in orbit now; the rest is waited for (lifted up by aiLift)
+  // order it with what is in orbit now; the rest is waited for (launches lift it by themselves)
   const a = { kind: "orbital", id: "shipyard", block: k, layer: 1 } as const;
   if (check(s, a) && !/^Needs /.test(check(s, a)!)) return s;
   return { ...order({ ...s, nearby: lots.orbitStock }, a), nearby: s.nearby };
@@ -83,10 +72,11 @@ export function aiExport(s: GameState): GameState {
   let free = launchCapacity(s).up - (s.lifts ?? []).filter((l) => l.up).reduce((t, l) => t + l.amount, 0);
   for (const k of [...LIFTABLE].sort((a, b) => s.stock[b] - s.stock[a])) {
     const cur = (s.lifts ?? []).find((l) => l.up && l.resource === k)?.amount ?? 0;
-    if (cur === 0 && free >= 1 && s.stock[k] >= MARKET.aiExport) {
+    const stocked = s.orbitStock[k] >= 8 * FREIGHTER.hold; // enough up there to sell for a while: let another pile have the launches
+    if (cur === 0 && free >= 1 && s.stock[k] >= MARKET.aiExport && !stocked) {
       const n = Math.min(free, 10);
       s = setLift(s, { resource: k, amount: n, up: true }); free -= n;
-    } else if (cur > 0 && s.stock[k] < MARKET.aiExport / 2) s = setLift(s, { resource: k, amount: 0, up: true });
+    } else if (cur > 0 && (s.stock[k] < MARKET.aiExport / 2 || stocked)) { s = setLift(s, { resource: k, amount: 0, up: true }); free += cur; }
   }
   return s;
 }

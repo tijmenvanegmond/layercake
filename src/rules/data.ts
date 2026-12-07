@@ -364,6 +364,13 @@ export const LAUNCH = {
  *  freighters move overflow to depots with room. */
 export const DEPOT = { base: 400, perDepot: 600 };
 
+/** Automatic launches: every month launch capacity lifts what orbit waits for (builds, shipyards, upkeep, outbound
+ *  routes), then manual launch orders, then tops up a small buffer from what the surface has beyond `keepSurface`. */
+export const AUTO_LIFT = {
+  buffer: { minerals: 40, alloys: 20, energy: 10 } as Partial<Stock>,
+  keepSurface: 50,
+};
+
 /** Build times in months. One builder per colony works through the queue in order. */
 export const BUILD_TIME = {
   district: 3, city: 4, building: 4, terrain: 3, dig: 2,

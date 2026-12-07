@@ -183,3 +183,12 @@ These are three ways to aim the same vision, and they differ in what the game is
 - **The Military branch is real now**: Orbital Defence (120, no prerequisite) unlocks Defence Platforms; Siege Doctrine (200) builds warships a month sooner; Ground Forces (200) puts 15 units on a troop ship instead of 10. Defence Platforms that already exist in a save stay. Rivals don't build platforms, and the two bonuses apply to them too once they know the techs.
 - **Trade Charters and Commodity Exchanges stay placeholders.** Their obvious meaning ("trade routes under a pact", "buy and sell at going rates") is what trade already does for free; gating trade behind them would also stop rival trade, since rivals buy techs in tree order. They need their own design (cheaper tariffs, more routes) first.
 - Rivals now see your real relation and pact in their own view (from trade), alongside your fleets and war state (from war). Caught traders show up in the war news like freighters.
+
+## Automatic launches (2026-12-07, Tijmen: "sending up resources manually is annoying", picked demand-driven launches; all reversible)
+
+- **Launches follow demand.** Each month launch capacity first lifts what orbit waits for: queued builds' missing goods (oldest first), then shipyards, warship upkeep (6 months for ships parked over the planet), orbital upkeep and outbound routes (a trip's worth, plus the energy for its fee). Goods the system's other depots can supply are left to freighters.
+- **Surface goods count** when ordering orbitals and ships: costs check the system's depots plus this surface (less what earlier orders already promised to orbit). `apply()` (instant) lifts the shortfall at once; `order()` waits for launches.
+- **Then manual orders, then a buffer.** Manual launch orders stay as overrides (old saves keep theirs) under a collapsed "Manual launch orders". Spare capacity tops up 40 minerals, 20 alloys and 10 energy in the depot, never from the last 50 of a good on the surface and never pushing other goods out.
+- **Room for demand**: a demanded lift may send down goods that only a manual order brought up; the buffer and what is waited for stay.
+- **The bottleneck shows**: the Logistics panel lists what went up and why, and what waits on launch capacity, pointing at Spaceports and Space Elevators.
+- **Rivals** use the same launches (aiLift is gone). Their export lifts now rotate: once 200 of a good sits in orbit, the launch goes to the next surface pile, so their markets differ enough to trade.

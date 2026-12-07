@@ -2,7 +2,7 @@
 import {
   BASE_YIELD, BUILDINGS, CITY, CLIFF, DEPOSITS, DIG, DISTRICTS, LAYERS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCAN_RADIUS, SCANS,
   SURVEY_COST, DEEP_COST, BUILD_TIME, DEPOT, LAUNCH, START_ORBIT, EVENTS, EVENTS_EVERY, MAX_BLOCKS, MIN_BLOCKS, PLANET_CLASSES, REFUND, START_STOCK, SYNERGIES, TECHS,
-  TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES,
+  TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, AUTO_LIFT,
 } from "./data.ts";
 import { RESOURCES } from "./types.ts";
 import type { Action, Block, Effect, GameState, Layer, Lift, LogEntry, Match, Mult, Order, OrbitSynergyDef, Resource, Stock, SynergyDef, Vision, Yield } from "./types.ts";
@@ -357,6 +357,10 @@ export interface Launch {
   energy: number;
   /** Goods sent down by themselves this month to keep the depot within capacity or make room for launches up. */
   cleared: Partial<Stock>;
+  /** Goods lifted by themselves this month, and why (a build, "ships, upkeep and routes", or the depot buffer). */
+  auto: { resource: Resource; amount: number; why: string }[];
+  /** What orbit still waits for after this month's launches: short of launch capacity, or not on the surface either. */
+  short: { capacity: Partial<Stock>; surface: Partial<Stock> };
 }
 
 /**
@@ -398,7 +402,7 @@ export function economy(state: GameState): Economy {
 
   // launches: work on running totals so an order can't move goods that aren't there
   const cap = launchCapacity(state);
-  const launch: Launch = { capUp: cap.up, capDown: cap.down, usedUp: 0, usedDown: 0, energyPerUnit: cap.energyPerUnit, moved: [], energy: 0, cleared: {} };
+  const launch: Launch = { capUp: cap.up, capDown: cap.down, usedUp: 0, usedDown: 0, energyPerUnit: cap.energyPerUnit, moved: [], energy: 0, cleared: {}, auto: [], short: { capacity: {}, surface: {} } };
   const sur = Object.fromEntries(RESOURCES.map((k) => [k, state.stock[k] + net[k]])) as Record<Resource, number>;
   const orb = Object.fromEntries(RESOURCES.map((k) => [k, orbitStock[k] + orbitNet[k]])) as Record<Resource, number>;
   const lifts = state.phase === "colony" && !launchesBlocked(state) ? state.lifts ?? [] : []; // a low-orbit blockade stops every launch
@@ -411,7 +415,7 @@ export function economy(state: GameState): Economy {
    *  Goods with a launch order up are only cleared when `any` (the depot is over capacity). Down launches are free. */
   const clear = (n: number, any: boolean) => {
     while (n >= 1 && cap.down - launch.usedDown >= 1) {
-      const spare = (k: Resource) => (any || !liftedUp.has(k) ? Math.floor(orb[k] - (wants[k] ?? 0)) : 0);
+      const spare = (k: Resource) => (any || !liftedUp.has(k) ? Math.floor(orb[k] - Math.max(wants[k] ?? 0, AUTO_LIFT.buffer[k] ?? 0)) : 0);
       const k = [...LIFTABLE].sort((a, b) => spare(b) - spare(a))[0];
       const amt = Math.min(n, spare(k), Math.floor(cap.down - launch.usedDown));
       if (amt < 1) return;
@@ -420,7 +424,48 @@ export function economy(state: GameState): Economy {
     }
   };
   if (state.phase === "colony" && !launchesBlocked(state)) { clear(used() - capacity, false); clear(used() - capacity, true); }
-  // goods that builds wait for go up first
+  const blocked = state.phase !== "colony" || launchesBlocked(state);
+  /** Lift up to n of k if capacity, surface stock (above `keep`), energy and depot room allow; returns what went up. */
+  const up = (k: Resource, n: number, keep = 0, makeRoom: "any" | "free" | "none" = "free") => {
+    if (blocked) return 0;
+    const fare = (x: number) => liftEnergy(cap.tiers, launch.usedUp, x) + (k === "energy" ? x : 0);
+    const can = () => {
+      let x = Math.floor(Math.min(n, cap.up - launch.usedUp, sur[k] - keep));
+      while (x > 0 && fare(x) > sur.energy + 1e-9) x--;
+      return Math.max(0, x);
+    };
+    // room: send down goods nobody waits for; what orbit waits for may also push out goods only a manual order brought up
+    if (makeRoom !== "none" && can() >= 1 && capacity - used() < can()) {
+      clear(Math.ceil(can() - (capacity - used())), false);
+      if (makeRoom === "any" && capacity - used() < can()) clear(Math.ceil(can() - (capacity - used())), true);
+    }
+    const amt = Math.max(0, Math.floor(Math.min(can(), capacity - used())));
+    const e = liftEnergy(cap.tiers, launch.usedUp, amt);
+    sur[k] -= amt; orb[k] += amt; sur.energy -= e;
+    launch.usedUp += amt; launch.energy += e;
+    return amt;
+  };
+  // 1. automatic launches: what orbit waits for, the oldest build first, then ships, upkeep and routes
+  const demands: { k: Resource; n: number; why: string }[] = [];
+  for (const o of state.queue ?? []) for (const [k, v] of Object.entries(o.waiting ?? {}) as [Resource, number][]) if (v > 0) demands.push({ k, n: v, why: actionName(o.action) });
+  const queued = waitingFor(state);
+  for (const k of LIFTABLE) { const more = (state.wants?.[k] ?? 0) - (queued[k] ?? 0); if (more >= 1) demands.push({ k, n: more, why: "ships, upkeep and routes" }); }
+  const covered = Object.fromEntries(RESOURCES.map((k) => [k, orb[k] + (state.nearby?.[k] ?? 0)])) as Record<Resource, number>;
+  const asked = Object.fromEntries(RESOURCES.map((k) => [k, 0])) as Record<Resource, number>;
+  const note = (k: Resource, amount: number, why: string) => { if (amount >= 1) launch.auto.push({ resource: k, amount, why }); };
+  for (const d of demands) {
+    asked[d.k] += d.n;
+    const gap = Math.ceil(asked[d.k] - covered[d.k]);
+    if (gap < 1) continue;
+    const got = up(d.k, gap, 0, "any");
+    covered[d.k] += got; note(d.k, got, d.why);
+  }
+  for (const k of LIFTABLE) {
+    const left = Math.floor(asked[k] - covered[k]);
+    if (left < 1) continue;
+    if (Math.floor(sur[k]) >= 1) launch.short.capacity[k] = left; else launch.short.surface[k] = left;
+  }
+  // 2. manual launch orders (overrides), goods that builds wait for first
   const short = (k: Resource) => (wants[k] ?? 0) > orb[k];
   const seq = lifts.map((_, i) => i).sort((a, b) => Number(short(lifts[b].resource)) - Number(short(lifts[a].resource)));
   launch.moved = lifts.map(() => 0);
@@ -428,23 +473,17 @@ export function economy(state: GameState): Economy {
     const l = lifts[i], k = l.resource;
     let amt = 0;
     if (l.up) {
-      // energy runs out: the most this many units' fares (and, lifting energy, the units themselves) allow
-      const fare = (x: number) => liftEnergy(cap.tiers, launch.usedUp, x) + (k === "energy" ? x : 0);
-      const can = () => {
-        let x = Math.floor(Math.min(l.amount, cap.up - launch.usedUp, sur[k]));
-        while (x > 0 && fare(x) > sur.energy + 1e-9) x--;
-        return x;
-      };
-      if (can() >= 1 && capacity - used() < can()) clear(Math.ceil(can() - (capacity - used())), false);
-      amt = Math.max(0, Math.floor(Math.min(can(), capacity - used())));
-      const e = liftEnergy(cap.tiers, launch.usedUp, amt);
-      sur[k] -= amt; orb[k] += amt; sur.energy -= e;
-      launch.usedUp += amt; launch.energy += e;
+      amt = up(k, l.amount);
     } else {
       amt = Math.max(0, Math.floor(Math.min(l.amount, cap.down - launch.usedDown, orb[k])));
       orb[k] -= amt; sur[k] += amt; launch.usedDown += amt;
     }
     launch.moved[i] = l.up ? amt : -amt;
+  }
+  // 3. spare capacity tops up a small buffer, so a new build doesn't always wait a month (never makes room for it)
+  for (const [k, b] of Object.entries(AUTO_LIFT.buffer) as [Resource, number][]) {
+    if (orb[k] >= b) continue;
+    note(k, up(k, Math.ceil(b - orb[k]), AUTO_LIFT.keepSurface, "none"), "depot buffer");
   }
   for (const k of RESOURCES) {
     net[k] = r2(sur[k] - state.stock[k]);
@@ -652,10 +691,26 @@ const queueFull = (s: GameState) => ((s.queue ?? []).length >= BUILD_TIME.queueM
 /** Under construction, or the queue is full (for actions that take time). */
 const busy = (s: GameState, block: number) => (queuedOn(s, block) ? "Under construction" : queueFull(s));
 /** "Needs ..." if either stockpile is short of the action's cost. */
+/** Surface goods already promised to orbit: what queued builds wait for beyond what the system's depots hold.
+ *  Launches bring these up by themselves, so they can't be spent on the surface meanwhile. */
+export function promised(s: GameState): Partial<Stock> {
+  const out: Partial<Stock> = {};
+  for (const [k, v] of Object.entries(waitingFor(s)) as [Resource, number][]) {
+    const gap = v - (s.orbitStock?.[k] ?? 0) - (s.nearby?.[k] ?? 0);
+    if (gap > 0) out[k] = Math.min(gap, s.stock[k]);
+  }
+  return out;
+}
+/** Surface goods free to spend or send up. */
+export const freeSurface = (s: GameState, k: Resource) => Math.max(0, s.stock[k] - (promised(s)[k] ?? 0));
 function afford(s: GameState, a: Action): string | null {
   const c = costOf(s, a);
-  for (const [k, v] of Object.entries(c.surface) as [Resource, number][]) if (s.stock[k] < v) return `Needs ${v} ${k}`;
-  for (const [k, v] of Object.entries(c.orbit) as [Resource, number][]) if ((s.orbitStock?.[k] ?? 0) + (s.nearby?.[k] ?? 0) < v) return `Needs ${v} ${k} in the system's depots`;
+  for (const [k, v] of Object.entries(c.surface) as [Resource, number][]) if (freeSurface(s, k) < v) return `Needs ${v} ${k}`;
+  // orbital goods: the system's depots, plus what launches can bring up from this surface (whatever isn't spent on the surface part)
+  for (const [k, v] of Object.entries(c.orbit) as [Resource, number][]) {
+    const lift = s.phase === "colony" && LIFTABLE.includes(k) ? Math.max(0, freeSurface(s, k) - (c.surface[k] ?? 0)) : 0;
+    if ((s.orbitStock?.[k] ?? 0) + (s.nearby?.[k] ?? 0) + lift < v) return `Needs ${v} ${k} in orbit or on the surface`;
+  }
   return null;
 }
 
@@ -767,7 +822,11 @@ export function apply(state: GameState, a: Action): GameState {
 function pay(state: GameState, a: Action): GameState {
   const c = costOf(state, a), stock = { ...state.stock }, orbitStock = { ...state.orbitStock };
   for (const [k, v] of Object.entries(c.surface) as [Resource, number][]) stock[k] -= v;
-  for (const [k, v] of Object.entries(c.orbit) as [Resource, number][]) orbitStock[k] -= v;
+  // instant: what this depot lacks comes straight up from the surface (order() waits for launches instead)
+  for (const [k, v] of Object.entries(c.orbit) as [Resource, number][]) {
+    const lift = Math.min(Math.max(0, v - Math.max(0, orbitStock[k])), Math.max(0, stock[k]));
+    stock[k] -= lift; orbitStock[k] -= v - lift;
+  }
   return { ...state, stock, orbitStock };
 }
 /** What an action does, costs already paid. */

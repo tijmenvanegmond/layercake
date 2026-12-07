@@ -22,12 +22,14 @@ export function setHtml(id: string, html: string) {
   if (active && el.contains(active) && (active.tagName === "SELECT" || active.tagName === "INPUT")) return;
   // Keep what was picked in the panel's controls across re-renders.
   const kept = [...el.querySelectorAll<HTMLSelectElement | HTMLInputElement>("select[id], input[id]")].map((c) => [c.id, c.value] as const);
+  const open = new Set([...el.querySelectorAll<HTMLDetailsElement>("details[id]")].filter((d) => d.open).map((d) => d.id));
   lastHtml.set(id, html);
   el.innerHTML = html;
   for (const [cid, v] of kept) {
     const c = el.querySelector<HTMLSelectElement | HTMLInputElement>(`#${CSS.escape(cid)}`);
     if (c && (c.tagName !== "SELECT" || [...(c as HTMLSelectElement).options].some((o) => o.value === v))) c.value = v;
   }
+  for (const id of open) { const d = el.querySelector<HTMLDetailsElement>(`#${CSS.escape(id)}`); if (d) d.open = true; }
 }
 // After a pick, let go of the dropdown so the panel can update again (setHtml keeps the picked value).
 document.addEventListener("change", (ev) => { const t = ev.target as HTMLElement; if (t.tagName === "SELECT") t.blur(); });

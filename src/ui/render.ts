@@ -123,7 +123,8 @@ function queuePanel() {
     const where = "block" in o.action ? (o.action.kind === "orbital" ? ` · ${LAYERS[o.action.layer].short.toLowerCase()} orbit ${o.action.block + 1}` : ` · block ${o.action.block + 1}`) : "";
     const wait = Object.entries(o.waiting ?? {}).filter(([, v]) => (v ?? 0) > 0);
     const coming = ui.colony !== null ? deliveriesTo(ui.empire, ui.colony).filter((f) => wait.some(([r]) => r === f.cargo!.resource)) : [];
-    const waitText = wait.length ? `<small class="${coming.length ? "" : "neg"}"> · waiting for ${wait.map(([r, v]) => `${fmt(v!)}${RES_SHORT[r as Resource]}`).join(" ")}${coming.length ? `, arriving in ${Math.max(0, Math.min(...coming.map((f) => f.arrive)) - ui.empire.month)} mo` : ": no free freighter or none in the system"}</small>` : "";
+    const lifting = wait.some(([r]) => ui.state.stock[r as Resource] >= 1);
+    const waitText = wait.length ? `<small class="${coming.length || lifting ? "" : "neg"}"> · waiting for ${wait.map(([r, v]) => `${fmt(v!)}${RES_SHORT[r as Resource]}`).join(" ")}${coming.length ? `, arriving in ${Math.max(0, Math.min(...coming.map((f) => f.arrive)) - ui.empire.month)} mo` : lifting ? ": coming up by launch" : ": no free freighter or none in the system"}</small>` : "";
     return `<div class="qrow ${k === 0 ? "active" : ""}"><span class="qfill" style="width:${k === 0 ? pct : 0}%"></span>`
       + `<span>${wait.length ? "📦" : k === 0 ? "⚒" : "⏳"} ${actionName(o.action)}<small>${where}</small>${waitText}</span><span class="eta">${monthsText(queueEta(ui.state, k))}</span>`
       + `<button data-cancel="${k}" title="Cancel: full refund">✕</button></div>`;
@@ -140,7 +141,7 @@ function depotLine(L: Economy["launch"]) {
   const cleared = (Object.entries(L.cleared) as [Resource, number][]).filter(([, v]) => v >= 1).map(([k, v]) => `${fmt(v)} ${RES_SHORT[k]}`).join(", ");
   return `<div class="${full ? "neg" : "zero"}" style="font-size:12px">This depot: ${fmt(used)}/${cap}${full ? ` · nearly full (mostly ${hogs})` : ""}. Build an Orbital Depot for more.</div>`
     + (cleared ? `<div class="zero" style="font-size:12px">⬇ ${cleared} going down this month to keep room for what builds and launches need.</div>` : "")
-    + `<div class="zero" style="font-size:12px">Orbital builds can use goods anywhere in the system: freighters bring them here. Goods nobody needs go down by themselves when the depot fills up.</div>`;
+    + `<div class="zero" style="font-size:12px">Orbital builds and ships can use goods anywhere in the system or on this surface: launches lift them and freighters bring them here. Goods nobody needs go down by themselves when the depot fills up.</div>`;
 }
 
 function logisticsPanel(eco: Economy) {
@@ -155,13 +156,24 @@ function logisticsPanel(eco: Economy) {
     return `<div class="route">${l.up ? "⬆" : "⬇"} ${l.amount} ${RES_SHORT[l.resource]} ${l.resource}/mo <span class="${stalled ? "neg" : "zero"}">(${moved} moving${stalled ? `: ${l.up && depotUsed(ui.state) >= depotCapacity(ui.state) - 1 ? "depot full" : "capacity or stock"}` : ""})</span> <button data-unlift="${i}" title="Stop this launch order">✕</button></div>`;
   }).join("");
   const sys = ui.colony !== null ? sysOf(ui.colony) : ui.at;
+  // automatic launches: what went up this month and why, and what still waits (on capacity: the thing to invest in)
+  const byWhy = new Map<string, string[]>();
+  for (const a of L.auto) byWhy.set(a.why, [...(byWhy.get(a.why) ?? []), `${a.amount} ${RES_SHORT[a.resource]}`]);
+  const autoLine = byWhy.size ? [...byWhy].map(([why, xs]) => `⬆ ${xs.join(" ")} for ${why}`).join(" · ") : "Nothing to lift this month.";
+  const list = (x: Partial<Record<Resource, number>>) => (Object.entries(x) as [Resource, number][]).map(([k, v]) => `${fmt(v)} ${RES_SHORT[k]}`).join(" ");
+  const waitCap = list(L.short.capacity), waitSurf = list(L.short.surface);
+  const auto = `<div class="zero" style="font-size:12px" title="Launches lift what orbit waits for by themselves (builds first, then ships, upkeep and routes), then manual orders, then top up a small buffer">🤖 ${autoLine}</div>`
+    + (waitCap ? `<div class="neg" style="font-size:12px">⏳ ${waitCap} waiting on launch capacity: a Spaceport or Space Elevator lifts more each month</div>` : "")
+    + (waitSurf ? `<div class="neg" style="font-size:12px">⏳ ${waitSurf} needed in orbit that isn't on the surface either</div>` : "");
   return `<h3 style="margin-top:8px">Logistics <span class="zero" style="text-transform:none;letter-spacing:0">(surface ⇄ orbit)</span></h3>${table}
     <div class="caps"><span title="${src}">⬆ ${L.usedUp}/${L.capUp} per mo</span><span>⬇ ${L.usedDown}/${L.capDown} per mo</span><span title="Surface energy per unit sent up, cheapest capacity first: ${src}">⚡ from ${L.energyPerUnit}/unit up${L.energy ? ` (${L.energy}/mo)` : ""}</span></div>
-    ${orders || `<div class="zero" style="font-size:12px">No launch orders. Orbitals, ships and freight only use what is in orbit; districts and buildings only use the surface.</div>`}
+    ${auto}
+    <details id="lf-manual" class="manual"><summary>Manual launch orders${ui.state.lifts.length ? ` (${ui.state.lifts.length})` : ""}</summary>
+    ${orders || `<div class="zero" style="font-size:12px">None. Launches already lift what orbit needs; a manual order sends more of one good up or down every month, on top.</div>`}
     <div class="row" style="margin-top:4px"><select id="lf-dir"><option value="up">⬆ Up</option><option value="down">⬇ Down</option></select>
     <select id="lf-amt">${LAUNCH.amounts.map((a) => `<option>${a}</option>`).join("")}</select>
     <select id="lf-res">${LIFTABLE.map((r) => `<option value="${r}">${RES_SHORT[r]} ${r}</option>`).join("")}</select>
-    <span>/mo</span><button data-addlift>Set</button></div>
+    <span>/mo</span><button data-addlift>Set</button></div></details>
     ${ui.colony !== null ? depotLine(L) + hullLine(ui.colony) + warLine(ui.colony) + deliveryLines(ui.colony) : ""}${systemOrbitLine(sys)}`;
 }
 
