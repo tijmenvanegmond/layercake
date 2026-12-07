@@ -427,6 +427,10 @@ export const GROUND = {
   flakMax: 0.5,
   /** Flak Batteries can push the shot-down share up to this. */
   flakMaxBatteries: 0.75,
+  /** Rivals: months before another troop ship after a landing is shot down or wiped out, and how strong a first
+   *  landing must be (after flak) against the defenders' strength before they try. */
+  retryMonths: 12,
+  aiOdds: 0.5,
 };
 
 /** Shared planets (shared.ts): a ring several factions settle. Per border edge (two neighbouring blocks held by two

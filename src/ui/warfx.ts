@@ -95,7 +95,7 @@ export function warFeedback(was: Empire, now: Empire) {
   const seen = new Set(was.news ?? []);
   for (const n of now.news ?? []) {
     if (seen.has(n)) continue;
-    const big = /fell|is yours|landed|declared war|Peace with|sue for peace/.test(n.text);
+    const big = /fell|wiped out|conquered|is yours|landed|declared war|Peace with|sue for peace/.test(n.text);
     if (!big) continue;
     afterShow(() => banner(n.text.split(/\. |: accept/)[0], n.kind === "good" ? "#7dffa8" : n.kind === "bad" ? "#ff8b8b" : YOU));
     if (/declared war|fell/.test(n.text)) { sfx.horn(); shake(8); }

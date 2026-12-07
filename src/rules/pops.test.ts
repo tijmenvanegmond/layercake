@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GROUND, POP } from "./data.ts";
 import { apply, check, economy, newGame, popGrowth, settle, tick } from "./engine.ts";
+import type { Empire } from "./empire.ts";
 import { buildShip, checkBuildShip, checkInvade, colonyOn, crewFrom, invade, tickEmpire, troopShipUnits, withColony } from "./empire.ts";
 import { sysOf } from "./galaxy.ts";
 import { demobilise, fight, garrisonCap, raise } from "./ground.ts";
@@ -145,9 +146,9 @@ test("colony ships take colonists and troop ships take crews: from the garrison 
   // a troop ship draws on the garrison first
   assert.deepEqual(crewFrom({ ...s, units: 4 }, 10), { units: 4, pops: Math.round(6 * POP.infantry * 100) / 100 });
   assert.deepEqual(crewFrom({ ...s, units: 40 }, 10), { units: 10, pops: 0 });
-  let w = richColony();
+  const w = richColony();
   const r = w.e.rivals[0], target = r.colonies[0].planet;
-  let x = { ...w.e, known: [...w.e.known, sysOf(target)], warships: [0, 1, 2, 3, 4].map((i) => newWarship(i + 900, sysOf(target), target, 0)),
+  let x: Empire = { ...w.e, known: [...w.e.known, sysOf(target)], warships: [0, 1, 2, 3, 4].map((i) => newWarship(i + 900, sysOf(target), target, 0)),
     rivals: w.e.rivals.map((y, i) => (i === 0 ? { ...y, met: true, relation: -90, war: { since: w.e.month }, warships: [] } : y)) };
   x = tickEmpire(x);
   const home = colonyOn(x, w.a)!.state;
