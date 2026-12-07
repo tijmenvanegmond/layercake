@@ -28,8 +28,9 @@ export const garrisonCap = (s: GameState) => cityLevels(s) * GROUND.cap + buildi
 export const cities = (s: GameState) => s.blocks.filter((b) => b.district === "city" && !b.holder).length;
 /** Fighting strength: infantry plus each specialist's power. */
 export const strength = (s: { units?: number; troops?: Troops }) => (s.units ?? 0) + SPECIALISTS.reduce((t, k) => t + (s.troops?.[k] ?? 0) * POWER[k], 0);
-/** A colony that can't fight on: no city to raise units and none left. */
-export const beaten = (s: GameState) => s.phase === "colony" && cities(s) === 0 && strength(s) < 1;
+/** A colony that can't fight on: no city to raise units and none left, or no land left to stand on (its troops are
+ *  overrun with the last block; they don't linger off the ring). */
+export const beaten = (s: GameState) => s.phase === "colony" && ((cities(s) === 0 && strength(s) < 1) || !s.blocks.some(own));
 
 /** The share of a landing the defender's cities and Flak Batteries shoot down. */
 export function flakShare(defender: GameState) {
@@ -112,7 +113,6 @@ export function fight(a: GameState, aBy: string, b: GameState, bBy: string): Fig
     took = { by: wBy, block: t.block, city: w.blocks[t.block].district === "city" };
     [w, l] = flip(w, l, wBy, t.block);
     w = { ...w, push: { ...w.push, [lBy]: 0 } };
-    if (took.city && w.beachhead) w = { ...w, beachhead: undefined }; // a foothold with a city is a colony now
   } else w = { ...w, push: { ...w.push, [lBy]: progress } };
   return aWins ? { a: w, b: l, text: [], took } : { a: l, b: w, text: [], took };
 }
