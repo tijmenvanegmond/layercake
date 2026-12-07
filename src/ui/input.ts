@@ -161,7 +161,7 @@ document.addEventListener("click", (e) => {
     pickTool(k === "district" || k === "building" || k === "small" || k === "terrain" || k === "orbital" ? { kind: k, id: id! } : { kind: k as BlockTool });
   } else if (el.dataset.speed) { ui.speed = Number(el.dataset.speed); sfx.click(); }
   else if (el.dataset.mute !== undefined) toggleMute();
-  else if (el.dataset.art) { const k = el.dataset.art as "thin" | "night"; ui.art[k] = !ui.art[k]; saveArt(); sfx.click(); }
+  else if (el.dataset.art) { const k = el.dataset.art as "pixel" | "night"; ui.art[k] = !ui.art[k]; saveArt(); sfx.click(); }
   else if (el.dataset.view === "system") { showSystem(ui.colony !== null ? sysOf(ui.colony) : ui.at); sfx.click(); }
   else if (el.dataset.view === "galaxy") { ui.view = "galaxy"; ui.gsel = ui.at; sfx.click(); }
   else if (el.dataset.view === "planet" && ui.colony !== null) { viewColony(ui.colony); sfx.click(); }

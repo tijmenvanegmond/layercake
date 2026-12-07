@@ -187,13 +187,14 @@ export const ui = {
   won: false,
   /** The research window is open. */
   research: false,
-  /** How the ring is drawn: thin districts with buildings standing on them (or the classic solid bands), and the
-   *  day/night sweep. Kept apart from the save, like the sound setting. */
+  /** How the ring is drawn: pixel art bent round the planet (or the classic solid bands), and whether the sun
+   *  moves round it. Kept apart from the save, like the sound setting. */
   art: loadArt(),
 };
 
-function loadArt(): { thin: boolean; night: boolean } {
-  try { return { thin: true, night: false, ...JSON.parse(localStorage.getItem("radial-planets-art") ?? "{}") }; } catch { return { thin: true, night: false }; }
+function loadArt(): { pixel: boolean; night: boolean } {
+  const fresh = { pixel: true, night: false };
+  try { const { pixel, night } = JSON.parse(localStorage.getItem("radial-planets-art") ?? "{}"); return { pixel: pixel ?? true, night: night ?? false }; } catch { return fresh; }
 }
 export function saveArt() {
   try { localStorage.setItem("radial-planets-art", JSON.stringify(ui.art)); } catch { /* storage blocked */ }

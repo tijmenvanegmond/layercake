@@ -57,7 +57,7 @@ Needs Node 22.18 or newer (the tests run TypeScript directly).
 - The left sidebar lists neighbours: other planets in this system and systems one FTL lane away, with who holds them. Click to jump; ◀ hides it.
 - While a scan tool is armed, hovering shows its footprint (pulsing blue = still unknown) and the tooltip says how many unknown blocks it would uncover. It never shows what is underneath before you scan.
 - Space pauses. ⏩ runs 3 months per second.
-- Hotkeys: 1-5 districts (city, farm, mine, generator, industry), G grow city, S ground scan (or orbital scan before landing), V deep survey, D dig, X demolish, L land, T research tree, M mutes sound. 🏙 in the header switches the ring between thin districts with buildings and the classic solid bands; 🌗 turns the day/night sweep on.
+- Hotkeys: 1-5 districts (city, farm, mine, generator, industry), G grow city, S ground scan (or orbital scan before landing), V deep survey, D dig, X demolish, L land, T research tree, M mutes sound. 🏙 in the header switches the ring between pixel art and the classic labelled bands; 🌗 makes the sun move round the planet (city windows light up on the night side).
 - Hover a block for a tooltip of what the current tool would do. Locked items show the research they need; costs you can't pay show in red.
 - Random events (meteors, good harvests, flares, blights, new veins, uplift) hit every 20-35 months and show as toasts.
 - The game saves itself in the browser (localStorage). "New system" starts a new game.
@@ -88,7 +88,7 @@ Each colony has a surface stockpile (districts, buildings, cities) and an orbita
 | `src/ui/state.ts` | The one mutable UI store (`ui`), versioned saves and migrations |
 | `src/ui/render.ts` | Header bar, side panels, and the switch between planet and system view |
 | `src/ui/planet.ts` | Planet ring: wedges, cliffs, synergy arcs, the three orbit layers and the warships in them |
-| `src/ui/art.ts` | Procedural ring art: terrain textures, district silhouettes, buildings and small structures (animated with CSS) |
+| `src/ui/pixel.ts` | Pixel-art ring: a strip of 16 px block columns with sprites, bent round the planet onto a canvas under the SVG |
 | `src/ui/system.ts` | System map and its side panel |
 | `src/ui/war.ts` | Warship lines, blockade banner, fleets on the galaxy map, fleet orders |
 | `src/ui/research.ts` | The full-screen research window (pannable tree graph and queue) and the side panel's research summary |

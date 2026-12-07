@@ -59,8 +59,8 @@ export function renderBar(eco: Economy) {
   const rs = ui.empire.research?.queue[0];
   const research = `<button data-openresearch class="${ui.research ? "on" : ""}" title="Research tree (T)">🔬 ${rs ? TECH_BY_ID[rs].name : "Research"}</button>`;
   const mute = `<button data-mute title="Sound on/off (M)">${isMuted() ? "🔇" : "🔊"}</button>`
-    + (ui.view === "planet" ? `<button data-art="thin" class="${ui.art.thin ? "on" : ""}" title="Ring style: buildings standing on thin districts, or classic solid bands">🏙</button>`
-      + `<button data-art="night" class="${ui.art.night ? "on" : ""}" title="Day and night sweeping round the planet">🌗</button>` : "");
+    + (ui.view === "planet" ? `<button data-art="pixel" class="${ui.art.pixel ? "on" : ""}" title="Ring style: pixel art, or classic solid bands with labels">🏙</button>`
+      + `<button data-art="night" class="${ui.art.night ? "on" : ""}" title="Day and night: the sun moves round the planet">🌗</button>` : "");
   const here = ui.colony !== null ? planetOf(ui.empire.galaxy, ui.colony)! : null;
   const nav = (ui.view !== "planet" && here ? `<button data-view="planet" title="Back to your colony (Tab)">🪐 ${here.name}</button>` : "")
     + (ui.view !== "system" ? `<button data-view="system" title="System map (Tab)">☀ ${ui.empire.galaxy.systems[ui.colony !== null ? sysOf(ui.colony) : ui.at].name}</button>` : "")

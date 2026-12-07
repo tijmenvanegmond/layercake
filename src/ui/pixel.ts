@@ -1,0 +1,327 @@
+// Pixel-art ring: every block is a 16-pixel-wide column of a flat strip (x = around the ring, y = outward),
+// drawn with little palette sprites, then bent round the planet with nearest-neighbour sampling, so each art
+// pixel becomes a crisp curved tile. The canvas sits under the SVG ring, which keeps the hit areas, outlines,
+// synergy arcs and orbit. Animation frames tick ~3 times a second of unpaused play.
+import { DISTRICT_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import type { Block } from "../rules/types.ts";
+import { ui } from "./state.ts";
+import { $, svg } from "./util.ts";
+
+export const TILE = 16, H = 48, R0 = 150, R1 = 390;
+const ROW = (R1 - R0) / H;
+const FPS = 3;
+/** Ground top radius for a height, matching the SVG bands (util.bands). */
+const top = (h: number) => 214 + 16 * h;
+/** Surface row: the first row of air above the ground. */
+export const surfaceRow = (h: number) => Math.round((top(h) - R0) / ROW) - 1;
+const hash = (k: number) => { const x = Math.sin(k * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+
+// ------------------------------------------------------------------ palette
+const P = {
+  rock1: "#8a6a50", rock2: "#7a5c46", rock3: "#5e4636", clay: "#a8784e", deep1: "#5a4a5e", deep2: "#4a3c50", dep: "#2c2638", fog: "#262a40", fog2: "#2e3350",
+  ore: "#e0905a", cry: "#c890ff", oil: "#14121a",
+  plains: "#b8a060", plains2: "#8e7a48", fertile: "#6aa844", fertile2: "#4a7a30", mountain: "#9a90a0", mountain2: "#6e6678",
+  water: "#3a80c8", water2: "#2a5c98", foam: "#a8d8ff", ore_t: "#b0603e", ore2: "#80483a", geo: "#d0802e", geothermal2: "#8a5028",
+  volcano: "#6a3a2e", volcano2: "#4a2a24", jungle: "#3a7a38", jungle2: "#2a5a2a", ice: "#d8eef8", ice2: "#a0c8e0", swamp: "#4e6034", swamp2: "#2e4a3a",
+  crater: "#7a6a58", crater2: "#5a4c40", ruins: "#a89a78", ruins2: "#7a6c58",
+  wall: "#d8d0c0", wall2: "#b0a898", wall3: "#c4c8d4", win: "#3a4a78", lit: "#ffd060", red: "#ff4848", green: "#58e070", off: "#2a2a3a",
+  roof: "#a84432", roof2: "#7a2e24", silo: "#e0d8c0", steel: "#b8bcc8", steel2: "#7c8090", dark: "#4a4e5c", brick: "#b8503a", brick2: "#883828",
+  smoke: "#c8ccd6", steam: "#eef0f6", ash: "#6a6070", lava: "#ff7a2a", lava2: "#ffd060", glass: "#90d8ff", glass2: "#4a8ab8",
+  leaf: "#3a8a48", leaf2: "#5aa858", leaf3: "#246030", trunk: "#5a3c24", wood: "#8a6040",
+  crop: "#8ad050", crop2: "#5a9a34", wheat: "#d8c060", blue: "#4a78e0", blue2: "#2a4890", cone: "#5a3028", cone2: "#8a4a38",
+  white: "#e0e4ec", grey: "#a8acb8", cell: "#5a6478", ore_pile: "#7a6e84",
+};
+
+/** Sprite letters. Upper-case-ish specials: W window (lit at night), Y warm light, c glass; ALT letters swap colour each frame. */
+const PAL: Record<string, string> = {
+  w: P.wall, v: P.wall3, u: P.wall2, r: P.roof, R: P.roof2, o: P.silo, s: P.steel, S: P.steel2, k: P.dark, b: P.brick, B: P.brick2,
+  g: P.crop, G: P.crop2, y: P.wheat, p: P.blue, P: P.blue2, l: P.leaf, d: P.leaf3, m: P.trunk, i: P.wood, e: P.white, h: P.grey,
+  x: P.ore_pile, q: P.ore, t: P.cell, n: P.mountain, N: P.mountain2,
+};
+const GLOW: Record<string, string> = { Y: P.lit, c: P.glass, z: P.cry };
+const ALT: Record<string, [string, string]> = {
+  L: [P.red, P.off], E: [P.green, P.off], F: [P.lava, P.lava2], a: [P.crop, P.crop2], j: [P.glass, P.glass2],
+  K: [P.dark, P.steel2], J: [P.steel2, P.dark], A: [P.lava2, P.off],
+};
+
+type Sprite = { rows: string[]; smoke?: [number, number, string][] };
+/** Districts: 8 wide. Buildings: 5 wide. Small structures: 3 wide. Bottom row stands on the ground. */
+const DISTRICT: Record<string, Sprite> = {
+  farm: { rows: [
+    "......S.",
+    ".....ooo",
+    "..R..ouo",
+    ".RrR.ouo",
+    "RrrrRouo",
+    ".wYw.ouo",
+    "awiwaouo"] },
+  mine: { rows: [
+    ".KJK....",
+    ".S.S....",
+    ".SsS....",
+    ".S.S....",
+    "S.s.S...",
+    "S.s.S.x.",
+    "S.s.Sxqx",
+    "SiiiSxxx"] },
+  energy: { rows: [
+    "......L.",
+    ".eeh..s.",
+    ".eeh.sss",
+    "..eh..s.",
+    "..eh..s.",
+    ".eeh..s.",
+    ".eeeh.s.",
+    "eeeeh.s.",
+    "eeeeh.ss"], smoke: [[2, 9, "steam"]] },
+  industry: { rows: [
+    "....B..B",
+    "....B..B",
+    "b...B..B",
+    "bb.bBbbB",
+    "bbbbbbbb",
+    "bYbbYbbY",
+    "bbbbbbbb",
+    "bbiibbbb"], smoke: [[4, 8, "smoke"], [7, 8, "smoke"]] },
+};
+const BUILDING: Record<string, Sprite> = {
+  observatory: { rows: ["..s..", ".vvv.", "vvSvv", "vvvvv", ".uWu.", ".uuu."] },
+  spaceport: { rows: ["..e..", ".eee.", ".ePe.", ".eee.", ".eee.", "seees", "s.F.s", "sssss"] },
+  lab: { rows: [".j.j.", "vvvvv", "vcvcv", "vvvvv", "vcvcv", "vvivv"] },
+  park: { rows: [".ll..", "lldl.", "lldll", ".m.dl", ".m..m", "aGaGa"] },
+  foundry: { rows: ["B...B", "B...B", "BuuuB", "uFFFu", "uuFuu", "uuuuu"], smoke: [[0, 6, "smoke"]] },
+  recycler: { rows: ["..E..", ".GgG.", "GgGgG", "GgGgG", "tGGGt"] },
+  purifier: { rows: [".vvv.", "vcccv", "vcjcv", "vcccv", ".v.v.", ".v.v."] },
+  smelter: { rows: ["...B.", "...B.", "bb.B.", "bbbbb", "bFFbb", "bbbbb"], smoke: [[3, 6, "smoke"]] },
+  battery: { rows: ["E.E.E", "t.t.t", "t.t.t", "t.t.t", "sssss"] },
+  hydroponics: { rows: [".ccc.", "cclcc", "cldlc", "sssss"] },
+  refinery: { rows: ["....A", "....F", "....s", ".oo.s", "oooos", "oooos", "sSsSs"] },
+  power_plant: { rows: ["..e..", ".eee.", "vvvvv", "vYvYv", "vvvvv"], smoke: [[2, 5, "steam"]] },
+  vertical_farm: { rows: [".vvv.", ".lgl.", ".vvv.", ".gla.", ".vvv.", ".lgl.", ".vvv.", ".viv."] },
+  core_tap: { rows: ["..s..", ".s.s.", ".sFs.", "s.F.s", "s.F.s", "SSFSS"] },
+};
+const SMALL: Record<string, Sprite> = {
+  shrine: { rows: [".r.", "rrr", "w.w", "wYw"] },
+  watchtower: { rows: [".A.", "uuu", ".u.", ".u.", ".u.", "u.u"] },
+  mast: { rows: [".L.", ".s.", ".s.", ".s.", ".s.", "s.s"] },
+  minehead: { rows: [".K.", "s.s", "sxs"] },
+  plot: { rows: [".l.", "aGa"] },
+  panels: { rows: ["pPp", "s.s"] },
+  forage: { rows: ["i..", "ii.", "iiF"] },
+  magma_tap: { rows: [".F.", ".s.", "SsS"] },
+  gas_well: { rows: ["F..", "s..", "sss", "S.S"] },
+  ice_well: { rows: [".c.", "vcv", "vvv"] },
+  crystal_drill: { rows: [".s.", "szs", ".z.", "zSz"] },
+  field_station: { rows: ["s.E", "s..", "vvv", "vcv"] },
+};
+
+// ------------------------------------------------------------------ strip drawing (into an RGBA buffer)
+const rgbCache = new Map<string, [number, number, number]>();
+const rgb = (c: string) => { let v = rgbCache.get(c); if (!v) { v = [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16)) as [number, number, number]; rgbCache.set(c, v); } return v; };
+const NIGHT = [16, 20, 44];
+const LIGHT = Math.atan2(-0.75, -0.66);
+
+/** Draw the strip for these blocks, lit by a sun at angle `light`; `colony` dims land you don't hold. */
+export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean): Uint8ClampedArray {
+  const n = blocks.length, W = n * TILE, buf = new Uint8ClampedArray(W * H * 4);
+  let f = 1, dim = 1, x0 = 0;
+  const put = (x: number, row: number, col: string, raw: boolean) => {
+    if (row < 0 || row >= H || x < 0 || x >= TILE) return;
+    const c = rgb(col), t = raw ? 1 : (0.3 + 0.7 * f) * dim, o = ((H - 1 - row) * W + x0 + x) * 4;
+    buf[o] = raw ? c[0] : NIGHT[0] + (c[0] - NIGHT[0]) * t; buf[o + 1] = raw ? c[1] : NIGHT[1] + (c[1] - NIGHT[1]) * t; buf[o + 2] = raw ? c[2] : NIGHT[2] + (c[2] - NIGHT[2]) * t; buf[o + 3] = 255;
+  };
+  const px = (x: number, row: number, col: string) => put(x, row, col, false);
+  const glow = (x: number, row: number, col: string, on = true) => put(x, row, on ? col : P.off, on);
+  const rect = (x: number, row: number, w: number, h: number, col: string) => { for (let a = 0; a < w; a++) for (let b = 0; b < h; b++) px(x + a, row + b, col); };
+  let night = false, seed = 0;
+  /** A rising puff column: smoke, steam or ash drifting up from (x, row). */
+  const puff = (x: number, row: number, kind: string, k0 = 0) => {
+    const col = kind === "steam" ? P.steam : kind === "ash" ? P.ash : P.smoke;
+    for (let k = 0; k < 3; k++) { const p = (frame + k * 2 + k0) % 6; px(x + (p >> 1) * (k0 % 2 ? -1 : 1) * (p > 3 ? 1 : 0) + (p > 3 ? 1 : 0), row + p, col); }
+  };
+  const sprite = (sp: Sprite, x: number, row: number) => {
+    const h = sp.rows.length;
+    sp.rows.forEach((line, r) => {
+      const y = row + h - 1 - r;
+      for (let c = 0; c < line.length; c++) {
+        const ch = line[c];
+        if (ch === ".") continue;
+        if (ch === "W") { const on = night && hash(seed * 9 + c * 5 + r) > 0.25; glow(x + c, y, on ? P.lit : P.win, on); continue; }
+        if (GLOW[ch]) { glow(x + c, y, GLOW[ch]); continue; }
+        const alt = ALT[ch];
+        if (alt) { const col = alt[(frame + c) % 2]; if (col === P.off) glow(x + c, y, col, false); else if (ch === "a" || ch === "K" || ch === "J") px(x + c, y, col); else glow(x + c, y, col); continue; }
+        px(x + c, y, PAL[ch] ?? "#ff00ff");
+      }
+    });
+    for (const [sx, sr, kind] of sp.smoke ?? []) puff(x + sx, row + sr, kind, sx);
+  };
+
+  blocks.forEach((b, i) => {
+    x0 = i * TILE; seed = i;
+    const a = Math.PI + (2 * Math.PI * i) / n;
+    f = Math.max(0, Math.cos(a - light)) * 0.55 + 0.45;
+    night = f < 0.65;
+    dim = colony && !b.owned ? 0.72 : 1;
+    const seen = b.vision >= 1;
+    const s = surfaceRow(seen ? b.height : 1);
+    // ---- strata: deposit band (rows 0-6), deep rock, rock, clay, soil, topsoil
+    const terr = seen ? b.terrain : "fog";
+    const topCol = P[(terr === "ore" ? "ore_t" : terr === "geothermal" ? "geo" : terr) as keyof typeof P] ?? TERRAIN_BY_ID[b.terrain]?.color ?? P.plains;
+    const soilCol = P[(terr + "2") as keyof typeof P] ?? P.plains2;
+    for (let x = 0; x < TILE; x++) for (let r = 0; r < s; r++) {
+      const k = hash(i * 977 + x * 31 + r * 7), wob = Math.round(Math.sin((i * TILE + x) * 0.4) * 0.8);
+      if (!seen || (r < 7 && b.vision < 2)) { px(x, r, k < 0.5 ? P.fog : P.fog2); continue; }
+      if (r < 7) {
+        const dep = b.deposit, fleck = k < (dep === "oil" ? 0.3 : 0.16);
+        if (dep !== "none" && fleck) { if (dep === "oil") px(x, r, P.oil); else glow(x, r, dep === "crystals" ? P.cry : P.ore, (frame + x + r) % 7 !== 0); }
+        else px(x, r, x === 0 ? P.deep2 : P.dep);
+        continue;
+      }
+      const rr = r + wob;
+      const col = rr < 10 ? (k < 0.5 ? P.deep1 : P.deep2) : rr < s - 4 ? (rr % 3 === 0 ? P.rock3 : k < 0.5 ? P.rock1 : P.rock2) : r < s - 2 ? P.clay : r < s - 1 ? soilCol : topCol;
+      px(x, r, col);
+    }
+    if (!seen) return;
+    // ---- terrain features
+    const t = b.terrain, built = !!b.district;
+    if (t === "water") for (let x = 0; x < TILE; x++) { px(x, s - 1, (x + frame) % 6 === 0 ? P.foam : P.water); if ((x + frame) % 5 === 0) px(x, s - 2, P.water); }
+    if (t === "geothermal" && !built) for (const x of [4, 11]) { px(x, s - 1, P.dark); puff(x, s, "steam", x); }
+    if (t === "geothermal" && built) puff(1, s, "steam", 1);
+    if (t === "mountain" && !built) for (let x = 3; x < 13; x++) for (let r = 0; r < 5 - Math.abs(x - 8) / 1.2; r++) px(x, s + r, r > 2 ? "#e8e8f0" : x < 8 ? P.mountain : P.mountain2);
+    if (t === "fertile" && !built) for (const x of [2, 6, 9, 13]) { px(x, s, P.leaf2); px(x + 1, s, P.leaf); }
+    if (t === "ore" && !built) for (const [x, h] of [[4, 2], [5, 3], [6, 2], [10, 1], [11, 2]]) for (let r = 0; r < h; r++) px(x, s + r, r === h - 1 ? P.ore : P.ore2);
+    if (t === "jungle") for (const [cx, h] of [[2, 5], [6, 7], [10, 6], [13, 4]]) {
+      px(cx, s, P.trunk); px(cx, s + 1, P.trunk);
+      const sw = (frame + cx) % 4 === 0 ? 1 : 0;
+      for (let dx = -2; dx <= 2; dx++) for (let r = 0; r < h - Math.abs(dx); r++) px(cx + dx + (r > 2 ? sw : 0), s + 2 + r, r > h - 3 ? P.leaf2 : dx < 0 ? P.leaf : dx > 0 ? P.leaf3 : P.leaf);
+    }
+    if (t === "volcano") {
+      for (let r = 0; r < 12; r++) { const hw = 7 - r * 0.45; for (let x = Math.round(8 - hw); x <= Math.round(7 + hw); x++) px(x, s + r, x < 8 ? P.cone2 : P.cone); }
+      for (const [x, r] of [[7, 11], [8, 11], [7, 9], [6, 7], [9, 8], [10, 5], [5, 4]]) glow(x, s + r, (frame + x + r) % 3 ? P.lava : P.lava2);
+      puff(7, s + 12, "ash", 0); puff(8, s + 13, "ash", 3);
+    }
+    if (t === "ice") for (const [x, h] of [[3, 4], [7, 7], [11, 5], [14, 3]]) for (let r = 0; r < h; r++) for (let dx = -1; dx <= 1; dx++) if (Math.abs(dx) <= (h - r) / 2) px(x + dx, s + r, dx < 0 ? P.ice : P.ice2);
+    if (t === "ice") { const g = (frame * 3) % 16; glow(g, s + 2, "#ffffff", (frame % 4) === 0); }
+    if (t === "swamp") {
+      for (let x = 1; x < 15; x++) if (hash(i + x) > 0.45) px(x, s - 1, P.swamp2);
+      for (const x of [3, 6, 10, 13]) for (let r = 0; r < 2 + (x % 3); r++) px(x + (r > 1 && (frame + x) % 2 ? 1 : 0), s + r, "#8a9a50");
+      const bub = (frame + i) % 5; if (bub < 3) px(8, s + bub, "#7a9a6a");
+    }
+    if (t === "ruins") {
+      for (const [x, h] of [[3, 6], [7, 3], [12, 8]]) { rect(x, s, 1, h, P.ruins); px(x - 1, s + h, P.ruins); px(x + 1, s + h, P.ruins2); }
+      rect(3, s + 6, 4, 1, P.ruins); px(9, s, P.ruins2); px(10, s, P.ruins2); px(10, s + 1, P.ruins2);
+      glow(12, s + 9, P.glass, frame % 3 === 0);
+    }
+    if (t === "crater" && !built) { for (let x = 3; x < 13; x++) { const d = Math.round(2 - Math.abs(x - 8) / 3); for (let r = 1; r <= d; r++) px(x, s - r, P.crater2); } px(2, s, P.crater); px(13, s, P.crater); }
+
+    // ---- district (cols 3-10, or centred without a building), building (cols 11-15), small structure (cols 0-2)
+    const d = b.district, dx = b.building ? 3 : 5;
+    if (d === "city") city(b.level ?? 1, dx);
+    else if (d && DISTRICT[d]) {
+      if (d === "farm") for (let x = 0; x < TILE; x++) px(x, s, (x + frame) % 3 ? P.crop : P.crop2);
+      sprite(DISTRICT[d], dx, s);
+    } else if (d) rect(dx, s, 8, 3, DISTRICT_BY_ID[d]?.color ?? P.wall);
+    if (b.building === "arcology") arcology();
+    else if (b.building && BUILDING[b.building]) sprite(BUILDING[b.building], 11, s);
+    const blocker = !!TERRAIN_BY_ID[t]?.blocker;
+    if (b.small && SMALL[b.small]) sprite(SMALL[b.small], d || blocker ? 0 : 6, s);
+
+    function city(level: number, x: number) {
+      const towers = 2 + Math.min(3, level), span = 8;
+      for (let k = 0; k < towers; k++) {
+        const w = k % 2 ? 2 : 3, tx = x + Math.round((k * (span - w)) / Math.max(1, towers - 1));
+        const h = 4 + Math.round(hash(i * 3 + k) * (2 + level * 2)) + (k === 1 ? level * 2 : 0);
+        const wall = [P.wall, P.wall3, P.wall2][k % 3];
+        for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+          if (r % 2 === 1 && r < h - 1 && c === w - 2) { const on = night && hash(i * 9 + k * 5 + r) > 0.25; glow(tx + c, s + r, on ? P.lit : P.win, on); }
+          else px(tx + c, s + r, c === w - 1 ? P.wall2 : wall);
+        }
+        if (k === 1 && level >= 2) { px(tx + 1, s + h, P.steel); px(tx + 1, s + h + 1, P.steel); glow(tx + 1, s + h + 2, P.red, frame % 2 === 0); }
+        if (k === towers - 1 && level >= 3) { px(tx, s + h, P.roof); px(tx + 1, s + h, P.roof); }
+      }
+      // a little shuttle hopping between the towers
+      if (level >= 2) { const p = frame % 8; glow(x + p, s + 3 + level * 2 + (p % 2), P.lit, true); }
+    }
+    function arcology() {
+      const h = 18;
+      for (let r = 0; r < h; r++) for (let c = 0; c < 3; c++) {
+        const w = r > h - 4 ? (c === 1 ? 1 : 0) : 1;
+        if (!w) continue;
+        if (c === 1 && r % 3 === 1) glow(12 + c, s + r, P.glass, true);
+        else px(12 + c, s + r, c === 2 ? "#7890c8" : "#a8c0ff");
+      }
+      px(13, s + h, P.steel); glow(13, s + h + 1, P.glass, frame % 2 === 0);
+    }
+  });
+  return buf;
+}
+
+// ------------------------------------------------------------------ warp + canvas
+type Lut = { size: number; n: number; dst: Uint32Array; src: Uint32Array };
+let lut: Lut | null = null;
+function buildLut(size: number, n: number): Lut {
+  const W = n * TILE, k = size / 1000, dst: number[] = [], src: number[] = [];
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const dx = (x + 0.5) / k - 500, dy = (y + 0.5) / k - 500, r = Math.hypot(dx, dy);
+    if (r < R0 || r >= R1) continue;
+    let th = Math.atan2(dy, dx) - Math.PI; // block 0 is centred at angle pi
+    th = ((th / (2 * Math.PI)) * n + 0.5) * TILE; th = ((th % W) + W) % W;
+    const sx = Math.min(W - 1, th | 0), sy = H - 1 - Math.min(H - 1, ((r - R0) / ROW) | 0);
+    dst.push(y * size + x); src.push(sy * W + sx);
+  }
+  return { size, n, dst: Uint32Array.from(dst), src: Uint32Array.from(src) };
+}
+
+let canvas: HTMLCanvasElement | null = null;
+let current: { blocks: Block[]; colony: boolean } | null = null;
+let shownFrame = -1, shownKey = "";
+/** Seconds of unpaused play: animations hold still while paused and never restart on a re-render. */
+let artT = 0, artLast = 0;
+
+function ensureCanvas() {
+  if (canvas) return canvas;
+  canvas = document.createElement("canvas");
+  canvas.id = "pixels";
+  $("stage").insertBefore(canvas, svg);
+  return canvas;
+}
+
+/** Is the pixel ring on screen right now? */
+const active = () => ui.view === "planet" && ui.art.pixel;
+
+/** Called by renderPlanet with the blocks to show (the ghost preview included). */
+export function pixelRing(blocks: Block[], colony: boolean) {
+  current = { blocks, colony };
+  draw(true);
+}
+
+function draw(force: boolean) {
+  const cv = ensureCanvas();
+  cv.style.display = active() ? "" : "none";
+  if (!active() || !current) return;
+  const now = performance.now(), paused = ui.speed === 0 || !current.colony;
+  if (artLast && !paused) artT += Math.min(1, (now - artLast) / 1000);
+  artLast = now;
+  const frame = Math.floor(artT * FPS);
+  const light = ui.art.night ? LIGHT + frame * 0.05 : LIGHT;
+  // fit the canvas to the SVG's square (viewBox 0 0 1000 1000, meet)
+  const box = svg.getBoundingClientRect(), side = Math.min(box.width, box.height);
+  if (side <= 0) return;
+  const size = Math.min(1600, Math.round(side * (window.devicePixelRatio || 1)));
+  const key = `${size}:${current.blocks.length}`;
+  if (!force && frame === shownFrame && key === shownKey) return;
+  Object.assign(cv.style, { width: `${side}px`, height: `${side}px`, left: `${(box.width - side) / 2}px`, top: `${(box.height - side) / 2}px` });
+  if (cv.width !== size) { cv.width = size; cv.height = size; }
+  const n = current.blocks.length;
+  if (!lut || lut.size !== size || lut.n !== n) lut = buildLut(size, n);
+  const strip = new Uint32Array(drawStrip(current.blocks, frame, light, current.colony).buffer);
+  const g = cv.getContext("2d")!, img = g.createImageData(size, size), out = new Uint32Array(img.data.buffer);
+  const { dst, src } = lut;
+  for (let k = 0; k < dst.length; k++) out[dst[k]] = strip[src[k]];
+  g.putImageData(img, 0, 0);
+  shownFrame = frame; shownKey = key;
+}
+
+function loop() { draw(false); requestAnimationFrame(loop); }
+requestAnimationFrame(loop);
+window.addEventListener("resize", () => draw(true));

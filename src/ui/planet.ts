@@ -5,29 +5,17 @@ import { LAYERS, SCAN_RADIUS, WARSHIP } from "../rules/data.ts";
 import { over, RIVAL_BY_ID } from "../rules/empire.ts";
 import { layerOf } from "../rules/war.ts";
 import { sysOf } from "../rules/galaxy.ts";
-import { artScale, buildingArt, districtArt, frame, smallArt, terrainArt } from "./art.ts";
+import { pixelRing } from "./pixel.ts";
 import { activeSynergies, apply, queueEta, queuedOn, ruinFind, SMALL_BY_ID, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, isCliff, mateOf, ORBITAL_BY_ID, ringDist, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
 import type { ActiveSynergy, Economy } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
 import { actionFor, hoverBlock, ui } from "./state.ts";
 import { ang, bands, CX, CY, DEPOSIT_BAND, labelClass, layerOf as bandOf, link, ORBIT_R0, ORBIT_STEP, pt, svg, T0, wedge, xy } from "./util.ts";
 
-/** The art clock: seconds of unpaused play, so animations hold still while paused and never restart on a re-render. */
-let artT = 0, artLast = 0;
-function artClock() {
-  const now = performance.now(), paused = ui.speed === 0 || ui.state.phase !== "colony";
-  if (artLast && !paused) artT += Math.min(1, (now - artLast) / 1000);
-  artLast = now;
-  svg.style.setProperty("--t", `${artT.toFixed(2)}s`);
-  svg.classList.toggle("paused", paused);
-  svg.classList.toggle("thin", ui.art.thin);
-}
-
 export function renderPlanet(eco: Economy) {
-  artClock();
   const n = ui.state.blocks.length;
-  const thin = ui.art.thin;
-  let lights = "";
+  const pixel = ui.art.pixel;
+  svg.classList.toggle("px", pixel);
   const act = ui.preview ?? actionFor(ui.tool, ui.hover);
   // scans never preview their result (that would reveal the fog for free); they show their footprint instead
   const reveals = act !== null && (act.kind === "scan" || act.kind === "survey" || act.kind === "deep");
@@ -43,9 +31,7 @@ export function renderPlanet(eco: Economy) {
   const growingInto = territory(shown.blocks, true);
 
   const glow = cls.color;
-  const clips = ui.state.blocks.map((b, i) => `<clipPath id="tc${i}"><path d="${wedge(n, i, bands(shown.blocks[i].vision >= 1 ? shown.blocks[i].height : 1).terrain)}"/></clipPath>`).join("")
-    + `<clipPath id="nightclip"><path class="daynight" d="M${CX},${CY} L${CX},${CY - 700} A700,700 0 0 0 ${CX},${CY + 700} Z"/></clipPath>`;
-  let out = `<defs>${clips}<radialGradient id="core" cx="40%" cy="35%"><stop offset="0" stop-color="#3a4a7a"/><stop offset="1" stop-color="#121732"/></radialGradient>`
+  let out = `<defs><radialGradient id="core" cx="40%" cy="35%"><stop offset="0" stop-color="#3a4a7a"/><stop offset="1" stop-color="#121732"/></radialGradient>`
     + `<radialGradient id="atmos"><stop offset=".3" stop-color="${glow}" stop-opacity=".22"/><stop offset=".62" stop-color="${glow}" stop-opacity=".07"/><stop offset="1" stop-color="${glow}" stop-opacity="0"/></radialGradient></defs>`;
   out += `<circle class="atmos" cx="${CX}" cy="${CY}" r="470" fill="url(#atmos)"/>`;
   // the focused block's orbit lane: it runs across the planet to the opposite block
@@ -74,47 +60,34 @@ export function renderPlanet(eco: Economy) {
     };
     const isGhost = ghost && i === hb && JSON.stringify(b) !== JSON.stringify(real);
     out += `<g class="${classes}" data-i="${i}" ${isGhost ? 'opacity=".8"' : ""}>`;
-    // deposit (innermost): known only once surveyed
-    if (b.vision >= 2) {
-      const dep = DEPOSIT_BY_ID[b.deposit];
-      out += `<path class="hit deposit" d="${wedge(n, i, DEPOSIT_BAND)}" fill="${dep.color}"><title>${dep.name}</title></path>`;
-      if (b.deposit !== "none") out += lbl(...DEPOSIT_BAND, b.deposit === "crystals" ? "✦" : "◆", dep.color);
-    } else {
-      out += `<path class="hit deposit fog" d="${wedge(n, i, DEPOSIT_BAND)}"><title>Not surveyed</title></path>` + lbl(...DEPOSIT_BAND, "?", "#20243a");
-    }
-    // terrain, with its texture (and what a feature raises above the ground: trees, a cone, columns)
-    const surfW = (2 * Math.PI * bb.terrain[1]) / n - 4, sc = artScale(surfW) * (thin ? 2.1 : 1), wl = surfW / sc;
-    const at = (r: number, k = sc) => `transform="${frame(CX, CY, r, a0)} scale(${k.toFixed(3)})"`;
     const d = b.district ? DISTRICT_BY_ID[b.district] : null;
     const bd = b.building ? BUILDING_BY_ID[b.building] : null;
     const sm = b.small ? SMALL_BY_ID[b.small] : null;
-    if (seen) {
-      const t = TERRAIN_BY_ID[b.terrain];
-      const ruin = b.terrain === "ruins" && b.vision >= 2 ? ` · excavating finds ${ruinFind(ui.state.seed, i).text}` : "";
-      const tip = `${t.name}, height ${b.height}${t.blocker ? `. ${t.blocker}` : ""}${ruin}`;
-      out += `<path class="hit" d="${wedge(n, i, bb.terrain)}" fill="${t.color}"><title>${tip}</title></path>`;
-      const art = terrainArt(t.id, wl, (bb.terrain[1] - bb.terrain[0]) / sc, i);
-      out += `<g class="art" clip-path="url(#tc${i})" ${at(bb.terrain[1])}>${art.below}</g>`;
-      if (thin) out += `<g class="art" ${at(bb.terrain[1])}>${art.above}</g>`;
-      else out += lbl(...bb.terrain, `${t.name.slice(0, 2)}${"ʼ".repeat(b.height)}`, t.color);
-    } else {
-      out += `<path class="hit fog" d="${wedge(n, i, bb.terrain)}"><title>Unknown: scan it from orbit</title></path>` + lbl(...bb.terrain, "?", "#20243a");
-    }
+    const t = TERRAIN_BY_ID[b.terrain];
+    const ruin = b.terrain === "ruins" && b.vision >= 2 ? ` · excavating finds ${ruinFind(ui.state.seed, i).text}` : "";
+    const terrTip = seen ? `${t.name}, height ${b.height}${t.blocker ? `. ${t.blocker}` : ""}${ruin}` : "Unknown: scan it from orbit";
     const what = [d ? `${d.name}${d.id === "city" ? ` (level ${b.level})` : ""}` : "", bd?.name ?? "", sm?.name ?? ""].filter(Boolean).join(" · ");
-    if (thin) {
-      // thin districts: a strip of the district's colour on the ground, and everything standing on it
-      out += `<path class="hit empty air" d="${wedge(n, i, [bb.terrain[1] + 1, bb.building[1]])}"><title>${what || "Free ground"}</title></path>`;
-      if (d) out += `<path class="strip" d="${wedge(n, i, [bb.terrain[1], bb.terrain[1] + 5])}" fill="${d.color}"/>`;
-      const ground = bb.terrain[1] + (d ? 5 : 0);
-      const art = (d ? districtArt(d.id, b.level, wl, i) : "") + (bd ? buildingArt(bd.id, wl) : "") + (sm ? smallArt(sm.id, d ? -wl * 0.38 : 0) : "");
-      if (art) out += `<g class="art" ${at(ground)}>${art}</g>`;
-      if (d?.id === "city" && ui.art.night) lights += `<g class="art" ${at(ground)}>${districtArt("city", b.level, wl, i).replace(/<rect class="tower"[^>]*>/g, "").replace(/class="win"/g, 'class="win lit"')}</g>`;
+    if (pixel) {
+      // the pixel canvas draws the block; this is just its hit area and outline
+      const dep = b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "Deposit not surveyed";
+      out += `<path class="hit${seen ? "" : " fog"}" d="${wedge(n, i, [DEPOSIT_BAND[0], bb.building[1]])}"><title>${[what, terrTip, dep].filter(Boolean).join("\n")}</title></path>`;
+      if (!seen) out += lbl(...bb.terrain, "?", "#20243a");
     } else {
-      out += d ? `<path class="hit" d="${wedge(n, i, bb.district)}" fill="${d.color}"/>` + lbl(...bb.district, d.id === "city" ? `${d.short}${b.level}` : d.short, d.color)
+      // deposit (innermost): known only once surveyed
+      if (b.vision >= 2) {
+        const dep = DEPOSIT_BY_ID[b.deposit];
+        out += `<path class="hit deposit" d="${wedge(n, i, DEPOSIT_BAND)}" fill="${dep.color}"><title>${dep.name}</title></path>`;
+        if (b.deposit !== "none") out += lbl(...DEPOSIT_BAND, b.deposit === "crystals" ? "✦" : "◆", dep.color);
+      } else {
+        out += `<path class="hit deposit fog" d="${wedge(n, i, DEPOSIT_BAND)}"><title>Not surveyed</title></path>` + lbl(...DEPOSIT_BAND, "?", "#20243a");
+      }
+      if (seen) out += `<path class="hit" d="${wedge(n, i, bb.terrain)}" fill="${t.color}"><title>${terrTip}</title></path>` + lbl(...bb.terrain, `${t.name.slice(0, 2)}${"ʼ".repeat(b.height)}`, t.color);
+      else out += `<path class="hit fog" d="${wedge(n, i, bb.terrain)}"><title>${terrTip}</title></path>` + lbl(...bb.terrain, "?", "#20243a");
+      const dl = d ? (d.id === "city" ? `${d.short}${b.level}` : d.short) : sm ? sm.short : "";
+      out += d || sm ? `<path class="hit" d="${wedge(n, i, bb.district)}" fill="${d ? d.color : "#3a4060"}"><title>${what}</title></path>` + lbl(...bb.district, d && sm ? `${dl}·${sm.short}` : dl, d ? d.color : "#3a4060")
         : `<path class="hit empty" d="${wedge(n, i, bb.district)}"/>`;
       out += bd ? `<path class="hit" d="${wedge(n, i, bb.building)}" fill="#8fb0ff"/>` + lbl(...bb.building, bd.short, "#8fb0ff")
         : `<path class="hit empty" d="${wedge(n, i, bb.building)}"/>`;
-      if (sm) out += `<g class="art" ${at(bb.district[1] + 1, sc * 1.5)}>${smallArt(sm.id, (surfW / (sc * 1.5)) * 0.3)}</g>`;
     }
     // ground war: a block another faction's troops hold is hatched in its colour
     if (b.holder) out += `<path class="enemy-held" d="${wedge(n, i, [bb.district[0], bb.building[1]])}" fill="${holderColor(b.holder)}"><title>Held by ${holderName(b.holder)}: no yield for you, and nothing can be built here</title></path>`;
@@ -152,11 +125,10 @@ export function renderPlanet(eco: Economy) {
   }
   for (const s of eco.synergies) if (!afterKeys.has(key(s))) out += link(n, ui.state.blocks, s, nextSlot(s), "dim");
 
-  // night: a slow shadow sweeps round the planet; city windows light up under it
-  if (ui.art.night && ui.state.phase === "colony") out += `<g class="night" clip-path="url(#nightclip)"><circle cx="${CX}" cy="${CY}" r="${ORBIT_R0 - 4}" fill="#050816" opacity=".42"/>${lights}</g>`;
   if (ui.colony !== null) out += groundSvg(ui.colony, shown);
   out += renderOrbit(shown, eco);
   svg.innerHTML = out;
+  pixelRing(shown.blocks, ui.state.phase === "colony");
 }
 
 /** Radius of an orbit layer's ring. */
