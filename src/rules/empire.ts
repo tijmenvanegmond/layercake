@@ -755,14 +755,19 @@ function groundWar(e: Empire, news: LogEntry[]): Empire {
       const foes = (sharedViews(next, planet).get(planet) ?? []).filter((x) => atWarWith(next, x.by, v.by));
       if (!foes.length) continue;
       const w = [...foes].sort((x, y) => (y.state.units ?? 0) - (x.state.units ?? 0))[0];
-      next = setColony(next, w.by, planet, { ...w.state, blocks: w.state.blocks.map((b) => (b.holder === v.by ? { ...b, holder: undefined, taken: true } : b)) });
-      // a beachhead that never took a city is wiped out; a settled colony (or one that held a city) falls
+      // the winner's foothold, if it was one, is a colony now: the planet is theirs to settle
+      next = setColony(next, w.by, planet, { ...w.state, beachhead: undefined, blocks: w.state.blocks.map((b) => (b.holder === v.by ? { ...b, holder: undefined, taken: true } : b)) });
+      // an invasion's foothold is wiped out (whatever it took on the way); a colony that was settled falls
       const landing = !!v.state.beachhead;
       next = syncPlanets(dropColony(next, v.by, planet), planet);
       if (v.by !== "player") next = { ...next, rivals: next.rivals.map((r) => (r.id === v.by ? { ...r, invadeAfter: e.month + GROUND.retryMonths } : r)) };
       const them = sideName(v.by).replace("the ", "");
-      if (v.by === "player") news.push({ tick: e.month, text: landing ? `${name}: your landing force was wiped out by ${sideName(w.by)}` : `${name}: your colony fell to ${sideName(w.by)}`, kind: "bad" });
-      else if (w.by === "player") news.push({ tick: e.month, text: landing ? `${name}: the ${them} landing force was wiped out. Their troops are gone from your planet` : `${name}: the ${them} colony was conquered. Its land is yours`, kind: "good" });
+      // a landing beaten the month it came down gets one line, not "landed" and "took" and "wiped out" side by side
+      const landedNow = landing && news.some((n) => n.tick === e.month && n.text.includes(`on ${name}`) && /landed/.test(n.text));
+      if (landedNow) for (let k = news.length - 1; k >= 0; k--) if (news[k].tick === e.month && (news[k].text.includes(`on ${name}`) && /landed/.test(news[k].text) || news[k].text.startsWith(`${name}: `) && /took/.test(news[k].text))) news.splice(k, 1);
+      const now = landedNow ? " as soon as it touched down" : "";
+      if (v.by === "player") news.push({ tick: e.month, text: landing ? `${name}: your landing force was wiped out by ${sideName(w.by)}${now}` : `${name}: your colony fell to ${sideName(w.by)}`, kind: "bad" });
+      else if (w.by === "player") news.push({ tick: e.month, text: landing ? `${name}: the ${them} landing force was wiped out${now}. Their troops are gone from your planet` : `${name}: the ${them} colony was conquered. Its land is yours`, kind: "good" });
     }
   }
   return shareTechs(next);
