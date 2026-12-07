@@ -10,7 +10,7 @@ import type { Action, GameState, Layer, StarSystem } from "../rules/types.ts";
 
 export type BlockTool = "demolish" | "dig" | "scan" | "land" | "upgrade" | "survey" | "deep";
 export type Tool =
-  | { kind: "district" | "building" | "terrain" | "orbital"; id: string }
+  | { kind: "district" | "building" | "small" | "terrain" | "orbital"; id: string }
   | { kind: BlockTool }
   | null;
 /** A block, or an orbit slot over a block (`level`: its layer, 0 low .. 2 high). */
@@ -18,7 +18,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 13;
+export const SAVE_VERSION = 14;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -119,6 +119,13 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
       return { ...r, credits: MARKET.startCredits, routes: [], partners: [],
         hulls: give ? [{ id, home: first.planet, hold: FREIGHTER.hold, busyUntil: 0 }] : r.hulls ?? [], nextId: give ? id + 1 : id };
     }) } }),
+  // v13 -> v14: features and small structures. Every block gets an empty small-structure slot. Planets already
+  // generated keep their terrain (new features only appear on planets generated from now on, e.g. unvisited ones)
+  13: (s) => {
+    const colony = (c: any) => (c.state?.blocks ? { ...c, state: { ...c.state, blocks: c.state.blocks.map((b: any) => ({ ...b, small: b.small ?? null })) } } : c);
+    return { ...s, version: 14, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
+      rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
+  },
 };
 
 export function migrate(raw: unknown): Save | null {

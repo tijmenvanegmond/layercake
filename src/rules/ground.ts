@@ -51,7 +51,7 @@ export const fronts = (s: GameState, enemy: string) => nextTarget(s, enemy) !== 
 /** Block i changes hands: the winner's view takes it (by force), the loser's view marks it as the winner's. */
 function flip(winner: GameState, loser: GameState, wBy: string, i: number): [GameState, GameState] {
   const src = loser.blocks[i];
-  const w = winner.blocks.map((b, k) => (k === i ? { ...b, district: src.district, building: src.building, level: src.level, holder: undefined, taken: true } : b));
+  const w = winner.blocks.map((b, k) => (k === i ? { ...b, district: src.district, building: src.building, small: src.small ?? null, level: src.level, holder: undefined, taken: true } : b));
   const l = loser.blocks.map((b, k) => (k === i ? { ...b, holder: wBy, owned: false, taken: undefined, border: 0, growth: 0 } : b));
   return [settle({ ...winner, blocks: w }), settle({ ...loser, blocks: l })];
 }
@@ -93,8 +93,8 @@ export function beachhead(fresh: GameState, enemyView: GameState, enemyBy: strin
   const blocks = fresh.blocks.map((b, i) => {
     const e = enemyView.blocks[i];
     const seen = { ...b, terrain: e.terrain, height: e.height, vision: Math.max(b.vision, 1) as Block["vision"] };
-    if (i === block) return { ...seen, district: e.district, building: e.building, level: e.level, taken: true };
-    return own(e) ? { ...seen, district: e.district, building: e.building, level: e.level, holder: enemyBy, owned: false } : seen;
+    if (i === block) return { ...seen, district: e.district, building: e.building, small: e.small ?? null, level: e.level, taken: true };
+    return own(e) ? { ...seen, district: e.district, building: e.building, small: e.small ?? null, level: e.level, holder: enemyBy, owned: false } : seen;
   });
   const zero = { minerals: 0, energy: 0, food: 0, alloys: 0, research: 0 };
   return settle({ ...fresh, phase: "colony", scansLeft: 0, blocks, units, techs, stock: { ...zero }, orbitStock: { ...zero } });

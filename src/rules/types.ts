@@ -24,7 +24,37 @@ export interface TerrainDef {
   heights: number[];
   /** Chance (0..1) per deposit type when seeding. */
   deposits: Record<string, number>;
+  /** A blocker: no district and no landing here. The text says why and what to do instead (clear it, tap it, keep it). */
+  blocker?: string;
+  /** What a held block of this terrain gives while nothing stands on it but small structures (the "keep it" choice). */
+  keep?: { effect: Effect; desc: string; tech?: string }[];
 }
+
+/** A small structure: cheap, quick, one per block. It stands on bare ground or beside a district (see `with`),
+ *  and its neighbour bonuses are ordinary SYNERGIES that match `small`. */
+export interface SmallDef {
+  id: string;
+  name: string;
+  short: string;
+  cost: Partial<Stock>;
+  months: number;
+  /** Terrains it can stand on. */
+  terrain: string[];
+  /** Districts it can share a block with (it can always stand on bare ground). */
+  with: string[];
+  /** Needs one of these deposits under the block (and a deep survey to know it). */
+  deposit?: string[];
+  tech?: string;
+  effect: Effect;
+  /** Extra on a matching block. Every field that is set must match. */
+  bonus?: { terrain?: string; deposit?: string; minHeight?: number; effect: Effect; desc: string }[];
+  /** On build: deep-surveys every block within this many steps. */
+  reveal?: number;
+  desc: string;
+}
+
+/** What an excavated ruin turns out to hold. Picked per block from the planet's seed, so a deep survey can tell in advance. */
+export interface RuinFindDef { id: string; weight: number; gain: Partial<Stock>; text: string }
 
 export interface DistrictDef {
   id: string;
@@ -76,6 +106,7 @@ export interface Match {
   deposit?: string;
   district?: string;
   building?: string;
+  small?: string;
 }
 
 /** Fires once for every pair of neighbouring blocks where one matches `a` and the other `b`. */
@@ -119,6 +150,8 @@ export interface TechMods {
   warshipMonths?: number;
   /** Extra units every troop ship carries. */
   troopUnits?: number;
+  /** Clearing actions (jungle, swamp, ice) take this fraction of their months. */
+  clearMult?: number;
 }
 
 export interface TechDef {
@@ -147,6 +180,14 @@ export interface TerrainActionDef {
   minerals: number;
   /** Height the block gets afterwards (default: unchanged). */
   height?: number;
+  /** Months of work (default BUILD_TIME.terrain). */
+  months?: number;
+  /** One-off goods gained when done (on top of `minerals`). */
+  gain?: Partial<Stock>;
+  /** A clearing job: Clearing Crews speed it up. */
+  clear?: boolean;
+  /** Excavating ruins: pays out the block's RUIN_FINDS entry. */
+  find?: boolean;
   desc: string;
 }
 
@@ -263,6 +304,8 @@ export interface Block {
   deposit: string;
   district: string | null;
   building: string | null;
+  /** A small structure (SMALLS) on the block, beside its district or on bare ground. Missing in old saves = none. */
+  small?: string | null;
   /** City level (1..CITY.maxLevel) when the district is a city, else 0. A city claims blocks within `level` steps. */
   level: number;
   /** City border: how many steps it has grown so far (up to its reach), and months of growth toward the next step. */
@@ -338,6 +381,7 @@ export interface Order {
 export type Action =
   | { kind: "district"; id: string; block: number }
   | { kind: "building"; id: string; block: number }
+  | { kind: "small"; id: string; block: number }
   | { kind: "terrain"; id: string; block: number }
   | { kind: "demolish"; block: number }
   | { kind: "dig"; block: number }

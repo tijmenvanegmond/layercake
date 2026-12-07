@@ -2,8 +2,8 @@
 import { aiLand, aiMonth } from "./ai.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activeSynergies, apply, cancelOrder, check, economy, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, tick } from "./engine.ts";
-import { BUILD_TIME, LAUNCH, REFUND, BUILDINGS, CITY, DEEP_COST, DEPOSITS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCANS, SURVEY_COST, DIG, DISTRICTS, MAX_HEIGHT, PLANET_CLASSES, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
+import { activeSynergies, apply, buildTime, cancelOrder, check, economy, ruinFind, SMALL_BY_ID, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, tick } from "./engine.ts";
+import { BUILD_TIME, LAUNCH, REFUND, BUILDINGS, CITY, DEEP_COST, DEPOSITS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCANS, SURVEY_COST, DIG, DISTRICTS, MAX_HEIGHT, PLANET_CLASSES, RUIN_FINDS, SMALLS, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
 import type { Block, GameState } from "./types.ts";
 
 /** A hand-built planet: each entry is "terrain/district/building/height/deposit" with "-" for none.
@@ -40,6 +40,96 @@ test("data tables reference only ids that exist", () => {
   for (const k of Object.keys(DIG.payout)) assert.ok(dep.has(k));
   const orb = new Set(ORBITALS.map((x) => x.id));
   for (const x of ORBIT_SYNERGIES) assert.ok(orb.has(x.a) && orb.has(x.b), x.id);
+  const sm = new Set(SMALLS.map((x) => x.id));
+  for (const x of SMALLS) {
+    for (const k of x.terrain) assert.ok(t.has(k), `${x.id} terrain ${k}`);
+    for (const k of x.with) assert.ok(d.has(k), `${x.id} with ${k}`);
+    for (const k of x.deposit ?? []) assert.ok(dep.has(k));
+    if (x.tech) assert.ok(te.has(x.tech), `${x.id} tech ${x.tech}`);
+    for (const bo of x.bonus ?? []) { if (bo.terrain) assert.ok(t.has(bo.terrain)); if (bo.deposit) assert.ok(dep.has(bo.deposit)); }
+  }
+  for (const s of SYNERGIES) for (const m of [s.a, s.b]) if (m.small) assert.ok(sm.has(m.small), `${s.id} small ${m.small}`);
+  for (const x of TERRAIN) for (const k of x.keep ?? []) if (k.tech) assert.ok(te.has(k.tech));
+  // every blocker can be dealt with: cleared, or something small stands on it
+  for (const x of TERRAIN.filter((x) => x.blocker)) {
+    assert.ok(TERRAIN_ACTIONS.some((a) => a.from === x.id) || SMALLS.some((sd) => sd.terrain.includes(x.id)), `${x.id} is a dead end`);
+  }
+});
+
+test("features: blockers stop districts and landing, and are cleared, tapped or kept", () => {
+  let s = planet(["plains/city", "jungle", "volcano/-/-/2", "ruins", "swamp/-/-/0", "ice"], { minerals: 2000, energy: 2000 });
+  for (const i of [1, 2, 3, 4, 5]) assert.match(check(s, { kind: "district", id: "farm", block: i })!, /jungle|volcano|Ruins|Swamp|glacier/i);
+  assert.match(check(s, { kind: "district", id: "mine", block: 2 })!, /volcano/i, "a deposit doesn't let a mine onto a volcano");
+  assert.match(check(s, { kind: "dig", block: 2 })!, /dig into volcano/);
+  // keep: held jungle and ruins yield on their own; Xenobotany adds research to the jungle
+  const y = economy(s).blocks;
+  assert.equal(y[1].yield.food, 1);
+  assert.equal(y[3].yield.research, 1);
+  assert.equal(economy({ ...s, techs: ["xenobotany"] }).blocks[1].yield.research, 1);
+  // clear: jungle into plains takes 6 months (3 with Clearing Crews) and gives timber
+  const a = { kind: "terrain", id: "clear_jungle", block: 1 } as const;
+  assert.equal(buildTime(s, a), 6);
+  assert.equal(buildTime({ ...s, techs: ["clearing_crews"] }, a), 3);
+  const c = apply(s, a);
+  assert.equal(c.blocks[1].terrain, "plains");
+  assert.equal(c.stock.minerals, s.stock.minerals + 30);
+  assert.equal(check(c, { kind: "district", id: "farm", block: 1 }), null);
+  // tap: a volcano takes a Magma Tap once researched
+  assert.match(check(s, { kind: "small", id: "magma_tap", block: 2 })!, /Magma Taps/);
+  s = { ...s, techs: ["magma_taps"] };
+  const t = apply(s, { kind: "small", id: "magma_tap", block: 2 });
+  assert.equal(economy(t).blocks[2].yield.energy, 4);
+  // excavate: ruins pay out the find the seed fixed for that block, and become plains
+  const f = ruinFind(s.seed, 3);
+  assert.ok(RUIN_FINDS.includes(f));
+  const x = apply(s, { kind: "terrain", id: "excavate", block: 3 });
+  assert.equal(x.blocks[3].terrain, "plains");
+  for (const [k, v] of Object.entries(f.gain)) assert.equal(x.stock[k as "minerals"], s.stock[k as "minerals"] - (k === "energy" ? 30 : 0) + v!);
+  assert.match(x.log.at(-1)!.text, /Excavation/);
+  assert.deepEqual(ruinFind(s.seed, 3), f, "the find is fixed per block");
+});
+
+test("features: you can't land on a blocker, and generation spreads them by planet class", () => {
+  let s = newGame(5, 30, "tropical");
+  s = apply(apply(apply(s, { kind: "scan", block: 0 }), { kind: "scan", block: 10 }), { kind: "scan", block: 20 });
+  const j = s.blocks.findIndex((b) => b.vision > 0 && b.terrain === "jungle");
+  if (j >= 0) assert.match(check(s, { kind: "land", block: j })!, /jungle/);
+  const count = (cls: string, t: string) => [1, 2, 3, 4, 5, 6].reduce((n, seed) => n + newGame(seed, 30, cls).blocks.filter((b) => b.terrain === t).length, 0);
+  assert.ok(count("tropical", "jungle") > count("desert", "jungle"));
+  assert.ok(count("arctic", "ice") > 10 && count("tropical", "ice") === 0);
+  assert.ok(count("volcanic", "volcano") > count("continental", "volcano"));
+  assert.ok(newGame(5, 30, "tropical").blocks.every((b) => b.small === null));
+});
+
+test("small structures: one per block, beside some districts, with neighbour bonuses", () => {
+  let s = planet(["plains/city", "plains", "fertile/farm", "plains/industry", "ore/-/-/1/minerals", "plains"], { minerals: 2000 });
+  assert.equal(SMALL_BY_ID.plot.months, 1);
+  // a shrine next to the city: +1 research on the shrine, +1 worker in the city
+  const before = economy(s);
+  s = apply(s, { kind: "small", id: "shrine", block: 1 });
+  const after = economy(s);
+  assert.equal(after.blocks[1].yield.research, 1);
+  assert.equal(after.workersSupply - before.workersSupply, 1);
+  assert.ok(after.synergies.some((x) => x.synergy.id === "pilgrims"));
+  assert.match(check(s, { kind: "small", id: "mast", block: 1 })!, /Already has a Shrine/);
+  // beside a district only where it fits: a farm plot can share with a farm, not with industry
+  assert.equal(check(s, { kind: "small", id: "plot", block: 2 }), null);
+  assert.match(check(s, { kind: "small", id: "plot", block: 3 })!, /can't stand on|can't share/);
+  // a district can't go up beside a small structure that won't share with it
+  assert.match(check(s, { kind: "district", id: "mine", block: 1 })!, /Shrine here can't share/);
+  // the mine head works a known deposit without a district
+  const m = apply(s, { kind: "small", id: "minehead", block: 4 });
+  assert.equal(economy(m).blocks[4].yield.minerals, 1);
+  assert.match(check({ ...s, blocks: s.blocks.map((b, i) => (i === 4 ? { ...b, vision: 1 as const } : b)) }, { kind: "small", id: "minehead", block: 4 })!, /Deep-survey/);
+  // demolish takes the small structure away when nothing else is there (half back)
+  const d = apply(m, { kind: "demolish", block: 4 });
+  assert.equal(d.blocks[4].small, null);
+  assert.equal(d.stock.minerals, m.stock.minerals + 25);
+  // a watchtower deep-surveys around it
+  let w = planet(["plains/city", "plains", "plains", "plains", "plains", "plains"], { minerals: 500 });
+  w = { ...w, blocks: w.blocks.map((b, i) => (i >= 2 ? { ...b, vision: 0 as const, owned: false } : b)) };
+  w = apply(w, { kind: "small", id: "watchtower", block: 1 });
+  assert.deepEqual(w.blocks.map((b) => b.vision), [2, 2, 2, 2, 0, 2]);
 });
 
 test("newGame is deterministic, even-sized, fogged, and waiting in orbit", () => {

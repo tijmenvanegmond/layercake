@@ -1,6 +1,6 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
 import { COLONY_SHIP, FREIGHTER, LAYERS, SCAN_RADIUS, TERRAIN_ACTIONS, WARSHIP } from "../rules/data.ts";
-import { actionName, cancelOrder, order, setLift, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { actionName, cancelOrder, order, setLift, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, TECH_BY_ID, TERRAIN_BY_ID , SMALL_BY_ID } from "../rules/engine.ts";
 import { buildWarship, warshipMonths, checkBuildWarship, checkDeclare, checkInvade, checkMove, checkPeace, checkStation, declareWar, invade, moveFleet, offerPeace, station } from "../rules/empire.ts";
 import { addRoute, buildShip, colonyOn, landed, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID, shipMonths } from "../rules/empire.ts";
 import { openResearch } from "./research.ts";
@@ -24,6 +24,7 @@ export const tip = $("tip");
 export function toolName(t: NonNullable<Tool>) {
   if (t.kind === "district") return DISTRICT_BY_ID[t.id].name;
   if (t.kind === "building") return BUILDING_BY_ID[t.id].name;
+  if (t.kind === "small") return SMALL_BY_ID[t.id].name;
   if (t.kind === "orbital") return ORBITAL_BY_ID[t.id].name;
   if (t.kind === "terrain") return TERRAIN_ACTIONS.find((x) => x.id === t.id)!.name;
   return TOOL_TEXT[t.kind][0];
@@ -156,7 +157,7 @@ document.addEventListener("click", (e) => {
   if (el.dataset.tool) {
     const k = el.dataset.tool as NonNullable<Tool>["kind"];
     const id = el.dataset.id;
-    pickTool(k === "district" || k === "building" || k === "terrain" || k === "orbital" ? { kind: k, id: id! } : { kind: k as BlockTool });
+    pickTool(k === "district" || k === "building" || k === "small" || k === "terrain" || k === "orbital" ? { kind: k, id: id! } : { kind: k as BlockTool });
   } else if (el.dataset.speed) { ui.speed = Number(el.dataset.speed); sfx.click(); }
   else if (el.dataset.mute !== undefined) toggleMute();
   else if (el.dataset.view === "system") { showSystem(ui.colony !== null ? sysOf(ui.colony) : ui.at); sfx.click(); }

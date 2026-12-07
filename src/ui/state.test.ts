@@ -18,3 +18,14 @@ test("a version 9 save gains an empty research queue and keeps its techs", () =>
   assert.deepEqual(s.empire.research, { queue: [], progress: {} });
   assert.deepEqual(knownTechs(s.empire).sort(), ["deep_core", "orbital_logistics"]);
 });
+
+test("a version 13 save gets an empty small-structure slot on every block", () => {
+  let e = newEmpire(4);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const old = JSON.parse(JSON.stringify({ version: 13, empire: e, colony: a }));
+  for (const c of old.empire.colonies) for (const b of c.state.blocks) delete b.small;
+  const s = migrate(old)!;
+  assert.equal(s.version, SAVE_VERSION);
+  assert.ok(s.empire.colonies.every((c) => c.state.blocks.every((b) => b.small === null)));
+});

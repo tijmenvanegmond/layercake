@@ -1,6 +1,6 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
-import { DISTRICTS, FREIGHTER, MARKET, TECHS } from "./data.ts";
+import { DISTRICTS, FREIGHTER, MARKET, TECHS, TERRAIN_ACTIONS } from "./data.ts";
 import { apply, check, countOrbital, economy, launchCapacity, LIFTABLE, order, setLift, waitingFor } from "./engine.ts";
 import type { GameState, Resource, Stock } from "./types.ts";
 import { sysOf, travelTime } from "./galaxy.ts";
@@ -39,6 +39,13 @@ export function aiMonth(s: GameState): GameState {
   const rich = { ...s, stock: { ...s.stock, minerals: 1e9 } };
   const free = s.blocks.some((_, k) => !check(rich, { kind: "district", id: want, block: k }));
   if (free) return s;
+  // out of room: clear a held feature (jungle, swamp, ice, ruins) into land districts can use, one at a time
+  if (!s.queue.some((o) => o.action.kind === "terrain")) {
+    for (const t of TERRAIN_ACTIONS.filter((x) => x.clear || x.find)) {
+      const k = s.blocks.findIndex((_, k) => !check(s, { kind: "terrain", id: t.id, block: k }));
+      if (k >= 0) { s = order(s, { kind: "terrain", id: t.id, block: k }); break; }
+    }
+  }
   // out of room for what we want: scan past the border (new cities need scanned land), found a city there, else grow one
   const edge = s.blocks.findIndex((_, k) => !check(s, { kind: "survey", block: k }));
   if (edge >= 0) s = apply(s, { kind: "survey", block: edge });

@@ -5,7 +5,7 @@ import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { shipsLeft } from "../rules/empire.ts";
 import { BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN_RADIUS, SYNERGIES, TECHS, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID , SMALL_BY_ID } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { RESOURCES } from "../rules/types.ts";
 import type { Resource } from "../rules/types.ts";
@@ -110,6 +110,7 @@ export function renderTools() {
 function toolLabel(t: NonNullable<Tool>) {
   if (t.kind === "district") return DISTRICT_BY_ID[t.id].name;
   if (t.kind === "building") return BUILDING_BY_ID[t.id].name;
+  if (t.kind === "small") return SMALL_BY_ID[t.id].name;
   if (t.kind === "orbital") return ORBITAL_BY_ID[t.id].name;
   if (t.kind === "terrain") return TERRAIN_ACTIONS.find((x) => x.id === t.id)!.name;
   return TOOL_TEXT[t.kind][0];
@@ -188,6 +189,7 @@ export function renderInfo(eco: Economy) {
     let name = "", desc = "";
     if (t.kind === "district") { name = DISTRICT_BY_ID[t.id].name + " district"; }
     else if (t.kind === "building") { name = BUILDING_BY_ID[t.id].name; desc = BUILDING_BY_ID[t.id].desc; }
+    else if (t.kind === "small") { name = SMALL_BY_ID[t.id].name; desc = SMALL_BY_ID[t.id].desc; }
     else if (t.kind === "terrain") { const ta = TERRAIN_ACTIONS.find((x) => x.id === t.id)!; name = ta.name; desc = ta.desc; }
     else if (t.kind === "orbital") { const o = ORBITAL_BY_ID[t.id]; name = o.name; desc = `${o.desc}. Click a block to build it in ${LAYERS[o.layers[0]].name.toLowerCase()} over it, or click an orbit slot to pick the layer (${o.layers.map((l) => LAYERS[l].short).join("/")}). You can build over a block you hold, or over the block opposite it if nobody holds that; each layer up costs more and takes longer.`; }
     else [name, desc] = TOOL_TEXT[t.kind];

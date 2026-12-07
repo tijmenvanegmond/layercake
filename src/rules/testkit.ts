@@ -1,6 +1,6 @@
 // Shared helpers for the rule tests (not a test file itself).
 import { COLONY_SHIP } from "./data.ts";
-import { apply } from "./engine.ts";
+import { apply, check } from "./engine.ts";
 import { colonyOn, newEmpire, sendShip, tickEmpire, withColony } from "./empire.ts";
 import type { Empire } from "./empire.ts";
 import type { GameState } from "./types.ts";
@@ -21,7 +21,7 @@ export const rockyPlanets = (e: Empire) => e.galaxy.systems[0].planets.map((p, i
 export function landFirst(e: Empire, planet: number): Empire {
   let s = colonyOn(e, planet)!.state;
   for (let i = 0; i < s.blocks.length && s.scansLeft > 0; i += 5) s = apply(s, { kind: "scan", block: i });
-  const site = s.blocks.findIndex((b) => b.vision > 0 && b.terrain !== "water");
+  const site = s.blocks.findIndex((_, i) => !check(s, { kind: "land", block: i }));
   s = apply(s, { kind: "land", block: site });
   return withColony(e, planet, s);
 }
