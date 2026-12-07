@@ -4,8 +4,8 @@ import { planetOf, sysOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { shipsLeft } from "../rules/empire.ts";
-import { BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN_RADIUS, SYNERGIES, TECHS, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
+import { POP, BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN_RADIUS, SYNERGIES, TECHS, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { popGrowth, actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { RESOURCES } from "../rules/types.ts";
 import type { Resource } from "../rules/types.ts";
@@ -48,7 +48,12 @@ export function renderBar(eco: Economy) {
   const orb = (k: Resource) => (k === "research" || !landedHere ? ""
     : `<span class="orb ${eco.orbitShortages.includes(k) ? "short" : ""}" data-orb="${k}" title="${k} in orbit (ships, freight, orbitals)">🛰<b>${fmt(ui.state.orbitStock[k])}</b><span class="d">${signed(eco.orbitNet[k])}</span></span>`);
   const res = RESOURCES.map((k) => `<span class="res ${eco.shortages.includes(k) ? "short" : ""}" data-res="${k}" title="${k} on the surface">${RES_ICON[k]} <b>${fmt(ui.state.stock[k])}</b> <span class="d">${signed(eco.net[k])}</span>${orb(k)}</span>`).join("");
-  const w = `<span class="res" title="Workers provided / jobs">${RES_ICON.workers} <b>${eco.workersSupply}/${eco.workersDemand}</b> <span class="d staff ${eco.staffing < 1 ? "neg" : "zero"}">${Math.round(eco.staffing * 100)}% staffed</span></span>`;
+  const g = popGrowth(ui.state, eco);
+  const popTip = `Pops ${eco.pops.toFixed(2)} of ${eco.housing} housing (cities house them), ${eco.workersDemand} jobs (districts). `
+    + `Each month pops grow into free housing, eating ${POP.foodPerPop} food per new pop; slower when jobless, without a food surplus or under blockade. `
+    + `They starve when food runs out, leave when over housing, and are drafted for infantry (${POP.infantry} each) and specialists (${POP.specialist} each).`;
+  const w = landedHere ? `<span class="res pops" title="${popTip}">👥 <b>${Math.floor(eco.pops)}/${eco.housing}</b> <span class="d ${g.change > 0 ? "pos" : g.change < 0 ? "neg" : "zero"}">${g.change ? signed(g.change) : "±0"}${g.why && g.why !== "growing" ? ` ${g.why}` : ""}</span>`
+    + ` <span class="d staff ${eco.staffing < 1 ? "neg" : "zero"}" title="${Math.floor(eco.pops)} pops for ${eco.workersDemand} jobs">⚒${Math.round(eco.staffing * 100)}%</span></span>` : "";
   const sp = [0, 1, 3].map((s) => `<button data-speed="${s}" class="${ui.speed === s ? "on" : ""}">${s === 0 ? "⏸" : s === 1 ? "▶" : "⏩"}</button>`).join("");
   const n = ui.state.blocks.length;
   const held = ui.state.blocks.filter((b) => b.owned).length;
@@ -187,7 +192,7 @@ export function yieldList(y: Partial<Record<string, number>>) {
 export const TOOL_TEXT: Record<BlockTool, [string, string]> = {
   scan: ["Scan", `Reveals terrain and height of the block you click and ${SCAN_RADIUS} either side.`],
   land: ["Land", "Pick the landing site. It becomes your first City and the game clock starts."],
-  upgrade: ["Grow city", `Raise a city one level (max ${CITY.maxLevel}). A city's border grows outward over the months, up to level + ${CITY.baseReach} steps, but only into scanned blocks; crossing a cliff costs ${CITY.cliffSteps} steps. Each level adds +2 workers and eats 1 energy and 1 food.`],
+  upgrade: ["Grow city", `Raise a city one level (max ${CITY.maxLevel}). A city's border grows outward over the months, up to level + ${CITY.baseReach} steps, but only into scanned blocks; crossing a cliff costs ${CITY.cliffSteps} steps. Each level houses 2 more pops and eats 1 energy and 1 food.`],
   survey: ["Ground scan", "Scan a block next to your land: reveals its terrain and height. Borders only grow into scanned blocks."],
   deep: ["Deep survey", "Probe a scanned block's underground: reveals its deposit (minerals, crystals, oil). Works at any range."],
   dig: ["Dig", `Lower an empty block one level for ${DIG.minerals} minerals. Digs out its deposit for a one-off payout (minerals +200, crystals +60 research, oil +250 energy). Mountains and ore veins become plains.`],
@@ -221,6 +226,7 @@ export function renderInfo(eco: Economy) {
     if (stack.some(Boolean)) html += `<div class="zero" style="font-size:12px">Orbit: ${([2, 1, 0] as const).filter((l) => stack[l]).map((l) => `${LAYERS[l].short} ${ORBITAL_BY_ID[stack[l]!].name}`).join(", ")}</div>`;
     if (b.vision === 0) html += `<div class="zero">Unknown. Ground-scan it from a neighbouring block you hold.</div>`;
     else {
+      if (b.district === "city" && b.owned) html += `<div>Houses ${be.yield.workers ?? 0} pops (the colony has ${Math.floor(eco.pops)} of ${eco.housing}).</div>`;
       if (b.district === "city") html += `<div>City level ${b.level}: border ${Math.min(b.border, reachOf(b))} of ${reachOf(b)} steps${b.border < reachOf(b) ? `, grows in ${growthNeeded(b) - b.growth} months` : ""}. Borders only spread into scanned land; cliffs cost ${CITY.cliffSteps} steps.</div>`;
       html += `<div>${TERRAIN_BY_ID[b.terrain].name} (height ${b.height}) · ${b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "underground unknown"}${b.district ? ` · ${DISTRICT_BY_ID[b.district].name}` : ""}${b.building ? ` · ${BUILDING_BY_ID[b.building].name}` : ""}</div>`;
       if (b.district) {

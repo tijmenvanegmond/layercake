@@ -2,7 +2,8 @@
 // borders follow. Pure. See shared.ts for how several factions share a ring.
 //
 // - Units: every city raises GROUND.raise infantry a month per level for its colony, up to GROUND.cap per level
-//   (+ Barracks). Buildings with `trains` add armor, engineers and commandos (TROOPS). Troop ships carry infantry plus
+//   (+ Barracks), drafting POP.infantry pops per unit (POP.specialist per specialist), never below POP.reserve pops.
+//   A levy doubles the rate and keeps POP.levy.cap times the garrison. Buildings with `trains` add armor, engineers and commandos (TROOPS). Troop ships carry infantry plus
 //   the specialists of the colony they leave from, and land them (or a beachhead colony on a planet where their side
 //   has none). The defender's cities and Flak Batteries shoot some down on the way in (flakLosses); commandos can't be hit.
 // - Each month two colonies at war that share a border both lose GROUND.attrition of the other's strength (infantry
@@ -74,6 +75,9 @@ export function raise(s: GameState): GameState {
   }
   return s;
 }
+
+/** Turn the levy on (cities draft faster and keep more) or off (the extra infantry go back to work). */
+export const setLevy = (s: GameState, on: boolean): GameState => (on ? { ...s, levy: true } : demobilise(s));
 
 /** Levy off: infantry over the normal cap go home and work again (back to the pops). */
 export function demobilise(s: GameState): GameState {

@@ -40,6 +40,19 @@ _Draft 2, 2026-12-06. Direction chosen by Tijmen: **B. Radial 4X**, a full galax
 - **Diplomacy is peaceful for now.** You make first contact when you know a system they hold (or they know yours). Relations run from -100 to 100. They drop 0.25 a month for each pair of your and their colonies in the same or neighbouring systems, and drop 30 when you settle a system they hold. A trade pact (needs relation of at least -10) gives every colony on both sides +1 research a month and warms relations. Below -50 they are hostile, which is where war will hook in.
 - **Planets have galaxy-wide ids** (system × 100 + index), so colonies and freight work across systems without special cases.
 
+## Design calls made (2026-12-07, pops; all reversible)
+
+Tijmen asked for pops, growth and recruitment, and picked one pop count per colony with jobs on blocks (not per city, not per block).
+
+- **Pops replace the fixed worker count.** Housing is what cities give (the old `workers` supply), jobs are what districts take; job blocks run at pops / jobs. The ring shows a small 👥 count in the core under each city; the top bar shows pops/housing, growth and staffing.
+- **Growth** is logistic into free housing, plus a small base, and each new pop eats food from the store (POP.foodPerPop). Halved when jobless, without a food surplus, or under blockade. Out of food: pops starve. Over housing: they drift away. City food upkeep stays as it was (pops don't eat per head yet: that would rebalance every planet).
+- **Recruitment drafts pops**: 0.2 per infantry, 1 per specialist, never below a reserve of 2. A **levy** (colony setting, button in the garrison panel) raises infantry twice as fast up to 1.5x the garrison; standing down sends the extra back to work. Troop ships take their infantry from the garrison first, then the pops; colony ships take 2 colonists.
+- **War kills pops**: infantry lost in fights were pops already; a city taken in ground war loses its share of the colony's pops, half die, half join the taker.
+- **Migration** on shared planets: homeless or jobless pops move to a neighbour on the ring with free homes and jobs, whoever runs it (refugees cross fronts too).
+- **Rivals** levy while at war or arming, stand down in peace, and plan cities by housing instead of workers.
+- Troops pushed off every block they held on a ring now get a new beachhead from their next landing (before, reinforcements landed on a block that wasn't theirs and never fought).
+- Old saves (v14) load with pops = housing, so nothing runs short on load.
+
 ## Design calls made (2026-12-07, logistics milestone; all reversible)
 
 Tijmen asked for separate stock on the planet and off it, build times, travel times and transfer speeds, and a build menu that depends on what you click.

@@ -46,3 +46,12 @@ export function migrate(views: View[]): { states: GameState[]; moves: Move[] } {
   }
   return { states, moves };
 }
+
+/** How the colony's pops spread over its cities, by the housing each gives (null for blocks that house nobody). */
+export function cityPops(s: GameState): (number | null)[] {
+  const e = economy(s);
+  return e.blocks.map((b, i) => {
+    const home = b.yield.workers ?? 0;
+    return home > 0 && !s.blocks[i].holder ? r2(e.housing > 0 ? (e.pops * home) / e.housing : 0) : null;
+  });
+}

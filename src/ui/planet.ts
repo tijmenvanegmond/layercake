@@ -6,6 +6,7 @@ import { over, RIVAL_BY_ID } from "../rules/empire.ts";
 import { layerOf } from "../rules/war.ts";
 import { sysOf } from "../rules/galaxy.ts";
 import { pixelRing } from "./pixel.ts";
+import { cityPops } from "../rules/pops.ts";
 import { activeSynergies, apply, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, isCliff, mateOf, ORBITAL_BY_ID, ringDist, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
 import type { ActiveSynergy, Economy } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
@@ -124,6 +125,12 @@ export function renderPlanet(eco: Economy) {
   }
   for (const s of eco.synergies) if (!afterKeys.has(key(s))) out += link(n, ui.state.blocks, s, nextSlot(s), "dim");
 
+  // pops: a small count inside the ring under each of your cities (the colony's pops shared out by housing)
+  if (ui.state.phase === "colony") cityPops(ui.state).forEach((p, i) => {
+    if (p === null) return;
+    const [x, y] = xy(DEPOSIT_BAND[0] - 14, ang(n, i));
+    out += `<text class="pop-badge" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 20 ? 10 : 12}"><title>Block ${i + 1} houses about ${p.toFixed(1)} of your pops</title>👥${Math.floor(p)}</text>`;
+  });
   if (ui.colony !== null) out += groundSvg(ui.colony, shown);
   out += renderOrbit(shown, eco);
   svg.innerHTML = out;
