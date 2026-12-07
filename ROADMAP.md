@@ -148,6 +148,23 @@ Tijmen didn't describe the feel yet, so this follows the default plan: war grows
 - **Saves are at version 13** (after war 10, orbit layers 11, research 12). Everyone gets ¢200; rivals get empty routes and partners, and a rival with no freighter gets one at its first colony (new games give every rival one, like yours).
 - **Open for later**: other uses for credits (buying ships or tech, upkeep), trade buildings that cut tariffs, price history, rivals offering one-off deals, sanctions as a war lever.
 
+## Features, small structures and ring art (2026-12-07, Tijmen: "more tile types (blockers like volcanos and jungles), also little buildings" and "increase the graphics, maybe thin districts, and interesting animated buildings"; style B picked by Tijmen, the rest reversible)
+
+- **Six features** (terrain with `blocker` or a narrow use). No district and no landing on a blocker; each is a clear / tap / keep choice:
+  - Volcano (h2-3): can't be cleared or dug. Tap it with a Magma Tap (+4 ⚡, Magma Taps) or a Crystal Drill (minerals + research, Volcanic Drilling); one small slot, so it's one or the other. Ash soil: a farm next to it +1 food.
+  - Jungle: kept, it gives +1 food (+1 research with Xenobotany) and takes a Forage Camp or Field Station. Cleared (6 months, +30 minerals of timber) it becomes plains.
+  - Ice sheet: thaw to plains (5 months, +40 food) or sink an Ice Well (+1 food, a farm next to it +1). Cold snap: ice next to a farm -25% food.
+  - Swamp: drain to plains (5 months) or tap a Gas Well (+2 ⚡, +1 over oil). Miasma: a city next to it -1 worker.
+  - Crater (not a blocker): mines only, rich in minerals and crystals; can be filled into plains.
+  - Ruins: kept, +1 research (a Shrine there +2 more); excavated once (4 months) for a find fixed by the planet seed (research, alloys, food, minerals or dust). A deep survey shows the find in advance, so fog and scans matter here.
+- **Clearing Crews** (Surface) halves clearing times; **Xenobotany** (Surface) and **Magma Taps / Volcanic Drilling** (Deep) are the other new techs.
+- **Spread by planet class**: tropical gets jungle and swamp, arctic ice, volcanic volcanoes, barren and desert craters and ruins. Planets generated before this keep their terrain.
+- **Small structures**: one per block (`block.small`), 25-120 minerals and 1-3 months. They stand on bare ground or beside the districts their `with` lists, and they are the only thing most blockers take. Their neighbour bonuses are ordinary SYNERGIES with `small`. Watchtower (deep-surveys 2 steps around), Shrine, Relay Mast, Mine Head (works a known deposit without a district), Farm Plot, Solar Panels, plus the feature ones above. Demolish removes building, then district, then the small structure.
+- **The greedy AI** clears a held feature when it runs out of room, so rivals and the smoke test still get on with tropical and arctic worlds. It doesn't build small structures yet.
+- **Ring art (style B)**: terrain fills each block with a texture, the district is a thin strip of its colour on the ground, and procedural SVG buildings stand on it (src/ui/art.ts): city towers with windows, farm with silo, mine headframe with a turning wheel, cooling tower and wind turbine, a factory with smoking chimneys, a shape per building, a glyph per small structure; jungles sway, volcanoes glow and smoke, water ripples. Animations are CSS, timed by one clock that only runs while the game does (`--t` on the svg), so re-renders don't restart them and pause freezes them. 🏙 in the header switches back to the classic solid bands (with the textures and small glyphs); 🌗 turns on an optional day/night sweep where city windows light up (off by default: Tijmen picked B over B+night).
+- **Saves are at version 14**: every block gets `small: null`.
+- **Open for later**: the AI building small structures, events tied to features (eruptions, ruins with a tech), more than one small structure per block, art for orbital structures.
+
 ## Pillars (every feature must serve one)
 
 1. **Adjacency is everything.** Placement puzzles at every scale.

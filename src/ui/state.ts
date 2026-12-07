@@ -187,7 +187,17 @@ export const ui = {
   won: false,
   /** The research window is open. */
   research: false,
+  /** How the ring is drawn: thin districts with buildings standing on them (or the classic solid bands), and the
+   *  day/night sweep. Kept apart from the save, like the sound setting. */
+  art: loadArt(),
 };
+
+function loadArt(): { thin: boolean; night: boolean } {
+  try { return { thin: true, night: false, ...JSON.parse(localStorage.getItem("radial-planets-art") ?? "{}") }; } catch { return { thin: true, night: false }; }
+}
+export function saveArt() {
+  try { localStorage.setItem("radial-planets-art", JSON.stringify(ui.art)); } catch { /* storage blocked */ }
+}
 ui.view = ui.colony === null ? "system" : "planet";
 ui.at = ui.colony === null ? 0 : sysOf(ui.colony);
 ui.selected = ui.colony === null ? null : idxOf(ui.colony);

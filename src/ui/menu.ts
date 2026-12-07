@@ -1,7 +1,7 @@
 // The context build menu: click a block or an orbit slot and see only what can go there.
 // Options that almost fit (short of goods, a missing tech, a busy builder) are greyed with the reason; the rest are hidden.
-import { BUILDINGS, DISTRICTS, LAYERS, ORBITALS, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { actionName, buildTime, check, costOf, DEPOSIT_BY_ID, DISTRICT_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, preview, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { BUILDINGS, DISTRICTS, LAYERS, ORBITALS, SMALLS, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { actionName, buildTime, check, costOf, ruinFind, SMALL_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, preview, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { RESOURCES } from "../rules/types.ts";
 import type { Action, GameState, Layer, Resource, Stock } from "../rules/types.ts";
 import { ui } from "./state.ts";
@@ -17,7 +17,7 @@ export const menuAction = (k: number) => items[k] ?? null;
 
 const lots = Object.fromEntries(RESOURCES.map((k) => [k, 1e9])) as Stock;
 /** Shown greyed when the only problem is something you can fix: goods, tech, a busy builder. */
-const fixable = (why: string) => /^Needs |Under construction|queue full|Already building|building slot below free/.test(why);
+const fixable = (why: string) => /^Needs |Under construction|queue full|Already building|building slot below free|^Deep-survey/.test(why);
 
 function candidates(s: GameState, t: Target): [string, Action[]][] {
   const block = t.block;
@@ -34,6 +34,7 @@ function candidates(s: GameState, t: Target): [string, Action[]][] {
     ["City", [{ kind: "upgrade", block }, { kind: "district", id: "city", block }]],
     ["Districts", DISTRICTS.filter((d) => d.id !== "city").map((d) => ({ kind: "district", id: d.id, block }))],
     ["Buildings", b.district ? BUILDINGS.map((x) => ({ kind: "building", id: x.id, block })) : []],
+    ["Small structures", SMALLS.map((x) => ({ kind: "small", id: x.id, block }) as Action)],
     ["Shape the land", [...TERRAIN_ACTIONS.map((x) => ({ kind: "terrain", id: x.id, block }) as Action), { kind: "dig", block }]],
     ["Remove", [{ kind: "demolish", block }]],
   ];
@@ -49,10 +50,11 @@ function itemHtml(s: GameState, a: Action, k: number, why: string | null) {
   const wait = time ? queueEta(s, s.queue.length - 1) : 0;
   const p = preview(why ? { ...s, stock: lots, orbitStock: lots, queue: [] } : s, a);
   const delta = p ? RESOURCES.filter((r) => Math.abs(p[r]) >= 0.05).map((r) => `${p[r] > 0 ? "+" : ""}${fmt(p[r])}${RES_SHORT[r]}`).join(" ") : "";
-  const name = a.kind === "deorbit" ? `Scrap ${ORBITAL_BY_ID[s.orbit[a.block][a.layer]!].name} (half back)` : a.kind === "upgrade" ? `Grow city to level ${s.blocks[a.block].level + 1}` : a.kind === "demolish" ? (s.blocks[a.block].building ? "Demolish building" : "Demolish district")
+  const name = a.kind === "deorbit" ? `Scrap ${ORBITAL_BY_ID[s.orbit[a.block][a.layer]!].name} (half back)` : a.kind === "upgrade" ? `Grow city to level ${s.blocks[a.block].level + 1}` : a.kind === "demolish" ? (s.blocks[a.block].building ? "Demolish building" : s.blocks[a.block].district ? "Demolish district" : `Remove ${SMALL_BY_ID[s.blocks[a.block].small!].name}`)
     : a.kind === "district" && a.id === "city" && !s.blocks[a.block].owned ? "Found a new city" : actionName(a);
   const timeText = time ? `⏱ ${time} mo${wait ? ` (+${wait} queued)` : ""}` : "instant";
-  const title = [delta && `When done: ${delta} per month`, a.kind === "orbital" ? ORBITAL_BY_ID[a.id].desc : ""].filter(Boolean).join(". ").replace(/"/g, "&quot;");
+  const desc = a.kind === "orbital" ? ORBITAL_BY_ID[a.id].desc : a.kind === "small" ? SMALL_BY_ID[a.id].desc : a.kind === "terrain" ? TERRAIN_ACTIONS.find((x) => x.id === a.id)!.desc : "";
+  const title = [delta && `When done: ${delta} per month`, desc].filter(Boolean).join(". ").replace(/"/g, "&quot;");
   return `<button class="mi ${why ? "off" : ""}" data-mi="${k}" title="${title}"><span class="mn">${name}</span>`
     + `<small>${[c, timeText].filter(Boolean).join(" · ")}${delta ? ` · <span class="pos">${delta}/mo</span>` : ""}</small>`
     + `${why ? `<small class="why">✗ ${why}</small>` : ""}</button>`;
@@ -67,8 +69,13 @@ function headerHtml(s: GameState, t: Target) {
       + `<div class="mz">${slots}</div><div class="mz">Paid from orbit 🛰 (launch ⬆${cap.up}/mo) · ${LAYERS[t.level].desc}</div>`;
   }
   const bits = b.vision === 0 ? ["unknown ground"] : [TERRAIN_BY_ID[b.terrain].name + (b.height ? ` h${b.height}` : ""),
-    b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "underground unknown", b.district ? DISTRICT_BY_ID[b.district].name + (b.district === "city" ? ` L${b.level}` : "") : "", b.building ?? ""];
-  return `<h4>Block ${t.block + 1} <small>${b.owned ? "yours" : "outside your borders"}</small></h4><div class="mz">${bits.filter(Boolean).join(" · ")}</div>`;
+    b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "underground unknown", b.district ? DISTRICT_BY_ID[b.district].name + (b.district === "city" ? ` L${b.level}` : "") : "", b.building ?? "",
+    b.small ? SMALL_BY_ID[b.small].name : ""];
+  const tr = TERRAIN_BY_ID[b.terrain];
+  const feature = b.vision === 0 ? "" : [tr.blocker ? `${tr.blocker}.` : "", b.terrain === "ruins" && b.vision >= 2 ? `Excavating finds ${ruinFind(s.seed, t.block).text}.` : b.terrain === "ruins" ? "A deep survey shows what excavating would find." : "",
+    b.owned && !b.district ? (tr.keep ?? []).filter((k) => !k.tech || s.techs.includes(k.tech)).map((k) => `${k.desc}.`).join(" ") : ""].filter(Boolean).join(" ");
+  return `<h4>Block ${t.block + 1} <small>${b.owned ? "yours" : "outside your borders"}</small></h4><div class="mz">${bits.filter(Boolean).join(" · ")}</div>`
+    + (feature ? `<div class="mz feat">${feature}</div>` : "");
 }
 
 export function renderMenu() {

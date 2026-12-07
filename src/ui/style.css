@@ -342,3 +342,96 @@ table.market th:first-child, table.market td:first-child { text-align: left; }
 table.market th { font-weight: 600; opacity: .85; }
 table.market button { padding: 0 5px; min-width: 0; font-size: 11px; }
 table.market button.on { background: #5a2a2a; }
+
+/* ------------------------------------------------------------------ ring art (src/ui/art.ts) */
+.art path, .art rect, .art circle, .art ellipse { stroke: none; }
+.art { pointer-events: none; }
+.art .tx { fill: none; stroke: #0004; stroke-width: 1.2; stroke-linecap: round; }
+.art .tx.dark { stroke: #0005; stroke-width: 1.6; }
+.art .tx.light { stroke: #fff3; stroke-width: 1.5; fill: none; }
+.art .tx.vein { stroke: #e8a06a; stroke-width: 2; }
+.art .tx.glow { fill: none; stroke: #ff8a3c; stroke-width: 2; filter: drop-shadow(0 0 3px #ff6a1c); }
+.art circle.tx.glow { fill: #ffb060; }
+.art .tx.wave { stroke: #9fd0ff66; stroke-width: 1.4; }
+.art .tx.crack { stroke: #6e9bb5; stroke-width: 1.2; }
+.art .trunk { stroke: #4a3422; stroke-width: 2; fill: none; }
+.art .crown { fill: #2f6b3a; }
+.art .cone { fill: #5a2e24; }
+.art .lava { fill: none; stroke: #ff7a2a; stroke-width: 2; stroke-linecap: round; filter: drop-shadow(0 0 3px #ff5a1a); }
+.art .lava-pool { fill: #ffb04a; filter: drop-shadow(0 0 4px #ff6a1a); }
+.art .plume circle, .art .steam circle, .art .smoke circle { fill: #c8ccd8; opacity: .55; }
+.art .plume circle { fill: #6a6470; }
+.art .shard { fill: #e6f6ff; }
+.art .pool { fill: #2d4a3a; }
+.art .reed { fill: none; stroke: #8a9a50; stroke-width: 1.3; }
+.art .bowl { fill: #3e332c; }
+.art .rim { fill: none; stroke: #8b7868; stroke-width: 2; }
+.art .stone, .art .arch { fill: #b8ab90; }
+.art .arch { fill: none; stroke: #b8ab90; stroke-width: 3; }
+.art .tower { fill: #cfc8b8; }
+.art .win { fill: #2a3050; }
+.art .spire, .art .mast-pole, .art .frame-leg, .art .lattice, .art .pipe { fill: none; stroke: #c8c2d0; stroke-width: 1.6; }
+.art .field { fill: #5a8a34; }
+.art .crop { fill: none; stroke: #b8e070; stroke-width: 1.3; }
+.art .silo { fill: #d8d0b8; } .art .silo-top { fill: #a0402c; } .art .barn { fill: #a0402c; }
+.art .wheel { fill: none; stroke: #e0dce8; stroke-width: 1.5; }
+.art .heap { fill: #7a6e80; }
+.art .cooling { fill: #c9ccd4; }
+.art .blade { fill: none; stroke: #f0f0f5; stroke-width: 1.8; stroke-linecap: round; }
+.art .factory { fill: #b04a36; }
+.art .chimney { fill: #7a3a2c; }
+.art .furnace { fill: #ffa040; filter: drop-shadow(0 0 3px #ff7020); }
+.art .bld { fill: #8fb0ff; } .art .bld-lit { fill: none; stroke: #e8f0ff; stroke-width: 1.4; }
+.art .glass { fill: #9fd0ffbb; } .art .glass.green { fill: #8fe07acc; } .art .leaf { fill: #79b84a; }
+.art .dish { fill: #e0e6ff; }
+.art .sm { fill: #e8dcc0; stroke: none; } .art path.sm { fill: none; stroke: #e8dcc0; stroke-width: 1.8; }
+.art rect.sm, .art .sm.roof, .art .sm.glass { fill: #e8dcc0; } .art .sm.roof { fill: #c0583c; } .art .sm.glass { fill: #9fd0ffcc; }
+.art .panel { fill: #3d6ad8; stroke: #9fc0ff; stroke-width: .6; }
+.art .crystal { fill: #c08aff; filter: drop-shadow(0 0 3px #a46be0); }
+.art .tent { fill: #c89a58; }
+.art .flame { fill: #ffcf5a; filter: drop-shadow(0 0 3px #ff8a1a); }
+.art .blink, .art .pulse, .art .flicker { fill: #ffe68a; }
+.art .red { fill: #ff4a4a; } .art .green { fill: #5aff8a; } .art .warm { fill: #ffc860; } .art .cold { fill: #8adfff; }
+/* thin district strip */
+.strip { stroke: none !important; }
+/* animations: one shared clock (--t, set on the svg) so a re-render never restarts them */
+.art .anim { animation-delay: calc(-1 * var(--t, 0s)); animation-iteration-count: infinite; transform-box: fill-box; }
+.art .spin { animation: spin 4s linear infinite; animation-delay: calc(-1 * var(--t, 0s)); transform-box: view-box; }
+.art .spin.fast { animation-duration: 2.2s; }
+.art .sway { animation: sway 4s ease-in-out infinite; transform-origin: 50% 100%; animation-delay: calc(-1 * var(--t, 0s)); }
+.art .smoke circle, .art .steam circle, .art .plume circle { animation: puff 3s ease-out infinite; animation-delay: inherit; transform-box: fill-box; }
+.art .smoke, .art .steam, .art .plume { animation-delay: calc(-1 * var(--t, 0s)); }
+.art .steam.slow circle { animation-duration: 5s; }
+.art .blink { animation: blink 1.6s steps(1) infinite; animation-delay: calc(-1 * var(--t, 0s)); }
+.art .blink.alt { animation-delay: calc(-.8s - var(--t, 0s)); }
+.art .pulse, .art .lava-pool, .art .lava, .art .furnace { animation: pulse 2.4s ease-in-out infinite; animation-delay: calc(-1 * var(--t, 0s)); }
+.art .flicker, .art .flame { animation: flicker .5s steps(2) infinite; animation-delay: calc(-1 * var(--t, 0s)); }
+.art .wave { animation: wave 3s ease-in-out infinite; animation-delay: calc(-1 * var(--t, 0s)); }
+.art .scan { animation: scan 6s ease-in-out infinite; animation-delay: calc(-1 * var(--t, 0s)); transform-box: view-box; }
+.art .bob { animation: bob 2s ease-in-out infinite; animation-delay: calc(-1 * var(--t, 0s)); }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes sway { 0%,100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+@keyframes puff { 0% { transform: translateY(0) scale(.6); opacity: .7; } 100% { transform: translateY(-10px) scale(1.4); opacity: 0; } }
+@keyframes blink { 0%,60% { opacity: 1; } 61%,100% { opacity: .15; } }
+@keyframes pulse { 0%,100% { opacity: .65; } 50% { opacity: 1; } }
+@keyframes flicker { 0% { opacity: 1; } 50% { opacity: .55; } }
+@keyframes wave { 0%,100% { transform: translateX(-2px); } 50% { transform: translateX(2px); } }
+@keyframes scan { 0%,100% { transform: rotate(-25deg); } 50% { transform: rotate(25deg); } }
+@keyframes bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(6px); } }
+.paused .art .anim, .paused .art .anim circle, .paused .daynight { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) { .art .anim, .art .anim circle, .daynight { animation: none !important; } }
+/* night: lit windows glow on the dark side of the planet */
+.night .art .win { fill: #ffd76a; filter: drop-shadow(0 0 2px #ffb030); }
+.daynight { animation: daynight 90s linear infinite; animation-delay: calc(-1 * var(--t, 0s)); transform-origin: 500px 500px; transform-box: view-box; }
+@keyframes daynight { to { transform: rotate(360deg); } }
+.art .win.lit { fill: #ffd76a; filter: drop-shadow(0 0 2px #ffb030); }
+.night { pointer-events: none; }
+/* thin districts: the air above the ground is the click target; it only tints held land */
+.thin .wedge path.air { fill: #7fa8ff; fill-opacity: .045; stroke: none; }
+.thin .wedge.wild path.air { fill-opacity: 0; }
+.thin .wedge.valid path.air { fill: #5fd38a; fill-opacity: .12; }
+.thin .wedge.hover path.air { stroke: #fff6; stroke-width: 2; fill-opacity: .08; }
+.thin .wedge.gain path.air { fill: #ffd36b; fill-opacity: .12; }
+.thin .wedge.pending path.air { fill: #ffd36b; fill-opacity: .05; }
+.thin .wedge.wild .art { filter: saturate(.6) brightness(.85); }
+#menu .mz.feat { color: #d9c79a; font-size: 12px; }

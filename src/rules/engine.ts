@@ -781,9 +781,11 @@ export function check(state: GameState, a: Action): string | null {
     case "small": {
       const sd = SMALL_BY_ID[a.id];
       if (!sd) return "Unknown structure";
-      if (sd.tech && !state.techs.includes(sd.tech)) return `Needs ${TECH_BY_ID[sd.tech].name}`;
       if (b.small) return `Already has a ${SMALL_BY_ID[b.small].name}`;
-      return smallFits(b, a.id) ?? afford(state, a);
+      const fits = smallFits(b, a.id);
+      if (fits) return fits;
+      if (sd.tech && !state.techs.includes(sd.tech)) return `Needs ${TECH_BY_ID[sd.tech].name}`;
+      return afford(state, a);
     }
     case "terrain": {
       const t = TERRAIN_ACTION_BY_ID[a.id];
