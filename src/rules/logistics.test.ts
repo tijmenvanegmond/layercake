@@ -9,7 +9,7 @@ import { pathBetween, pid, sysOf, travelTime } from "./galaxy.ts";
 import { addRoute, available, checkRoute, deliver, deliveriesTo, dispatch, freightRate, hullsAt, logisticsReport, nearbyFor, removeRoute, routeStatus, routeThroughput, setPriority, systemOrbit, withNearby } from "./logistics.ts";
 import { depotCapacity, depotUsed, order, tick } from "./engine.ts";
 import { DEPOT, ORBITALS } from "./data.ts";
-import { build, fly, landFirst, richColony } from "./testkit.ts";
+import { build, fly, landFirst, richColony, withShipyard } from "./testkit.ts";
 import type { Stock } from "./types.ts";
 
 const orb = (e: Empire, p: number) => colonyOn(e, p)!.state.orbitStock;
@@ -30,6 +30,7 @@ function twoSystems() {
 function pair() {
   let { e, a, b } = richColony();
   e = landFirst(fly(sendShip(build(buildShip(e, a)), b)), b);
+  e = withColony(e, b, withShipyard(colonyOn(e, b)!.state));
   return { e, a, b };
 }
 /** Total of one resource held in orbit plus flying, across the empire (goods must never appear or vanish). */
@@ -77,7 +78,7 @@ test("a depot over capacity sends goods nobody asked for down, but keeps what bu
   const { e, a } = pair();
   const s = colonyOn(e, a)!.state;
   const over = { ...s, lifts: [], orbitStock: { minerals: 300, energy: 300, food: 0, alloys: 0, research: 0 },
-    queue: [{ action: { kind: "orbital" as const, id: "solar", block: 0 }, left: 4, total: 4, paid: { surface: {}, orbit: {} }, waiting: { minerals: 300 } }] };
+    queue: [{ action: { kind: "orbital" as const, id: "solar", block: 0, layer: 0 as const }, left: 4, total: 4, paid: { surface: {}, orbit: {} }, waiting: { minerals: 300 } }] };
   const eco = economy(over);
   assert.equal(eco.launch.cleared.minerals ?? 0, 0, "minerals are waited for: they stay");
   assert.ok((eco.launch.cleared.energy ?? 0) > 0, "energy goes down");
@@ -90,7 +91,7 @@ test("the system's goods are one inventory: an orbital ordered where the goods a
   const sb = colonyOn(e, b)!.state;
   assert.ok(nearbyFor(e, b).alloys >= 30, "b can count on a's alloys");
   const blk = sb.blocks.findIndex((x) => x.owned);
-  e = withColony(e, b, order(sb, { kind: "orbital", id: "solar", block: blk }));
+  e = withColony(e, b, order(sb, { kind: "orbital", id: "solar", block: blk, layer: 0 }));
   const q = colonyOn(e, b)!.state.queue[0];
   assert.deepEqual(q.waiting, { alloys: 30 }, "waits for the alloys to arrive");
   const left = q.left;
@@ -98,7 +99,7 @@ test("the system's goods are one inventory: an orbital ordered where the goods a
   assert.equal(colonyOn(e, b)!.state.queue[0]?.left, left, "no work before the goods arrive");
   const haul = deliveriesTo(e, b);
   assert.ok(haul.some((f) => f.cargo!.resource === "alloys"), "a freighter is bringing them");
-  for (let k = 0; k < 30 && colonyOn(e, b)!.state.orbit[blk].length === 0; k++) e = tickEmpire(e);
+  for (let k = 0; k < 30 && !colonyOn(e, b)!.state.orbit[blk][0]; k++) e = tickEmpire(e);
   assert.equal(colonyOn(e, b)!.state.orbit[blk][0], "solar", "built once the goods arrived and the work was done");
 });
 

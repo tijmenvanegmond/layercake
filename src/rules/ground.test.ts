@@ -9,7 +9,7 @@ import { beaten, fight, garrisonCap, nextTarget, raise } from "./ground.ts";
 import { borders, freeLand, holders, syncRing } from "./shared.ts";
 import type { GameState } from "./types.ts";
 import { newWarship } from "./war.ts";
-import { fly, richColony } from "./testkit.ts";
+import { fly, richColony, withShipyard } from "./testkit.ts";
 
 /** A flat, fully scanned ring of n blocks with a level-1 city at each of `cities`. */
 function ring(cities: number[], n = 10): GameState {
@@ -17,7 +17,7 @@ function ring(cities: number[], n = 10): GameState {
   const s = colonyOn(e, a)!.state;
   const blocks = s.blocks.slice(0, n).map((b, i) => ({ ...b, terrain: "plains", height: 1, vision: 2 as const, owned: false, holder: undefined, taken: undefined,
     district: cities.includes(i) ? "city" : null, building: null, level: cities.includes(i) ? 1 : 0, border: 3, growth: 0 }));
-  return settle({ ...s, blocks, orbit: blocks.map(() => []), queue: [], units: 0 });
+  return settle({ ...s, blocks, orbit: blocks.map(() => [null, null, null]), queue: [], units: 0 });
 }
 /** You (city on 0) and the Veyl (city on 5) on one ring of 10: you hold 8..2, they hold 3..7. */
 const pair = () => syncRing([{ by: "player", state: ring([0]) }, { by: "veyl", state: ring([5]) }]);
@@ -125,7 +125,7 @@ test("at peace, colonies sharing a planet don't fight", () => {
 function siege(): { e: Empire; a: number; target: number } {
   let { e, a } = richColony();
   const r = e.rivals[0], target = r.colonies[0].planet;
-  e = { ...e, known: [...e.known, sysOf(target)], warships: [0, 1, 2, 3, 4].map((i) => newWarship(i + 900, sysOf(target))),
+  e = { ...e, known: [...e.known, sysOf(target)], warships: [0, 1, 2, 3, 4].map((i) => newWarship(i + 900, sysOf(target), target, 0)),
     rivals: e.rivals.map((x, i) => (i === 0 ? { ...x, met: true, relation: -90, war: { since: e.month }, warships: [] } : x)) };
   return { e: tickEmpire(e), a, target };
 }
@@ -149,8 +149,8 @@ test("you can invade an enemy colony whose orbit you hold: a beachhead, then the
 test("a rival holding your orbit sends troops by the same rules", () => {
   let { e, a } = richColony();
   const lots = { minerals: 2000, energy: 2000, food: 2000, alloys: 2000, research: 0 };
-  e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, met: true, relation: -90, war: { since: 0 }, warships: [0, 1, 2].map((k) => newWarship(500 + k, sysOf(a))),
-    colonies: r.colonies.map((c) => ({ ...c, state: { ...c.state, orbitStock: lots } })) } : r)) };
+  e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, met: true, relation: -90, war: { since: 0 }, warships: [0, 1, 2].map((k) => newWarship(500 + k, sysOf(a), a, 0)),
+    colonies: r.colonies.map((c) => ({ ...c, state: withShipyard({ ...c.state, orbitStock: lots }) })) } : r)) };
   for (let m = 0; m < 8 && !e.rivals[0].yards.some((y) => y.kind === "troops"); m++) e = tickEmpire(e);
   assert.ok(e.rivals[0].yards.some((y) => y.kind === "troops" && y.target === a));
 });

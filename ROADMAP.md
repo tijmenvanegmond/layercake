@@ -111,6 +111,19 @@ Tijmen didn't describe the feel yet, so this follows the default plan: war grows
 - Planet ring: enemy blocks get a hatched overlay, active fronts a dashed line with muzzle flashes, the block being taken fills with progress, and garrison pips sit by each side's cities.
 - Turning points (war declared, peace, a city or colony taken or lost) get a banner, a horn and screen shake. Reduced-motion turns the animations off.
 
+## Orbit in three layers (2026-12-07, Tijmen: "lets not make orbit infinite but give it 3 layers, choosing a layer where you build", plus space elevators, fleets in orbit and space shipyards; all reversible)
+
+- **Three layers, one slot per block each.** Low, mid and high orbit replace the unlimited stack, so a planet of n blocks has 3n slots. Cost rises 25% a layer (it was 50% a level) and build time 2 months a layer. Lane rules stay (a block and its opposite share a lane, synergies work across any layer of the lane). On shared planets you can't build over a block another faction holds, so two factions never claim one slot.
+- **Each structure has layers** (soft roles): depots, foundries and habitats low or mid; shipyards mid; defence platforms high or mid; solar and satellites anywhere (satellites survey 1 block further per layer up); the elevator low only. The first layer listed is the default when a tool is used on a block.
+- **Space elevator** is tethered: low orbit only, over a block you hold whose building slot is free, and it takes that slot. Its foot is paid from the surface (200 minerals) and the top from orbit (50 alloys). **Launch tiers**: elevators 60 a month at 0.05 energy each, spaceports 20 at 0.2, shuttles 10 at 0.4 (were 0.25 flat, 0.1 with an elevator), cheapest first. So without an elevator lifting is slow and dear.
+- **Space Shipyards** (mid orbit, 80 minerals + 10 alloys, no upkeep) build every ship; each works one ship at a time, so more yards build in parallel. Colony ships still need a level 2 city (for colonists). The starting cargo covers one shipyard. Rivals order one before anything else.
+- **Fleets sit in a layer over a planet.** They arrive in high orbit over your colony there (else an enemy colony); moving between planets of a system or between layers is instant. Battles are per planet, not per system: fire goes to the enemy's highest layer first, so high orbit screens the layers below.
+- **Blockades go as deep as the fleet**: high cuts the depot off from freighters; mid also stops shipyards; low also stops launches and raids 10% a month (and only ships in low orbit live off the raid). Only fleets in high orbit interdict the system (catch civilian flights, force reroutes). So a fleet either holds a system from high orbit or squeezes one colony from low. Troops can only land under a low-orbit blockade. Rival strikes go straight to low orbit; rivals defend from high.
+- **Defence Platforms** (high or mid, 60 alloys + 40 minerals): fight like a warship over their planet (60 hull, 10 damage, home bonus, repair 10 a month out of battle). A planet with a live platform can't be blockaded; destroyed platforms leave their slot.
+- **Scrap** frees a slot and returns half the structure's orbital cost.
+- **Saves are at version 11.** Stacks fit into the layers, most constrained first (the elevator low); what can't fit is refunded at base cost; queued orbitals take the first free slot that fits, else are refunded; every landed colony gets a free Space Shipyard in mid orbit (over its first city if free) so it keeps building ships. Research (PR 2) and trade (PR 3) also claim version 10, so whichever merges after this renumbers.
+- **Not yet**: sharing one elevator between factions, orbital bombardment, per-layer travel time, and a stronger rival orbit plan (rivals build only a shipyard in orbit).
+
 ## Pillars (every feature must serve one)
 
 1. **Adjacency is everything.** Placement puzzles at every scale.

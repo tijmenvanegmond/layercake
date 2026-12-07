@@ -4,21 +4,21 @@ import { colonyOn, newEmpire, spawnRivals, withColony } from "../rules/empire.ts
 import { nearbyFor } from "../rules/logistics.ts";
 import type { Empire } from "../rules/empire.ts";
 import { generateGalaxy, idxOf, sysOf } from "../rules/galaxy.ts";
-import { goalReached, newGame } from "../rules/engine.ts";
+import { goalReached, layerStacks, newGame, ORBITAL_BY_ID, refund } from "../rules/engine.ts";
 import { FREIGHT, FREIGHTER, START_ORBIT } from "../rules/data.ts";
-import type { Action, GameState, StarSystem } from "../rules/types.ts";
+import type { Action, GameState, Layer, StarSystem } from "../rules/types.ts";
 
 export type BlockTool = "demolish" | "dig" | "scan" | "land" | "upgrade" | "survey" | "deep";
 export type Tool =
   | { kind: "district" | "building" | "terrain" | "orbital"; id: string }
   | { kind: BlockTool }
   | null;
-/** A block, or an orbital structure (level) stacked over a block. */
+/** A block, or an orbit slot over a block (`level`: its layer, 0 low .. 2 high). */
 export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 10;
+export const SAVE_VERSION = 11;
 const SAVE_KEY = "radial-planets-save";
 const LEGACY_KEY = "radial-planets-save-v9";
 export type Save = { version: number; empire: Empire; colony: number | null };
@@ -71,6 +71,40 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   // v9 -> v10: war. Nobody has warships yet, nobody is at war, and no orbit is blockaded
   9: (s) => ({ ...s, version: 10, empire: { ...s.empire, warships: [], avoid: [],
     rivals: s.empire.rivals.map((r: any) => ({ ...r, warships: [], avoid: [], war: null })) } }),
+  // v10 -> v11: three orbit layers. Each block's stack fits into low/mid/high (see layerStacks); anything that
+  // doesn't fit is scrapped with its base orbital cost refunded to the depot. Ships are built at Space Shipyards in
+  // orbit now: every landed colony that could build ships before gets one in mid orbit (over its first city if free).
+  // Warships take their place over a planet next month.
+  10: (s) => {
+    const colony = (c: any) => {
+      if (!c.state?.orbit) return c;
+      const { orbit, dropped } = layerStacks(c.state.orbit);
+      const orbitStock = { ...c.state.orbitStock };
+      for (const id of dropped) for (const [k, v] of Object.entries(ORBITAL_BY_ID[id]?.cost ?? {})) orbitStock[k] = (orbitStock[k] ?? 0) + (v as number);
+      let state = { ...c.state, orbit, orbitStock };
+      // queued orbitals take the first free slot that fits over their block; with none left, they are refunded
+      const taken = new Set<string>();
+      const queue: any[] = [];
+      for (const o of state.queue ?? []) {
+        if (o.action.kind !== "orbital" || o.action.layer !== undefined) { queue.push(o); continue; }
+        const layer = (ORBITAL_BY_ID[o.action.id]?.layers ?? []).find((l) => !orbit[o.action.block][l] && !taken.has(`${o.action.block}-${l}`));
+        if (layer === undefined) { state = refund(state, o); continue; }
+        taken.add(`${o.action.block}-${layer}`);
+        queue.push({ ...o, action: { ...o.action, layer } });
+      }
+      state = { ...state, queue };
+      if (state.phase === "colony") {
+        const city = state.blocks.findIndex((b: any) => b.district === "city" && !b.holder);
+        const free = [city, ...state.blocks.map((_: any, i: number) => i)].find((i) => i >= 0 && state.blocks[i].owned && !orbit[i][1]);
+        if (free !== undefined && !orbit.some((o) => o.includes("shipyard"))) {
+          state = { ...state, orbit: orbit.map((o, i) => (i === free ? [o[0], "shipyard", o[2]] : o)) };
+        }
+      }
+      return { ...c, state };
+    };
+    return { ...s, version: 11, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
+      rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
+  },
 };
 
 export function migrate(raw: unknown): Save | null {
@@ -154,7 +188,8 @@ export function save() {
 
 export function actionFor(t: Tool, target: Target | null): Action | null {
   if (!t || !target) return null;
-  if (t.kind === "orbital") return { kind: "orbital", id: t.id, block: target.block };
+  // an orbital tool on a block goes in that structure's home layer; on a slot, in that slot's layer
+  if (t.kind === "orbital") return { kind: "orbital", id: t.id, block: target.block, layer: (target.level ?? ORBITAL_BY_ID[t.id].layers[0]) as Layer };
   if (target.level !== undefined) return null; // block tools don't act on orbit structures
   if ("id" in t) return { kind: t.kind, id: t.id, block: target.block };
   return { kind: t.kind, block: target.block };

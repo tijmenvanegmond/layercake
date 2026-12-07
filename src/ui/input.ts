@@ -1,12 +1,12 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
-import { COLONY_SHIP, FREIGHTER, SCAN_RADIUS, TERRAIN_ACTIONS, WARSHIP } from "../rules/data.ts";
+import { COLONY_SHIP, FREIGHTER, LAYERS, SCAN_RADIUS, TERRAIN_ACTIONS, WARSHIP } from "../rules/data.ts";
 import { actionName, cancelOrder, order, setLift, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
-import { buildWarship, checkBuildWarship, checkDeclare, checkInvade, checkMove, checkPeace, declareWar, invade, moveFleet, offerPeace } from "../rules/empire.ts";
+import { buildWarship, checkBuildWarship, checkDeclare, checkInvade, checkMove, checkPeace, checkStation, declareWar, invade, moveFleet, offerPeace, station } from "../rules/empire.ts";
 import { addRoute, buildShip, colonyOn, landed, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter } from "../rules/empire.ts";
 import { idxOf, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import type { Route } from "../rules/logistics.ts";
 import { RESOURCES } from "../rules/types.ts";
-import type { Action, Resource } from "../rules/types.ts";
+import type { Action, Layer, Resource } from "../rules/types.ts";
 import { checkWin, feedback, orderFeedback, reject } from "./feedback.ts";
 import { closeMenu, menuAction, menuEl, openMenu } from "./menu.ts";
 import { ring, sfx, shake, toast, toggleMute } from "./fx.ts";
@@ -110,7 +110,7 @@ menuEl.addEventListener("click", (e) => {
   const a = menuAction(Number(el.getAttribute("data-mi")));
   if (!a || !("block" in a)) return;
   const why = check(ui.state, a);
-  if (why) { reject({ block: a.block, level: a.kind === "orbital" ? ui.state.orbit[a.block].length : undefined }, why); return; }
+  if (why) { reject({ block: a.block, level: a.kind === "orbital" || a.kind === "deorbit" ? a.layer : undefined }, why); return; }
   doAction(a);
   if (e.shiftKey) ui.tool = "id" in a ? ({ kind: a.kind, id: a.id } as NonNullable<Tool>) : ({ kind: a.kind } as NonNullable<Tool>);
   closeMenu();
@@ -207,6 +207,11 @@ document.addEventListener("click", (e) => {
     const k = Number(el.dataset.buildwarship), why = checkBuildWarship(ui.empire, k);
     if (why) { sfx.error(); toast(why, "bad"); }
     else { ui.empire = buildWarship(ui.empire, k); save(); sfx.build(); toast(`⚔ Warship on the slipway: ready in ${WARSHIP.buildMonths} months`, "good"); }
+  }
+  else if (el.dataset.station) {
+    const from = Number(el.dataset.station), fl = Number(el.dataset.slayer) as Layer, to = Number(el.dataset.to), tl = Number(el.dataset.tolayer) as Layer;
+    const why = checkStation(ui.empire, from, fl, to, tl);
+    if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = station(ui.empire, from, fl, to, tl); save(); sfx.orbit(); toast(`Warships moved to ${LAYERS[tl].name.toLowerCase()} over ${planetOf(ui.empire.galaxy, to)!.name}`); }
   }
   else if (el.dataset.movefleet) {
     const from = Number(el.dataset.movefleet), to = Number(el.dataset.to), why = checkMove(ui.empire, from, to);
