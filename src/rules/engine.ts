@@ -2,7 +2,7 @@
 import {
   BASE_YIELD, BUILDINGS, CITY, CLIFF, DEPOSITS, DIG, DISTRICTS, LAYERS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCAN_RADIUS, SCANS,
   SURVEY_COST, DEEP_COST, BUILD_TIME, DEPOT, LAUNCH, START_ORBIT, EVENTS, EVENTS_EVERY, MAX_BLOCKS, MIN_BLOCKS, PLANET_CLASSES, REFUND, START_STOCK, SYNERGIES, TECHS,
-  TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, AUTO_LIFT,
+  TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, AUTO_LIFT, RUIN_FINDS,
 } from "./data.ts";
 import { RESOURCES } from "./types.ts";
 import type { Action, Block, Effect, GameState, Layer, Lift, LogEntry, Match, Mult, Order, OrbitSynergyDef, Resource, Stock, SynergyDef, Vision, Yield } from "./types.ts";
@@ -116,7 +116,7 @@ export const deepCost = (s: GameState) => Math.ceil(DEEP_COST * techMult(s.techs
 export const techSum = (techs: string[], k: "depotMult" | "launchUp" | "colonyShipMonths" | "tenders" | "warshipMonths" | "troopUnits") =>
   techs.reduce((t, id) => t + (TECH_BY_ID[id]?.mods?.[k] ?? 0), 0);
 /** Product of a multiplying tech modifier over the techs known (1 when none). */
-export const techMult = (techs: string[], k: "deepCostMult" | "surveyCostMult") =>
+export const techMult = (techs: string[], k: "deepCostMult" | "surveyCostMult" | "clearMult") =>
   techs.reduce((t, id) => t * (TECH_BY_ID[id]?.mods?.[k] ?? 1), 1);
 /** Requirements of a tech not known yet. */
 export const missingFor = (techs: string[], id: string) => (TECH_BY_ID[id]?.requires ?? []).filter((r) => !techs.includes(r));
@@ -178,6 +178,13 @@ export function matches(b: Block, m: Match): boolean {
     && (m.building === undefined || b.building === m.building);
 }
 
+/** What excavating the ruins on block i would turn up (fixed by the planet's seed, so a deep survey can show it). */
+export function ruinFind(seed: number, i: number) {
+  const r = rng((seed * 131 + i * 7919 + 17) >>> 0);
+  r();
+  const id = pickWeighted(Object.fromEntries(RUIN_FINDS.map((f) => [f.id, f.weight])), r());
+  return RUIN_FINDS.find((f) => f.id === id)!;
+}
 export interface ActiveSynergy { synergy: SynergyDef; a: number; b: number }
 
 /** True if blocks i and i+1 are separated by a cliff (too big a height difference). */
@@ -272,6 +279,8 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], syn 
     addInto(out[i].add, e.add); multInto(out[i].mult, e.mult); out[i].sources.push(why);
   };
   blocks.forEach((b, i) => {
+    // a held feature left standing (jungle, ruins) gives its "keep" yield
+    if (!b.district && b.owned) for (const k of TERRAIN_BY_ID[b.terrain].keep ?? []) if (!k.tech || techs.includes(k.tech)) apply(i, k.effect, k.desc);
     if (!b.district) return;
     const d = DISTRICT_BY_ID[b.district];
     apply(i, { add: d.yield }, `${d.name} district`);
@@ -641,7 +650,10 @@ export function buildTime(state: GameState, a: Action): number {
   switch (a.kind) {
     case "district": return a.id === "city" ? BUILD_TIME.city : BUILD_TIME.district;
     case "building": return BUILD_TIME.building;
-    case "terrain": return BUILD_TIME.terrain;
+    case "terrain": {
+      const t = TERRAIN_ACTION_BY_ID[a.id], m = t.months ?? BUILD_TIME.terrain;
+      return t.clear ? Math.max(1, Math.ceil(m * techMult(state.techs, "clearMult"))) : m;
+    }
     case "dig": return BUILD_TIME.dig;
     case "upgrade": return BUILD_TIME.upgrade + state.blocks[a.block].level + 1;
     case "orbital": return BUILD_TIME.orbital + BUILD_TIME.orbitalPerLevel * a.layer;
@@ -749,6 +761,7 @@ export function check(state: GameState, a: Action): string | null {
     if (a.kind === "land") {
       if (b.vision < 1) return "Scan this area first";
       if (b.terrain === "water") return "Can't land on water";
+      if (TERRAIN_BY_ID[b.terrain].blocker) return `Can't land on ${TERRAIN_BY_ID[b.terrain].name.toLowerCase()}`;
       return null;
     }
     return "Land the colony ship first";
@@ -779,6 +792,7 @@ export function check(state: GameState, a: Action): string | null {
       if (!d) return "Unknown district";
       if (b.district) return "Block already has a district";
       if (d.tech && !state.techs.includes(d.tech)) return `Needs ${TECH_BY_ID[d.tech].name}`;
+      { const blocker = TERRAIN_BY_ID[b.terrain].blocker; if (blocker) return blocker; }
       const onDeposit = d.anyDeposit && b.deposit !== "none" && b.vision >= 2;
       if (!d.terrain.includes(b.terrain) && !onDeposit) return `Can't build ${d.name} on ${TERRAIN_BY_ID[b.terrain].name}${d.anyDeposit ? " without a deposit" : ""}`;
       const need = TERRAIN_BY_ID[b.terrain].needsTech;
@@ -808,6 +822,7 @@ export function check(state: GameState, a: Action): string | null {
     case "dig":
       if (b.height <= 0) return "Already at sea level";
       if (b.district) return "Clear the block first";
+      if (TERRAIN_BY_ID[b.terrain].blocker) return `Can't dig into ${TERRAIN_BY_ID[b.terrain].name.toLowerCase()}`;
       if (b.height >= DIG.highTech.height && !state.techs.includes(DIG.highTech.tech)) return `Needs ${TECH_BY_ID[DIG.highTech.tech].name}`;
       return afford(state, a);
   }
@@ -880,7 +895,13 @@ function effect(state: GameState, a: Action): GameState {
     case "terrain": {
       const t = TERRAIN_ACTION_BY_ID[a.id];
       b.terrain = t.to; stock.minerals += t.minerals;
+      for (const [k, v] of Object.entries(t.gain ?? {}) as [Resource, number][]) stock[k] += v;
       if (t.height !== undefined) b.height = t.height;
+      if (t.find) {
+        const f = ruinFind(state.seed, a.block);
+        for (const [k, v] of Object.entries(f.gain) as [Resource, number][]) stock[k] += v;
+        return logged(settle({ ...state, blocks, stock }), { tick: state.tick, text: `Excavation on block ${a.block + 1} found ${f.text}`, kind: "good" });
+      }
       break;
     }
     case "dig": {

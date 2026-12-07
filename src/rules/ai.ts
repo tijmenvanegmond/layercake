@@ -1,6 +1,6 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
-import { DISTRICTS, FREIGHTER, MARKET, TECHS } from "./data.ts";
+import { DISTRICTS, FREIGHTER, MARKET, TECHS, TERRAIN_ACTIONS } from "./data.ts";
 import { apply, check, countOrbital, economy, launchCapacity, LIFTABLE, order, setLift, waitingFor } from "./engine.ts";
 import type { GameState, Resource, Stock } from "./types.ts";
 import { sysOf, travelTime } from "./galaxy.ts";
@@ -19,9 +19,20 @@ export function aiLand(s: GameState): GameState {
   return best >= 0 && sites[best] >= 0 ? apply(s, { kind: "land", block: best }) : s;
 }
 
-/** One month of decisions (no tick): place what the economy lacks, research, and expand when out of room. */
-export function aiMonth(s: GameState): GameState {
+/** Defences and barracks a colony at war (or arming for one) puts up, in this order, one at a time. */
+const DEFENCES = ["bunker", "flak_battery", "war_factory", "barracks", "shield_dome", "commando_school"];
+
+/** One month of decisions (no tick): place what the economy lacks, research, and expand when out of room. With
+ *  `armed` (at war or arming), it first fortifies: a defence or barracks building on a free slot, one at a time. */
+export function aiMonth(s: GameState, armed = false): GameState {
   if (s.phase !== "colony") return aiLand(s);
+  if (armed && !s.queue.some((o) => o.action.kind === "building" && DEFENCES.includes(o.action.id))) {
+    const have = new Set(s.blocks.filter((b) => b.owned && !b.holder).map((b) => b.building));
+    for (const id of DEFENCES.filter((x) => !have.has(x))) {
+      const k = s.blocks.findIndex((_, block) => !check(s, { kind: "building", id, block }));
+      if (k >= 0) { s = order(s, { kind: "building", id, block: k }); break; }
+    }
+  }
   const e = economy(s);
   const want = e.workersSupply - e.workersDemand < 2 ? "city" : e.net.food < 1 ? "farm"
     : e.net.energy < 2 ? "energy" : e.net.alloys <= 0 && e.net.minerals >= 4 ? "industry" : e.net.minerals < 3 ? "mine" : "industry";
@@ -35,10 +46,25 @@ export function aiMonth(s: GameState): GameState {
     const k = s.blocks.findIndex((b, k) => b.owned && !b.district && !check(s, { kind: "deep", block: k }));
     if (k >= 0) s = apply(s, { kind: "deep", block: k });
   }
+  // a full ring with no alloys: rebuild a surplus generator or farm as industry (the one bit of replanning it does)
+  if (e.net.alloys <= 0 && !s.blocks.some((b) => b.district === "industry") && s.stock.minerals >= DISTRICTS.find((d) => d.id === "industry")!.cost
+    && !s.blocks.some((_, k) => !check(s, { kind: "district", id: "industry", block: k }))) {
+    const spare = (d: string) => (d === "energy" ? e.net.energy >= 6 : d === "farm" ? e.net.food >= 6 : false);
+    const k = s.blocks.findIndex((b, k) => b.district && !b.building && spare(b.district) && !s.queue.length
+      && !check(apply(s, { kind: "demolish", block: k }), { kind: "district", id: "industry", block: k }));
+    if (k >= 0) s = order(apply(s, { kind: "demolish", block: k }), { kind: "district", id: "industry", block: k });
+  }
   for (const t of TECHS) if (!check(s, { kind: "research", id: t.id })) s = apply(s, { kind: "research", id: t.id });
   const rich = { ...s, stock: { ...s.stock, minerals: 1e9 } };
   const free = s.blocks.some((_, k) => !check(rich, { kind: "district", id: want, block: k }));
   if (free) return s;
+  // out of room: clear a held feature (jungle, swamp, ice, ruins) into land districts can use, one at a time
+  if (!s.queue.some((o) => o.action.kind === "terrain")) {
+    for (const t of TERRAIN_ACTIONS.filter((x) => x.clear || x.find)) {
+      const k = s.blocks.findIndex((_, k) => !check(s, { kind: "terrain", id: t.id, block: k }));
+      if (k >= 0) { s = order(s, { kind: "terrain", id: t.id, block: k }); break; }
+    }
+  }
   // out of room for what we want: scan past the border (new cities need scanned land), found a city there, else grow one
   const edge = s.blocks.findIndex((_, k) => !check(s, { kind: "survey", block: k }));
   if (edge >= 0) s = apply(s, { kind: "survey", block: edge });

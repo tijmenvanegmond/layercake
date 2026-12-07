@@ -24,7 +24,14 @@ export interface TerrainDef {
   heights: number[];
   /** Chance (0..1) per deposit type when seeding. */
   deposits: Record<string, number>;
+  /** A blocker: no district and no landing here. The text says why and what to do instead (clear it, tap it, keep it). */
+  blocker?: string;
+  /** What a held block of this terrain gives while nothing stands on it (the "keep it" choice). */
+  keep?: { effect: Effect; desc: string; tech?: string }[];
 }
+
+/** What an excavated ruin turns out to hold. Picked per block from the planet's seed, so a deep survey can tell in advance. */
+export interface RuinFindDef { id: string; weight: number; gain: Partial<Stock>; text: string }
 
 export interface DistrictDef {
   id: string;
@@ -51,6 +58,27 @@ export interface BuildingDef {
   tech?: string;
   /** Orbital structures over this block cost this fraction less. */
   orbitDiscount?: number;
+  /** Ground war (ground.ts): extra share of landing troops this building's flak shoots down. */
+  flak?: number;
+  /** Months more the enemy needs to take this block. */
+  fort?: number;
+  /** Landings can't come down within this many steps, and the enemy needs a month more to take those blocks. */
+  shield?: number;
+  /** More infantry the colony's cities can keep. */
+  garrison?: number;
+  /** Trains one of this troop type every `every` months, up to `max` per building. */
+  trains?: { troop: TroopId; every: number; max: number };
+}
+
+/** Ground troop types besides infantry (which cities raise, counted in GameState.units). */
+export type TroopId = "armor" | "engineer" | "commando";
+export type Troops = Partial<Record<TroopId, number>>;
+export interface TroopDef {
+  id: TroopId | "infantry";
+  name: string;
+  /** Fighting strength of one unit. */
+  power: number;
+  desc: string;
 }
 
 /** A district placed on a given terrain gets this on top. */
@@ -119,6 +147,8 @@ export interface TechMods {
   warshipMonths?: number;
   /** Extra units every troop ship carries. */
   troopUnits?: number;
+  /** Clearing actions (jungle, swamp, ice) take this fraction of their months. */
+  clearMult?: number;
 }
 
 export interface TechDef {
@@ -147,6 +177,14 @@ export interface TerrainActionDef {
   minerals: number;
   /** Height the block gets afterwards (default: unchanged). */
   height?: number;
+  /** Months of work (default BUILD_TIME.terrain). */
+  months?: number;
+  /** One-off goods gained when done (on top of `minerals`). */
+  gain?: Partial<Stock>;
+  /** A clearing job: Clearing Crews speed it up. */
+  clear?: boolean;
+  /** Excavating ruins: pays out the block's RUIN_FINDS entry. */
+  find?: boolean;
   desc: string;
 }
 
@@ -316,6 +354,10 @@ export interface GameState {
   /** Ground war (ground.ts): this colony's units (raised by its cities, or landed), and months of winning toward the
    *  next block, per enemy faction on the ring. */
   units?: number;
+  /** A colony that began as a beachhead (ground.ts); if it falls before it holds a city, its landing was wiped out. */
+  beachhead?: boolean;
+  /** Specialist troops (armor, engineers, commandos), trained by buildings. */
+  troops?: Troops;
   push?: Record<string, number>;
   tick: number;
   /** Recent happenings, newest last (capped). The UI shows new entries as toasts. */

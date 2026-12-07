@@ -13,7 +13,7 @@ import { checkWin, feedback, orderFeedback, reject } from "./feedback.ts";
 import { closeMenu, menuAction, menuEl, openMenu } from "./menu.ts";
 import { ring, sfx, shake, toast, toggleMute } from "./fx.ts";
 import { HOTKEYS, render, renderNewGame, TOOL_TEXT, toolKey } from "./render.ts";
-import { actionFor, clockRuns, resetEmpire, sameTarget, save, ui } from "./state.ts";
+import { actionFor, clockRuns, resetEmpire, sameTarget, save, saveArt, ui } from "./state.ts";
 import type { BlockTool, Target, Tool } from "./state.ts";
 import { className, planetColor, planetPos, planetR, STAR_BY_ID } from "./system.ts";
 import { toggleNav } from "./nav.ts";
@@ -44,7 +44,8 @@ export function tipHtml(): string {
   if (b.vision === 0) return `<b>Block ${ui.hover.block + 1}</b><div class="zero">unknown</div>`;
   const parts = [TERRAIN_BY_ID[b.terrain].name + (b.height ? ` h${b.height}` : ""), b.vision >= 2 && b.deposit !== "none" ? DEPOSIT_BY_ID[b.deposit].name : "",
     b.district ? DISTRICT_BY_ID[b.district].name + (b.district === "city" ? ` L${b.level}` : "") : "", b.building ? BUILDING_BY_ID[b.building].name : ""].filter(Boolean);
-  return `<b>Block ${ui.hover.block + 1}${b.owned ? "" : " · wild"}</b><div>${parts.join(" · ")}</div>`;
+  const keep = b.owned && !b.district ? (TERRAIN_BY_ID[b.terrain].keep ?? []).filter((k) => !k.tech || ui.state.techs.includes(k.tech)).map((k) => k.desc).join(", ") : "";
+  return `<b>Block ${ui.hover.block + 1}${b.owned ? "" : " · wild"}</b><div>${parts.join(" · ")}</div>${keep ? `<div class="pos">${keep}</div>` : ""}`;
 }
 export function moveTip(e: MouseEvent) {
   const html = tipHtml();
@@ -159,6 +160,7 @@ document.addEventListener("click", (e) => {
     pickTool(k === "district" || k === "building" || k === "terrain" || k === "orbital" ? { kind: k, id: id! } : { kind: k as BlockTool });
   } else if (el.dataset.speed) { ui.speed = Number(el.dataset.speed); sfx.click(); }
   else if (el.dataset.mute !== undefined) toggleMute();
+  else if (el.dataset.art) { const k = el.dataset.art as "pixel" | "night"; ui.art[k] = !ui.art[k]; saveArt(); sfx.click(); }
   else if (el.dataset.view === "system") { showSystem(ui.colony !== null ? sysOf(ui.colony) : ui.at); sfx.click(); }
   else if (el.dataset.view === "galaxy") { ui.view = "galaxy"; ui.gsel = ui.at; sfx.click(); }
   else if (el.dataset.view === "planet" && ui.colony !== null) { viewColony(ui.colony); sfx.click(); }

@@ -18,7 +18,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 13;
+export const SAVE_VERSION = 14;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -119,6 +119,13 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
       return { ...r, credits: MARKET.startCredits, routes: [], partners: [],
         hulls: give ? [{ id, home: first.planet, hold: FREIGHTER.hold, busyUntil: 0 }] : r.hulls ?? [], nextId: give ? id + 1 : id };
     }) } }),
+  // v13 -> v14: features. Planets already generated keep their terrain (new features only appear on planets generated
+  // from now on, e.g. unvisited ones). Preview saves from the small-structure days lose them (Tijmen dropped them).
+  13: (s) => {
+    const colony = (c: any) => (c.state?.blocks ? { ...c, state: { ...c.state, blocks: c.state.blocks.map(({ small: _, ...b }: any) => b) } } : c);
+    return { ...s, version: 14, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
+      rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
+  },
 };
 
 export function migrate(raw: unknown): Save | null {
@@ -180,7 +187,18 @@ export const ui = {
   won: false,
   /** The research window is open. */
   research: false,
+  /** How the ring is drawn: pixel art bent round the planet (or the classic solid bands), and whether the sun
+   *  moves round it. Kept apart from the save, like the sound setting. */
+  art: loadArt(),
 };
+
+function loadArt(): { pixel: boolean; night: boolean } {
+  const fresh = { pixel: true, night: false };
+  try { const { pixel, night } = JSON.parse(localStorage.getItem("radial-planets-art") ?? "{}"); return { pixel: pixel ?? true, night: night ?? false }; } catch { return fresh; }
+}
+export function saveArt() {
+  try { localStorage.setItem("radial-planets-art", JSON.stringify(ui.art)); } catch { /* storage blocked */ }
+}
 ui.view = ui.colony === null ? "system" : "planet";
 ui.at = ui.colony === null ? 0 : sysOf(ui.colony);
 ui.selected = ui.colony === null ? null : idxOf(ui.colony);

@@ -51,13 +51,13 @@ Needs Node 22.18 or newer (the tests run TypeScript directly).
 - Depots: every colony's orbit is a depot (400, +600 per Orbital Depot), and orbital goods are shared across the system. Builds and shipyards draw on every depot in the system; what isn't local is fetched by the nearest idle freighter, and the queue shows "waiting for…" with the ETA. Freighters also move overflow out of full depots. Between systems, add lane routes on a colony's system map: a resource, a destination in another system, and a rule ("carry 25 a trip" or "keep 100 stocked there"); ▲▼ set priority. The galaxy panel's Logistics section lists every route, stalled ones first with the reason, plus waiting jobs and shortages.
 - War: build warships at a colony's shipyard (+ Warship, from orbit). On the galaxy map pick a system and "Send n from X" to move a fleet; faction rows have Declare war / Offer peace. Fleets sit over a planet in one orbit layer (they arrive in high orbit); a colony panel's "Fleets in orbit" rows move your ships in the system to a layer over that planet at once. In battle each side hits the other's highest layer first, so high orbit screens the layers below. A fleet alone over an enemy colony blockades it as deep as it sits: from high orbit freighters can't reach the depot; from mid also the shipyards stop; from low also launches stop and raiders take 10% of the depot a month. Fleets in high orbit with no enemy warships in the system also destroy enemy freighters, colony, survey and troop ships passing through. Defence Platforms fight for their planet and keep it from being blockaded until they fall. Warships pay upkeep from a depot in their system or one lane away, or wear down.
 - Shared planets: a colony ship can settle beside another faction on any world with free land; you only land on free ground, and borders grow until they meet. Their blocks are hatched in their colour on your ring, and the system map shows a bar of who holds what. Border edges trade research under a pact and sour relations without one.
-- Ground war: cities raise a garrison (🪖). Colonies at war on one planet fight over their border, a block at a time toward the side with fewer units (cliffs and cities take longer); a colony with no city and no units left falls. While your fleet holds an enemy colony's low orbit, its planet panel can send a troop ship (10 units) that lands a beachhead or reinforces your colony there.
+- Ground war: cities raise infantry (🪖); Barracks train engineers, War Factories tanks and Commando Schools commandos. Colonies at war on one planet fight over their border, a block at a time toward the weaker side (cliffs, cities and Bunkers take longer; armor doubles progress; engineers ignore cliffs and bunkers); a colony with no city and no troops left falls. While your fleet holds an enemy colony's low orbit, its planet panel can send a troop ship (10 infantry, plus that colony's specialists) that lands a beachhead or reinforces your colony there. The defender's cities and Flak Batteries shoot some pods down (never commandos), and Shield Domes keep landings off their block and its neighbours. Each landing plays out on the ring; Esc skips it.
 - Trade: the galaxy panel's Trade section shows your credits, every market's prices, your trade routes, rivals buying from you and recent deals; toggle an embargo per good there. Open a trade route from a colony's Freight panel on the system map (Sell or Buy, a good, a foreign depot, and "N a trip" or "buy until N here").
 - Double-click drills down: a system on the galaxy map opens its system map, and your colony on a system map opens the planet. Esc goes back up a level (after dropping the tool or clearing the selection).
 - The left sidebar lists neighbours: other planets in this system and systems one FTL lane away, with who holds them. Click to jump; ◀ hides it.
 - While a scan tool is armed, hovering shows its footprint (pulsing blue = still unknown) and the tooltip says how many unknown blocks it would uncover. It never shows what is underneath before you scan.
 - Space pauses. ⏩ runs 3 months per second.
-- Hotkeys: 1-5 districts (city, farm, mine, generator, industry), G grow city, S ground scan (or orbital scan before landing), V deep survey, D dig, X demolish, L land, T research tree, M mutes sound.
+- Hotkeys: 1-5 districts (city, farm, mine, generator, industry), G grow city, S ground scan (or orbital scan before landing), V deep survey, D dig, X demolish, L land, T research tree, M mutes sound. 🏙 in the header switches the ring between pixel art and the classic labelled bands; 🌗 makes the sun move round the planet (city windows light up on the night side).
 - Hover a block for a tooltip of what the current tool would do. Locked items show the research they need; costs you can't pay show in red.
 - Random events (meteors, good harvests, flares, blights, new veins, uplift) hit every 20-35 months and show as toasts.
 - The game saves itself in the browser (localStorage). "New system" starts a new game.
@@ -70,7 +70,7 @@ Each colony has a surface stockpile (districts, buildings, cities) and an orbita
 
 | Path | What |
 |---|---|
-| `src/rules/data.ts` | All content and balance: landing (scans), cities, events, orbit structures, terrain (heights, deposit odds), deposits, dig, districts, buildings, terrain bonuses, synergies, techs, terrain actions, planet classes |
+| `src/rules/data.ts` | All content and balance: landing (scans), cities, events, orbit structures, terrain and features (heights, deposit odds, blockers, keep yields), troop types, deposits, dig, districts, buildings, ruin finds, terrain bonuses, synergies, techs, terrain actions, planet classes |
 | `src/rules/engine.ts` | Pure rules: `newGame`, `economy` (both stockpiles and launches), `tick`, `check`, `order`/`apply`, `setLift`, `preview`, `territory`, `goalReached` |
 | `src/rules/system.ts` | Pure seeded star-system generator |
 | `src/rules/*.test.ts` | Rule tests (engine, system, empire) |
@@ -78,7 +78,7 @@ Each colony has a surface stockpile (districts, buildings, cities) and an orbita
 | `src/rules/empire.ts` | Pure empire layer: galaxy, known systems, colonies, ships, flights and travel times, shipyards, survey, freighters, rivals and diplomacy, `tickEmpire` |
 | `src/rules/war.ts` | Pure war: warships, battles, blockades, interception, depot raids, supply, war and peace, the rivals' war plans |
 | `src/rules/shared.ts` | Pure shared planets: syncing several factions' views of one ring, free land, border edges |
-| `src/rules/ground.ts` | Pure ground war between colonies on one ring: units raised by cities, fights over the border, beachheads |
+| `src/rules/ground.ts` | Pure ground war between colonies on one ring: infantry and specialist troops, defences, flak, fights over the border, beachheads |
 | `src/rules/logistics.ts` | Pure logistics: freighter hulls, routes (fixed cargo or keep-stocked, with priority), system depots and requests, the monthly dispatcher (auto-haul in a system, overflow, lane routes), delivery, overview report |
 | `src/rules/research.ts` | Pure research: tech status, the queue (with prerequisite chains), pooled monthly research, ETAs, tree layout columns |
 | `src/rules/trade.ts` | Pure trade: markets and prices, tariffs, trade route checks and quotes, settling deals between factions |
@@ -88,6 +88,7 @@ Each colony has a surface stockpile (districts, buildings, cities) and an orbita
 | `src/ui/state.ts` | The one mutable UI store (`ui`), versioned saves and migrations |
 | `src/ui/render.ts` | Header bar, side panels, and the switch between planet and system view |
 | `src/ui/planet.ts` | Planet ring: wedges, cliffs, synergy arcs, the three orbit layers and the warships in them |
+| `src/ui/pixel.ts` | Pixel-art ring: a strip of 16 px block columns with sprites, bent round the planet onto a canvas under the SVG |
 | `src/ui/system.ts` | System map and its side panel |
 | `src/ui/war.ts` | Warship lines, blockade banner, fleets on the galaxy map, fleet orders |
 | `src/ui/research.ts` | The full-screen research window (pannable tree graph and queue) and the side panel's research summary |

@@ -2,8 +2,8 @@
 import { aiLand, aiMonth } from "./ai.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activeSynergies, promised, apply, cancelOrder, check, economy, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, tick } from "./engine.ts";
-import { AUTO_LIFT, BUILD_TIME, LAUNCH, REFUND, BUILDINGS, CITY, DEEP_COST, DEPOSITS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCANS, SURVEY_COST, DIG, DISTRICTS, MAX_HEIGHT, PLANET_CLASSES, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
+import { activeSynergies, promised, apply, buildTime, cancelOrder, check, economy, ruinFind, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, tick } from "./engine.ts";
+import { AUTO_LIFT, BUILD_TIME, LAUNCH, REFUND, BUILDINGS, CITY, DEEP_COST, DEPOSITS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCANS, SURVEY_COST, DIG, DISTRICTS, MAX_HEIGHT, PLANET_CLASSES, RUIN_FINDS, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
 import type { Block, GameState } from "./types.ts";
 
 /** A hand-built planet: each entry is "terrain/district/building/height/deposit" with "-" for none.
@@ -40,6 +40,58 @@ test("data tables reference only ids that exist", () => {
   for (const k of Object.keys(DIG.payout)) assert.ok(dep.has(k));
   const orb = new Set(ORBITALS.map((x) => x.id));
   for (const x of ORBIT_SYNERGIES) assert.ok(orb.has(x.a) && orb.has(x.b), x.id);
+  for (const x of TERRAIN) for (const k of x.keep ?? []) if (k.tech) assert.ok(te.has(k.tech));
+  // every blocker can be dealt with: cleared, or kept for a yield
+  for (const x of TERRAIN.filter((x) => x.blocker)) {
+    assert.ok(TERRAIN_ACTIONS.some((a) => a.from === x.id) || x.keep?.length, `${x.id} is a dead end`);
+  }
+});
+
+test("features: blockers stop districts and landing, and are cleared, tapped or kept", () => {
+  let s = planet(["plains/city", "jungle", "volcano/-/-/2", "ruins", "swamp/-/-/0", "ice"], { minerals: 2000, energy: 2000 });
+  for (const i of [1, 2, 3, 4, 5]) assert.match(check(s, { kind: "district", id: "farm", block: i })!, /jungle|volcano|Ruins|Swamp|glacier/i);
+  assert.match(check(s, { kind: "district", id: "mine", block: 2 })!, /volcano/i, "a deposit doesn't let a mine onto a volcano");
+  assert.match(check(s, { kind: "dig", block: 2 })!, /dig into volcano/);
+  // keep: held jungle and ruins yield on their own; Xenobotany adds research to the jungle
+  const y = economy(s).blocks;
+  assert.equal(y[1].yield.food, 1);
+  assert.equal(y[3].yield.research, 1);
+  assert.equal(economy({ ...s, techs: ["xenobotany"] }).blocks[1].yield.research, 1);
+  // clear: jungle into plains takes 6 months (3 with Clearing Crews) and gives timber
+  const a = { kind: "terrain", id: "clear_jungle", block: 1 } as const;
+  assert.equal(buildTime(s, a), 6);
+  assert.equal(buildTime({ ...s, techs: ["clearing_crews"] }, a), 3);
+  const c = apply(s, a);
+  assert.equal(c.blocks[1].terrain, "plains");
+  assert.equal(c.stock.minerals, s.stock.minerals + 30);
+  assert.equal(check(c, { kind: "district", id: "farm", block: 1 }), null);
+  // tap: a kept volcano yields once Magma Taps (energy) and Volcanic Drilling (minerals, research) are known
+  assert.equal(economy(s).blocks[2].yield.energy ?? 0, 0);
+  s = { ...s, techs: ["magma_taps"] };
+  assert.equal(economy(s).blocks[2].yield.energy, 3);
+  assert.equal(economy({ ...s, techs: ["magma_taps", "volcanic_drilling"] }).blocks[2].yield.minerals, 2);
+  // swamp and ice kept as they are: gas and meltwater
+  assert.equal(economy(s).blocks[4].yield.energy, 1);
+  assert.equal(economy(s).blocks[5].yield.food, 1);
+  // excavate: ruins pay out the find the seed fixed for that block, and become plains
+  const f = ruinFind(s.seed, 3);
+  assert.ok(RUIN_FINDS.includes(f));
+  const x = apply(s, { kind: "terrain", id: "excavate", block: 3 });
+  assert.equal(x.blocks[3].terrain, "plains");
+  for (const [k, v] of Object.entries(f.gain)) assert.equal(x.stock[k as "minerals"], s.stock[k as "minerals"] - (k === "energy" ? 30 : 0) + v!);
+  assert.match(x.log.at(-1)!.text, /Excavation/);
+  assert.deepEqual(ruinFind(s.seed, 3), f, "the find is fixed per block");
+});
+
+test("features: you can't land on a blocker, and generation spreads them by planet class", () => {
+  let s = newGame(5, 30, "tropical");
+  s = apply(apply(apply(s, { kind: "scan", block: 0 }), { kind: "scan", block: 10 }), { kind: "scan", block: 20 });
+  const j = s.blocks.findIndex((b) => b.vision > 0 && b.terrain === "jungle");
+  if (j >= 0) assert.match(check(s, { kind: "land", block: j })!, /jungle/);
+  const count = (cls: string, t: string) => [1, 2, 3, 4, 5, 6].reduce((n, seed) => n + newGame(seed, 30, cls).blocks.filter((b) => b.terrain === t).length, 0);
+  assert.ok(count("tropical", "jungle") > count("desert", "jungle"));
+  assert.ok(count("arctic", "ice") > 10 && count("tropical", "ice") === 0);
+  assert.ok(count("volcanic", "volcano") > count("continental", "volcano"));
 });
 
 test("newGame is deterministic, even-sized, fogged, and waiting in orbit", () => {

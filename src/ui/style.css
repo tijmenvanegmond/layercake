@@ -259,6 +259,7 @@ button.danger { border-color: rgba(224, 96, 96, .6); color: #ffb3b3; }
 .wfleet text { font-size: 15px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: #070a14; stroke-width: 3px; pointer-events: all; }
 .flight-line.war { stroke-dasharray: 2 5; stroke-width: 2; opacity: .8; }
 .enemy-held { fill-opacity: .45; pointer-events: none; stroke: #070a14; stroke-width: 1; }
+#planet.px .enemy-held { fill-opacity: .16; stroke: currentColor; stroke-opacity: .7; stroke-dasharray: 4 3; }
 .shared { font-size: 12px; margin: 4px 0; padding: 5px 7px; border-radius: 6px; border: 1px solid; background: rgba(255, 255, 255, .04); }
 .ringbar { display: flex; gap: 1px; height: 8px; margin: 6px 0 3px; border-radius: 4px; overflow: hidden; }
 .ringbar span { flex: 1; }
@@ -343,3 +344,22 @@ table.market th { font-weight: 600; opacity: .85; }
 table.market button { padding: 0 5px; min-width: 0; font-size: 11px; }
 table.market button.on { background: #5a2a2a; }
 .manual summary { cursor: pointer; font-size: 12px; color: var(--dim); margin: 4px 0; }
+
+/* ------------------------------------------------------------------ pixel ring (src/ui/pixel.ts): a canvas under the SVG */
+#pixels { position: absolute; pointer-events: none; image-rendering: pixelated; }
+#planet.px .wedge path.hit { fill: transparent; stroke: none; }
+#planet.px .wedge.invalid { opacity: 1; }
+#planet.px .wedge.invalid path.hit { fill: #080a18; fill-opacity: .55; }
+#planet.px .wedge.valid path.hit { fill: #5fd38a; fill-opacity: .1; stroke: #5fd38a99; stroke-width: 2; }
+#planet.px .wedge.hover path.hit { stroke: #fff; stroke-width: 3; fill: #fff; fill-opacity: .06; }
+#planet.px .wedge.nb path.hit { stroke: #fff5; stroke-width: 1.5; }
+#planet.px .wedge.mate path.hit { stroke: #7fa8ff; stroke-width: 2.5; }
+#planet.px .wedge.gain path.hit { fill: #ffd36b; fill-opacity: .14; stroke: #ffd36b; stroke-width: 2.5; }
+#planet.px .wedge.pending path.hit { fill: #ffd36b; fill-opacity: .07; }
+#planet.px .wedge.scanwin path.hit { stroke: #7fa8ff; stroke-width: 3; fill: #7fa8ff; fill-opacity: .1; }
+#planet.px .wedge.scannew path.hit { fill: #b9d4ff; fill-opacity: .2; animation: none; }
+#menu .mz.feat { color: #d9c79a; font-size: 12px; }
+/* invasions, arcade style (src/ui/arcade.ts): a canvas over the ring while pods come down */
+#arcade { position: absolute; pointer-events: none; image-rendering: pixelated; }
+#arcade-hud { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); background: #0d1020e6; border: 1px solid #ff8b8b88; border-radius: 6px; padding: 5px 10px; font-size: 13px; z-index: 5; white-space: nowrap; }
+#arcade-hud button { margin-left: 8px; }

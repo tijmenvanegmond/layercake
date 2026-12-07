@@ -5,7 +5,7 @@ import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { shipsLeft } from "../rules/empire.ts";
 import { BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN_RADIUS, SYNERGIES, TECHS, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { RESOURCES } from "../rules/types.ts";
 import type { Resource } from "../rules/types.ts";
@@ -58,7 +58,9 @@ export function renderBar(eco: Economy) {
   const time = ui.state.phase === "orbit" ? `<span class="goal">In orbit: scan, then land</span>` : `<span>Month ${ui.state.tick}</span>${sp}`;
   const rs = ui.empire.research?.queue[0];
   const research = `<button data-openresearch class="${ui.research ? "on" : ""}" title="Research tree (T)">🔬 ${rs ? TECH_BY_ID[rs].name : "Research"}</button>`;
-  const mute = `<button data-mute title="Sound on/off (M)">${isMuted() ? "🔇" : "🔊"}</button>`;
+  const mute = `<button data-mute title="Sound on/off (M)">${isMuted() ? "🔇" : "🔊"}</button>`
+    + (ui.view === "planet" ? `<button data-art="pixel" class="${ui.art.pixel ? "on" : ""}" title="Ring style: pixel art, or classic solid bands with labels">🏙</button>`
+      + `<button data-art="night" class="${ui.art.night ? "on" : ""}" title="Day and night: the sun moves round the planet">🌗</button>` : "");
   const here = ui.colony !== null ? planetOf(ui.empire.galaxy, ui.colony)! : null;
   const nav = (ui.view !== "planet" && here ? `<button data-view="planet" title="Back to your colony (Tab)">🪐 ${here.name}</button>` : "")
     + (ui.view !== "system" ? `<button data-view="system" title="System map (Tab)">☀ ${ui.empire.galaxy.systems[ui.colony !== null ? sysOf(ui.colony) : ui.at].name}</button>` : "")

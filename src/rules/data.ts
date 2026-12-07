@@ -2,7 +2,7 @@
 // Ported from the Stellaris mod's tools/generate.py (terrain, districts, buildings, terrain bonuses,
 // synergies, techs, terrain actions), with Stellaris jobs/modifiers turned into direct per-tick yields.
 import type {
-  BuildingDef, DepositDef, EventDef, OrbitalDef, OrbitSynergyDef, DigDef, DistrictDef, PlanetClassDef, Resource, StarDef, Stock, SynergyDef, TechBranchDef, TechDef,
+  BuildingDef, DepositDef, RuinFindDef, TroopDef, EventDef, OrbitalDef, OrbitSynergyDef, DigDef, DistrictDef, PlanetClassDef, Resource, StarDef, Stock, SynergyDef, TechBranchDef, TechDef,
   TerrainActionDef, TerrainBonusDef, TerrainDef,
 } from "./types.ts";
 
@@ -17,6 +17,25 @@ export const TERRAIN: TerrainDef[] = [
   { id: "water", name: "Water", color: "#2f6fa8", needsTech: "ocean_platforms", heights: [0], deposits: { oil: 0.2 } },
   { id: "ore", name: "Ore Vein", color: "#9a4f3a", heights: [1, 2], deposits: { minerals: 1 } },
   { id: "geothermal", name: "Geothermal Vent", color: "#c9762a", heights: [1, 2], deposits: { crystals: 0.25 } },
+  // Features: blockers you clear, tap or keep. Each one is a choice, not just a hole in the map.
+  { id: "volcano", name: "Volcano", color: "#a8402c", heights: [2, 3], deposits: { crystals: 0.35, minerals: 0.2 },
+    blocker: "A live volcano: nothing settles on it. Keep it for energy (Magma Taps) and minerals (Volcanic Drilling)",
+    keep: [{ effect: { add: { energy: 3 } }, desc: "Magma Taps: kept volcano +3 energy", tech: "magma_taps" },
+      { effect: { add: { minerals: 2, research: 1 } }, desc: "Volcanic Drilling: kept volcano +2 minerals, +1 research", tech: "volcanic_drilling" }] },
+  { id: "jungle", name: "Jungle", color: "#2e6b3c", heights: [1], deposits: { minerals: 0.05, oil: 0.08 },
+    blocker: "Dense jungle: clear it first, or keep it for food and research",
+    keep: [{ effect: { add: { food: 1 } }, desc: "Kept jungle: +1 food" },
+      { effect: { add: { research: 1 } }, desc: "Xenobotany: kept jungle +1 research", tech: "xenobotany" }] },
+  { id: "ice", name: "Ice Sheet", color: "#bcdbe8", heights: [1, 2], deposits: { minerals: 0.1, crystals: 0.06 },
+    blocker: "A glacier: thaw it into plains first, or keep it for meltwater",
+    keep: [{ effect: { add: { food: 1 } }, desc: "Kept ice: +1 food (meltwater)" }] },
+  { id: "swamp", name: "Swamp", color: "#4f5e36", heights: [0, 1], deposits: { oil: 0.3 },
+    blocker: "Swamp: drain it into plains first, or keep it for its gas",
+    keep: [{ effect: { add: { energy: 1 } }, desc: "Kept swamp: +1 energy (gas)" }] },
+  { id: "crater", name: "Crater", color: "#6e5d50", heights: [0, 1], deposits: { minerals: 0.45, crystals: 0.3 } },
+  { id: "ruins", name: "Ruins", color: "#8d7f62", heights: [1, 2], deposits: { minerals: 0.1 },
+    blocker: "Ruins of an older people: excavate them once for what they hold, or keep them for steady research",
+    keep: [{ effect: { add: { research: 1 } }, desc: "Kept ruins: +1 research" }] },
 ];
 
 export const DEPOSITS: DepositDef[] = [
@@ -33,7 +52,7 @@ export const DISTRICTS: DistrictDef[] = [
     yield: { workers: -2, minerals: -2, energy: -1, alloys: 2 } },
   { id: "farm", name: "Agricultural", short: "Ag", color: "#79b84a", terrain: ["plains", "fertile", "water"], cost: 100,
     yield: { workers: -2, food: 4 } },
-  { id: "mine", name: "Mining", short: "Mi", color: "#9a8fa6", terrain: ["mountain", "ore"], anyDeposit: true, cost: 100,
+  { id: "mine", name: "Mining", short: "Mi", color: "#9a8fa6", terrain: ["mountain", "ore", "crater"], anyDeposit: true, cost: 100,
     yield: { workers: -2, minerals: 4, energy: -1 } },
   { id: "energy", name: "Generator", short: "En", color: "#e8c33a", terrain: ["plains", "mountain", "geothermal", "water"], cost: 100,
     yield: { workers: -2, energy: 4 } },
@@ -70,6 +89,28 @@ export const BUILDINGS: BuildingDef[] = [
     effect: { add: { food: 3, energy: -1 } }, desc: "+3 food in the city" },
   { id: "core_tap", name: "Core Tap", short: "Tap", districts: ["mine"], cost: 300, tech: "core_tap",
     effect: { add: { energy: 6, minerals: 2 } }, desc: "+6 energy, +2 minerals from the mantle" },
+  // defences and barracks (ground war, ground.ts)
+  { id: "flak_battery", name: "Flak Battery", short: "Flk", districts: ["city", "energy", "industry"], cost: 120, flak: 0.08,
+    effect: { add: { energy: -1 } }, desc: "Shoots down 8% more of every landing on this planet" },
+  { id: "bunker", name: "Bunker", short: "Bnk", districts: ["city", "farm", "mine", "energy", "industry"], cost: 100, fort: 2,
+    effect: {}, desc: "The enemy needs 2 months more to take this block" },
+  { id: "shield_dome", name: "Shield Dome", short: "Shd", districts: ["city"], cost: 220, tech: "war_orbital_defence", shield: 1,
+    effect: { add: { energy: -2 } }, desc: "No landings on this block or next to it, and the enemy needs a month more to take them" },
+  { id: "barracks", name: "Barracks", short: "Brk", districts: ["city"], cost: 120, garrison: 3, trains: { troop: "engineer", every: 3, max: 2 },
+    effect: { add: { food: -1 } }, desc: "+3 infantry in the garrison; trains an engineer every 3 months (up to 2)" },
+  { id: "war_factory", name: "War Factory", short: "WF", districts: ["industry"], cost: 200, trains: { troop: "armor", every: 4, max: 2 },
+    effect: { add: { alloys: -1 } }, desc: "Builds a tank every 4 months (up to 2)" },
+  { id: "commando_school", name: "Commando School", short: "Cmd", districts: ["city"], cost: 180, tech: "war_ground_forces", trains: { troop: "commando", every: 4, max: 2 },
+    effect: { add: { energy: -1 } }, desc: "Trains a commando every 4 months (up to 2)" },
+];
+
+/** Excavating ruins pays out one of these (seeded per block: a deep survey shows which). */
+export const RUIN_FINDS: RuinFindDef[] = [
+  { id: "archive", weight: 3, gain: { research: 120 }, text: "an archive of the old builders: +120 research" },
+  { id: "cache", weight: 2, gain: { alloys: 60 }, text: "a sealed alloy cache: +60 alloys" },
+  { id: "seeds", weight: 2, gain: { food: 150 }, text: "a seed vault: +150 food" },
+  { id: "quarry", weight: 2, gain: { minerals: 220 }, text: "cut stone stacked for a city never built: +220 minerals" },
+  { id: "dust", weight: 1, gain: { minerals: 40 }, text: "nothing but dust and broken stone: +40 minerals" },
 ];
 
 export const TERRAIN_BONUSES: TerrainBonusDef[] = [
@@ -120,6 +161,13 @@ export const SYNERGIES: SynergyDef[] = [
     onB: { add: { research: 2 } }, desc: "Observatory next to a Research Campus: +2 research" },
   { id: "waste_heat", name: "Waste heat", a: { building: "power_plant" }, b: { district: "farm" },
     onB: { add: { food: 2 } }, desc: "Power Plant warms a neighbouring farm: +2 food" },
+  // features
+  { id: "ash_soil", name: "Ash soil", a: { terrain: "volcano" }, b: { district: "farm" },
+    onB: { add: { food: 1 } }, desc: "Farm next to a volcano: +1 food from the ash" },
+  { id: "miasma", name: "Miasma", a: { terrain: "swamp" }, b: { district: "city" }, bad: true,
+    onB: { add: { workers: -1 } }, desc: "Swamp next to a city: city -1 worker" },
+  { id: "cold_snap", name: "Cold snap", a: { terrain: "ice" }, b: { district: "farm" }, bad: true,
+    onB: { mult: { food: -0.25 } }, desc: "Ice next to a farm: farm -25% food" },
   { id: "hum", name: "Grid hum", a: { district: "energy" }, b: { building: "park" }, bad: true,
     onB: { add: { workers: -1 } }, desc: "Generator next to a park: park -1 worker" },
 ];
@@ -162,19 +210,27 @@ export const TECHS: TechDef[] = [
   { id: "land_reclamation", name: "Land Reclamation", branch: "surface", cost: 120, requires: ["ocean_platforms"], desc: "Empty water can be drained into fertile soil." },
   { id: "vertical_farms", name: "Vertical Farms", branch: "surface", cost: 130, requires: ["soil_science", "arcology_project"], desc: "Unlocks the Vertical Farm, a city building." },
   { id: "dense_living", name: "Dense Living", branch: "surface", cost: 200, requires: ["arcology_project"], desc: "Arcologies: +2 workers." },
+  { id: "clearing_crews", name: "Clearing Crews", branch: "surface", cost: 70, mods: { clearMult: 0.5 },
+    desc: "Clearing jungle, draining swamps and thawing ice take half as long." },
+  { id: "xenobotany", name: "Xenobotany", branch: "surface", cost: 100, requires: ["soil_science"],
+    desc: "Jungles you keep give +1 research." },
   // Deep
   { id: "prospecting", name: "Prospecting", branch: "deep", cost: 40, desc: "Mines on mineral deposits: +1 mineral." },
   { id: "deep_excavation", name: "Deep Excavation", branch: "deep", cost: 80, requires: ["prospecting"], desc: "Mountain peaks (height 3) can be dug down." },
   { id: "deep_core", name: "Deep Core Sensors", branch: "deep", cost: 90, requires: ["prospecting"], desc: "Deep surveys cost half.", mods: { deepCostMult: 0.5 } },
   { id: "geothermal_taps", name: "Geothermal Taps", branch: "deep", cost: 140, requires: ["deep_excavation"], desc: "Generators on vents: +2 energy." },
   { id: "crystal_lattices", name: "Crystal Lattices", branch: "deep", cost: 150, requires: ["deep_core"], desc: "Mines on rare crystals: +2 research." },
+  { id: "magma_taps", name: "Magma Taps", branch: "deep", cost: 110, requires: ["prospecting"],
+    desc: "Volcanoes you keep give +3 energy." },
+  { id: "volcanic_drilling", name: "Volcanic Drilling", branch: "deep", cost: 200, requires: ["magma_taps", "crystal_lattices"],
+    desc: "Volcanoes you keep give +2 minerals and +1 research." },
   { id: "core_tap", name: "Core Tap", branch: "deep", cost: 320, requires: ["geothermal_taps", "crystal_lattices"], desc: "Unlocks the Core Tap, a mine building that reaches the mantle." },
   { id: "war_orbital_defence", name: "Orbital Defence", branch: "military", cost: 120,
-    desc: "Unlocks Defence Platforms: they fight enemy warships over your colonies and stop blockades." },
+    desc: "Unlocks Defence Platforms: they fight enemy warships over your colonies and stop blockades, and the Shield Dome." },
   { id: "war_siege", name: "Siege Doctrine", branch: "military", cost: 200, requires: ["war_orbital_defence"], mods: { warshipMonths: 1 },
     desc: "Warships come off the slipway a month sooner (3 months instead of 4)." },
   { id: "war_ground_forces", name: "Ground Forces", branch: "military", cost: 200, requires: ["war_orbital_defence"], mods: { troopUnits: 5 },
-    desc: "Troop ships carry 15 units instead of 10." },
+    desc: "Troop ships carry 15 infantry instead of 10, and unlocks the Commando School." },
   // PLACEHOLDER(trade): filled in by the rival-trade feature. Change desc, cost and requires freely; keep the ids stable.
   { id: "trade_charters", name: "Trade Charters", branch: "trade", cost: 100, requires: ["stellar_cartography"], soon: "trade",
     desc: "Placeholder: lane routes to a rival's depot under a pact." },
@@ -185,6 +241,16 @@ export const TECHS: TechDef[] = [
 export const TERRAIN_ACTIONS: TerrainActionDef[] = [
   { id: "reclaim", name: "Reclaim", from: "water", to: "fertile", tech: "land_reclamation", cost: 80, minerals: 0, height: 1,
     desc: "Water to fertile soil at height 1" },
+  { id: "clear_jungle", name: "Clear jungle", from: "jungle", to: "plains", cost: 30, minerals: 30, months: 6, clear: true,
+    desc: "Fell the jungle into open plains (+30 minerals of timber). Slow: 6 months" },
+  { id: "drain", name: "Drain swamp", from: "swamp", to: "plains", cost: 50, minerals: 0, height: 1, months: 5, clear: true,
+    desc: "Drain the swamp into plains at height 1" },
+  { id: "thaw", name: "Thaw ice", from: "ice", to: "plains", cost: 60, minerals: 0, gain: { food: 40 }, months: 5, clear: true,
+    desc: "Melt the glacier down to plains (+40 food of meltwater)" },
+  { id: "fill_crater", name: "Fill crater", from: "crater", to: "plains", cost: 40, minerals: 0, height: 1, months: 3,
+    desc: "Level the crater into plains at height 1" },
+  { id: "excavate", name: "Excavate ruins", from: "ruins", to: "plains", cost: 30, minerals: 0, months: 4, find: true,
+    desc: "Dig the ruins out once for what they hold (a deep survey shows what), leaving plains" },
 ];
 
 /** Dig: lower an empty block by one level. Mountains and ore veins become plains; any deposit is dug out for a one-off payout. */
@@ -196,13 +262,13 @@ export const DIG: DigDef = {
 };
 
 export const PLANET_CLASSES: PlanetClassDef[] = [
-  { id: "continental", name: "Continental", zone: "temperate", color: "#4f9cff", desc: "Balanced land and sea.", weights: { plains: 30, fertile: 20, mountain: 10, water: 35, ore: 5, geothermal: 3 } },
-  { id: "ocean", name: "Ocean", zone: "temperate", color: "#2f7fd8", desc: "Mostly sea with scattered islands. Rich in oil, hungry for Ocean Platforms.", weights: { plains: 14, fertile: 12, mountain: 4, water: 65, ore: 2, geothermal: 3 } },
-  { id: "tropical", name: "Tropical", zone: "temperate", color: "#4fcf7a", desc: "Lush and fertile, few minerals.", weights: { plains: 20, fertile: 40, mountain: 8, water: 25, ore: 2, geothermal: 5 } },
-  { id: "desert", name: "Desert", zone: "hot", color: "#ffb35c", desc: "Dry plains and ore, little food.", weights: { plains: 45, fertile: 8, mountain: 20, water: 5, ore: 12, geothermal: 8 } },
-  { id: "volcanic", name: "Volcanic", zone: "hot", color: "#ff6a3d", desc: "Vents and peaks everywhere: energy and cliffs.", weights: { plains: 20, fertile: 3, mountain: 30, water: 3, ore: 14, geothermal: 30 } },
-  { id: "arctic", name: "Arctic", zone: "cold", color: "#bfe8ff", desc: "Frozen plains and mountains.", weights: { plains: 35, fertile: 8, mountain: 25, water: 15, ore: 10, geothermal: 5 } },
-  { id: "barren", name: "Barren", zone: "cold", color: "#b49a86", desc: "Dead rock full of ore.", weights: { plains: 40, fertile: 5, mountain: 25, water: 5, ore: 15, geothermal: 10 } },
+  { id: "continental", name: "Continental", zone: "temperate", color: "#4f9cff", desc: "Balanced land and sea.", weights: { plains: 30, fertile: 20, mountain: 10, water: 35, ore: 5, geothermal: 3, jungle: 5, swamp: 4, ruins: 2, crater: 2, volcano: 1 } },
+  { id: "ocean", name: "Ocean", zone: "temperate", color: "#2f7fd8", desc: "Mostly sea with scattered islands. Rich in oil, hungry for Ocean Platforms.", weights: { plains: 14, fertile: 12, mountain: 4, water: 65, ore: 2, geothermal: 3, swamp: 5, ruins: 2, volcano: 2 } },
+  { id: "tropical", name: "Tropical", zone: "temperate", color: "#4fcf7a", desc: "Lush and fertile, few minerals. Jungle everywhere: clear it or live off it.", weights: { plains: 20, fertile: 40, mountain: 8, water: 25, ore: 2, geothermal: 5, jungle: 22, swamp: 8, ruins: 3, volcano: 2 } },
+  { id: "desert", name: "Desert", zone: "hot", color: "#ffb35c", desc: "Dry plains and ore, little food.", weights: { plains: 45, fertile: 8, mountain: 20, water: 5, ore: 12, geothermal: 8, crater: 6, ruins: 4, volcano: 2 } },
+  { id: "volcanic", name: "Volcanic", zone: "hot", color: "#ff6a3d", desc: "Vents, peaks and live volcanoes: energy and cliffs.", weights: { plains: 20, fertile: 3, mountain: 30, water: 3, ore: 14, geothermal: 30, volcano: 16, crater: 5 } },
+  { id: "arctic", name: "Arctic", zone: "cold", color: "#bfe8ff", desc: "Frozen plains and mountains under ice sheets.", weights: { plains: 35, fertile: 8, mountain: 25, water: 15, ore: 10, geothermal: 5, ice: 22, crater: 4, ruins: 2 } },
+  { id: "barren", name: "Barren", zone: "cold", color: "#b49a86", desc: "Dead rock full of ore and craters.", weights: { plains: 40, fertile: 5, mountain: 25, water: 5, ore: 15, geothermal: 10, crater: 14, ruins: 3, volcano: 3 } },
 ];
 
 /** Star kinds. Luminosity scales where the temperate band sits (in AU, ~0.75-1.6 x sqrt(L)). */
@@ -305,6 +371,15 @@ export const WAR = {
 };
 
 /** Ground war on a planet's ring (ground.ts). Units are troops: cities raise them, troop ships carry them. */
+/** Ground troops (ground.ts). Infantry is raised by cities; the rest are trained by buildings (BuildingDef.trains)
+ *  and ride along on troop ships launched from that colony. */
+export const TROOPS: TroopDef[] = [
+  { id: "infantry", name: "Infantry", power: 1, desc: "Raised by cities for free, and the bulk of every troop ship" },
+  { id: "armor", name: "Armor", power: 3, desc: "Tanks: strong, and a side with armor gains 2 months of progress for every month it wins" },
+  { id: "engineer", name: "Engineers", power: 1, desc: "Cross cliffs and break bunkers: no extra months for cliffs or forts" },
+  { id: "commando", name: "Commandos", power: 2, desc: "Their pods come down dark: flak can't hit them" },
+];
+
 export const GROUND = {
   /** Units a month each city raises per level, up to `cap` per level (for its own side of the ring). */
   raise: 0.25,
@@ -315,6 +390,15 @@ export const GROUND = {
   troopShip: { cost: { alloys: 30, food: 40, minerals: 20 } as Partial<Stock>, buildMonths: 3, units: 10 },
   /** Months of winning to take one block: 1, +1 across a cliff, + the city's level for a city. */
   cliffExtra: 1,
+  /** City defences shoot down landing troops: this share per city level the defender holds on the ring, up to flakMax. */
+  flak: 0.04,
+  flakMax: 0.5,
+  /** Flak Batteries can push the shot-down share up to this. */
+  flakMaxBatteries: 0.75,
+  /** Rivals: months before another troop ship after a landing is shot down or wiped out, and how strong a first
+   *  landing must be (after flak) against the defenders' strength before they try. */
+  retryMonths: 12,
+  aiOdds: 0.5,
 };
 
 /** Shared planets (shared.ts): a ring several factions settle. Per border edge (two neighbouring blocks held by two

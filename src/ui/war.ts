@@ -1,7 +1,9 @@
 // War in the UI: warship lines on colony panels, fleets on the galaxy map, and the fleet orders on the galaxy panel.
 // The rules live in ../rules/war.ts; this only draws them and offers the buttons (handled in input.ts).
 import { GROUND, LAYERS, SHARED, WARSHIP } from "../rules/data.ts";
-import { fronts, garrisonCap } from "../rules/ground.ts";
+import { flakLosses, flakShare, fronts, garrisonCap, strength } from "../rules/ground.ts";
+import { neighbours } from "../rules/engine.ts";
+import type { Troops } from "../rules/types.ts";
 import { checkBuildWarship, warshipMonths, checkInvade, checkMove, colonyOn, fleetTime, landed, othersOn, over, RIVAL_BY_ID, rivalOn, shipyardsAt, stationed, travelTime } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
@@ -38,17 +40,40 @@ export function warLine(k: number) {
 export const holderColor = (id: string) => (id === "player" ? YOU : RIVAL_BY_ID[id]?.color ?? "#e06060");
 export const holderName = (id: string) => (id === "player" ? "your troops" : `${RIVAL_BY_ID[id]?.name ?? "enemy"} troops`);
 const units = (x: number) => Math.floor(x);
+const TROOP_ICON: Record<string, string> = { armor: "armor", engineer: "engineer", commando: "commando" };
+/** " · 2 armor · 1 engineer" for a specialist mix. */
+const mix = (t: Troops | undefined) => Object.entries(t ?? {}).filter(([, v]) => (v ?? 0) > 0).map(([k, v]) => ` · ${v} ${TROOP_ICON[k]}${v! > 1 && k !== "armor" ? "s" : ""}`).join("");
+
+/** Troops standing on the ring for the pixel art: each side on its blocks along the fronts (or by its cities),
+ *  a few figures per type so the mix reads at a glance. */
+export interface Soldier { block: number; kind: "infantry" | "armor" | "engineer" | "commando"; color: string; slot: number }
+export function armyOnRing(planet: number, s: GameState): Soldier[] {
+  if (s.phase !== "colony") return [];
+  const n = s.blocks.length, out: Soldier[] = [];
+  const sides = [{ by: undefined as string | undefined, st: s, color: YOU }, ...othersOn(ui.empire, planet).map((o) => ({ by: o.by, st: o.state, color: holderColor(o.by) }))];
+  for (const side of sides) {
+    const mine = (i: number) => (side.by ? s.blocks[i].holder === side.by : s.blocks[i].owned && !s.blocks[i].holder);
+    const front = s.blocks.map((_, i) => i).filter((i) => mine(i) && neighbours(n, i).some((j) => !mine(j) && (s.blocks[j].holder || (side.by && s.blocks[j].owned))));
+    const spots = front.length ? front : s.blocks.map((b, i) => (b.district === "city" && mine(i) ? i : -1)).filter((i) => i >= 0);
+    if (!spots.length) continue;
+    const t = side.st.troops ?? {};
+    const want: [Soldier["kind"], number][] = [["infantry", Math.min(4, Math.ceil((side.st.units ?? 0) / 3))], ["armor", Math.min(2, t.armor ?? 0)], ["engineer", Math.min(2, t.engineer ?? 0)], ["commando", Math.min(2, t.commando ?? 0)]];
+    let k = 0;
+    for (const [kind, count] of want) for (let c = 0; c < count; c++, k++) out.push({ block: spots[k % spots.length], kind, color: side.color, slot: Math.floor(k / spots.length) });
+  }
+  return out;
+}
 
 /** Your colony's garrison, who else holds land on this planet, and any ground war here. */
 export function groundLine(k: number) {
   const s = colonyOn(ui.empire, k)?.state;
   if (!s || s.phase !== "colony") return "";
-  let html = `<div class="hulls" title="Cities raise ${GROUND.raise} units a month per level, up to ${GROUND.cap} per level">🪖 Garrison ${units(s.units ?? 0)}/${garrisonCap(s)}</div>`;
+  let html = `<div class="hulls" title="Cities raise ${GROUND.raise} infantry a month per level, up to ${GROUND.cap} per level (Barracks hold more). War Factories, Barracks and Commando Schools train the rest; they ride along on troop ships from here.">🪖 Garrison ${units(s.units ?? 0)}/${garrisonCap(s)} infantry${mix(s.troops)}</div>`;
   for (const o of othersOn(ui.empire, k)) {
     const r = ui.empire.rivals.find((x) => x.id === o.by)!, held = s.blocks.filter((b) => b.holder === o.by).length;
     const touching = fronts(s, o.by);
     html += r.war
-      ? `<div class="blockade">⚔ Ground war here: the ${holderName(o.by).replace(" troops", "")} hold ${held} block${held === 1 ? "" : "s"} with about ${units(o.state.units ?? 0)} units against your ${units(s.units ?? 0)}. ${touching ? "Whoever has more units takes a block on the border each month (cliffs and cities take longer). A colony with no city and no units left falls." : "Your borders don't touch yet, so nobody fights."}</div>`
+      ? `<div class="blockade">⚔ Ground war here: the ${holderName(o.by).replace(" troops", "")} hold ${held} block${held === 1 ? "" : "s"} with strength ${units(strength(o.state))}${mix(o.state.troops)} against your ${units(strength(s))}. ${touching ? "Whoever is stronger takes a block on the border each month (cliffs, cities and bunkers take longer; armor doubles progress, engineers ignore cliffs and bunkers). A colony with no city and no troops left falls." : "Your borders don't touch yet, so nobody fights."}</div>`
       : `<div class="shared" style="border-color:${holderColor(o.by)}">⚑ Shared planet: the ${holderName(o.by).replace(" troops", "")} hold ${held} block${held === 1 ? "" : "s"}${touching ? `. ${r.pact ? `Your pact turns each border edge into +${SHARED.exchange} 🔬 a month for both sides` : `Every border edge without a pact costs ${SHARED.tension} relation a month`}` : ""}.</div>`;
   }
   return html;
@@ -76,7 +101,7 @@ export function invadePanel(planet: number) {
   let html = `<h3 style="margin-top:10px">Invasion</h3>`;
   const depth = s.blockaded ? s.siege ?? 0 : null;
   html += `<div style="font-size:12px">${depth === 0 ? `<span class="pos">Your fleet holds its low orbit: troops can land.</span>` : depth !== null ? `<span class="zero">Your fleet holds its ${LAYERS[depth].name.toLowerCase()}. Move it down to low orbit to land troops.</span>` : `<span class="neg">Their orbit is free: clear its defences and put warships in low orbit over it before troops can land.</span>`} Their units: about ${units(s.units ?? 0)}.</div>`;
-  if (mine) html += `<div class="hulls">🪖 You hold ${mine.blocks.filter((b) => b.owned && !b.holder).length} of ${mine.blocks.length} blocks here with ${units(mine.units ?? 0)} units.</div>`;
+  if (mine) html += `<div class="hulls">🪖 You hold ${mine.blocks.filter((b) => b.owned && !b.holder).length} of ${mine.blocks.length} blocks here with strength ${units(strength(mine))}${mix(mine.troops)}.</div>`;
   const coming = (ui.empire.fleet ?? []).filter((f) => f.kind === "troops" && f.to === planet);
   for (const f of coming) html += `<div style="font-size:12px">🪖 Troop ship (${f.units}) lands in ${Math.max(0, f.arrive - ui.empire.month)} mo</div>`;
   const from = ui.empire.colonies.filter(landed).filter((x) => x.planet !== planet).sort((a, b) => travelTime(ui.empire.galaxy, a.planet, planet) - travelTime(ui.empire.galaxy, b.planet, planet));
@@ -84,6 +109,11 @@ export function invadePanel(planet: number) {
   const site = from.find((x) => !checkInvade(ui.empire, x.planet, planet)) ?? from[0];
   const why = checkInvade(ui.empire, site.planet, planet);
   const cost = Object.entries(GROUND.troopShip.cost).map(([k, v]) => `${v}${RES_SHORT[k as Resource]}`).join(" ");
+  // the odds: what flak takes, and what is waiting on the ground (a landing weaker than that gets wiped out)
+  const load = site.state.troops ?? {}, inf = GROUND.troopShip.units, flak = flakLosses(s, inf, load);
+  const sent = strength({ units: inf, troops: load }), after = sent - flak.lost - (flak.troops.armor ?? 0) * 2;
+  const odds = mine ? "pos" : after > strength(s) ? "pos" : after > strength(s) * 0.5 ? "zero" : "neg";
+  html += `<div style="font-size:12px" class="${odds}">Their flak shoots down about ${Math.round(flakShare(s) * 100)}% of a landing (${flak.lost} of ${inf + (load.armor ?? 0) + (load.engineer ?? 0) + (load.commando ?? 0)} pods). About ${Math.max(0, Math.round(after))} strength would land against their ${Math.round(strength(s))}${mine ? ", next to your foothold" : after > strength(s) ? ": a good chance" : ": a landing that is weaker than them gets wiped out in a few months"}.</div>`;
   return html + `<button data-invade="${planet}" data-from="${site.planet}" class="big" ${why ? `disabled title="${why}"` : ""}>🪖 Send ${GROUND.troopShip.units} troops from ${planetOf(ui.empire.galaxy, site.planet)!.name} <small>${cost}🛰 · ${GROUND.troopShip.buildMonths} mo + ${travelTime(ui.empire.galaxy, site.planet, planet)} mo flight${why ? ` · ${why}` : ""}</small></button>`;
 }
 
@@ -245,8 +275,10 @@ export function groundSvg(planet: number, s: GameState) {
       }
     }
   };
-  pips(s.units ?? 0, undefined, YOU);
-  for (const o of others) pips(o.state.units ?? 0, o.by, holderColor(o.by));
+  if (!ui.art.pixel) { // the pixel ring draws the troops themselves (armyOnRing)
+    pips(s.units ?? 0, undefined, YOU);
+    for (const o of others) pips(o.state.units ?? 0, o.by, holderColor(o.by));
+  }
   return out;
 }
 
