@@ -246,6 +246,19 @@ export const WAR = {
   aiFleet: 5,
 };
 
+/** Ground war on a planet's ring (ground.ts). Units are troops: cities raise them, troop ships carry them. */
+export const GROUND = {
+  /** Units a month each city raises per level, up to `cap` per level (for its own side of the ring). */
+  raise: 0.25,
+  cap: 3,
+  /** In a month of fighting, each side loses this share of the other side's units (simultaneous). */
+  attrition: 0.2,
+  /** A troop ship: built at a shipyard from orbital goods, it lands `units` on an enemy colony whose orbit you hold. */
+  troopShip: { cost: { alloys: 30, food: 40, minerals: 20 } as Partial<Stock>, buildMonths: 3, units: 10 },
+  /** Months of winning to take one block: 1, +1 across a cliff, + the city's level for a city. */
+  cliffExtra: 1,
+};
+
 export const FREIGHTER = { hold: 25, cost: { alloys: 30, minerals: 20 } as Partial<Stock>, buildMonths: 2 };
 
 export const SYSTEM = {

@@ -1,4 +1,5 @@
 // The planet view: the ring as SVG wedges, cliffs, synergy arcs and the orbit stacks.
+import { holderColor, holderName } from "./war.ts";
 import { planetOf } from "../rules/galaxy.ts";
 import { SCAN_RADIUS } from "../rules/data.ts";
 import { activeSynergies, apply, queueEta, queuedOn, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, isCliff, mateOf, ORBITAL_BY_ID, ringDist, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
@@ -76,6 +77,8 @@ export function renderPlanet(eco: Economy) {
       : `<path class="hit empty" d="${wedge(n, i, bb.district)}"/>`;
     out += bd ? `<path class="hit" d="${wedge(n, i, bb.building)}" fill="#8fb0ff"/>` + lbl(...bb.building, bd.short, "#8fb0ff")
       : `<path class="hit empty" d="${wedge(n, i, bb.building)}"/>`;
+    // ground war: a block another faction's troops hold is hatched in its colour
+    if (b.holder) out += `<path class="enemy-held" d="${wedge(n, i, [bb.district[0], bb.building[1]])}" fill="${holderColor(b.holder)}"><title>Held by ${holderName(b.holder)}: no yield for you, and nothing can be built here</title></path>`;
     out += `</g>`;
   }
 

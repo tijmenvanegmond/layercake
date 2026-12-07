@@ -225,6 +225,9 @@ export interface Block {
   /** Derived after every action: inside some city's reach, or has a district on it. */
   owned: boolean;
   vision: Vision;
+  /** Held by another faction's troops (its id, or "player"): a ground front, or that faction's side of a shared planet.
+   *  It yields nothing to the planet's owner, isn't owned, and can't be built on. */
+  holder?: string;
 }
 
 /** 0 = unknown, 1 = seen from orbit (terrain, height), 2 = surveyed (deposit too). */
@@ -258,12 +261,18 @@ export interface GameState {
   /** An enemy fleet holds this colony's orbit (set by the empire each month, see war.ts): the surface economy runs,
    *  but launches stop, freighters can't reach the depot, and the shipyard waits. */
   blockaded?: boolean;
+  /** Ground war (ground.ts): the owner's garrison (raised by its cities), and another faction's troops on this ring. */
+  units?: number;
+  front?: Front;
   tick: number;
   /** Recent happenings, newest last (capped). The UI shows new entries as toasts. */
   log: LogEntry[];
   /** Month of the next random event. */
   nextEvent: number;
 }
+
+/** Another faction's troops on a ring: who, how many, and months of progress toward the next block (either way). */
+export interface Front { by: string; units: number; progress: number; push?: number }
 
 /** A standing order to move goods between the surface and orbit every month (up costs energy; down is free). */
 export interface Lift { resource: Resource; amount: number; up: boolean }

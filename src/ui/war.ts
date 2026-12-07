@@ -1,7 +1,8 @@
 // War in the UI: warship lines on colony panels, fleets on the galaxy map, and the fleet orders on the galaxy panel.
 // The rules live in ../rules/war.ts; this only draws them and offers the buttons (handled in input.ts).
-import { WARSHIP } from "../rules/data.ts";
-import { checkBuildWarship, checkMove, colonyOn, fleetTime, RIVAL_BY_ID, stationed } from "../rules/empire.ts";
+import { GROUND, WARSHIP } from "../rules/data.ts";
+import { garrisonCap } from "../rules/ground.ts";
+import { checkBuildWarship, checkInvade, checkMove, colonyOn, fleetTime, landed, RIVAL_BY_ID, rivalOn, stationed, travelTime } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
 import { planetOf, sysOf } from "../rules/galaxy.ts";
 import type { Warship } from "../rules/war.ts";
@@ -24,7 +25,38 @@ export function warLine(k: number) {
   const why = checkBuildWarship(ui.empire, k);
   return `<div class="hulls">⚔ ${mine.length} warship${mine.length === 1 ? "" : "s"} in ${sname(s)}${mine.length ? ` (hull ${hull(mine)})` : ""}`
     + (yard ? ` · one more in ${yard.left} mo` : ` <button data-buildwarship="${k}" ${why ? "disabled" : ""} title="${why ?? `Build a warship: ${cost} from orbit, ${WARSHIP.buildMonths} months. Upkeep ${WARSHIP.upkeep.energy}⚡ ${WARSHIP.upkeep.alloys}⚙ a month from a depot in its system or one lane away`}">+ Warship <small>${cost}🛰</small></button>`)
-    + `</div>${blockadeLine(k)}`;
+    + `</div>${groundLine(k)}${blockadeLine(k)}`;
+}
+
+export const holderColor = (id: string) => (id === "player" ? YOU : RIVAL_BY_ID[id]?.color ?? "#e06060");
+export const holderName = (id: string) => (id === "player" ? "your troops" : `${RIVAL_BY_ID[id]?.name ?? "enemy"} troops`);
+const units = (x: number) => Math.floor(x);
+
+/** Your colony's garrison, and any enemy troops on its ring. */
+export function groundLine(k: number) {
+  const s = colonyOn(ui.empire, k)?.state;
+  if (!s || s.phase !== "colony") return "";
+  const f = s.front, held = s.blocks.filter((b) => b.holder).length;
+  return `<div class="hulls" title="Cities raise ${GROUND.raise} units a month per level, up to ${GROUND.cap} per level">🪖 Garrison ${units(s.units ?? 0)}/${garrisonCap(s)}</div>`
+    + (f ? `<div class="blockade">⚔ Ground war: ${holderName(f.by)} hold ${held} block${held === 1 ? "" : "s"} with ${units(f.units)} units against your ${units(s.units ?? 0)}. Whoever has more units takes a block next to its own each month (cliffs and cities take longer). Lose every city and the planet falls.</div>` : "");
+}
+
+/** On an enemy colony (system map): its ground war, and sending troops when you hold its orbit. */
+export function invadePanel(planet: number) {
+  const r = rivalOn(ui.empire, planet);
+  if (!r || !r.war) return "";
+  const c = r.colonies.find((x) => x.planet === planet)!, s = c.state;
+  let html = `<h3 style="margin-top:10px">Invasion</h3>`;
+  html += `<div style="font-size:12px">${s.blockaded ? `<span class="pos">Your fleet holds its orbit.</span>` : `<span class="neg">Their orbit is free: park warships in this system to blockade it before troops can land.</span>`} Garrison about ${units(s.units ?? 0)} units.</div>`;
+  if (s.front?.by === "player") html += `<div class="hulls">🪖 Your troops hold ${s.blocks.filter((b) => b.holder).length} of ${s.blocks.length} blocks with ${units(s.front.units)} units.</div>`;
+  const coming = (ui.empire.fleet ?? []).filter((f) => f.kind === "troops" && f.to === planet);
+  for (const f of coming) html += `<div style="font-size:12px">🪖 Troop ship (${f.units}) lands in ${Math.max(0, f.arrive - ui.empire.month)} mo</div>`;
+  const from = ui.empire.colonies.filter(landed).sort((a, b) => travelTime(ui.empire.galaxy, a.planet, planet) - travelTime(ui.empire.galaxy, b.planet, planet));
+  if (!from.length) return html;
+  const site = from.find((x) => !checkInvade(ui.empire, x.planet, planet)) ?? from[0];
+  const why = checkInvade(ui.empire, site.planet, planet);
+  const cost = Object.entries(GROUND.troopShip.cost).map(([k, v]) => `${v}${RES_SHORT[k as Resource]}`).join(" ");
+  return html + `<button data-invade="${planet}" data-from="${site.planet}" class="big" ${why ? `disabled title="${why}"` : ""}>🪖 Send ${GROUND.troopShip.units} troops from ${planetOf(ui.empire.galaxy, site.planet)!.name} <small>${cost}🛰 · ${GROUND.troopShip.buildMonths} mo + ${travelTime(ui.empire.galaxy, site.planet, planet)} mo flight${why ? ` · ${why}` : ""}</small></button>`;
 }
 
 /** A red banner when an enemy fleet holds this colony's orbit. */
@@ -95,7 +127,7 @@ export function systemWarPanel(s: number) {
 
 /** War and peace buttons for a faction row. */
 export function warButtons(r: Rival, whyDeclare: string | null, whyPeace: string | null) {
-  if (r.war) return `<button data-peace="${r.id}" ${whyPeace ? `disabled title="${whyPeace}"` : `title="Offer peace"`}>Offer peace</button>`;
+  if (r.war) return `<button data-peace="${r.id}" ${whyPeace ? `disabled title="${whyPeace}"` : `title="${r.war.suing ? "They are asking for peace" : "Offer peace"}"`}>${r.war.suing ? "Accept peace" : "Offer peace"}</button>`;
   return `<button data-war="${r.id}" class="danger" ${whyDeclare ? `disabled title="${whyDeclare}"` : `title="Declare war: ends any pact and costs relation"`}>Declare war</button>`;
 }
 export const atWarSince = (r: Rival) => (r.war ? ` · <span class="neg">at war for ${ui.empire.month - r.war.since} mo</span>` : "");

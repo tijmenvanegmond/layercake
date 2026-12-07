@@ -97,13 +97,13 @@ export const growthNeeded = (b: Block) => CITY.growMonths * Math.max(1, b.border
 export function territory(blocks: Block[], full = false): boolean[] {
   const n = blocks.length, held = blocks.map(() => false);
   blocks.forEach((b, c) => {
-    if (b.district !== "city") return;
+    if (b.district !== "city" || b.holder) return; // a city an enemy holds doesn't project your border
     held[c] = true;
     for (const dir of [1, -1]) {
       let budget = full ? reachOf(b) : Math.min(b.border, reachOf(b)), i = c;
       for (let k = 0; k < n; k++) {
         const j = (i + dir + n) % n;
-        if (blocks[j].vision < 1) break;
+        if (blocks[j].vision < 1 || blocks[j].holder) break;
         const cost = Math.abs(blocks[i].height - blocks[j].height) >= CLIFF ? CITY.cliffSteps : 1;
         if (cost > budget) break;
         budget -= cost; held[j] = true; i = j;
@@ -114,9 +114,9 @@ export function territory(blocks: Block[], full = false): boolean[] {
 }
 
 /** Recompute ownership (city reach, plus any block with a district). Held blocks count as fully scanned. */
-function settle(s: GameState): GameState {
+export function settle(s: GameState): GameState {
   const reach = territory(s.blocks);
-  const blocks = s.blocks.map((b, i) => ({ ...b, owned: reach[i] || b.district !== null }));
+  const blocks = s.blocks.map((b, i) => ({ ...b, owned: !b.holder && (reach[i] || b.district !== null) }));
   const n = blocks.length;
   blocks.forEach((b, i) => { if (b.owned) see(blocks, i, 2); });
   return { ...s, blocks };
@@ -304,8 +304,10 @@ export interface Launch {
  * Launch orders then move goods between the pools, within capacity and what is there.
  */
 export function economy(state: GameState): Economy {
-  const syn = activeSynergies(state.blocks);
-  const raw = rawYields(state.blocks, state.orbit, syn);
+  // blocks enemy troops hold produce nothing for you (and their cities house none of your workers)
+  const mine = state.blocks.some((b) => b.holder) ? state.blocks.map((b) => (b.holder ? { ...b, district: null, building: null } : b)) : state.blocks;
+  const syn = activeSynergies(mine);
+  const raw = rawYields(mine, state.orbit, syn);
   const n = state.blocks.length;
   let supply = 0, demand = 0;
   for (const r of raw) { const w = r.add.workers ?? 0; if (w > 0) supply += w; else demand -= w; }
@@ -601,6 +603,7 @@ export function check(state: GameState, a: Action): string | null {
   }
   const b = state.blocks[a.block];
   if (!b) return "No such block";
+  if (b.holder) return "Held by enemy troops";
   if (state.phase === "orbit") {
     if (a.kind === "scan") return state.scansLeft > 0 ? null : "No scans left: pick a landing site";
     if (a.kind === "land") {

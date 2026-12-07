@@ -135,7 +135,7 @@ export function sideMonth<S extends Side>(g: Galaxy, side: S, held: Set<number>,
     if (f.depart > month || !held.has(flightSystem(f, month))) return true;
     if (f.hull !== undefined) lostHulls.add(f.hull);
     const where = nameOf(g, flightSystem(f, month));
-    const what = f.kind === "freight" ? `freighter with ${f.cargo?.amount ?? 0} ${f.cargo?.resource ?? "cargo"}` : f.kind === "colony" ? "colony ship" : "survey ship";
+    const what = f.kind === "freight" ? `freighter with ${f.cargo?.amount ?? 0} ${f.cargo?.resource ?? "cargo"}` : f.kind === "colony" ? "colony ship" : f.kind === "troops" ? `troop ship with ${f.units} units` : "survey ship";
     news.push(you ? { tick: month, text: `Your ${what} was destroyed by an enemy fleet at ${where}`, kind: "bad" }
       : { tick: month, text: `Your fleet at ${where} caught an enemy ${what}`, kind: "good" });
     return false;
@@ -224,6 +224,7 @@ export function checkPeace(e: Empire, id: string): string | null {
   const r = e.rivals.find((x) => x.id === id);
   if (!r?.war) return "You aren't at war with them";
   const months = e.month - r.war.since;
+  if (r.war.suing) return null;
   if (months < WAR.minMonths) return `They won't talk for another ${WAR.minMonths - months} months`;
   if (months < WAR.weary && strengthOf(r.warships) > strengthOf(e.warships)) return "They think they are winning";
   return null;
@@ -262,9 +263,10 @@ export function rivalWar(e: Empire, r: Rival, news: LogEntry[]): Rival {
     for (const s of parkedSystems(ws)) if (home !== null && s !== home) ws = sendStack(g, ws, s, home, e.month);
     return { ...r, warships: ws };
   }
-  if (!ws.length && e.month - r.war.since >= WAR.minMonths) {
-    news.push({ tick: e.month, text: `The ${rivalName(r)} sued for peace`, kind: "good" });
-    return { ...r, war: null, relation: Math.max(r.relation, WAR.peaceRelation) };
+  if (!ws.length && !r.war.suing && e.month - r.war.since >= WAR.minMonths) {
+    // beaten in space: it asks for peace, and you choose when to accept (an invasion may be under way)
+    news.push({ tick: e.month, text: `The ${rivalName(r)} sue for peace: accept on the galaxy map's faction list`, kind: "good" });
+    return { ...r, war: { ...r.war, suing: true } };
   }
   const theirs = colonySystems(r.colonies);
   const enemyAt = parkedSystems(e.warships ?? []);

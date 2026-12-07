@@ -3,8 +3,8 @@ import { checkBuildFreighter, checkBuildShip, checkSend, colonyOn, eta, landed, 
 import { deliveriesTo, docked, hullsAt, routeStatus } from "../rules/logistics.ts";
 import type { Route } from "../rules/logistics.ts";
 import { fleetList, flights, systemShips } from "./fleet.ts";
-import { COLONY_SHIP, FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT, STARS, SYSTEM, WARSHIP } from "../rules/data.ts";
-import { blockadeLine, warLine } from "./war.ts";
+import { COLONY_SHIP, FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT, STARS, SYSTEM, WARSHIP, GROUND } from "../rules/data.ts";
+import { blockadeLine, invadePanel, warLine } from "./war.ts";
 import { pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import { CLASS_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { GameState, Resource, SystemPlanet } from "../rules/types.ts";
@@ -135,6 +135,7 @@ export function systemOrbitLine(s: number) {
 export function shipButton(k: number) {
   const yard = (ui.empire.yards ?? []).find((y) => y.planet === k);
   if (yard && yard.waiting && Object.values(yard.waiting).some((v) => (v ?? 0) > 0)) return `<div class="qrow active"><span>⏳ Shipyard (${yard.kind ?? "colony"} ${yard.kind === "freighter" ? "" : "ship"}) waiting for ${Object.entries(yard.waiting).filter(([, v]) => (v ?? 0) > 0).map(([r, v]) => `${fmt(v!)}${RES_SHORT[r as Resource]}`).join(" ")}</span></div>${deliveryLines(k)}`;
+  if (yard && yard.kind === "troops") return `<div class="qrow active"><span class="qfill" style="width:${Math.round(((GROUND.troopShip.buildMonths - yard.left) / GROUND.troopShip.buildMonths) * 100)}%"></span><span>🪖 Troop ship on the slipway</span><span class="eta">${yard.left} mo</span></div>`;
   if (yard && yard.kind === "warship") return `<div class="qrow active"><span class="qfill" style="width:${Math.round(((WARSHIP.buildMonths - yard.left) / WARSHIP.buildMonths) * 100)}%"></span><span>⚔ Warship on the slipway</span><span class="eta">${yard.left} mo</span></div>`;
   if (yard && yard.kind !== "freighter") return `<div class="qrow active"><span class="qfill" style="width:${Math.round(((COLONY_SHIP.buildMonths - yard.left) / COLONY_SHIP.buildMonths) * 100)}%"></span><span>🚀 Colony ship on the slipway</span><span class="eta">${yard.left} mo</span></div>`;
   const why = checkBuildShip(ui.empire, k);
@@ -184,7 +185,7 @@ export function renderSystemSide() {
         const coming = ui.empire.fleet.find((f) => f.kind === "colony" && f.to === id);
         if (here) html += `<button data-goto class="big">Back to the ship in orbit</button>`;
         else if (coming) html += `<div class="pos" style="margin-top:6px">🚀 Your colony ship arrives in ${eta(ui.empire, coming)} month${eta(ui.empire, coming) === 1 ? "" : "s"}.</div>`;
-        else if (why) html += `<div class="zero" style="margin-top:6px">${why}.</div>`;
+        else if (why) html += `<div class="zero" style="margin-top:6px">${why}.</div>` + invadePanel(id);
         else {
           const from = spare > 0 ? launchSite(ui.empire, id) : shipInOrbit(ui.empire)!.planet, t = travelTime(ui.empire.galaxy, from, id);
           html += `<button data-colonize class="big">${spare > 0 ? "Send a colony ship here" : "Redirect the ship here"} <small>⏱ ${t} month${t === 1 ? "" : "s"} from ${pname(from)}</small></button>`;

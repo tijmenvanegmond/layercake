@@ -1,7 +1,7 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
 import { COLONY_SHIP, FREIGHTER, SCAN_RADIUS, TERRAIN_ACTIONS, WARSHIP } from "../rules/data.ts";
 import { actionName, cancelOrder, order, setLift, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
-import { buildWarship, checkBuildWarship, checkDeclare, checkMove, checkPeace, declareWar, moveFleet, offerPeace } from "../rules/empire.ts";
+import { buildWarship, checkBuildWarship, checkDeclare, checkInvade, checkMove, checkPeace, declareWar, invade, moveFleet, offerPeace } from "../rules/empire.ts";
 import { addRoute, buildShip, colonyOn, landed, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter } from "../rules/empire.ts";
 import { idxOf, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import type { Route } from "../rules/logistics.ts";
@@ -212,6 +212,11 @@ document.addEventListener("click", (e) => {
     const from = Number(el.dataset.movefleet), to = Number(el.dataset.to), why = checkMove(ui.empire, from, to);
     if (why) { sfx.error(); toast(why, "bad"); }
     else { ui.empire = moveFleet(ui.empire, from, to); save(); sfx.click(); toast(`⚔ Fleet under way to ${ui.empire.galaxy.systems[to].name}`, "info"); }
+  }
+  else if (el.dataset.invade) {
+    const to = Number(el.dataset.invade), from = Number(el.dataset.from), why = checkInvade(ui.empire, from, to);
+    if (why) { sfx.error(); toast(why, "bad"); }
+    else { ui.empire = invade(ui.empire, from, to); save(); sfx.build(); toast(`🪖 Troop ship on the slipway: it flies as soon as it's built`, "good"); }
   }
   else if (el.dataset.war) {
     const why = checkDeclare(ui.empire, el.dataset.war);

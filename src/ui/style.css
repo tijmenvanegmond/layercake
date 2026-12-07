@@ -258,3 +258,4 @@ button.share.on { border-color: var(--good); background: #1e3b2e; }
 button.danger { border-color: rgba(224, 96, 96, .6); color: #ffb3b3; }
 .wfleet text { font-size: 15px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: #070a14; stroke-width: 3px; pointer-events: all; }
 .flight-line.war { stroke-dasharray: 2 5; stroke-width: 2; opacity: .8; }
+.enemy-held { fill-opacity: .45; pointer-events: none; stroke: #070a14; stroke-width: 1; }

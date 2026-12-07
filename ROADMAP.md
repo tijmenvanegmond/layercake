@@ -92,9 +92,14 @@ Tijmen didn't describe the feel yet, so this follows the default plan: war grows
 - **UI**: galaxy map shows fleets (⚔n, yours gold, theirs in their colour) parked and in flight; the galaxy panel lists your fleets, the faction rows have Declare war / Offer peace, and a picked system shows who has warships there and "Send n from X" buttons. Colony panels show warships in the system, a + Warship button, and a red banner while blockaded.
 - **Saves are at version 10.** Nobody has warships and nobody is at war.
 
-### Ground war (next; Tijmen 2026-12-07)
+## War, slice 2: ground war (2026-12-07, Tijmen picked "fronts on the ring" and asked for shared planets where cities create units)
 
-Tijmen picked **fronts on the ring**: troops land on a block and the front spreads block by block like city borders (cliffs cost 2), cities resist, and taking every city flips the colony. Plus **shared planets**: two factions can hold cities on the same ring, cities raise units, and war can be fought on one planet alone.
+- **Units**: every city raises 0.25 units a month per level for its side, up to 3 per level. Your garrison is per colony (`state.units`, "🪖 Garrison x/cap" on the colony panel).
+- **Troop ships** (30 alloys, 40 food, 20 minerals from orbit, 3 months at a shipyard) carry 10 units to an enemy colony. You must be at war with its owner and your fleet must hold its orbit (it is blockaded) both when you order the ship and when it lands; otherwise the ship turns back and is lost. Troop ships are civilian flights, so enemy-held systems on the way destroy them. Send one from the enemy planet's panel on the system map ("Invasion").
+- **The front**: troops land on the enemy block farthest from the owner's cities. A block another side holds carries `holder`: it yields nothing to the owner, isn't owned, and can't be built on (hatched in their colour on the ring). Every month at war both sides lose 20% of the other side's units, then whoever has more works on the cheapest enemy block next to its own: 1 month, +1 across a cliff, + the city's level for a city. Cities taken raise units for the side that holds them.
+- **The planet falls** when its owner has no city left: the colony, its ring and its districts pass to the attacker, its troops become the garrison, and the old owner loses the freighters, shipyard jobs and routes tied to it. No enemy block left: the invaders are gone.
+- **Shared planets**: without a war nothing fights, so a front that outlives a peace stays as the other side's share of the planet, with its cities raising units, and fighting resumes there if war comes back. Founding a share peacefully (landing a colony ship next to someone else's borders) is not built yet: it needs the shared side to have its own economy on a ring it doesn't own, which is a bigger change to how colonies work.
+- **Rivals** land troops by the same rules when their fleet holds one of your colonies' orbits (they lift the goods for it), and a beaten rival now **asks** for peace instead of ending the war itself, so you decide when to stop an invasion ("Accept peace" on its faction row).
 
 ## Pillars (every feature must serve one)
 
