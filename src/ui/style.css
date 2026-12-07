@@ -262,3 +262,18 @@ button.danger { border-color: rgba(224, 96, 96, .6); color: #ffb3b3; }
 .shared { font-size: 12px; margin: 4px 0; padding: 5px 7px; border-radius: 6px; border: 1px solid; background: rgba(255, 255, 255, .04); }
 .ringbar { display: flex; gap: 1px; height: 8px; margin: 6px 0 3px; border-radius: 4px; overflow: hidden; }
 .ringbar span { flex: 1; }
+
+/* orbit layers: three faint rings (low, mid, high), slots on them, and warships flying along them */
+.layer-ring { fill: none; stroke: #7fa8ff; stroke-opacity: .07; stroke-width: 22; pointer-events: none; }
+.layer-ring.l1 { stroke-opacity: .05; }
+.layer-ring.l2 { stroke-opacity: .09; }
+.layer-lbl { fill: #9db4ff; fill-opacity: .55; font-size: 9px; font-weight: 700; letter-spacing: 1px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.pip.o-shipyard circle { fill: #2f5a4e; }
+.pip.o-defence circle { fill: #5a2f45; stroke: #ff9db8; }
+.pip.o-elevator circle { fill: #4a4a80; }
+.pip.hurt circle { stroke: var(--bad); stroke-dasharray: 3 2; }
+.oship { stroke: #0b0e1c; stroke-width: 1; filter: drop-shadow(0 0 3px #000); }
+.orbit-fleets { margin-top: 4px; }
+.orbit-row { font-size: 12px; margin: 1px 0; }
+.orbit-row b { display: inline-block; width: 34px; color: #9db4ff; }
+.orbit-row button { font-size: 11px; padding: 0 5px; margin-left: 3px; }

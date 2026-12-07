@@ -1,9 +1,9 @@
 // The context build menu: click a block or an orbit slot and see only what can go there.
 // Options that almost fit (short of goods, a missing tech, a busy builder) are greyed with the reason; the rest are hidden.
-import { BUILDINGS, DISTRICTS, ORBITALS, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { BUILDINGS, DISTRICTS, LAYERS, ORBITALS, TERRAIN_ACTIONS } from "../rules/data.ts";
 import { actionName, buildTime, check, costOf, DEPOSIT_BY_ID, DISTRICT_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, preview, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { RESOURCES } from "../rules/types.ts";
-import type { Action, GameState, Resource, Stock } from "../rules/types.ts";
+import type { Action, GameState, Layer, Resource, Stock } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import type { Target } from "./state.ts";
 import { $, fmt, RES_SHORT } from "./util.ts";
@@ -17,11 +17,17 @@ export const menuAction = (k: number) => items[k] ?? null;
 
 const lots = Object.fromEntries(RESOURCES.map((k) => [k, 1e9])) as Stock;
 /** Shown greyed when the only problem is something you can fix: goods, tech, a busy builder. */
-const fixable = (why: string) => /^Needs |Under construction|queue full|Already building/.test(why);
+const fixable = (why: string) => /^Needs |Under construction|queue full|Already building|building slot below free/.test(why);
 
 function candidates(s: GameState, t: Target): [string, Action[]][] {
   const block = t.block;
-  if (t.level !== undefined) return [["Add to this orbit", ORBITALS.map((o) => ({ kind: "orbital", id: o.id, block }))]];
+  if (t.level !== undefined) {
+    // the clicked slot first, then the other two layers over this block: each lists what fits there
+    const order = [t.level, ...[2, 1, 0].filter((l) => l !== t.level)] as Layer[];
+    return order.map((layer) => [LAYERS[layer].name + (layer === t.level ? "" : " over this block"),
+      s.orbit[block][layer] ? (layer === t.level ? [{ kind: "deorbit", block, layer }] : [])
+        : ORBITALS.filter((o) => o.layers.includes(layer)).map((o) => ({ kind: "orbital", id: o.id, block, layer }))] as [string, Action[]]);
+  }
   const b = s.blocks[block];
   return [
     ["Scan", [{ kind: "survey", block }, { kind: "deep", block }]],
@@ -43,10 +49,10 @@ function itemHtml(s: GameState, a: Action, k: number, why: string | null) {
   const wait = time ? queueEta(s, s.queue.length - 1) : 0;
   const p = preview(why ? { ...s, stock: lots, orbitStock: lots, queue: [] } : s, a);
   const delta = p ? RESOURCES.filter((r) => Math.abs(p[r]) >= 0.05).map((r) => `${p[r] > 0 ? "+" : ""}${fmt(p[r])}${RES_SHORT[r]}`).join(" ") : "";
-  const name = a.kind === "upgrade" ? `Grow city to level ${s.blocks[a.block].level + 1}` : a.kind === "demolish" ? (s.blocks[a.block].building ? "Demolish building" : "Demolish district")
+  const name = a.kind === "deorbit" ? `Scrap ${ORBITAL_BY_ID[s.orbit[a.block][a.layer]!].name} (half back)` : a.kind === "upgrade" ? `Grow city to level ${s.blocks[a.block].level + 1}` : a.kind === "demolish" ? (s.blocks[a.block].building ? "Demolish building" : "Demolish district")
     : a.kind === "district" && a.id === "city" && !s.blocks[a.block].owned ? "Found a new city" : actionName(a);
   const timeText = time ? `⏱ ${time} mo${wait ? ` (+${wait} queued)` : ""}` : "instant";
-  const title = [delta && `When done: ${delta} per month`, a.kind === "orbital" ? ORBITAL_BY_ID[a.id].desc : ""].filter(Boolean).join(". ");
+  const title = [delta && `When done: ${delta} per month`, a.kind === "orbital" ? ORBITAL_BY_ID[a.id].desc : ""].filter(Boolean).join(". ").replace(/"/g, "&quot;");
   return `<button class="mi ${why ? "off" : ""}" data-mi="${k}" title="${title}"><span class="mn">${name}</span>`
     + `<small>${[c, timeText].filter(Boolean).join(" · ")}${delta ? ` · <span class="pos">${delta}/mo</span>` : ""}</small>`
     + `${why ? `<small class="why">✗ ${why}</small>` : ""}</button>`;
@@ -55,9 +61,10 @@ function itemHtml(s: GameState, a: Action, k: number, why: string | null) {
 function headerHtml(s: GameState, t: Target) {
   const n = s.blocks.length, b = s.blocks[t.block];
   if (t.level !== undefined) {
-    const stack = s.orbit[t.block], cap = launchCapacity(s);
-    return `<h4>Orbit over block ${t.block + 1} <small>lane with block ${mateOf(n, t.block) + 1}</small></h4>`
-      + `<div class="mz">${stack.length ? `Stack: ${stack.map((x) => ORBITAL_BY_ID[x].name).join(" → ")}` : "Empty orbit"} · paid from orbit 🛰 (launch ⬆${cap.up}/mo)</div>`;
+    const o = s.orbit[t.block], cap = launchCapacity(s);
+    const slots = ([2, 1, 0] as const).map((l) => `${l === t.level ? "<b>" : ""}${LAYERS[l].short}: ${o[l] ? ORBITAL_BY_ID[o[l]!].name : "free"}${l === t.level ? "</b>" : ""}`).join(" · ");
+    return `<h4>${LAYERS[t.level].name} over block ${t.block + 1} <small>lane with block ${mateOf(n, t.block) + 1}</small></h4>`
+      + `<div class="mz">${slots}</div><div class="mz">Paid from orbit 🛰 (launch ⬆${cap.up}/mo) · ${LAYERS[t.level].desc}</div>`;
   }
   const bits = b.vision === 0 ? ["unknown ground"] : [TERRAIN_BY_ID[b.terrain].name + (b.height ? ` h${b.height}` : ""),
     b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "underground unknown", b.district ? DISTRICT_BY_ID[b.district].name + (b.district === "city" ? ` L${b.level}` : "") : "", b.building ?? ""];
@@ -70,7 +77,7 @@ export function renderMenu() {
   const s = ui.state, t = m.target;
   items = [];
   let html = headerHtml(s, t) + `<button class="mclose" data-mclose title="Close (Esc)">✕</button>`;
-  const q = queuedOn(s, t.block, t.level !== undefined);
+  const q = queuedOn(s, t.block, t.level);
   if (q) {
     const k = s.queue.indexOf(q);
     html += `<div class="mq">⚒ ${actionName(q.action)}: done in ${queueEta(s, k)} mo <button data-cancel="${k}">Cancel (refund)</button></div>`;

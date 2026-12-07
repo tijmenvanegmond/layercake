@@ -1,7 +1,7 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
 import { DISTRICTS, TECHS } from "./data.ts";
-import { apply, check, economy, launchCapacity, LIFTABLE, order, setLift } from "./engine.ts";
+import { apply, check, countOrbital, economy, launchCapacity, LIFTABLE, order, setLift, waitingFor } from "./engine.ts";
 import type { GameState, Resource, Stock } from "./types.ts";
 
 /** Scan the ring evenly, then land where the first city's border reaches the most land. */
@@ -49,10 +49,23 @@ export function aiMonth(s: GameState): GameState {
 /** Standing launch orders that fill orbit up to `want` (and stop once it is there). */
 export function aiLift(s: GameState, want: Partial<Stock>): GameState {
   if (s.phase !== "colony") return s;
-  const cap = launchCapacity(s).up;
+  const cap = launchCapacity(s).up, waiting = waitingFor(s);
   for (const k of LIFTABLE) {
-    const gap = Math.max(0, Math.ceil((want[k] ?? 0) - s.orbitStock[k]));
+    const gap = Math.max(0, Math.ceil((want[k] ?? 0) + (waiting[k] ?? 0) - s.orbitStock[k]));
     s = setLift(s, { resource: k as Resource, amount: Math.min(gap, cap), up: true });
   }
   return s;
+}
+
+/** No shipyard yet (built or queued): order one in mid orbit over the first block that takes it. Goods missing in
+ *  orbit are waited for, so this also tells the lifts what to bring up. */
+export function aiShipyard(s: GameState): GameState {
+  if (s.phase !== "colony" || countOrbital(s, "shipyard") || s.queue.some((o) => o.action.kind === "orbital" && o.action.id === "shipyard")) return s;
+  const lots = { ...s, orbitStock: { minerals: 1e9, energy: 1e9, food: 1e9, alloys: 1e9, research: 0 } };
+  const k = s.blocks.findIndex((_, block) => !check(lots, { kind: "orbital", id: "shipyard", block, layer: 1 }));
+  if (k < 0) return s;
+  // order it with what is in orbit now; the rest is waited for (lifted up by aiLift)
+  const a = { kind: "orbital", id: "shipyard", block: k, layer: 1 } as const;
+  if (check(s, a) && !/^Needs /.test(check(s, a)!)) return s;
+  return { ...order({ ...s, nearby: lots.orbitStock }, a), nearby: s.nearby };
 }

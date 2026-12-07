@@ -281,17 +281,18 @@ export const START_STOCK: Stock = { minerals: 400, energy: 60, food: 40, alloys:
 /** What the colony ship leaves parked in orbit when it lands: enough for a first orbital or two. */
 export const START_ORBIT: Stock = { minerals: 120, energy: 30, food: 10, alloys: 40, research: 0 };
 
-/** Surface <-> orbit launches. Capacity is units per month; going down is free and twice as fast as going up. */
+/** Surface <-> orbit launches. Capacity is units per month; going down is free and twice as fast as going up.
+ *  Going up costs surface energy per unit, cheapest capacity first: elevators, then spaceports, then shuttles. */
 export const LAUNCH = {
-  /** Shuttles from the colony itself. */
+  /** Shuttles from the colony itself: slow and dear. */
   base: 10,
+  upEnergy: 0.4,
   /** Per Spaceport building. */
   spaceport: 20,
-  /** Per Space Elevator. */
-  elevator: 50,
-  /** Surface energy per unit lifted up (with an elevator: elevatorEnergy). */
-  upEnergy: 0.25,
-  elevatorEnergy: 0.1,
+  spaceportEnergy: 0.2,
+  /** Per Space Elevator: the fast, cheap way up. */
+  elevator: 60,
+  elevatorEnergy: 0.05,
   downMult: 2,
   amounts: [1, 2, 5, 10, 20, 50],
 };
@@ -305,7 +306,7 @@ export const BUILD_TIME = {
   district: 3, city: 4, building: 4, terrain: 3, dig: 2,
   /** City growth: base + the new level. */
   upgrade: 2,
-  /** Orbital: base + perLevel x the slot's height (higher is slower). */
+  /** Orbital: base + perLevel x the layer (0 low .. 2 high; higher is slower). */
   orbital: 4, orbitalPerLevel: 2,
   /** Orders waiting at once. */
   queueMax: 6,
@@ -346,28 +347,40 @@ export const EVENTS: EventDef[] = [
 ];
 
 // ------------------------------------------------------------------ orbit
-// Every block has an orbit stacked outward over it, with no cap. Block i and the block opposite it (i + n/2) share one
-// lane, which is why planet sizes are even. Holding either block of a lane lets you build over both.
-// Each structure higher up costs more: cost * (1 + ORBIT_COST_STEP * level).
-export const ORBIT_COST_STEP = 0.5;
+// Orbit has three layers over the planet: low, mid and high. Each layer has one slot over every block, so a planet of
+// n blocks has 3n slots and no more. Block i and the block opposite it (i + n/2) share one lane, which is why planet
+// sizes are even. Holding a block lets you build over it, and over the block opposite it when nobody else holds that.
+// Each layer up costs more and takes longer: cost * (1 + ORBIT_COST_STEP * layer).
+export const ORBIT_COST_STEP = 0.25;
+export const LAYERS = [
+  { id: 0, name: "Low orbit", short: "Low", desc: "Close in: elevator tops, depots, foundries. Shielded by the layers above it in battle." },
+  { id: 1, name: "Mid orbit", short: "Mid", desc: "Shipyards and stations." },
+  { id: 2, name: "High orbit", short: "High", desc: "Defence platforms and fleet anchorage: fleets arrive here, and it is hit first in battle." },
+] as const;
 export const ORBITALS: OrbitalDef[] = [
-  { id: "depot", name: "Orbital Depot", short: "Dep", cost: { minerals: 60, alloys: 20 }, effect: {},
+  { id: "depot", name: "Orbital Depot", short: "Dep", cost: { minerals: 60, alloys: 20 }, effect: {}, layers: [0, 1],
     desc: "Stores 600 more goods in orbit here (each colony starts with a 400-unit depot)" },
-  { id: "satellite", name: "Survey Satellite", short: "Sat", cost: { minerals: 100 }, surveyRadius: 3,
-    effect: { add: { energy: -1 } }, desc: "Surveys every block within 3 of the block below" },
-  { id: "solar", name: "Solar Array", short: "Sol", cost: { alloys: 30 }, effect: { add: { energy: 4 } }, desc: "+4 energy" },
-  { id: "habitat", name: "Orbital Habitat", short: "Hab", cost: { alloys: 60 }, effect: { add: { workers: 4, food: -2 } }, desc: "+4 workers, eats 2 food" },
-  { id: "zero_g", name: "Zero-G Foundry", short: "ZeG", cost: { alloys: 50 }, tech: "orbital_logistics",
+  { id: "shipyard", name: "Space Shipyard", short: "Yrd", cost: { minerals: 80, alloys: 10 }, effect: {}, layers: [1],
+    desc: "Builds warships, freighters, troop, survey and colony ships from the goods in the depot. Each shipyard works one ship at a time" },
+  { id: "satellite", name: "Survey Satellite", short: "Sat", cost: { minerals: 100 }, surveyRadius: 2, layers: [2, 1, 0],
+    effect: { add: { energy: -1 } }, desc: "Surveys every block within 2 of the block below, +1 for each layer up" },
+  { id: "solar", name: "Solar Array", short: "Sol", cost: { alloys: 30 }, effect: { add: { energy: 4 } }, layers: [2, 1, 0], desc: "+4 energy" },
+  { id: "habitat", name: "Orbital Habitat", short: "Hab", cost: { alloys: 60 }, effect: { add: { workers: 4, food: -2 } }, layers: [1, 0], desc: "+4 workers, eats 2 food" },
+  { id: "zero_g", name: "Zero-G Foundry", short: "ZeG", cost: { alloys: 50 }, tech: "orbital_logistics", layers: [0, 1],
     effect: { add: { workers: -2, minerals: -2, energy: -1, alloys: 4 } }, desc: "+4 alloys from 2 minerals" },
-  { id: "elevator", name: "Space Elevator", short: "Elv", cost: { alloys: 100, minerals: 200 }, lowOnly: true, tech: "elevator_theory",
+  { id: "elevator", name: "Space Elevator", short: "Elv", cost: { alloys: 50 }, groundCost: { minerals: 200 }, layers: [0], grounded: true, tech: "elevator_theory",
     effect: { add: { energy: -2 } }, anchor: { mult: { minerals: 0.5, energy: 0.5, food: 0.5, alloys: 0.5, research: 0.5 } },
-    desc: "Lowest slot only. The block below gets +50% output" },
+    desc: "Low orbit only, tethered to the block below (it takes that block's building slot). Lifts 60 goods a month at 0.05 energy each, and the block below gets +50% output" },
+  { id: "defence", name: "Defence Platform", short: "Def", cost: { alloys: 60, minerals: 40 }, effect: { add: { energy: -1 } }, layers: [2, 1],
+    desc: "Fights enemy warships over this planet (hits like a warship, 60 hull, repairs 10 a month out of battle). A planet with a platform can't be blockaded until it falls" },
 ];
 export const ORBIT_SYNERGIES: OrbitSynergyDef[] = [
   { id: "freight", name: "Freight line", a: "elevator", b: "zero_g", onB: { add: { alloys: 2 } }, desc: "Zero-G Foundry in the same lane as an Elevator: +2 alloys" },
   { id: "dock", name: "Docking ring", a: "habitat", b: "solar", onA: { add: { workers: 1 } }, desc: "Habitat in the same lane as a Solar Array: +1 worker" },
   { id: "power_beam", name: "Power beam", a: "solar", b: "zero_g", onB: { add: { energy: 1 } }, desc: "Solar Array in the same lane as a Zero-G Foundry: foundry +1 energy" },
 ];
+/** Defence platforms (war.ts): fixed guns in orbit. */
+export const DEFENCE = { hp: 60, attack: 10, repair: 10 };
 /** The colony itself: a small base yield so a bad start never softlocks. */
 export const BASE_YIELD = { minerals: 2, energy: 1, food: 1, research: 1 };
 /** Sizes are rounded to even numbers so the orbit lane's two ends both sit over a block. */
@@ -375,5 +388,5 @@ export const MIN_BLOCKS = 6;
 export const MAX_BLOCKS = 30;
 /** Fraction of the mineral cost returned on demolish. */
 export const REFUND = 0.5;
-/** Win: hold every block and have at least one structure in every lane. */
+/** Win: hold every block and have at least one structure in every lane (any layer). */
 export const GOAL = "Hold every block and put a structure in every orbit lane";

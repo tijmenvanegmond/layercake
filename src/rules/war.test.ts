@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DIPLOMACY, WAR, WARSHIP } from "./data.ts";
-import { economy, setLift } from "./engine.ts";
-import { buildWarship, checkBuildWarship, checkMove, checkPeace, colonyOn, declareWar, moveFleet, offerPeace, tickEmpire, withColony } from "./empire.ts";
+import { DEFENCE, DIPLOMACY, WAR, WARSHIP } from "./data.ts";
+import { apply, economy, setLift } from "./engine.ts";
+import { buildWarship, checkBuildWarship, checkMove, checkPeace, checkStation, colonyOn, declareWar, moveFleet, offerPeace, station, tickEmpire, withColony } from "./empire.ts";
 import type { Empire, Rival } from "./empire.ts";
 import { laneNeighbours, pathBetween, pid, sysOf } from "./galaxy.ts";
 import { battle, fleetTime, heldAgainst, newWarship } from "./war.ts";
 import type { Warship } from "./war.ts";
-import { build, richColony } from "./testkit.ts";
+import { build, richColony, withShipyard } from "./testkit.ts";
 
 const ships = (n: number, at: number, from = 1): Warship[] => Array.from({ length: n }, (_, i) => newWarship(from + i, at));
 const withRival = (e: Empire, patch: Partial<Rival>): Empire => ({ ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, met: true, ...patch } : r)) });
@@ -29,22 +29,83 @@ test("a shipyard builds warships from orbital goods", () => {
   assert.equal(e.warships![0].hp, WARSHIP.hp);
 });
 
-test("battles: focused fire, the bigger fleet wins, defenders hit harder", () => {
+test("battles over a planet: focused fire, the bigger fleet wins, defenders hit harder", () => {
   let r = battle(ships(3, 5), ships(2, 5, 10), new Set(), new Set());
   assert.equal(r.b.length, 1, "30 damage kills one 30-hull ship");
   assert.equal(r.a.length, 3);
   assert.equal(r.a.reduce((t, w) => t + w.hp, 0), 3 * WARSHIP.hp - 2 * WARSHIP.attack);
-  assert.deepEqual(r.fights, [{ system: 5, lostA: 0, lostB: 1 }]);
+  assert.deepEqual(r.fights, [{ system: 5, planet: pid(5, 0), lostA: 0, lostB: 1 }]);
   r = battle(r.a, r.b, new Set(), new Set());
   assert.equal(r.b.length, 0);
-  // two against two: the side defending its own system kills one, the attacker kills none
-  r = battle(ships(2, 5), ships(2, 5, 10), new Set([5]), new Set());
+  // two against two: the side defending a planet it has a colony on kills one, the attacker kills none
+  r = battle(ships(2, 5), ships(2, 5, 10), new Set([pid(5, 0)]), new Set());
   assert.equal(r.b.length, 1);
   assert.equal(r.a.length, 2);
-  // fleets in different systems don't fight, and flying ships don't fight
-  r = battle(ships(2, 5), [...ships(2, 6, 10), { ...newWarship(20, 5), to: 7, depart: 0, arrive: 3 }], new Set(), new Set());
+  // fleets in different systems, or over different planets of one system, don't fight; flying ships don't fight
+  r = battle(ships(2, 5), [...ships(2, 6, 10), { ...newWarship(20, 5), to: 7, depart: 0, arrive: 3 }, newWarship(21, 5, pid(5, 1))], new Set(), new Set());
   assert.equal(r.fights.length, 0);
+});
+
+test("high orbit screens the layers below it", () => {
+  const low = newWarship(1, 5, pid(5, 0), 0), high = newWarship(2, 5, pid(5, 0), 2);
+  const r = battle([{ ...low, hp: 5 }, high], ships(1, 5, 10), new Set(), new Set());
+  assert.deepEqual(r.a.map((w) => [w.id, w.hp]), [[1, 5], [2, WARSHIP.hp - WARSHIP.attack]], "the high ship takes the fire, the weak low one is safe");
+  // fleets in high orbit hold the system against flights; fleets lower down don't
   assert.deepEqual([...heldAgainst(ships(1, 5), ships(1, 6, 10))], [6]);
+  assert.deepEqual([...heldAgainst([], [newWarship(3, 6, pid(6, 0), 0)])], []);
+});
+
+test("the blockade goes as deep as the enemy fleet sits: high cuts freight, mid stops the yards, low stops launches and raids", () => {
+  let { e, a } = richColony();
+  const home = sysOf(a);
+  e = withColony(e, a, setLift({ ...colonyOn(e, a)!.state, orbitStock: { minerals: 50, energy: 100, food: 0, alloys: 100, research: 0 } }, { resource: "minerals", amount: 10, up: true }));
+  const at = (layer: 0 | 1 | 2) => {
+    const x = tickEmpire(withRival(e, { war: { since: 0 }, relation: -80, warships: [newWarship(500, home, a, layer)] }));
+    return { x, s: colonyOn(x, a)!.state };
+  };
+  const hi = at(2), mid = at(1), lo = at(0);
+  assert.equal(hi.s.blockaded, true);
+  assert.equal(hi.s.siege, 2);
+  assert.ok(economy(hi.s).launch.usedUp > 0, "launches still run under a high blockade");
+  assert.equal(checkBuildWarship(hi.x, a), null, "and the shipyard works");
+  assert.deepEqual(hi.x.avoid, [home], "high orbit interdicts the system");
+  assert.match(checkBuildWarship(mid.x, a)!, /shipyards/);
+  assert.ok(economy(mid.s).launch.usedUp > 0);
+  assert.deepEqual(mid.x.avoid, [], "a fleet lower down doesn't");
+  assert.equal(economy(lo.s).launch.usedUp, 0, "launches stop");
+  assert.ok(lo.s.orbitStock.minerals < hi.s.orbitStock.minerals, "raided");
+});
+
+test("defence platforms fight for their planet and keep it from being blockaded until they fall", () => {
+  let { e, a } = richColony();
+  const s = colonyOn(e, a)!.state, k = s.blocks.findIndex((b) => b.owned);
+  e = withColony(e, a, apply({ ...s, orbitStock: { ...s.orbitStock, alloys: 1000, minerals: 1000 } }, { kind: "orbital", id: "defence", block: k, layer: 2 }));
+  e = withRival(e, { war: { since: 0 }, relation: -80, warships: [newWarship(500, sysOf(a), a, 0)] });
+  e = tickEmpire(e);
+  assert.ok(!colonyOn(e, a)!.state.blockaded, "the platform contests the orbit");
+  assert.equal(e.rivals[0].warships![0].hp, WARSHIP.hp - DEFENCE.attack * (1 + WAR.defence) - WARSHIP.attrition, "hit by the platform (it defends its home), and out of supply");
+  assert.equal(colonyOn(e, a)!.state.orbitDamage![`${k}-2`], WARSHIP.attack);
+  e = months(e, 3);
+  assert.equal(e.rivals[0].warships!.length, 0, "a lone raider dies to the platform");
+  e = months(e, 2);
+  assert.equal(colonyOn(e, a)!.state.orbitDamage![`${k}-2`] ?? 0, 0, "and the platform repairs");
+  // five ships take it down, then hold the orbit
+  e = withRival(e, { warships: [0, 1, 2, 3, 4].map((i) => newWarship(600 + i, sysOf(a), a, 0)) });
+  e = months(e, 3);
+  assert.equal(colonyOn(e, a)!.state.orbit[k][2], null, "the platform fell");
+  assert.ok(e.news.some((n) => /defence platform/.test(n.text)));
+  assert.equal(colonyOn(e, a)!.state.blockaded, true);
+});
+
+test("ships move between planets and layers in a system at once", () => {
+  let { e, a } = richColony();
+  const home = sysOf(a), other = pid(home, a % 100 === 0 ? 1 : 0);
+  e = { ...e, warships: [newWarship(1, home, a, 2), newWarship(2, home, a, 2)] };
+  assert.equal(checkStation(e, a, 2, a, 2), "Already there");
+  assert.match(checkStation(e, a, 0, a, 2)!, /No warships/);
+  assert.match(checkStation(e, a, 2, pid((home + 1) % 12, 0), 2)!, /same system/);
+  e = station(e, a, 2, other, 0);
+  assert.ok(e.warships!.every((w) => w.planet === other && w.layer === 0));
 });
 
 test("fleets fly along lanes and park at their target", () => {
@@ -62,7 +123,7 @@ test("an enemy fleet alone in your system blockades and raids your colony", () =
   let { e, a } = richColony();
   const home = sysOf(a);
   e = withColony(e, a, setLift(colonyOn(e, a)!.state, { resource: "minerals", amount: 10, up: true }));
-  e = withRival(e, { war: { since: 0 }, relation: -80, warships: ships(1, home, 500) });
+  e = withRival(e, { war: { since: 0 }, relation: -80, warships: [newWarship(500, home, a, 0)] });
   const minerals = colonyOn(e, a)!.state.orbitStock.minerals;
   e = tickEmpire(e);
   const s = colonyOn(e, a)!.state;
@@ -71,7 +132,6 @@ test("an enemy fleet alone in your system blockades and raids your colony", () =
   assert.equal(economy(s).launch.usedUp, 0, "launches stop");
   assert.ok(e.news.some((n) => /blockaded/.test(n.text)));
   assert.equal(e.rivals[0].warships![0].hp, WARSHIP.hp, "the raiders live off the raid");
-  assert.deepEqual(e.avoid, [home]);
   // a fleet of yours there lifts it: battle first, and the blockade ends once they're gone
   e = { ...e, warships: ships(3, home) };
   e = months(e, 2);
@@ -131,7 +191,7 @@ test("a hostile rival arms itself by the same shipyard rules", () => {
   let { e } = richColony();
   const lots = { minerals: 2000, energy: 2000, food: 500, alloys: 2000, research: 0 };
   e = withRival(e, { relation: WAR.aiArmBelow - 5 });
-  e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, colonies: r.colonies.map((c) => ({ ...c, state: { ...c.state, orbitStock: lots } })) } : r)) };
+  e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, colonies: r.colonies.map((c) => ({ ...c, state: withShipyard({ ...c.state, orbitStock: lots }) })) } : r)) };
   e = months(e, 2);
   assert.ok((e.rivals[0].yards ?? []).some((y) => y.kind === "warship") || (e.rivals[0].warships ?? []).length > 0);
 });
@@ -157,4 +217,25 @@ test("old saves migrate to war (no fleets, nobody at war)", async () => {
   assert.equal(s.version, SAVE_VERSION);
   assert.deepEqual(s.empire.warships, []);
   assert.ok(s.empire.rivals.every((r) => Array.isArray(r.warships) && r.war === null));
+});
+
+test("old saves migrate to three orbit layers, with a shipyard for every colony that could build ships", async () => {
+  const { migrate, SAVE_VERSION } = await import("../ui/state.ts");
+  const { e, a } = richColony();
+  const s = colonyOn(e, a)!.state;
+  const k = s.blocks.findIndex((b) => b.owned && b.district !== "city");
+  // a v10 colony: an unlimited stack over block k, and a queued orbital without a layer
+  const stacks = s.blocks.map((_, i) => (i === k ? ["solar", "elevator", "habitat", "zero_g"] : []));
+  const old = JSON.parse(JSON.stringify({ version: 10, colony: a, empire: { ...e, colonies: e.colonies.map((c) => (c.planet === a
+    ? { ...c, state: { ...c.state, orbit: stacks, queue: [{ action: { kind: "orbital", id: "depot", block: k }, left: 4, total: 4, paid: { surface: {}, orbit: { minerals: 60 } } }] } } : c)) } }));
+  const m = migrate(old)!;
+  assert.equal(m.version, SAVE_VERSION);
+  const t = m.empire.colonies.find((c) => c.planet === a)!.state;
+  assert.deepEqual(t.orbit[k], ["elevator", "habitat", "solar"]);
+  assert.equal(t.orbitStock.alloys, s.orbitStock.alloys + 50, "the Zero-G Foundry that didn't fit is refunded");
+  assert.equal(t.queue.length, 0, "the queued depot found no free slot that fits it: refunded");
+  assert.equal(t.orbitStock.minerals, s.orbitStock.minerals + 60);
+  assert.equal(t.orbit.flat().filter((x) => x === "shipyard").length, 1, "a shipyard in mid orbit");
+  assert.equal(checkBuildWarship(m.empire, a), null, "so it still builds ships");
+  assert.ok(m.empire.rivals.every((r) => r.colonies.every((c) => c.state.orbit.every((o) => o.length === 3))));
 });

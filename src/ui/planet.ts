@@ -1,12 +1,15 @@
 // The planet view: the ring as SVG wedges, cliffs, synergy arcs and the orbit stacks.
 import { holderColor, holderName } from "./war.ts";
 import { planetOf } from "../rules/galaxy.ts";
-import { SCAN_RADIUS } from "../rules/data.ts";
+import { LAYERS, SCAN_RADIUS, WARSHIP } from "../rules/data.ts";
+import { over, RIVAL_BY_ID } from "../rules/empire.ts";
+import { layerOf } from "../rules/war.ts";
+import { sysOf } from "../rules/galaxy.ts";
 import { activeSynergies, apply, queueEta, queuedOn, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, isCliff, mateOf, ORBITAL_BY_ID, ringDist, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
 import type { ActiveSynergy, Economy } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
 import { actionFor, hoverBlock, ui } from "./state.ts";
-import { ang, bands, CX, CY, DEPOSIT_BAND, labelClass, layerOf, link, ORBIT_R0, ORBIT_SHOWN, ORBIT_STEP, pt, svg, T0, wedge, xy } from "./util.ts";
+import { ang, bands, CX, CY, DEPOSIT_BAND, labelClass, layerOf as bandOf, link, ORBIT_R0, ORBIT_STEP, pt, svg, T0, wedge, xy } from "./util.ts";
 
 export function renderPlanet(eco: Economy) {
   const n = ui.state.blocks.length;
@@ -106,7 +109,7 @@ export function renderPlanet(eco: Economy) {
   const after = ghost ? activeSynergies(ghost.blocks) : eco.synergies;
   const afterKeys = new Set(after.map(key));
   const slot = new Map<string, number>();
-  const nextSlot = (s: ActiveSynergy) => { const p = `${Math.min(s.a, s.b)}-${layerOf(s.synergy.b)}`; const k = slot.get(p) ?? 0; slot.set(p, k + 1); return k; };
+  const nextSlot = (s: ActiveSynergy) => { const p = `${Math.min(s.a, s.b)}-${bandOf(s.synergy.b)}`; const k = slot.get(p) ?? 0; slot.set(p, k + 1); return k; };
   for (const s of after) {
     const involved = focus === null || s.a === focus || s.b === focus;
     out += link(n, shown.blocks, s, nextSlot(s), `${now.has(key(s)) ? "" : "new"} ${involved ? "" : "dim"}`);
@@ -117,37 +120,75 @@ export function renderPlanet(eco: Economy) {
   svg.innerHTML = out;
 }
 
+/** Radius of an orbit layer's ring. */
+export const layerR = (layer: number) => ORBIT_R0 + layer * ORBIT_STEP;
+
+/** Can you build over block i at all (yours, or opposite yours and nobody else's)? */
+const openOver = (s: GameState, i: number) => {
+  const n = s.blocks.length, b = s.blocks[i];
+  return s.phase === "colony" && (b.owned || (!b.holder && s.blocks[mateOf(n, i)].owned));
+};
+
 export function renderOrbit(shown: GameState, eco: Economy): string {
   const n = shown.blocks.length;
   const synPos = new Set(eco.orbitSynergies.flatMap((x) => [x.a, x.b]).map((p) => `${p.block}-${p.level}`));
   const pr = Math.min(11, (Math.PI * ORBIT_R0) / n - 3);
+  const focus = ui.menu?.target.block ?? ui.hover?.block ?? null;
   let out = "";
+  // the three layers: faint rings, named in the gap left of the top
+  const la = ang(n, Math.floor((3 * n) / 4) - 1) + Math.PI / n;
+  for (const l of LAYERS) {
+    out += `<circle class="layer-ring l${l.id}" cx="${CX}" cy="${CY}" r="${layerR(l.id)}"><title>${l.name}: ${l.desc}</title></circle>`;
+    const [x, y] = xy(layerR(l.id), la);
+    out += `<text class="layer-lbl" x="${x.toFixed(1)}" y="${y.toFixed(1)}">${l.short.toUpperCase()}</text>`;
+  }
   for (let i = 0; i < n; i++) {
-    const stack = shown.orbit[i], a = ang(n, i);
-    const shownLevels = Math.min(stack.length, ORBIT_SHOWN);
-    for (let level = 0; level < shownLevels; level++) {
-      const more = level === ORBIT_SHOWN - 1 && stack.length > ORBIT_SHOWN;
-      const id = stack[level];
-      const [x, y] = xy(ORBIT_R0 + level * ORBIT_STEP, a);
-      const isNew = level >= ui.state.orbit[i].length;
-      const cls = ["pip", synPos.has(`${i}-${level}`) ? "syn" : "", isNew ? "ghost" : "", ui.hover?.block === i && ui.hover.level === level ? "hover" : ""].join(" ");
-      const label = more ? `+${stack.length - ORBIT_SHOWN + 1}` : ORBITAL_BY_ID[id].short.slice(0, n > 20 ? 1 : 3);
-      out += `<g class="${cls}" data-pip="${i}-${level}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${pr}"/><title>${ORBITAL_BY_ID[id].name}${more ? ` and ${stack.length - ORBIT_SHOWN} more` : ""}</title>`;
-      out += `<text class="pip-lbl" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 20 ? 9 : 10}">${label}</text></g>`;
+    const a = ang(n, i), open = openOver(ui.state, i);
+    for (const layer of [0, 1, 2] as const) {
+      const id = shown.orbit[i][layer], [x, y] = xy(layerR(layer), a);
+      const hov = ui.hover?.block === i && ui.hover.level === layer;
+      if (id) {
+        const isNew = !ui.state.orbit[i][layer];
+        const dmg = ui.state.orbitDamage?.[`${i}-${layer}`];
+        const cls = ["pip", `o-${id}`, synPos.has(`${i}-${layer}`) ? "syn" : "", isNew ? "ghost" : "", hov ? "hover" : "", dmg ? "hurt" : ""].join(" ");
+        out += `<g class="${cls}" data-pip="${i}-${layer}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${pr}"/><title>${ORBITAL_BY_ID[id].name}, ${LAYERS[layer].name.toLowerCase()} over block ${i + 1}${dmg ? ` (damaged: ${dmg})` : ""}</title>`;
+        out += `<text class="pip-lbl" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 20 ? 9 : 10}">${ORBITAL_BY_ID[id].short.slice(0, n > 20 ? 1 : 3)}</text></g>`;
+        continue;
+      }
+      // an empty slot: under construction, or open to build (a faint dot, a ＋ on the focused block)
+      const q = ui.state.phase === "colony" ? queuedOn(ui.state, i, layer) : undefined;
+      if (!q && !open) continue;
+      const on = focus === i || hov;
+      const eta = q ? queueEta(ui.state, ui.state.queue.indexOf(q)) : 0;
+      out += `<g class="pip ${q ? "queued" : "slot"} ${hov || (ui.menu?.target.block === i && ui.menu.target.level === layer) ? "hover" : ""}" data-pip="${i}-${layer}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${q ? pr : on ? pr * 0.7 : pr * 0.35}"/>`
+        + `<title>${q ? `Building ${ORBITAL_BY_ID[(q.action as { id: string }).id].name}: ${eta} months` : `Build in ${LAYERS[layer].name.toLowerCase()} here`}</title>`
+        + (q || on ? `<text class="pip-lbl" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 20 ? 9 : 11}">${q ? `⚒${eta}` : "+"}</text>` : "") + `</g>`;
     }
-    // the next slot up: a queued orbital under construction, or a ＋ to open the build menu
-    const q = ui.state.phase === "colony" ? queuedOn(ui.state, i, true) : undefined;
-    const open = ui.state.phase === "colony" && (shown.blocks[i].owned || shown.blocks[mateOf(n, i)].owned);
-    if ((q || open) && stack.length < ORBIT_SHOWN && stack.length === ui.state.orbit[i].length) {
-      const level = stack.length, [x, y] = xy(ORBIT_R0 + level * ORBIT_STEP, a);
-      const on = ui.menu?.target.block === i && ui.menu.target.level !== undefined;
-      out += `<g class="pip ${q ? "queued" : "slot"} ${on || (ui.hover?.block === i && ui.hover.level === level) ? "hover" : ""}" data-pip="${i}-${level}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${q ? pr : pr * 0.7}"/>`
-        + `<title>${q ? `Building ${ORBITAL_BY_ID[(q.action as { id: string }).id].name}: ${queueEta(ui.state, ui.state.queue.indexOf(q))} months` : "Build in orbit here"}</title>`
-        + `<text class="pip-lbl" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 20 ? 9 : 11}">${q ? `⚒${queueEta(ui.state, ui.state.queue.indexOf(q))}` : "+"}</text></g>`;
-    }
-    if (stack[0] === "elevator") { // tether from the elevator down to the block
+    if (shown.orbit[i][0] === "elevator") { // tether from the elevator down to the block
       const top = bands(shown.blocks[i].height).building[1];
       out += `<path class="tether" d="M${pt(top, a)} L${pt(ORBIT_R0 - pr, a)}"/>`;
+    }
+  }
+  return out + orbitFleets(n);
+}
+
+/** Warships over this planet, as small ships on their layer's ring (in the gaps between slots), yours first. */
+function orbitFleets(n: number): string {
+  if (ui.colony === null) return "";
+  const planet = ui.colony;
+  const sides = [{ ws: over(ui.empire.warships ?? [], planet), color: holderColor("player"), who: "Your" },
+    ...ui.empire.rivals.filter((r) => ui.empire.known.includes(sysOf(planet))).map((r) => ({ ws: over(r.warships ?? [], planet), color: holderColor(r.id), who: `${RIVAL_BY_ID[r.id].name}${r.war ? " (at war)" : ""}` }))];
+  let out = "";
+  for (const layer of [0, 1, 2] as const) {
+    let k = 0;
+    for (const side of sides) {
+      const ws = side.ws.filter((w) => layerOf(w) === layer);
+      for (const w of ws) {
+        const a = ang(n, (Math.floor(n / 4) + k++) % n) + Math.PI / n, [x, y] = xy(layerR(layer), a);
+        const t = a + Math.PI / 2, s = 7; // a little arrowhead flying along the ring
+        const p = (r: number, d: number) => `${(x + r * Math.cos(t + d)).toFixed(1)},${(y + r * Math.sin(t + d)).toFixed(1)}`;
+        out += `<path class="oship" d="M${p(s, 0)} L${p(s, 2.5)} L${p(s * 0.4, Math.PI)} L${p(s, -2.5)} Z" fill="${side.color}"><title>${side.who} warship in ${LAYERS[layer].name.toLowerCase()}, hull ${w.hp}/${WARSHIP.hp}</title></path>`;
+      }
     }
   }
   return out;

@@ -97,7 +97,7 @@ export function gainedFeedback(before: GameState, after: GameState, skip = -1) {
 export function orderFeedback(before: GameState, after: GameState, a: Action) {
   if (!("block" in a)) return;
   const o = after.queue[after.queue.length - 1];
-  const [x, y] = a.kind === "orbital" ? pipAt(a.block, before.orbit[a.block].length) : centerOf(a.block);
+  const [x, y] = a.kind === "orbital" ? pipAt(a.block, a.layer) : centerOf(a.block);
   if (a.kind !== "orbital") flashPath(wholePath(a.block), "#ffd36b"); else ring(x, y, "#ffd36b", 40, 3);
   sfx.click();
   const wait = after.queue.slice(0, -1).reduce((t, q) => t + q.left, 0);
@@ -135,11 +135,15 @@ function actionFx(before: GameState, after: GameState, a: Exclude<Action, { kind
       flashPath(bandPath(i, "building"), "#8fb0ff"); burst(x, y, "#8fb0ff", 16); ring(x, y, "#cfe0ff", 55); sfx.building();
       break;
     case "orbital":
-      [x, y] = pipAt(i, after.orbit[i].length - 1);
+      [x, y] = pipAt(i, a.layer);
       burst(x, y, "#b9cbff", 14, 45); ring(x, y, "#b9cbff", 50); sfx.orbit();
       break;
     case "demolish":
       burst(x, y, "#8a90a8", 22, 70); shake(3); sfx.demolish();
+      break;
+    case "deorbit":
+      [x, y] = pipAt(i, a.layer);
+      burst(x, y, "#8a90a8", 14, 50); sfx.demolish();
       break;
     case "dig": {
       [x, y] = centerOf(i, "deposit");

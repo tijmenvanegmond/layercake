@@ -2,8 +2,8 @@
 import { aiLand, aiMonth } from "./ai.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activeSynergies, apply, cancelOrder, check, economy, goalReached, launchCapacity, newGame, order, orbitalCost, preview, setLift, tick } from "./engine.ts";
-import { BUILD_TIME, LAUNCH, BUILDINGS, CITY, DEEP_COST, DEPOSITS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCANS, SURVEY_COST, DIG, DISTRICTS, MAX_HEIGHT, PLANET_CLASSES, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
+import { activeSynergies, apply, cancelOrder, check, economy, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, tick } from "./engine.ts";
+import { BUILD_TIME, LAUNCH, REFUND, BUILDINGS, CITY, DEEP_COST, DEPOSITS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCANS, SURVEY_COST, DIG, DISTRICTS, MAX_HEIGHT, PLANET_CLASSES, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
 import type { Block, GameState } from "./types.ts";
 
 /** A hand-built planet: each entry is "terrain/district/building/height/deposit" with "-" for none.
@@ -15,7 +15,7 @@ function planet(spec: string[], stock: Partial<GameState["stock"]> = {}, techs: 
       district: d && d !== "-" ? d : null, building: b && b !== "-" ? b : null, level: d === "city" ? 1 : 0, border: d === "city" ? 9 : 0, growth: 0, owned: true, vision: 2 as const };
   });
   return { seed: 0, planetClass: "barren", phase: "colony", scansLeft: 0, blocks, techs, tick: 0, log: [], nextEvent: 1e9,
-    orbit: blocks.map(() => []), lifts: [], queue: [],
+    orbit: blocks.map(() => [null, null, null]), lifts: [], queue: [],
     stock: { minerals: 1000, energy: 1000, food: 1000, alloys: 0, research: 0, ...stock },
     orbitStock: { minerals: 1000, energy: 1000, food: 1000, alloys: 0, research: 0, ...stock } };
 }
@@ -151,47 +151,72 @@ test("demolishing a city gives up land without districts", () => {
   assert.deepEqual(s.blocks.map((b, i) => (b.owned ? i : -1)).filter((i) => i >= 0), [0, 1, 2, 3, 10, 11], "block 3 keeps its farm");
 });
 
-test("orbit: every block has an unlimited stack; a block and its opposite share a lane", () => {
+test("orbit: three layers with one slot per block each; a block and its opposite share a lane", () => {
   const s = planet(["mountain/mine", "plains/city", "plains/city", "plains/city", "plains/city", "plains/city"], { alloys: 2000, minerals: 1000 });
   s.blocks[1].owned = false;
   s.blocks[4].owned = false;
-  assert.match(check(s, { kind: "orbital", id: "solar", block: 1 })!, /opposite/, "neither 1 nor its opposite 4 is held");
+  assert.match(check(s, { kind: "orbital", id: "solar", block: 1, layer: 2 })!, /opposite/, "neither 1 nor its opposite 4 is held");
   s.blocks[4].owned = true;
-  assert.equal(check(s, { kind: "orbital", id: "solar", block: 1 }), null, "holding the opposite block is enough");
+  assert.equal(check(s, { kind: "orbital", id: "solar", block: 1, layer: 2 }), null, "holding the opposite block is enough");
+  s.blocks[1].holder = "veyl";
+  assert.match(check(s, { kind: "orbital", id: "solar", block: 1, layer: 2 })!, /Another faction/, "but not over a block someone else holds");
   let t = s;
-  for (let k = 0; k < 5; k++) t = apply(t, { kind: "orbital", id: "solar", block: 2 });
-  assert.equal(t.orbit[2].length, 5, "no cap on height");
-  assert.deepEqual(orbitalCost(t, "solar", 2), { alloys: Math.round(30 * (1 + 5 * ORBIT_COST_STEP)) }, "higher costs more");
-  assert.equal(economy(t).orbitNet.energy - economy(s).orbitNet.energy, 20, "solar power stays in orbit");
+  for (const layer of [0, 1, 2] as const) t = apply(t, { kind: "orbital", id: "solar", block: 2, layer });
+  assert.deepEqual(t.orbit[2], ["solar", "solar", "solar"]);
+  assert.match(check(t, { kind: "orbital", id: "solar", block: 2, layer: 1 })!, /taken/, "one slot per layer: orbit is finite");
+  assert.deepEqual(orbitalCost(t, "solar", 2, 2), { alloys: Math.round(30 * (1 + 2 * ORBIT_COST_STEP)) }, "higher costs more");
+  assert.equal(economy(t).orbitNet.energy - economy(s).orbitNet.energy, 12, "solar power stays in orbit");
   assert.equal(economy(t).net.energy, economy(s).net.energy, "and doesn't reach the ground by itself");
+  // each structure has its layers
+  assert.match(check(t, { kind: "orbital", id: "shipyard", block: 3, layer: 0 })!, /mid orbit/);
+  assert.equal(check(t, { kind: "orbital", id: "shipyard", block: 3, layer: 1 }), null);
+  // scrapping frees the slot and returns half the orbital cost
+  const u = apply(t, { kind: "deorbit", block: 2, layer: 2 });
+  assert.equal(u.orbit[2][2], null);
+  assert.equal(u.orbitStock.alloys, t.orbitStock.alloys + Math.floor(Math.round(30 * 1.5) * REFUND));
 });
 
-test("orbit: elevator only lowest, boosts the block below; lane synergies span both ends", () => {
+test("orbit: the elevator is tethered to the block below, boosts it, and lane synergies span both ends", () => {
   const s = planet(["mountain/mine", "plains/city", "plains/city", "plains/city", "plains/city", "plains/city"], { alloys: 2000, minerals: 1000 }, ["elevator_theory", "orbital_logistics"]);
   const before = economy(s).blocks[0].yield.minerals!;
-  let t = apply(s, { kind: "orbital", id: "elevator", block: 0 });
+  assert.match(check(s, { kind: "orbital", id: "elevator", block: 0, layer: 1 })!, /low orbit/);
+  assert.match(check({ ...s, blocks: s.blocks.map((b, i) => (i === 3 ? { ...b, owned: false } : b)) }, { kind: "orbital", id: "elevator", block: 3, layer: 0 })!,
+    /stands on the block below/, "over block 3 when only block 0 opposite it is held");
+  let t = apply(s, { kind: "orbital", id: "elevator", block: 0, layer: 0 });
+  assert.equal(t.stock.minerals, 1000 - ORBITALS.find((o) => o.id === "elevator")!.groundCost!.minerals!, "its foot is paid from the surface");
   assert.equal(economy(t).blocks[0].yield.minerals, before * 1.5);
-  assert.match(check(t, { kind: "orbital", id: "elevator", block: 0 })!, /lowest/);
-  t = apply(t, { kind: "orbital", id: "zero_g", block: 3 }); // opposite block 0: same lane
+  assert.match(check(t, { kind: "building", id: "spaceport", block: 0 })!, /foot/, "it takes the building slot below");
+  t = apply(t, { kind: "orbital", id: "zero_g", block: 3, layer: 1 }); // opposite block 0: same lane
   const e = economy(t);
   assert.equal(e.orbitSynergies.length, 1);
-  assert.equal(e.orbit[3][0].yield.alloys, 4 + 2, "freight line from the elevator across the planet");
-  t = apply(t, { kind: "orbital", id: "zero_g", block: 1 }); // other lane: no freight
+  assert.equal(e.orbit[3][1]!.yield.alloys, 4 + 2, "freight line from the elevator across the planet");
+  t = apply(t, { kind: "orbital", id: "zero_g", block: 1, layer: 0 }); // other lane: no freight
   assert.equal(economy(t).orbitSynergies.length, 1);
 });
 
-test("survey satellite surveys blocks near the block below", () => {
+test("survey satellite surveys blocks near the block below, further from higher up", () => {
   const s = planet(Array(12).fill("plains"), { minerals: 500 });
   s.blocks.forEach((b) => (b.vision = 1));
-  const t = apply(s, { kind: "orbital", id: "satellite", block: 6 });
-  assert.deepEqual(t.blocks.map((b) => b.vision), [1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 1, 1]);
+  const t = apply(s, { kind: "orbital", id: "satellite", block: 6, layer: 0 });
+  assert.deepEqual(t.blocks.map((b) => b.vision), [1, 1, 1, 1, 2, 2, 2, 2, 2, 1, 1, 1]);
+  const u = apply(s, { kind: "orbital", id: "satellite", block: 6, layer: 2 });
+  assert.deepEqual(u.blocks.map((b) => b.vision), [1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1]);
 });
 
 test("goal: every block held and a structure in every lane", () => {
   const s = planet(Array(6).fill("plains"));
+  const o = (...ids: (string | null)[][]) => ids.map((x) => [...x, null, null, null].slice(0, 3));
   assert.equal(goalReached(s), false);
-  assert.equal(goalReached({ ...s, orbit: [["solar"], [], [], [], ["solar"], ["solar"]] }), true, "lanes 0, 1 (via block 4), 2 (via 5)");
-  assert.equal(goalReached({ ...s, orbit: [["solar"], [], [], ["solar"], [], ["solar"]] }), false, "lane 1 empty");
+  assert.equal(goalReached({ ...s, orbit: o(["solar"], [], [], [], [null, "solar"], [null, null, "solar"]) }), true, "lanes 0, 1 (via block 4), 2 (via 5)");
+  assert.equal(goalReached({ ...s, orbit: o(["solar"], [], [], ["solar"], [], ["solar"]) }), false, "lane 1 empty");
+});
+
+test("old saves: stacks fit into the layers, the most constrained first; what can't fit is dropped", () => {
+  const { orbit, dropped } = layerStacks([["solar", "elevator", "habitat", "zero_g"], [], ["depot"]]);
+  assert.deepEqual(orbit[0], ["elevator", "habitat", "solar"]);
+  assert.deepEqual(dropped, ["zero_g"]);
+  assert.deepEqual(orbit[1], [null, null, null]);
+  assert.deepEqual(orbit[2], ["depot", null, null]);
 });
 
 test("terrain limits districts, and water needs Ocean Platforms", () => {
@@ -348,12 +373,12 @@ test("oil: wells make energy, pipelines feed industry, digging it out pays energ
 test("research unlocks: arcology, spaceport (cheaper orbit), zero-g foundry, elevator", () => {
   let s = planet(["plains/city", "plains/city", "plains", "plains", "plains", "plains"], { minerals: 2000, alloys: 500, research: 500 });
   assert.match(check(s, { kind: "building", id: "arcology", block: 0 })!, /Arcology Project/);
-  assert.match(check(s, { kind: "orbital", id: "zero_g", block: 0 })!, /Orbital Logistics/);
-  assert.match(check(s, { kind: "orbital", id: "elevator", block: 0 })!, /Elevator Theory/);
+  assert.match(check(s, { kind: "orbital", id: "zero_g", block: 0, layer: 0 })!, /Orbital Logistics/);
+  assert.match(check(s, { kind: "orbital", id: "elevator", block: 0, layer: 0 })!, /Elevator Theory/);
   s = apply(s, { kind: "research", id: "orbital_logistics" });
   s = apply(s, { kind: "building", id: "spaceport", block: 0 });
-  assert.deepEqual(orbitalCost(s, "solar", 0), { alloys: Math.round(30 * 0.7) });
-  assert.deepEqual(orbitalCost(s, "solar", 1), { alloys: 30 });
+  assert.deepEqual(orbitalCost(s, "solar", 0, 0), { alloys: Math.round(30 * 0.7) });
+  assert.deepEqual(orbitalCost(s, "solar", 1, 0), { alloys: 30 });
 });
 
 test("observatory gains research with height", () => {
@@ -393,9 +418,9 @@ test("logistics: orbitals are paid from orbit, ground builds from the surface", 
   const s = planet(["plains/city", "plains/-", "plains/-", "plains/-"], { alloys: 0 });
   s.orbitStock = { minerals: 0, energy: 0, food: 0, alloys: 0, research: 0 };
   s.stock.alloys = 500;
-  assert.match(check(s, { kind: "orbital", id: "solar", block: 0 })!, /30 alloys in the system's depots/, "surface alloys don't count");
+  assert.match(check(s, { kind: "orbital", id: "solar", block: 0, layer: 0 })!, /30 alloys in the system's depots/, "surface alloys don't count");
   s.orbitStock.alloys = 30;
-  const t = apply(s, { kind: "orbital", id: "solar", block: 0 });
+  const t = apply(s, { kind: "orbital", id: "solar", block: 0, layer: 0 });
   assert.equal(t.orbitStock.alloys, 0);
   assert.equal(t.stock.alloys, 500);
   const u = apply(t, { kind: "district", id: "farm", block: 1 });
@@ -426,12 +451,19 @@ test("logistics: launches move goods within capacity; up costs energy, down is f
   assert.throws(() => setLift(d, { resource: "research", amount: 5, up: true }));
 });
 
-test("logistics: a spaceport and an elevator raise launch capacity", () => {
-  const s = planet(["plains/city/spaceport", "plains/-", "plains/-", "plains/-"], { alloys: 1000 }, ["elevator_theory"]);
+test("logistics: spaceports and elevators raise launch capacity, and the elevator is the cheap way up", () => {
+  const s = planet(["plains/city/spaceport", "plains/city", "plains/-", "plains/-"], { alloys: 1000, energy: 1000 }, ["elevator_theory"]);
   assert.equal(launchCapacity(s).up, LAUNCH.base + LAUNCH.spaceport);
-  const t = apply(s, { kind: "orbital", id: "elevator", block: 0 });
+  const t = apply(s, { kind: "orbital", id: "elevator", block: 1, layer: 0 });
   assert.equal(launchCapacity(t).up, LAUNCH.base + LAUNCH.spaceport + LAUNCH.elevator);
   assert.equal(launchCapacity(t).energyPerUnit, LAUNCH.elevatorEnergy);
+  // cheapest capacity first: elevator, then spaceport, then shuttles
+  const all = LAUNCH.elevator + LAUNCH.spaceport + LAUNCH.base;
+  assert.equal(liftEnergy(launchCapacity(t).tiers, 0, all), LAUNCH.elevator * LAUNCH.elevatorEnergy + LAUNCH.spaceport * LAUNCH.spaceportEnergy + LAUNCH.base * LAUNCH.upEnergy);
+  const lift = (x: typeof s) => economy(setLift({ ...x, orbitStock: { minerals: 0, energy: 0, food: 0, alloys: 0, research: 0 } }, { resource: "alloys", amount: 50, up: true })).launch;
+  assert.ok(lift(t).energy / 50 < lift(s).energy / lift(s).usedUp / 4, "a unit up by elevator costs a fraction of the shuttle fare");
+  assert.equal(lift(t).usedUp, 50);
+  assert.equal(lift(s).usedUp, LAUNCH.base + LAUNCH.spaceport, "without one it is slow too");
 });
 
 test("build times: orders are paid up front, one builder works through the queue", () => {
@@ -456,11 +488,11 @@ test("build times: orders are paid up front, one builder works through the queue
   assert.equal(order(s, { kind: "demolish", block: 1 }).blocks[1].district, null);
 });
 
-test("build times: higher orbital slots take longer, and the queue has a limit", () => {
+test("build times: higher orbit layers take longer, and the queue has a limit", () => {
   let s = planet(["plains/city", "plains/-", "plains/-", "plains/-", "plains/-", "plains/-", "plains/-", "plains/-"], { alloys: 5000, minerals: 5000 });
-  s = apply(s, { kind: "orbital", id: "solar", block: 0 });
-  s = order(s, { kind: "orbital", id: "solar", block: 0 });
-  assert.equal(s.queue[0].total, BUILD_TIME.orbital + BUILD_TIME.orbitalPerLevel);
-  for (let k = 1; k < 8 && s.queue.length < BUILD_TIME.queueMax; k++) s = order(s, { kind: "orbital", id: "solar", block: k });
+  s = order(s, { kind: "orbital", id: "solar", block: 0, layer: 2 });
+  assert.equal(s.queue[0].total, BUILD_TIME.orbital + 2 * BUILD_TIME.orbitalPerLevel);
+  assert.match(check(s, { kind: "orbital", id: "solar", block: 0, layer: 2 })!, /Already building/);
+  for (let k = 1; k < 8 && s.queue.length < BUILD_TIME.queueMax; k++) s = order(s, { kind: "orbital", id: "solar", block: k, layer: 0 });
   assert.match(check(s, { kind: "district", id: "farm", block: 7 })!, /queue full/);
 });
