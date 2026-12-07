@@ -135,7 +135,7 @@ export function nearbyFor(e: Empire, planet: number): Stock {
 }
 /** Refresh every colony's view of the other depots in its system (engine checks count on them). */
 export function withNearby(e: Empire): Empire {
-  return { ...e, colonies: e.colonies.map((c) => (c.state.phase === "colony" ? { ...c, state: { ...c.state, nearby: nearbyFor(e, c.planet) } } : c)) };
+  return { ...e, colonies: e.colonies.map((c) => (c.state.phase === "colony" ? { ...c, state: { ...c.state, nearby: nearbyFor(e, c.planet), wants: requestsOf(e, c) } } : c)) };
 }
 /** Goods a colony can count on: its own depot plus the spare in the rest of its system. */
 export function available(e: Empire, planet: number): Stock {
