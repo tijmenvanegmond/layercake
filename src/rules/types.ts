@@ -359,6 +359,11 @@ export interface GameState {
   beachhead?: boolean;
   /** Specialist troops (armor, engineers, commandos), trained by buildings. */
   troops?: Troops;
+  /** Population: one number for the colony (fractions grow into whole pops). Housing comes from blocks that give workers
+   *  (cities), jobs from blocks that take them. Undefined (hand-built test states) means "exactly as many as housing". */
+  pops?: number;
+  /** Levy: cities raise infantry faster and keep more, drafting pops for it. */
+  levy?: boolean;
   push?: Record<string, number>;
   tick: number;
   /** Recent happenings, newest last (capped). The UI shows new entries as toasts. */

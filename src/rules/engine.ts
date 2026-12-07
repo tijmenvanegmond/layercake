@@ -2,7 +2,7 @@
 import {
   BASE_YIELD, BUILDINGS, CITY, CLIFF, DEPOSITS, DIG, DISTRICTS, LAYERS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCAN_RADIUS, SCANS,
   SURVEY_COST, DEEP_COST, BUILD_TIME, DEPOT, LAUNCH, START_ORBIT, EVENTS, EVENTS_EVERY, MAX_BLOCKS, MIN_BLOCKS, PLANET_CLASSES, REFUND, START_STOCK, SYNERGIES, TECHS,
-  TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, AUTO_LIFT, RUIN_FINDS,
+  TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, AUTO_LIFT, RUIN_FINDS, POP,
 } from "./data.ts";
 import { RESOURCES } from "./types.ts";
 import type { Action, Block, Effect, GameState, Layer, Lift, LogEntry, Match, Mult, Order, OrbitSynergyDef, Resource, Stock, SynergyDef, Vision, Yield } from "./types.ts";
@@ -97,7 +97,7 @@ export function newGame(seed: number, size: number, planetClass: string): GameSt
   if (!blocks.some((b) => b.terrain === "plains" || b.terrain === "fertile")) Object.assign(blocks[Math.floor(r() * n)], { terrain: "plains", height: 1 });
   const orbit = blocks.map(emptyOrbit);
   return { seed, planetClass, phase: "orbit", scansLeft: SCANS, blocks, orbit, stock: { ...START_STOCK },
-    orbitStock: { ...START_ORBIT }, lifts: [], queue: [], techs: [], tick: 0,
+    orbitStock: { ...START_ORBIT }, lifts: [], queue: [], techs: [], tick: 0, pops: 0,
     log: [], nextEvent: EVENTS_EVERY.max };
 }
 
@@ -226,9 +226,13 @@ export interface Economy {
   orbitNet: Record<Resource, number>;
   orbitShortages: Resource[];
   launch: Launch;
+  /** Pops at work (all the colony's pops) and jobs; staffing = min(1, pops / jobs). */
   workersSupply: number;
   workersDemand: number;
   staffing: number;
+  /** Room for pops: what blocks that give workers (cities) provide. */
+  housing: number;
+  pops: number;
   shortages: Resource[];
   synergies: ActiveSynergy[];
 }
@@ -387,6 +391,8 @@ export function economy(state: GameState): Economy {
   const n = state.blocks.length;
   let supply = 0, demand = 0;
   for (const r of raw) { const w = r.add.workers ?? 0; if (w > 0) supply += w; else demand -= w; }
+  const housing = supply, pops = state.pops ?? housing;
+  supply = pops;
   const staffing = demand > 0 ? Math.min(1, supply / demand) : 1;
   const hasJobs = (i: number) => (raw[i].add.workers ?? 0) < 0;
   const staffed = (i: number) => (hasJobs(i) ? staffing : 1);
@@ -505,7 +511,7 @@ export function economy(state: GameState): Economy {
     blocks: all.slice(0, n),
     orbit: state.orbit.map((stack, block) => stack.map((id, level) => (id ? all[at({ block, level })] : null))),
     orbitSynergies: orbitSynergies(state.orbit),
-    net, orbitNet, orbitShortages, launch, workersSupply: supply, workersDemand: demand, staffing, shortages, synergies: syn,
+    net, orbitNet, orbitShortages, launch, workersSupply: r2(supply), workersDemand: demand, staffing, housing, pops, shortages, synergies: syn,
   };
 }
 
@@ -519,12 +525,21 @@ export function setLift(state: GameState, l: Lift): GameState {
 /** Advance one tick: add the net yields to both stockpiles (never below zero), then build and grow. */
 export function tick(state: GameState): GameState {
   if (state.phase !== "colony") return state; // nothing happens until the ship lands
-  const { net, orbitNet } = economy(state);
+  const eco = economy(state), { net, orbitNet } = eco;
   const stock = { ...state.stock }, orbitStock = { ...(state.orbitStock ?? zero()) };
   for (const k of RESOURCES) { stock[k] = Math.max(0, r2(stock[k] + net[k])); orbitStock[k] = Math.max(0, r2(orbitStock[k] + orbitNet[k])); }
-  // borders grow outward month by month, up to each city's reach
   const log: LogEntry[] = [];
   const t = state.tick + 1;
+  // pops grow (eating food from the store), starve, or drift away when there is no room
+  let pops = state.pops;
+  if (pops !== undefined) {
+    const g = popGrowth(state, eco);
+    stock.food = Math.max(0, r2(stock.food - g.food));
+    pops = r2(Math.max(0, pops + g.change));
+    if (Math.floor(pops) > Math.floor(state.pops!)) log.push({ tick: t, text: `Your colony grew to ${Math.floor(pops)} pops`, kind: "good" });
+    else if (Math.floor(pops) < Math.floor(state.pops!) && g.why !== "levy") log.push({ tick: t, text: `Pops: ${g.why} (${Math.floor(pops)} left)`, kind: "bad" });
+  }
+  // borders grow outward month by month, up to each city's reach
   let changed = false;
   let blocks = state.blocks.map((b, i) => {
     if (b.district !== "city" || b.border >= reachOf(b)) return b;
@@ -553,9 +568,28 @@ export function tick(state: GameState): GameState {
       }
     } else log.push({ tick: t, text: e.text, kind: e.good ? "good" : "bad" });
   }
-  let next = logged({ ...state, blocks, stock, orbitStock, tick: t, nextEvent }, ...log);
+  let next = logged({ ...state, blocks, stock, orbitStock, tick: t, nextEvent, ...(pops !== undefined ? { pops } : {}) }, ...log);
   if (changed) next = settle(next);
   return build(next);
+}
+
+/** This month's change in pops and the food it eats: growth with room and food, starvation, or overcrowding. */
+export function popGrowth(state: GameState, eco: Economy = economy(state)): { change: number; food: number; why: string } {
+  const pops = eco.pops, housing = eco.housing;
+  if (state.pops === undefined || state.phase !== "colony") return { change: 0, food: 0, why: "" };
+  if (eco.shortages.includes("food")) return { change: -r2(Math.min(pops, Math.max(0.1, pops * POP.starve))), food: 0, why: "starving" };
+  if (pops > housing + 1e-9) return { change: -r2(Math.max(Math.min(0.1, pops - housing), (pops - housing) * POP.overcrowd)), food: 0, why: "not enough housing" };
+  const room = housing - pops;
+  if (room <= 0) return { change: 0, food: 0, why: "housing full" };
+  let g = POP.base + POP.rate * pops * (room / housing);
+  const why: string[] = [];
+  if (pops - eco.workersDemand > POP.idle) { g *= POP.jobless; why.push("jobless"); }
+  if (eco.net.food <= 0) { g *= POP.noSurplus; why.push("no food surplus"); }
+  if (state.blockaded) { g *= POP.blockade; why.push("blockade"); }
+  const food = state.stock.food + eco.net.food;
+  g = Math.max(0, Math.min(g, room, food / POP.foodPerPop));
+  if (g <= 0) return { change: 0, food: 0, why: "no food in store" };
+  return { change: r2(g), food: r2(g * POP.foodPerPop), why: why.join(", ") || "growing" };
 }
 
 /** The builder works one month on the first order; a finished order takes effect (or is refunded if it no longer fits). */
@@ -878,7 +912,7 @@ function effect(state: GameState, a: Action): GameState {
       return { ...state, blocks, scansLeft: state.scansLeft - 1 };
     case "land":
       b.district = "city"; b.level = 1; b.border = CITY.startBorder; b.growth = 0;
-      return logged(settle({ ...state, blocks, phase: "colony" }), { tick: state.tick, text: `The colony ship touched down on block ${a.block + 1}`, kind: "good" });
+      return logged(settle({ ...state, blocks, phase: "colony", pops: Math.max(state.pops ?? 0, POP.landing) }), { tick: state.tick, text: `The colony ship touched down on block ${a.block + 1}`, kind: "good" });
     case "upgrade":
       b.level += 1;
       break;

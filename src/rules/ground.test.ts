@@ -124,6 +124,11 @@ test("at peace, colonies sharing a planet don't fight", () => {
 /** You at war with the first rival, with a fleet holding its home orbit and plenty of goods. */
 function siege(): { e: Empire; a: number; target: number } {
   let { e, a } = richColony();
+  // a grown home: a level-4 city with a farm and a generator, full of pops, with a big standing garrison (troop ships draw on it first, then on the pops)
+  const home = colonyOn(e, a)!.state;
+  const spots = home.blocks.map((b, i) => (b.owned && !b.district ? i : -1)).filter((i) => i >= 0).slice(0, 2);
+  const blocks = home.blocks.map((b, i) => (b.district === "city" ? { ...b, level: 4 } : spots.includes(i) ? { ...b, district: i === spots[0] ? "farm" : "energy" } : b));
+  e = withColony(e, a, { ...home, blocks, pops: 10, units: 60 });
   const r = e.rivals[0], target = r.colonies[0].planet;
   e = { ...e, known: [...e.known, sysOf(target)], warships: [0, 1, 2, 3, 4].map((i) => newWarship(i + 900, sysOf(target), target, 0)),
     rivals: e.rivals.map((x, i) => (i === 0 ? { ...x, met: true, relation: -90, war: { since: e.month }, warships: [] } : x)) };
@@ -133,6 +138,7 @@ function siege(): { e: Empire; a: number; target: number } {
 test("you can invade an enemy colony whose orbit you hold: a beachhead, then the planet", () => {
   let { e, a, target } = siege();
   const drops: Drop[] = [];
+  let held = false;
   assert.equal(e.rivals[0].colonies[0].state.blockaded, true);
   assert.equal(checkInvade(e, a, e.rivals[1].colonies[0].planet), "You aren't at war with them");
   assert.equal(checkInvade(e, a, target), null);
@@ -140,8 +146,10 @@ test("you can invade an enemy colony whose orbit you hold: a beachhead, then the
     if (!e.yards.length && !checkInvade(e, a, target)) e = invade(e, a, target);
     e = tickEmpire(e);
     drops.push(...(e.drops ?? []));
-    if (m < 40 && colonyOn(e, target)) assert.ok(colonyOn(e, target)!.state.blocks.some((b) => b.taken), "a beachhead");
+    // troops pushed off every block wait for the next ship, which lands a new beachhead
+    if (colonyOn(e, target)?.state.blocks.some((b) => b.taken)) held = true;
   }
+  assert.ok(held, "a beachhead");
   assert.ok(drops.length >= 1 && drops.every((d) => d.planet === target && d.by === "player" && d.lost >= 0 && d.lost <= d.units), "landings are recorded for the UI");
   assert.ok(colonyOn(e, target), "the planet is yours");
   assert.ok(!e.rivals[0].colonies.some((c) => c.planet === target));
@@ -153,7 +161,7 @@ test("a rival holding your orbit sends troops by the same rules", () => {
   let { e, a } = richColony();
   const lots = { minerals: 2000, energy: 2000, food: 2000, alloys: 2000, research: 0 };
   e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, met: true, relation: -90, war: { since: 0 }, warships: [0, 1, 2].map((k) => newWarship(500 + k, sysOf(a), a, 0)),
-    colonies: r.colonies.map((c) => ({ ...c, state: withShipyard({ ...c.state, orbitStock: lots }) })) } : r)) };
+    colonies: r.colonies.map((c) => ({ ...c, state: withShipyard({ ...c.state, orbitStock: lots, pops: 10 }) })) } : r)) };
   for (let m = 0; m < 8 && !e.rivals[0].yards.some((y) => y.kind === "troops"); m++) e = tickEmpire(e);
   assert.ok(e.rivals[0].yards.some((y) => y.kind === "troops" && y.target === a));
 });
@@ -187,7 +195,7 @@ test("troop types: strength, losses infantry first, armor pushes, engineers cros
   const domed = you.blocks.map((b, i) => (i === 4 ? { ...b, district: "city", level: 1, building: "shield_dome" } : b));
   assert.equal(stepCost(domed, 2, 3), 1 + GROUND.cliffExtra + 2 + 1, "a shield dome next door adds a month");
   // buildings train specialists over time, up to their max
-  let t: GameState = { ...you, blocks: you.blocks.map((b, i) => (i === 0 ? { ...b, building: "barracks" } : b)), tick: 0 };
+  let t: GameState = { ...you, blocks: you.blocks.map((b, i) => (i === 0 ? { ...b, building: "barracks" } : b)), tick: 0, pops: 20 };
   for (let m = 0; m < 12; m++) t = raise({ ...t, tick: m });
   assert.equal(t.troops?.engineer, 2);
   assert.ok(garrisonCap(t) > garrisonCap(you));

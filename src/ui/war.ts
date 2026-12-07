@@ -1,7 +1,7 @@
 // War in the UI: warship lines on colony panels, fleets on the galaxy map, and the fleet orders on the galaxy panel.
 // The rules live in ../rules/war.ts; this only draws them and offers the buttons (handled in input.ts).
-import { GROUND, LAYERS, SHARED, WARSHIP } from "../rules/data.ts";
-import { flakLosses, flakShare, fronts, garrisonCap, strength } from "../rules/ground.ts";
+import { GROUND, LAYERS, POP, SHARED, WARSHIP } from "../rules/data.ts";
+import { draftable, flakLosses, flakShare, fronts, garrisonCap, strength } from "../rules/ground.ts";
 import { neighbours } from "../rules/engine.ts";
 import type { Troops } from "../rules/types.ts";
 import { checkBuildWarship, warshipMonths, checkInvade, checkMove, colonyOn, fleetTime, landed, othersOn, over, RIVAL_BY_ID, rivalOn, shipyardsAt, stationed, travelTime } from "../rules/empire.ts";
@@ -68,7 +68,9 @@ export function armyOnRing(planet: number, s: GameState): Soldier[] {
 export function groundLine(k: number) {
   const s = colonyOn(ui.empire, k)?.state;
   if (!s || s.phase !== "colony") return "";
-  let html = `<div class="hulls" title="Cities raise ${GROUND.raise} infantry a month per level, up to ${GROUND.cap} per level (Barracks hold more). War Factories, Barracks and Commando Schools train the rest; they ride along on troop ships from here.">🪖 Garrison ${units(s.units ?? 0)}/${garrisonCap(s)} infantry${mix(s.troops)}</div>`;
+  const spare = draftable(s);
+  let html = `<div class="hulls" title="Cities raise ${GROUND.raise} infantry a month per level, up to ${GROUND.cap} per level (Barracks hold more). Every recruit is drafted from your pops: ${POP.infantry} pop per infantry, ${POP.specialist} per specialist, and never below ${POP.reserve} pops. War Factories, Barracks and Commando Schools train the specialists; they ride along on troop ships from here, and troop ships take their infantry from the garrison first.">🪖 Garrison ${units(s.units ?? 0)}/${units(garrisonCap(s))} infantry${mix(s.troops)}${spare < 1 ? ` <span class="neg">· no pops to draft</span>` : ""}</div>`;
+  html += `<button data-levy="${s.levy ? "off" : "on"}" class="${s.levy ? "on" : ""}" title="${s.levy ? `Stand the levy down: infantry over the normal cap go home and work again` : `Levy: cities raise infantry ${POP.levy.raise}x as fast and keep ${POP.levy.cap}x the garrison, drafting more of your pops`}">${s.levy ? "📯 Levy on: stand down" : "📯 Call a levy"}</button>`;
   for (const o of othersOn(ui.empire, k)) {
     const r = ui.empire.rivals.find((x) => x.id === o.by)!, held = s.blocks.filter((b) => b.holder === o.by).length;
     const touching = fronts(s, o.by);

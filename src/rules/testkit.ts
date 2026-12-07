@@ -1,6 +1,6 @@
 // Shared helpers for the rule tests (not a test file itself).
 import { COLONY_SHIP } from "./data.ts";
-import { apply, check } from "./engine.ts";
+import { apply, check, economy } from "./engine.ts";
 import { colonyOn, newEmpire, sendShip, tickEmpire, withColony } from "./empire.ts";
 import type { Empire } from "./empire.ts";
 import type { GameState } from "./types.ts";
@@ -34,7 +34,8 @@ export function richColony(seed = 1) {
   const s = colonyOn(e, a)!.state;
   const blocks = s.blocks.map((x) => (x.district === "city" ? { ...x, level: COLONY_SHIP.minCityLevel } : x));
   const lots = { minerals: 1000, energy: 100, food: 200, alloys: 200, research: 500 };
-  e = withColony(e, a, withShipyard({ ...s, blocks, stock: lots, orbitStock: { ...lots, research: 0 } }));
+  const grown = { ...s, blocks, stock: lots, orbitStock: { ...lots, research: 0 } };
+  e = withColony(e, a, withShipyard({ ...grown, pops: economy(grown).housing })); // a full city: pops to spare for colonists and crews
   return { e, a, b };
 }
 /** A Space Shipyard in mid orbit over the first city (ships are built in orbit). */

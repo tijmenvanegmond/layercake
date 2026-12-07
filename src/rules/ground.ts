@@ -2,7 +2,8 @@
 // borders follow. Pure. See shared.ts for how several factions share a ring.
 //
 // - Units: every city raises GROUND.raise infantry a month per level for its colony, up to GROUND.cap per level
-//   (+ Barracks). Buildings with `trains` add armor, engineers and commandos (TROOPS). Troop ships carry infantry plus
+//   (+ Barracks), drafting POP.infantry pops per unit (POP.specialist per specialist), never below POP.reserve pops.
+//   A levy doubles the rate and keeps POP.levy.cap times the garrison. Buildings with `trains` add armor, engineers and commandos (TROOPS). Troop ships carry infantry plus
 //   the specialists of the colony they leave from, and land them (or a beachhead colony on a planet where their side
 //   has none). The defender's cities and Flak Batteries shoot some down on the way in (flakLosses); commandos can't be hit.
 // - Each month two colonies at war that share a border both lose GROUND.attrition of the other's strength (infantry
@@ -11,7 +12,7 @@
 //   armor makes each won month count twice. A block taken in war is `taken`: yours even without a city in reach.
 //   Cities taken raise units for the taker.
 // - A colony with no city and no strength left falls: its blocks go to the side that beat it.
-import { BUILDINGS, CLIFF, GROUND, TROOPS } from "./data.ts";
+import { BUILDINGS, CITY, CLIFF, DISTRICTS, GROUND, POP, TROOPS } from "./data.ts";
 import { neighbours, ringDist, settle } from "./engine.ts";
 import type { Block, BuildingDef, GameState, TroopId, Troops } from "./types.ts";
 
@@ -23,8 +24,17 @@ export const POWER = Object.fromEntries(TROOPS.map((t) => [t.id, t.power])) as R
 const cityLevels = (s: GameState) => s.blocks.reduce((t, b) => t + (b.district === "city" && !b.holder ? b.level : 0), 0);
 /** The buildings standing on a colony's own blocks. */
 const buildings = (s: GameState) => s.blocks.flatMap((b) => (own(b) && b.building && BUILDING[b.building] ? [BUILDING[b.building]] : []));
-/** Most infantry a colony's cities (and barracks) raise (troop ships can land more). */
-export const garrisonCap = (s: GameState) => cityLevels(s) * GROUND.cap + buildings(s).reduce((t, b) => t + (b.garrison ?? 0), 0);
+/** Most infantry a colony's cities (and barracks) raise (troop ships can land more); a levy keeps more. */
+export const garrisonCap = (s: GameState) => (cityLevels(s) * GROUND.cap + buildings(s).reduce((t, b) => t + (b.garrison ?? 0), 0)) * (s.levy ? POP.levy.cap : 1);
+/** Pops a colony can draft: everything above the reserve (states without pops tracking draft freely). */
+export const draftable = (s: GameState) => (s.pops === undefined ? Infinity : Math.max(0, s.pops - POP.reserve));
+/** Take pops for recruits (no-op for states without pops tracking). */
+export const draft = (s: GameState, pops: number): GameState => (s.pops === undefined || pops <= 0 ? s : { ...s, pops: r2(Math.max(0, s.pops - pops)) });
+/** Pops a city of this level houses. */
+const cityHousing = (level: number) => {
+  const base = DISTRICTS.find((d) => d.id === "city")!.yield.workers ?? 0;
+  return base + Math.max(0, level - 1) * (CITY.perLevel.workers ?? 0);
+};
 export const cities = (s: GameState) => s.blocks.filter((b) => b.district === "city" && !b.holder).length;
 /** Fighting strength: infantry plus each specialist's power. */
 export const strength = (s: { units?: number; troops?: Troops }) => (s.units ?? 0) + SPECIALISTS.reduce((t, k) => t + (s.troops?.[k] ?? 0) * POWER[k], 0);
@@ -48,18 +58,33 @@ export function flakLosses(defender: GameState, infantry: number, troops: Troops
   return { lost, infantry: inf, troops: hit };
 }
 
-/** Cities raise infantry, and buildings train specialists (in peace too). */
+/** Cities raise infantry, and buildings train specialists (in peace too). Every recruit is drafted from the pops
+ *  (POP.infantry per unit, POP.specialist per specialist), never below POP.reserve. */
 export function raise(s: GameState): GameState {
   if (s.phase !== "colony") return s;
   const units = s.units ?? 0, cap = garrisonCap(s);
-  if (units < cap) s = { ...s, units: r2(Math.min(cap, units + GROUND.raise * cityLevels(s))) };
+  if (units < cap) {
+    const want = Math.min(cap - units, GROUND.raise * cityLevels(s) * (s.levy ? POP.levy.raise : 1));
+    const n = r2(Math.min(want, draftable(s) / POP.infantry));
+    if (n > 0) s = draft({ ...s, units: r2(units + n) }, n * POP.infantry);
+  }
   for (const k of SPECIALISTS) {
     const by = buildings(s).filter((b) => b.trains?.troop === k);
     if (!by.length || s.tick % by[0].trains!.every !== 0) continue;
     const have = s.troops?.[k] ?? 0, max = by.reduce((t, b) => t + b.trains!.max, 0);
-    if (have < max) s = { ...s, troops: { ...s.troops, [k]: have + 1 } };
+    if (have < max && draftable(s) >= POP.specialist) s = draft({ ...s, troops: { ...s.troops, [k]: have + 1 } }, POP.specialist);
   }
   return s;
+}
+
+/** Turn the levy on (cities draft faster and keep more) or off (the extra infantry go back to work). */
+export const setLevy = (s: GameState, on: boolean): GameState => (on ? { ...s, levy: true } : demobilise(s));
+
+/** Levy off: infantry over the normal cap go home and work again (back to the pops). */
+export function demobilise(s: GameState): GameState {
+  const cap = garrisonCap({ ...s, levy: false }), units = s.units ?? 0;
+  if (units <= cap) return { ...s, levy: false };
+  return { ...s, levy: false, units: r2(cap), ...(s.pops !== undefined ? { pops: r2(s.pops + (units - cap) * POP.infantry) } : {}) };
 }
 
 /** Months of winning it takes to take block j from next door i (engineers ignore cliffs and forts). */
@@ -91,6 +116,14 @@ function flip(winner: GameState, loser: GameState, wBy: string, i: number): [Gam
   const src = loser.blocks[i];
   const w = winner.blocks.map((b, k) => (k === i ? { ...b, district: src.district, building: src.building, level: src.level, holder: undefined, taken: true } : b));
   const l = loser.blocks.map((b, k) => (k === i ? { ...b, holder: wBy, owned: false, taken: undefined, border: 0, growth: 0 } : b));
+  // a city taken: the people it housed (its share of the loser's pops) are caught in it; some die, the rest join the taker
+  if (src.district === "city" && loser.pops !== undefined) {
+    const housed = loser.blocks.reduce((t, b) => t + (b.district === "city" && !b.holder ? cityHousing(b.level) : 0), 0);
+    const caught = housed > 0 ? r2(loser.pops * cityHousing(src.level) / housed) : 0;
+    const joined = r2(caught * (1 - POP.cityDeaths));
+    loser = { ...loser, pops: r2(loser.pops - caught) };
+    if (winner.pops !== undefined) winner = { ...winner, pops: r2(winner.pops + joined) };
+  }
   return [settle({ ...winner, blocks: w }), settle({ ...loser, blocks: l })];
 }
 

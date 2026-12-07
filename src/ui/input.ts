@@ -14,6 +14,7 @@ import { closeMenu, menuAction, menuEl, openMenu } from "./menu.ts";
 import { ring, sfx, shake, toast, toggleMute } from "./fx.ts";
 import { HOTKEYS, render, renderNewGame, TOOL_TEXT, toolKey } from "./render.ts";
 import { actionFor, clockRuns, resetEmpire, sameTarget, save, saveArt, ui } from "./state.ts";
+import { setLevy } from "../rules/ground.ts";
 import type { BlockTool, Target, Tool } from "./state.ts";
 import { className, planetColor, planetPos, planetR, STAR_BY_ID } from "./system.ts";
 import { toggleNav } from "./nav.ts";
@@ -247,6 +248,11 @@ document.addEventListener("click", (e) => {
     const from = Number(el.dataset.movefleet), to = Number(el.dataset.to), why = checkMove(ui.empire, from, to);
     if (why) { sfx.error(); toast(why, "bad"); }
     else { ui.empire = moveFleet(ui.empire, from, to); save(); sfx.click(); toast(`⚔ Fleet under way to ${ui.empire.galaxy.systems[to].name}`, "info"); }
+  }
+  else if (el.dataset.levy) {
+    const on = el.dataset.levy === "on";
+    ui.state = setLevy(ui.state, on); save(); sfx.click();
+    toast(on ? "📯 Levy called: your cities draft more infantry" : "📯 Levy stood down: the extra infantry go back to work", "info");
   }
   else if (el.dataset.invade) {
     const to = Number(el.dataset.invade), from = Number(el.dataset.from), why = checkInvade(ui.empire, from, to);
