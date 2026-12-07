@@ -104,6 +104,13 @@ Tijmen didn't describe the feel yet, so this follows the default plan: war grows
 - **UI**: other factions' blocks are hatched in their colour on your ring; a planet's panel on the system map shows a bar of who holds which block and how much is free; colony panels list each neighbour on the planet with the pact/tension effect, or the ground war.
 - **Not yet**: sharing orbital structures across a lane (a shared space elevator), competing for deep layers, joint projects, rivals fighting each other, and a stronger rival economy (rivals still expand slowly, so they rarely reach your planets on their own).
 
+## War graphics (2026-12-07, Tijmen: "we're going to need some graphics for war"; all reversible)
+- All procedural SVG plus WebAudio, no asset files, in src/ui/war.ts (static marks) and src/ui/warfx.ts (one-off effects, from a diff of the state before and after each month).
+- Fleets: a ship silhouette per faction colour, stacked up to 5 with a count badge, parked beside the star on the galaxy map and beside the planet in the system map. A held system gets a pulsing dashed blockade ring in the holder's colour.
+- Effects: warships lost and intercepted flights explode, raids throw sparks and a "-n raided" label off the depot, troop landings drop pods onto the beachhead block.
+- Planet ring: enemy blocks get a hatched overlay, active fronts a dashed line with muzzle flashes, the block being taken fills with progress, and garrison pips sit by each side's cities.
+- Turning points (war declared, peace, a city or colony taken or lost) get a banner, a horn and screen shake. Reduced-motion turns the animations off.
+
 ## Orbit in three layers (2026-12-07, Tijmen: "lets not make orbit infinite but give it 3 layers, choosing a layer where you build", plus space elevators, fleets in orbit and space shipyards; all reversible)
 
 - **Three layers, one slot per block each.** Low, mid and high orbit replace the unlimited stack, so a planet of n blocks has 3n slots. Cost rises 25% a layer (it was 50% a level) and build time 2 months a layer. Lane rules stay (a block and its opposite share a lane, synergies work across any layer of the lane). On shared planets you can't build over a block another faction holds, so two factions never claim one slot.

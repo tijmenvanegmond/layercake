@@ -277,3 +277,25 @@ button.danger { border-color: rgba(224, 96, 96, .6); color: #ffb3b3; }
 .orbit-row { font-size: 12px; margin: 1px 0; }
 .orbit-row b { display: inline-block; width: 34px; color: #9db4ff; }
 .orbit-row button { font-size: 11px; padding: 0 5px; margin-left: 3px; }
+
+/* war graphics */
+.fleet .engine { animation: engine .5s ease-in-out infinite alternate; }
+@keyframes engine { from { opacity: .35; } to { opacity: 1; } }
+.fleet-n { font-size: 13px; font-weight: 800; text-anchor: middle; paint-order: stroke; stroke: #070a14; stroke-width: 3px; }
+.hover-bob { animation: bob 3s ease-in-out infinite; }
+@keyframes bob { 50% { transform: translateY(-4px); } }
+.blockade-ring { fill: none; stroke-width: 3; stroke-dasharray: 6 5; transform-box: fill-box; transform-origin: center; animation: blockade 2.4s linear infinite; }
+@keyframes blockade { from { transform: rotate(0deg); opacity: .95; } 50% { opacity: .45; } to { transform: rotate(360deg); opacity: .95; } }
+.front-line { fill: none; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 7 7; animation: march .8s linear infinite; pointer-events: none; }
+.front-line.mine { stroke-dashoffset: 7; }
+@keyframes march { to { stroke-dashoffset: -14; } }
+.front-line.mine { animation-name: march2; }
+@keyframes march2 { from { stroke-dashoffset: 7; } to { stroke-dashoffset: -7; } }
+.muzzle { fill: #ffe9a8; pointer-events: none; opacity: 0; animation: muzzle 1s steps(1) infinite; }
+@keyframes muzzle { 0% { opacity: 1; } 12% { opacity: 0; } 55% { opacity: .8; } 62% { opacity: 0; } }
+.taking { fill-opacity: .55; pointer-events: none; animation: taking 1.2s ease-in-out infinite alternate; }
+@keyframes taking { to { fill-opacity: .3; } }
+.unit-pip { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.fx-banner-text { font-weight: 800; text-anchor: middle; dominant-baseline: central; letter-spacing: .5px; }
+.fx-banner { transform-box: fill-box; transform-origin: center; }
+@media (prefers-reduced-motion: reduce) { .fleet .engine, .hover-bob, .blockade-ring, .front-line, .muzzle, .taking { animation: none; } .muzzle { opacity: .6; } }
