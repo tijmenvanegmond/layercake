@@ -1,4 +1,5 @@
 // Browser entry: wires up effects, then runs the game clock.
+import { afterShow, showing } from "./arcade.ts";
 import { colonyOn, landed, tickEmpire } from "../rules/empire.ts";
 import type { Empire } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
@@ -37,7 +38,7 @@ function newsFromElsewhere(was: Empire) {
 
 let last = performance.now(), acc = 0;
 function frame(now: number) {
-  acc += ui.speed && clockRuns() ? ((now - last) / 1000) * ui.speed : 0;
+  acc += ui.speed && clockRuns() && !showing() ? ((now - last) / 1000) * ui.speed : 0;
   last = now;
   if (acc >= 1) {
     const before = ui.state, was = ui.empire;
@@ -52,7 +53,7 @@ function frame(now: number) {
       sfx.orbit(); setTimeout(sfx.scan, 250);
     }
     const seen = new Set(was.news ?? []); // news made by your own clicks was toasted already
-    for (const n of ui.empire.news ?? []) if (!seen.has(n)) { toast(n.text.startsWith("Researched") ? `🔬 ${n.text}` : n.text, n.kind, 6000); if (n.kind === "bad") sfx.bad(); else if (n.text.startsWith("Researched")) sfx.research(); else sfx.good(); }
+    for (const n of ui.empire.news ?? []) if (!seen.has(n)) afterShow(() => { toast(n.text.startsWith("Researched") ? `🔬 ${n.text}` : n.text, n.kind, 6000); if (n.kind === "bad") sfx.bad(); else if (n.text.startsWith("Researched")) sfx.research(); else sfx.good(); });
     checkWin();
     save();
     render();

@@ -2,15 +2,18 @@
 import { RIVAL_BY_ID } from "../rules/empire.ts";
 import type { Empire, Flight } from "../rules/empire.ts";
 import { idxOf, sysOf } from "../rules/galaxy.ts";
+import { neighbours } from "../rules/engine.ts";
 import { LIFTABLE } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
 import { centerOf, wholePath } from "./feedback.ts";
-import { banner, burst, flashPath, floatText, pod, ring, sfx, shake } from "./fx.ts";
+import { banner, burst, flashPath, floatText, ring, sfx, shake } from "./fx.ts";
 import { systemXY } from "./galaxy.ts";
 import { ui } from "./state.ts";
 import { planetPos } from "./system.ts";
-import { ang, CX, CY, fmt, ORBIT_R0, xy } from "./util.ts";
+import { ang, fmt, ORBIT_R0, xy } from "./util.ts";
 import { fleetAnchor, holderColor } from "./war.ts";
+import { afterShow, playDrop, playSkirmish } from "./arcade.ts";
+import type { Drop } from "../rules/empire.ts";
 import type { Warship } from "../rules/war.ts";
 
 const YOU = "#ffd36b";
@@ -77,10 +80,14 @@ export function warFeedback(was: Empire, now: Empire) {
   };
   raids(now.colonies, was.colonies);
   for (const r of now.rivals) raids(r.colonies, was.rivals.find((x) => x.id === r.id)?.colonies ?? []);
+  // your own beachhead: if you're on a map rather than another ring, go and watch it land
+  const mine = (now.drops ?? []).find((d) => d.by === "player" && !was.colonies.some((c) => c.planet === d.planet) && now.colonies.some((c) => c.planet === d.planet));
+  if (mine && ui.view !== "planet") Object.assign(ui, { colony: mine.planet, at: sysOf(mine.planet), selected: idxOf(mine.planet), view: "planet", pinned: null, menu: null });
   // the ring you are looking at: blocks changing hands, troops landing
   if (ui.view === "planet" && ui.colony !== null) {
     const a = was.colonies.find((c) => c.planet === ui.colony)?.state, b = now.colonies.find((c) => c.planet === ui.colony)?.state;
-    if (a && b && a.phase === "colony" && b.phase === "colony") ringFeedback(a, b);
+    const drops = (now.drops ?? []).filter((d) => d.planet === ui.colony);
+    if (b && b.phase === "colony" && (!a || a.phase === "colony")) ringFeedback(a ?? b, b, drops, !a);
   }
   // turning points get a banner
   const seen = new Set(was.news ?? []);
@@ -88,32 +95,51 @@ export function warFeedback(was: Empire, now: Empire) {
     if (seen.has(n)) continue;
     const big = /fell|is yours|landed|declared war|Peace with|sue for peace/.test(n.text);
     if (!big) continue;
-    banner(n.text.split(/\. |: accept/)[0], n.kind === "good" ? "#7dffa8" : n.kind === "bad" ? "#ff8b8b" : YOU);
+    afterShow(() => banner(n.text.split(/\. |: accept/)[0], n.kind === "good" ? "#7dffa8" : n.kind === "bad" ? "#ff8b8b" : YOU));
     if (/declared war|fell/.test(n.text)) { sfx.horn(); shake(8); }
   }
 }
 
-/** Blocks on the viewed ring changing hands, and drop pods where troops land. */
-function ringFeedback(a: GameState, b: GameState) {
-  const landed = new Set<number>();
-  b.blocks.forEach((x, i) => {
+/** The defender's cities on the ring in view (`owner` is a side id; "player" is you). */
+function gunsOf(st: GameState, owner: string) {
+  return st.blocks.map((b, i) => (b.district === "city" && (owner === "player" ? b.owned && !b.holder : b.holder === owner) ? i : -1)).filter((i) => i >= 0);
+}
+
+/** Blocks on the viewed ring changing hands, troop landings played out (arcade.ts), and the front's monthly fighting. */
+function ringFeedback(a: GameState, b: GameState, drops: Drop[], arrived: boolean) {
+  const effects: (() => void)[] = [];
+  const landedAt = new Set(drops.map((d) => d.block));
+  if (!arrived) b.blocks.forEach((x, i) => {
     const was = a.blocks[i];
     if (x.holder && x.holder !== was.holder) {
       const color = holderColor(x.holder);
-      const fresh = !a.blocks.some((y) => y.holder === x.holder); // their first block here: troops just landed
+      const fresh = landedAt.has(i);
       const [cx, cy] = centerOf(i);
-      const hit = () => { flashPath(wholePath(i), color); explode([cx, cy], color, fresh ? 1.4 : 0.9); floatText(cx, cy - 22, fresh ? "landing!" : was.district === "city" ? "city lost!" : "lost", "#ff8b8b", { size: fresh ? 20 : 16 }); shake(fresh ? 9 : 4); };
-      if (fresh) { landed.add(i); const [x0, y0] = xy(560, ang(b.blocks.length, i) - 0.5); pod(x0, y0, cx, cy, color, hit); sfx.pod(); } else { hit(); sfx.boom(); }
+      effects.push(() => { flashPath(wholePath(i), color); explode([cx, cy], color, fresh ? 1.4 : 0.9); floatText(cx, cy - 22, fresh ? "landing!" : was.district === "city" ? "city lost!" : "lost", "#ff8b8b", { size: fresh ? 20 : 16 }); shake(fresh ? 9 : 4); if (!fresh) sfx.boom(); });
     } else if (!x.holder && was.holder && x.owned) {
       const [cx, cy] = centerOf(i);
-      flashPath(wholePath(i), YOU); explode([cx, cy], YOU, 0.9); ring(cx, cy, YOU, 70, 4);
-      floatText(cx, cy - 22, was.district === "city" ? "city taken!" : "taken!", YOU, { size: 18 }); sfx.good();
+      effects.push(() => { flashPath(wholePath(i), YOU); explode([cx, cy], YOU, 0.9); ring(cx, cy, YOU, 70, 4); floatText(cx, cy - 22, was.district === "city" ? "city taken!" : "taken!", YOU, { size: 18 }); sfx.good(); });
     }
   });
-  // reinforcements: your units jumped by a troop ship's worth
-  if ((b.units ?? 0) - (a.units ?? 0) >= 5 && !landed.size) {
-    const i = b.blocks.findIndex((x) => x.taken) >= 0 ? b.blocks.findIndex((x) => x.taken) : b.blocks.findIndex((x) => x.owned);
-    if (i >= 0) { const [cx, cy] = centerOf(i), [x0, y0] = xy(560, ang(b.blocks.length, i) + 0.5); pod(x0, y0, cx, cy, YOU, () => { explode([cx, cy], YOU, 1.2); floatText(cx, cy - 22, `+${fmt((b.units ?? 0) - (a.units ?? 0))} troops`, YOU, { size: 18 }); shake(6); }); sfx.pod(); }
+  const rest = () => effects.forEach((f) => f());
+  if (!drops.length) {
+    rest();
+    // the front: if both sides lost troops this month, they traded fire across it
+    if (!arrived && (b.units ?? 0) < (a.units ?? 0)) {
+      const n = b.blocks.length, fronts: [number, number][] = [];
+      b.blocks.forEach((x, i) => { if (x.owned && !x.holder) for (const j of neighbours(n, i)) if (b.blocks[j].holder) fronts.push([i, j]); });
+      const foe = fronts.length ? b.blocks[fronts[0][1]].holder! : "";
+      if (fronts.length) { playSkirmish(fronts, YOU, holderColor(foe)); sfx.zap(); }
+    }
+    return;
   }
-  void CX; void CY;
+  // a landing: the pods come down first, then whatever it changed on the ring
+  const d = drops[0], mine = d.by === "player", color = mine ? YOU : holderColor(d.by);
+  sfx.pod();
+  playDrop({ target: d.block, units: d.units, lost: d.lost, color, guns: gunsOf(b, d.owner), mine, done: () => {
+    const [cx, cy] = centerOf(d.block), made = d.units - d.lost;
+    if (made <= 0) { floatText(cx, cy - 30, mine ? "all shot down" : "invasion repelled!", mine ? "#ff8b8b" : YOU, { size: 22 }); if (!mine) sfx.good(); else sfx.bad(); }
+    else { explode([cx, cy], color, 1.2); floatText(cx, cy - 30, `${made} of ${d.units} landed`, mine ? YOU : "#ff8b8b", { size: 18 }); shake(7); sfx.boom(); }
+    rest();
+  } });
 }

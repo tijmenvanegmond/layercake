@@ -419,6 +419,9 @@ export const GROUND = {
   troopShip: { cost: { alloys: 30, food: 40, minerals: 20 } as Partial<Stock>, buildMonths: 3, units: 10 },
   /** Months of winning to take one block: 1, +1 across a cliff, + the city's level for a city. */
   cliffExtra: 1,
+  /** City defences shoot down landing troops: this share per city level the defender holds on the ring, up to flakMax. */
+  flak: 0.04,
+  flakMax: 0.5,
 };
 
 /** Shared planets (shared.ts): a ring several factions settle. Per border edge (two neighbouring blocks held by two

@@ -2,11 +2,11 @@
 // (its own ring, stock and borders); the empire ticks them together, shares research between them,
 // and runs freight routes. Pure, like the engine.
 import { CITY, COLONY_SHIP, DIPLOMACY, FREIGHT, FREIGHTER, GROUND, HULLS, MARKET, SHARED, INTERSTELLAR_FREIGHT_MULT, RIVALS, SURVEY_SHIP, WARSHIP } from "./data.ts";
-import { beachhead, beaten, fight, landingSite, raise } from "./ground.ts";
+import { beachhead, beaten, fight, flakLosses, landingSite, raise } from "./ground.ts";
 import { borders, freeLand, syncRing } from "./shared.ts";
 import type { View } from "./shared.ts";
 import { aiExport, aiLand, aiMonth, aiShipyard, aiTrade } from "./ai.ts";
-import { check, countOrbital, economy, LIFTABLE, newGame, order, settle as settleRing, TECH_BY_ID, techMult, techSum, tick, yardsBlocked } from "./engine.ts";
+import { check, countOrbital, economy, LIFTABLE, neighbours, newGame, order, settle as settleRing, TECH_BY_ID, techMult, techSum, tick, yardsBlocked } from "./engine.ts";
 import { generateGalaxy, laneNeighbours, pathBetween, pid, planetOf, sysOf, travelTime } from "./galaxy.ts";
 import { available, deliver, dispatch, newHull, withNearby } from "./logistics.ts";
 import { PLAYER, settleTrades } from "./trade.ts";
@@ -76,6 +76,8 @@ export interface Empire {
   /** Your warships (war.ts), and the systems enemy fleets hold against you (civilian flights route around them). */
   warships?: Warship[];
   avoid?: number[];
+  /** Troop landings this month, for the UI to play out (replaced every month). */
+  drops?: Drop[];
   /** The research queue and progress (techs themselves live on every colony's state). */
   research: Research;
   /** The treasury: credits come from selling to other factions and pay for buying from them. A ledger, not cargo. */
@@ -625,12 +627,16 @@ function dropColony(e: Empire, owner: string, planet: number): Empire {
   return { ...e, rivals: e.rivals.map((r) => (r.id === owner ? drop(r) : r)) };
 }
 
+/** A troop landing: `units` came down on `block`, `lost` of them were shot down by `owner`'s cities. */
+export interface Drop { planet: number; block: number; by: string; owner: string; units: number; lost: number }
+
 /** Troop ships that are due land: they reinforce their side's colony on that planet, or land a beachhead on the enemy
  *  colony's land, if their side still holds its orbit. Otherwise they are lost. */
 function landings(e: Empire, news: LogEntry[]): Empire {
   const all: { id: string; fleet: Flight[] }[] = [{ id: "player", fleet: e.fleet ?? [] }, ...e.rivals.map((r) => ({ id: r.id, fleet: r.fleet ?? [] }))];
   const due = all.flatMap((s) => s.fleet.filter((f) => f.kind === "troops" && f.arrive <= e.month).map((f) => ({ by: s.id, f })));
-  if (!due.length) return e;
+  if (!due.length) return e.drops ? { ...e, drops: undefined } : e;
+  const drops: Drop[] = [];
   const gone = (f: Flight) => f.kind === "troops" && f.arrive <= e.month;
   let next: Empire = { ...e, fleet: (e.fleet ?? []).filter((f) => !gone(f)), rivals: e.rivals.map((r) => ({ ...r, fleet: (r.fleet ?? []).filter((f) => !gone(f)) })) };
   for (const { by, f } of due) {
@@ -642,20 +648,31 @@ function landings(e: Empire, news: LogEntry[]): Empire {
       if (mine) news.push({ tick: e.month, text: `Your troop ship couldn't land on ${p.name}: the orbit isn't yours`, kind: "bad" });
       continue;
     }
+    // the defender's cities shoot some of them down on the way in
+    const sent = f.units ?? 0, lost = flakLosses(target.state, sent), units = sent - lost;
+    const site = home ? -1 : landingSite(target.state);
+    if (!home && site < 0) { if (mine) news.push({ tick: e.month, text: `Your troops found nowhere to land on ${p.name}`, kind: "bad" }); continue; }
+    // reinforcements come down on the front: a block of theirs next to the enemy (else any block they hold)
+    const hb = home?.state.blocks ?? [], n = hb.length;
+    const front = home ? hb.findIndex((b, i) => b.owned && !b.holder && neighbours(n, i).some((j) => hb[j].holder === owner)) : -1;
+    drops.push({ planet: f.to, block: home ? (front >= 0 ? front : Math.max(0, home.state.blocks.findIndex((b) => b.owned))) : site, by, owner, units: sent, lost });
+    if (units <= 0) {
+      if (mine || owner === "player") news.push({ tick: e.month, text: mine ? `All ${sent} of your troops were shot down over ${p.name}` : `Your defences shot down all ${sent} of ${sideName(by)}'s troops over ${p.name}!`, kind: mine ? "bad" : "good" });
+      continue;
+    }
     if (home) {
-      next = setColony(next, by, f.to, { ...home.state, units: Math.round(((home.state.units ?? 0) + (f.units ?? 0)) * 100) / 100 });
+      next = setColony(next, by, f.to, { ...home.state, units: Math.round(((home.state.units ?? 0) + units) * 100) / 100 });
     } else {
-      const site = landingSite(target.state);
-      if (site < 0) { if (mine) news.push({ tick: e.month, text: `Your troops found nowhere to land on ${p.name}`, kind: "bad" }); continue; }
-      const state = beachhead(newGame(p.seed, p.size, p.planetClass), target.state, owner, site, f.units ?? 0, techsOf(next, by));
+      const state = beachhead(newGame(p.seed, p.size, p.planetClass), target.state, owner, site, units, techsOf(next, by));
       next = addColony(next, by, { planet: f.to, state });
       // the defender's own view loses the block at once (as in a fight)
       next = setColony(next, owner, f.to, settleRing({ ...target.state, blocks: target.state.blocks.map((b, i) => (i === site ? { ...b, holder: by, owned: false, taken: undefined, border: 0, growth: 0 } : b)) }));
     }
     next = syncPlanets(next, f.to);
-    if (mine || owner === "player") news.push({ tick: e.month, text: mine ? `${f.units} of your troops landed on ${p.name}` : `${sideName(by)} landed ${f.units} troops on ${p.name}!`, kind: mine ? "good" : "bad" });
+    const shot = lost ? ` (${lost} shot down)` : "";
+    if (mine || owner === "player") news.push({ tick: e.month, text: mine ? `${units} of your troops landed on ${p.name}${shot}` : `${sideName(by)} landed ${units} troops on ${p.name}!${shot}`, kind: mine ? "good" : "bad" });
   }
-  return next;
+  return { ...next, drops };
 }
 
 /** A month on every ring: cities raise units; colonies at war that share a border fight; a beaten colony falls. */

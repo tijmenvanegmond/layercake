@@ -6,10 +6,13 @@ import { DISTRICT_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { Block } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { $, svg } from "./util.ts";
+import { makeWarp, TILE } from "./warp.ts";
+import type { Warp } from "./warp.ts";
 
-export const TILE = 16, H = 48, R0 = 150, R1 = 390;
+export { TILE };
+export const H = 48, R0 = 150, R1 = 390;
 const ROW = (R1 - R0) / H;
-const FPS = 3;
+const FPS = 6;
 /** Ground top radius for a height, matching the SVG bands (util.bands). */
 const top = (h: number) => 214 + 16 * h;
 /** Surface row: the first row of air above the ground. */
@@ -29,6 +32,8 @@ const P = {
   smoke: "#c8ccd6", steam: "#eef0f6", ash: "#6a6070", lava: "#ff7a2a", lava2: "#ffd060", glass: "#90d8ff", glass2: "#4a8ab8",
   leaf: "#3a8a48", leaf2: "#5aa858", leaf3: "#246030", trunk: "#5a3c24", wood: "#8a6040",
   crop: "#8ad050", crop2: "#5a9a34", wheat: "#d8c060", blue: "#4a78e0", blue2: "#2a4890", cone: "#5a3028", cone2: "#8a4a38",
+  crack: "#3a1420", crust: "#2a1c28", ember: "#ff6a2a", seam: "#3e3248", seam2: "#463a52", pebble: "#b0906c",
+  ore2d: "#a85a30", oreHi: "#ffc880", cryHi: "#f0e0ff", sheen: "#4a4a6a",
   white: "#e0e4ec", grey: "#a8acb8", cell: "#5a6478", ore_pile: "#7a6e84",
 };
 
@@ -119,6 +124,7 @@ const SMALL: Record<string, Sprite> = {
 const rgbCache = new Map<string, [number, number, number]>();
 const rgb = (c: string) => { let v = rgbCache.get(c); if (!v) { v = [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16)) as [number, number, number]; rgbCache.set(c, v); } return v; };
 const NIGHT = [16, 20, 44];
+const MANTLE = ["#ffd070", "#ff8a32", "#d8482a", "#8a2430"];
 const LIGHT = Math.atan2(-0.75, -0.66);
 
 /** Draw the strip for these blocks, lit by a sun at angle `light`; `colony` dims land you don't hold. */
@@ -164,22 +170,46 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     dim = colony && !b.owned ? 0.72 : 1;
     const seen = b.vision >= 1;
     const s = surfaceRow(seen ? b.height : 1);
-    // ---- strata: deposit band (rows 0-6), deep rock, rock, clay, soil, topsoil
+    // ---- strata: molten mantle (rows 0-2), crust, deposit seam (rows 4-6), deep rock, rock bands, clay, soil, topsoil
     const terr = seen ? b.terrain : "fog";
     const topCol = P[(terr === "ore" ? "ore_t" : terr === "geothermal" ? "geo" : terr) as keyof typeof P] ?? TERRAIN_BY_ID[b.terrain]?.color ?? P.plains;
     const soilCol = P[(terr + "2") as keyof typeof P] ?? P.plains2;
+    const X = (x: number) => i * TILE + x; // column round the whole ring, so patterns run on across blocks
     for (let x = 0; x < TILE; x++) for (let r = 0; r < s; r++) {
-      const k = hash(i * 977 + x * 31 + r * 7), wob = Math.round(Math.sin((i * TILE + x) * 0.4) * 0.8);
-      if (!seen || (r < 7 && b.vision < 2)) { px(x, r, k < 0.5 ? P.fog : P.fog2); continue; }
-      if (r < 7) {
-        const dep = b.deposit, fleck = k < (dep === "oil" ? 0.3 : 0.16);
-        if (dep !== "none" && fleck) { if (dep === "oil") px(x, r, P.oil); else glow(x, r, dep === "crystals" ? P.cry : P.ore, (frame + x + r) % 7 !== 0); }
-        else px(x, r, x === 0 ? P.deep2 : P.dep);
+      const k = hash(i * 977 + x * 31 + r * 7);
+      if (r < 3) { // the mantle glows on its own: slow bright currents, dark cracks
+        const flow = Math.sin(X(x) * 0.31 + frame * 0.35 + r * 1.7) + Math.sin(X(x) * 0.13 - frame * 0.2);
+        const crack = r === 2 && hash(X(x) * 13) < 0.18;
+        glow(x, r, crack ? P.crack : MANTLE[Math.max(0, Math.min(3, r + (flow > 1.1 ? -1 : flow < -1.2 ? 1 : 0)))]);
         continue;
       }
-      const rr = r + wob;
-      const col = rr < 10 ? (k < 0.5 ? P.deep1 : P.deep2) : rr < s - 4 ? (rr % 3 === 0 ? P.rock3 : k < 0.5 ? P.rock1 : P.rock2) : r < s - 2 ? P.clay : r < s - 1 ? soilCol : topCol;
+      if (r === 3) { if (hash(X(x) * 7 + frame) < 0.04) glow(x, r, P.ember); else px(x, r, P.crust); continue; }
+      if (!seen || (r < 7 && b.vision < 2)) { px(x, r, k < 0.5 ? P.fog : P.fog2); continue; }
+      if (r < 7) { px(x, r, (X(x) + r) % 2 ? P.seam : P.seam2); continue; }
+      if (r === 7) { px(x, r, P.crust); continue; }
+      const wob = Math.round(Math.sin(X(x) * 0.4) * 0.8), rr = r + wob;
+      let col: string;
+      if (rr < 11) col = k < 0.5 ? P.deep1 : P.deep2;
+      else if (r < s - 4) { const band = Math.floor(rr / 3); col = rr % 3 === 0 ? P.rock3 : band % 2 ? P.rock1 : P.rock2; if (k < 0.05) col = P.pebble; }
+      else col = r < s - 2 ? P.clay : r < s - 1 ? soilCol : topCol;
       px(x, r, col);
+    }
+    // what the deposit seam holds, once deep-surveyed: ore veins, crystal clusters or oil pockets
+    if (seen && b.vision >= 2) {
+      if (b.deposit === "minerals") for (let x = 0; x < TILE; x++) {
+        const v = 5 + Math.round(Math.sin(X(x) * 0.55) * 1.2), v2 = 4 + Math.round(Math.sin(X(x) * 0.9 + 2));
+        px(x, v, P.ore); if (x % 3) px(x, v2, P.ore2d);
+        if ((X(x) * 7 + frame) % 23 === 0) glow(x, v, "#ffffff"); else if (x % 4 === 1) glow(x, v, P.oreHi);
+      }
+      if (b.deposit === "crystals") for (const c of [2, 7, 12]) {
+        const tw = (frame + c + i) % 9 === 0;
+        for (const [dx, dr] of [[0, 4], [0, 6], [-1, 5], [1, 5]]) glow(c + dx, dr, P.cry);
+        glow(c, 5, tw ? "#ffffff" : P.cryHi); glow(c + 2, 4 + (c % 2), P.cry);
+      }
+      if (b.deposit === "oil") for (let x = 2; x < 14; x++) for (const r of [4, 5, 6]) {
+        if (r !== 5 && (x < 4 || x > 11)) continue;
+        px(x, r, (x + frame) % 10 === 0 && r === 6 ? P.sheen : P.oil);
+      }
     }
     if (!seen) return;
     // ---- terrain features
@@ -256,25 +286,11 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
   return buf;
 }
 
-// ------------------------------------------------------------------ warp + canvas
-type Lut = { size: number; n: number; dst: Uint32Array; src: Uint32Array };
-let lut: Lut | null = null;
-function buildLut(size: number, n: number): Lut {
-  const W = n * TILE, k = size / 1000, dst: number[] = [], src: number[] = [];
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const dx = (x + 0.5) / k - 500, dy = (y + 0.5) / k - 500, r = Math.hypot(dx, dy);
-    if (r < R0 || r >= R1) continue;
-    let th = Math.atan2(dy, dx) - Math.PI; // block 0 is centred at angle pi
-    th = ((th / (2 * Math.PI)) * n + 0.5) * TILE; th = ((th % W) + W) % W;
-    const sx = Math.min(W - 1, th | 0), sy = H - 1 - Math.min(H - 1, ((r - R0) / ROW) | 0);
-    dst.push(y * size + x); src.push(sy * W + sx);
-  }
-  return { size, n, dst: Uint32Array.from(dst), src: Uint32Array.from(src) };
-}
-
-let canvas: HTMLCanvasElement | null = null;
-let current: { blocks: Block[]; colony: boolean } | null = null;
-let shownFrame = -1, shownKey = "";
+// ------------------------------------------------------------------ canvas
+let canvas: HTMLCanvasElement | null = null, warp: Warp | null = null;
+let current: { blocks: Block[]; colony: boolean; key: string; ver: number } | null = null;
+let ver = 0;
+let shown = "";
 /** Seconds of unpaused play: animations hold still while paused and never restart on a re-render. */
 let artT = 0, artLast = 0;
 
@@ -283,45 +299,45 @@ function ensureCanvas() {
   canvas = document.createElement("canvas");
   canvas.id = "pixels";
   $("stage").insertBefore(canvas, svg);
+  warp = makeWarp(canvas, R0, R1);
   return canvas;
 }
 
 /** Is the pixel ring on screen right now? */
 const active = () => ui.view === "planet" && ui.art.pixel;
 
-/** Called by renderPlanet with the blocks to show (the ghost preview included). */
+/** Called by renderPlanet with the blocks to show (the ghost preview included). Redraws only if they changed. */
 export function pixelRing(blocks: Block[], colony: boolean) {
-  current = { blocks, colony };
-  draw(true);
+  const key = JSON.stringify(blocks) + colony;
+  if (current?.key !== key) current = { blocks, colony, key, ver: ++ver };
+  draw();
 }
 
-function draw(force: boolean) {
-  const cv = ensureCanvas();
-  cv.style.display = active() ? "" : "none";
-  if (!active() || !current) return;
+let box = { w: 0, h: 0 }, measured = 0;
+const measure = () => { const r = svg.getBoundingClientRect(); box = { w: r.width, h: r.height }; measured = performance.now(); };
+window.addEventListener("resize", () => { measure(); shown = ""; draw(); });
+
+function draw() {
+  const cv = ensureCanvas(), on = active();
+  if (cv.style.display !== (on ? "" : "none")) { cv.style.display = on ? "" : "none"; shown = ""; }
+  if (!on || !current) return;
   const now = performance.now(), paused = ui.speed === 0 || !current.colony;
   if (artLast && !paused) artT += Math.min(1, (now - artLast) / 1000);
   artLast = now;
   const frame = Math.floor(artT * FPS);
-  const light = ui.art.night ? LIGHT + frame * 0.05 : LIGHT;
-  // fit the canvas to the SVG's square (viewBox 0 0 1000 1000, meet)
-  const box = svg.getBoundingClientRect(), side = Math.min(box.width, box.height);
-  if (side <= 0) return;
-  const size = Math.min(1600, Math.round(side * (window.devicePixelRatio || 1)));
-  const key = `${size}:${current.blocks.length}`;
-  if (!force && frame === shownFrame && key === shownKey) return;
-  Object.assign(cv.style, { width: `${side}px`, height: `${side}px`, left: `${(box.width - side) / 2}px`, top: `${(box.height - side) / 2}px` });
-  if (cv.width !== size) { cv.width = size; cv.height = size; }
-  const n = current.blocks.length;
-  if (!lut || lut.size !== size || lut.n !== n) lut = buildLut(size, n);
-  const strip = new Uint32Array(drawStrip(current.blocks, frame, light, current.colony).buffer);
-  const g = cv.getContext("2d")!, img = g.createImageData(size, size), out = new Uint32Array(img.data.buffer);
-  const { dst, src } = lut;
-  for (let k = 0; k < dst.length; k++) out[dst[k]] = strip[src[k]];
-  g.putImageData(img, 0, 0);
-  shownFrame = frame; shownKey = key;
+  const light = ui.art.night ? LIGHT + frame * 0.025 : LIGHT;
+  if (!box.w || now - measured > 500) measure(); // the panels around the ring can change its size
+  const side = Math.min(box.w, box.h);
+  if (side <= 0) { box.w = 0; return; }
+  const size = Math.min(1400, Math.round(side * (window.devicePixelRatio || 1)));
+  // nothing changed since the last picture: no work at all
+  const key = `${size}:${frame}:${light}:${current.ver}`;
+  if (key === shown) return;
+  shown = key;
+  Object.assign(cv.style, { width: `${side}px`, height: `${side}px`, left: `${(box.w - side) / 2}px`, top: `${(box.h - side) / 2}px` });
+  warp!.resize(size);
+  warp!.draw(drawStrip(current.blocks, frame, light, current.colony), current.blocks.length, H);
 }
 
-function loop() { draw(false); requestAnimationFrame(loop); }
+function loop() { draw(); requestAnimationFrame(loop); }
 requestAnimationFrame(loop);
-window.addEventListener("resize", () => draw(true));

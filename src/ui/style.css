@@ -358,3 +358,7 @@ table.market button.on { background: #5a2a2a; }
 #planet.px .wedge.scanwin path.hit { stroke: #7fa8ff; stroke-width: 3; fill: #7fa8ff; fill-opacity: .1; }
 #planet.px .wedge.scannew path.hit { fill: #b9d4ff; fill-opacity: .2; animation: none; }
 #menu .mz.feat { color: #d9c79a; font-size: 12px; }
+/* invasions, arcade style (src/ui/arcade.ts): a canvas over the ring while pods come down */
+#arcade { position: absolute; pointer-events: none; image-rendering: pixelated; }
+#arcade-hud { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); background: #0d1020e6; border: 1px solid #ff8b8b88; border-radius: 6px; padding: 5px 10px; font-size: 13px; z-index: 5; white-space: nowrap; }
+#arcade-hud button { margin-left: 8px; }

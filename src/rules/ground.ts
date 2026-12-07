@@ -2,7 +2,8 @@
 // borders follow. Pure. See shared.ts for how several factions share a ring.
 //
 // - Units: every city raises GROUND.raise units a month per level for its colony, up to GROUND.cap per level.
-//   Troop ships add units (or land a beachhead colony on a planet where their side has none).
+//   Troop ships add units (or land a beachhead colony on a planet where their side has none). The defender's cities
+//   shoot some down on the way in (flakLosses).
 // - Each month two colonies at war that share a border both lose GROUND.attrition of the other's units. Then whoever
 //   has more works on the cheapest enemy block next to its own: 1 month, +1 across a cliff, + the city's level for a
 //   city. A block taken in war is `taken`: yours even without a city in reach. Cities taken raise units for the taker.
@@ -19,6 +20,11 @@ export const garrisonCap = (s: GameState) => cityLevels(s) * GROUND.cap;
 export const cities = (s: GameState) => s.blocks.filter((b) => b.district === "city" && !b.holder).length;
 /** A colony that can't fight on: no city to raise units and none left. */
 export const beaten = (s: GameState) => s.phase === "colony" && cities(s) === 0 && (s.units ?? 0) < 1;
+
+/** Troops a landing loses to the defender's city defences (whole units: one unit is one drop pod). */
+export function flakLosses(defender: GameState, units: number): number {
+  return Math.min(units, Math.round(units * Math.min(GROUND.flakMax, GROUND.flak * cityLevels(defender))));
+}
 
 /** Cities raise units (in peace too). */
 export function raise(s: GameState): GameState {

@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GROUND, SHARED } from "./data.ts";
-import { check, economy, settle } from "./engine.ts";
+import { check, economy, newGame, settle } from "./engine.ts";
 import { checkInvade, checkSend, colonyOn, invade, othersOn, sendShip, tickEmpire, withColony } from "./empire.ts";
-import type { Empire } from "./empire.ts";
+import type { Drop, Empire } from "./empire.ts";
 import { sysOf } from "./galaxy.ts";
-import { beaten, fight, garrisonCap, nextTarget, raise } from "./ground.ts";
+import { beaten, fight, flakLosses, garrisonCap, nextTarget, raise } from "./ground.ts";
 import { borders, freeLand, holders, syncRing } from "./shared.ts";
 import type { GameState } from "./types.ts";
 import { newWarship } from "./war.ts";
@@ -132,14 +132,17 @@ function siege(): { e: Empire; a: number; target: number } {
 
 test("you can invade an enemy colony whose orbit you hold: a beachhead, then the planet", () => {
   let { e, a, target } = siege();
+  const drops: Drop[] = [];
   assert.equal(e.rivals[0].colonies[0].state.blockaded, true);
   assert.equal(checkInvade(e, a, e.rivals[1].colonies[0].planet), "You aren't at war with them");
   assert.equal(checkInvade(e, a, target), null);
   for (let m = 0; m < 200 && e.rivals[0].colonies.some((c) => c.planet === target); m++) {
     if (!e.yards.length && !checkInvade(e, a, target)) e = invade(e, a, target);
     e = tickEmpire(e);
+    drops.push(...(e.drops ?? []));
     if (m < 40 && colonyOn(e, target)) assert.ok(colonyOn(e, target)!.state.blocks.some((b) => b.taken), "a beachhead");
   }
+  assert.ok(drops.length >= 1 && drops.every((d) => d.planet === target && d.by === "player" && d.lost >= 0 && d.lost <= d.units), "landings are recorded for the UI");
   assert.ok(colonyOn(e, target), "the planet is yours");
   assert.ok(!e.rivals[0].colonies.some((c) => c.planet === target));
   assert.ok(colonyOn(e, target)!.state.blocks.some((b) => b.district === "city" && b.owned));
@@ -153,4 +156,13 @@ test("a rival holding your orbit sends troops by the same rules", () => {
     colonies: r.colonies.map((c) => ({ ...c, state: withShipyard({ ...c.state, orbitStock: lots }) })) } : r)) };
   for (let m = 0; m < 8 && !e.rivals[0].yards.some((y) => y.kind === "troops"); m++) e = tickEmpire(e);
   assert.ok(e.rivals[0].yards.some((y) => y.kind === "troops" && y.target === a));
+});
+
+test("city defences shoot down landing troops: more with bigger cities, never more than half", () => {
+  const s = newGame(3, 12, "continental");
+  const at = (levels: number[]) => ({ ...s, phase: "colony" as const, blocks: s.blocks.map((b, i) => (i < levels.length ? { ...b, owned: true, district: "city", level: levels[i] } : b)) });
+  assert.equal(flakLosses(at([]), 10), 0, "no cities, no flak");
+  assert.ok(flakLosses(at([1]), 10) <= flakLosses(at([3, 3]), 10));
+  assert.ok(flakLosses(at([3, 3]), 10) >= 1);
+  assert.equal(flakLosses(at([5, 5, 5, 5, 5, 5]), 10), 5, "capped at half");
 });
