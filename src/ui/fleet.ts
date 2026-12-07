@@ -23,7 +23,9 @@ export function flights(): Seen[] {
 const pname = (id: number) => planetOf(ui.empire.galaxy, id)?.name ?? "?";
 export function flightText(f: Flight) {
   const where = f.kind === "survey" ? ui.empire.galaxy.systems[sysOf(f.to)].name : pname(f.to);
-  const what = f.kind === "colony" ? "Colony ship" : f.kind === "survey" ? "Survey ship" : `${f.cargo!.amount} ${RES_SHORT[f.cargo!.resource]} freight`;
+  const what = f.kind === "colony" ? "Colony ship" : f.kind === "survey" ? "Survey ship"
+    : f.kind === "trade" ? `Trader to ${f.deal!.side} ${f.cargo ? `${f.cargo.amount} ` : ""}${RES_SHORT[f.deal!.resource]}`
+    : f.cargo ? `${f.cargo.amount} ${RES_SHORT[f.cargo.resource]} freight` : "Freighter (empty)";
   return `${ICON[f.kind]} ${what} → ${where}`;
 }
 

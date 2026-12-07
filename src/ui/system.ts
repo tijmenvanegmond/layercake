@@ -2,6 +2,7 @@
 import { checkBuildFreighter, checkBuildShip, checkSend, colonyOn, eta, landed, systemOrbit, launchSite, RIVAL_BY_ID, rivalOn, routeThroughput, shipInOrbit, shipsLeft, travelTime } from "../rules/empire.ts";
 import { deliveriesTo, docked, hullsAt, routeStatus } from "../rules/logistics.ts";
 import type { Route } from "../rules/logistics.ts";
+import { hostOf, quote } from "../rules/trade.ts";
 import { fleetList, flights, systemShips } from "./fleet.ts";
 import { COLONY_SHIP, FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT, STARS, SYSTEM } from "../rules/data.ts";
 import { pid, planetOf, sysOf } from "../rules/galaxy.ts";
@@ -79,10 +80,17 @@ const pname = (id: number) => planetOf(ui.empire.galaxy, id)!.name;
 /** One route as a row: direction, rule, timing, status, priority and cancel. */
 export function routeRow(r: Route, k: number | null) {
   const t = travelTime(ui.empire.galaxy, r.from, r.to), st = routeStatus(ui.empire, r);
-  const rule = r.rule.kind === "fixed" ? `${r.rule.amount} ${RES_SHORT[r.resource]} a trip` : `keep ${r.rule.level} ${RES_SHORT[r.resource]} there`;
-  const ends = k === null ? `${pname(r.from)} → ${pname(r.to)}` : r.from === k ? `→ ${pname(r.to)}` : `← ${pname(r.from)}`;
+  const rule = r.rule.kind === "fixed" ? `${r.rule.amount} ${RES_SHORT[r.resource]} a trip` : `keep ${r.rule.level} ${RES_SHORT[r.resource]} ${r.trade ? "here" : "there"}`;
+  let ends = k === null ? `${pname(r.from)} → ${pname(r.to)}` : r.from === k ? `→ ${pname(r.to)}` : `← ${pname(r.from)}`;
+  let price = "";
+  if (r.trade) {
+    const h = hostOf(ui.empire, r.to), q = quote(ui.empire, r);
+    const who = h ? RIVAL_BY_ID[h.id]?.name ?? h.id : "gone";
+    ends = `💱 ${k === null ? `${pname(r.from)}: ` : ""}${r.trade.side === "sell" ? "sell" : "buy"} at ${pname(r.to)} <small style="color:${h ? RIVAL_BY_ID[h.id]?.color : ""}">${who}</small>`;
+    if (q) price = ` · ¢${q.unit.toFixed(2)} each now (tariff ${Math.round(q.tariff * 100)}%)`;
+  }
   return `<div class="route ${st.stalled ? "stalled" : ""}"><span>${ends}: ${rule}</span>`
-    + `<small>${t} mo each way · ≈${routeThroughput(ui.empire, r).toFixed(1)}/mo per freighter${sysOf(r.from) !== sysOf(r.to) ? " · interstellar" : ""} · <span class="${st.stalled ? "neg" : "zero"}">${st.text}</span></small>`
+    + `<small>${t} mo each way${r.trade ? price : ` · ≈${routeThroughput(ui.empire, r).toFixed(1)}/mo per freighter`}${!r.trade && sysOf(r.from) !== sysOf(r.to) ? " · interstellar" : ""} · <span class="${st.stalled ? "neg" : "zero"}">${st.text}</span></small>`
     + `<span class="rbtns"><button data-prio="${r.id}" data-d="1" title="Higher priority: gets freighters first">▲${r.priority}</button><button data-prio="${r.id}" data-d="-1" title="Lower priority">▼</button><button data-unroute="${r.id}" title="Cancel route">✕</button></span></div>`;
 }
 
@@ -102,11 +110,26 @@ function freightPanel(k: number) {
   let html = `<h3 style="margin-top:10px">Freight</h3>${hullLine(k)}${deliveryLines(k)}`
     + `<div class="zero" style="font-size:12px">Inside ${ui.empire.galaxy.systems[sysOf(k)].name}, freighters haul between depots by themselves: to builds and shipyards waiting for goods, and overflow to depots with room. Lane routes link to colonies in other systems.</div>`;
   html += routes.map((r) => routeRow(r, k)).join("");
+  html += tradeForm(k);
   if (!others.length) return html + `<div class="zero" style="font-size:12px">Settle another system to open a lane route (fees ${FREIGHT.energyPerUnit * INTERSTELLAR_FREIGHT_MULT} ⚡ a unit).</div>`;
   return html + `<div class="row" style="margin-top:4px">Lane route: <select id="rt-res">${RES_LIST.filter((r) => r !== "research").map((r) => `<option value="${r}">${RES_SHORT[r]} ${r}</option>`).join("")}</select>
     to <select id="rt-to">${others.map((c) => `<option value="${c.planet}">${pname(c.planet)} (${travelTime(ui.empire.galaxy, k, c.planet)} mo)</option>`).join("")}</select></div>
     <div class="row"><select id="rt-rule">${FREIGHT.amounts.map((a) => `<option value="fixed:${a}">carry ${a} a trip</option>`).join("")}${FREIGHT.keepLevels.map((a) => `<option value="keep:${a}">keep ${a} stocked there</option>`).join("")}</select>
     <button data-addroute="${k}">Add route</button></div>`;
+}
+
+/** Foreign depots you can trade with: colonies of factions you have a pact with, in systems you know. */
+export const tradePartners = () => ui.empire.rivals.filter((r) => r.met && r.pact)
+  .flatMap((r) => r.colonies.filter((c) => landed(c) && ui.empire.known.includes(sysOf(c.planet))).map((c) => ({ r, planet: c.planet })));
+/** The form to open a trade route from this colony's depot to a foreign one. */
+function tradeForm(k: number) {
+  const ps = tradePartners();
+  if (!ps.length) return `<div class="zero" style="font-size:12px;margin-top:4px">💱 Trade: sign a trade pact with a faction you've met (galaxy map) to buy and sell at their depots.</div>`;
+  return `<div class="row" style="margin-top:6px">💱 <select id="tr-side"><option value="sell">Sell</option><option value="buy">Buy</option></select>
+    <select id="tr-res">${RES_LIST.filter((r) => r !== "research").map((r) => `<option value="${r}">${RES_SHORT[r]} ${r}</option>`).join("")}</select>
+    at <select id="tr-to">${ps.map(({ r, planet }) => `<option value="${planet}">${pname(planet)} · ${RIVAL_BY_ID[r.id].name} (${travelTime(ui.empire.galaxy, k, planet)} mo)</option>`).join("")}</select></div>
+    <div class="row"><select id="tr-rule">${FREIGHT.amounts.map((a) => `<option value="fixed:${a}">${a} a trip</option>`).join("")}${FREIGHT.keepLevels.map((a) => `<option value="keep:${a}">buy until ${a} here</option>`).join("")}</select>
+    <button data-addtrade="${k}">Add trade route</button></div>`;
 }
 
 /** Freight on its way to this colony's depot, with ETAs. */

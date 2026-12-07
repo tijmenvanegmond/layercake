@@ -64,7 +64,8 @@ export function renderBar(eco: Economy) {
     setHtml("bar", `<span class="goal">${msg}</span><span class="spacer"></span>${clockRuns() ? sp : ""}${nav}${mute}`);
     return;
   }
-  setHtml("bar", `${res}${w}<span class="spacer"></span>${goal}${time}${nav}${mute}`);
+  const cr = `<span class="res" title="Credits: your treasury. Selling to other factions earns them, buying spends them">💰 <b>¢${fmt(ui.empire.credits ?? 0)}</b></span>`;
+  setHtml("bar", `${res}${w}${cr}<span class="spacer"></span>${goal}${time}${nav}${mute}`);
 }
 
 export const HOTKEYS: Record<string, string> = {

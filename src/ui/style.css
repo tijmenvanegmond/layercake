@@ -252,3 +252,11 @@ button.share.on { border-color: var(--good); background: #1e3b2e; }
 .depot .dbar span { display: block; height: 100%; background: #7fa8ff; }
 .depot .dbar span.over { background: var(--bad); }
 .deliv { font-size: 12px; color: #ffd36b; margin: 2px 0 4px; }
+
+/* trade: market prices per faction */
+table.market { width: 100%; border-collapse: collapse; font-size: 12px; margin: 4px 0 6px; }
+table.market th, table.market td { padding: 1px 4px; text-align: right; }
+table.market th:first-child, table.market td:first-child { text-align: left; }
+table.market th { font-weight: 600; opacity: .85; }
+table.market button { padding: 0 5px; min-width: 0; font-size: 11px; }
+table.market button.on { background: #5a2a2a; }

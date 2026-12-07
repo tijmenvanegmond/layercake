@@ -9,7 +9,10 @@ import type { Resource } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { routeRow, STAR_BY_ID } from "./system.ts";
 import { logisticsReport } from "../rules/logistics.ts";
-import { CX, CY, galaxySvg, RES_SHORT, setHtml } from "./util.ts";
+import { CX, CY, fmt, galaxySvg, RES_SHORT, setHtml } from "./util.ts";
+import { market, PLAYER, tariff, tradeRoutesOf } from "../rules/trade.ts";
+import { LIFTABLE } from "../rules/engine.ts";
+import { MARKET } from "../rules/data.ts";
 
 const R = 430;
 export function systemXY(s: number): [number, number] {
@@ -53,6 +56,7 @@ export function renderGalaxySide() {
   const g = ui.empire.galaxy, known = ui.empire.known;
   setHtml("tools", `<h3>Galaxy</h3><div class="zero" style="font-size:12px">${known.length} of ${g.systems.length} systems surveyed · ${plural(ui.empire.colonies.filter(landed).length, "colony", "colonies")}. Survey ships reveal systems one FTL lane out from the ones you know. Click a system.</div>`
     + `<h3 style="margin-top:10px">Factions</h3>${ui.empire.rivals.map(factionRow).join("")}`
+    + tradeOverview()
     + logisticsOverview()
     + `<h3 style="margin-top:10px">In flight</h3>${fleetList(flights(), "Nothing in flight.")}`);
   const s = ui.gsel;
@@ -97,6 +101,33 @@ function logisticsOverview() {
     + short;
 }
 
+/** The trade panel: your treasury, every market you can see, your trade routes, rivals' routes to you, recent deals. */
+function tradeOverview() {
+  const e = ui.empire, met = e.rivals.filter((r) => r.met);
+  const goods = LIFTABLE;
+  const mine = market(e.colonies);
+  const theirs = met.map((r) => ({ r, m: market(r.colonies, true) }));
+  const name = (p: number) => planetOf(e.galaxy, p)!.name;
+  const who = (id: string) => (id === PLAYER ? "you" : rname(e.rivals.find((r) => r.id === id)!));
+  const cell = (m: ReturnType<typeof market>, k: Resource) => {
+    const ratio = m[k].price / (MARKET.base[k] ?? 1);
+    return `<td class="${ratio > 1.25 ? "neg" : ratio < 0.8 ? "pos" : ""}" title="holds ${fmt(m[k].have)} · keeps back ${fmt(m[k].want)}">¢${m[k].price.toFixed(2)}</td>`;
+  };
+  const embargo = e.embargo ?? [];
+  let html = `<h3 style="margin-top:10px">Trade</h3><div class="zero" style="font-size:12px">💰 <b class="pos">¢${fmt(e.credits ?? 0)}</b> credits. Prices follow supply and demand in each faction's depots (red: scarce, green: glut). Visitors pay the host's price plus a tariff, sellers get it less the tariff. Set trade routes from a colony's system map.</div>`;
+  html += `<table class="market"><tr><th></th><th>You</th>${theirs.map(({ r }) => `<th style="color:${rcolor(r)}" title="${r.pact ? `pact · your tariff ${Math.round(tariff(r.relation) * 100)}%` : "no pact: no trade"}">${rname(r).split(" ")[0]}${r.pact ? "" : " ✕"}</th>`).join("")}<th title="Goods rival freighters may not buy from your depots">Embargo</th></tr>`
+    + goods.map((k) => `<tr><td>${RES_SHORT[k]}</td>${cell(mine, k)}${theirs.map(({ m }) => cell(m, k)).join("")}`
+      + `<td><button data-embargo="${k}" class="${embargo.includes(k) ? "on" : ""}" title="${embargo.includes(k) ? "Embargoed: rivals can't buy this from you. Click to lift" : "Embargo: stop rivals buying this from your depots"}">${embargo.includes(k) ? "🚫 on" : "off"}</button></td></tr>`).join("")
+    + `</table>`;
+  const { mine: routes, incoming } = tradeRoutesOf(e);
+  html += routes.map((r) => routeRow(r, null)).join("");
+  if (incoming.length) html += `<div style="font-size:12px;margin-top:4px" title="Rival freighters buying from your depots: they pay your price plus your tariff, and take only what your depots can spare">Rivals buying from you: ${incoming.map(({ rival, route }) => `<span style="color:${RIVAL_BY_ID[rival].color}">${route.rule.kind === "fixed" ? route.rule.amount : ""}${RES_SHORT[route.resource]} at ${name(route.to)}</span>`).join(" · ")}</div>`;
+  if (!routes.length && !incoming.length) html += `<div class="zero" style="font-size:12px">No trade routes yet.</div>`;
+  const seen = (e.deals ?? []).filter((d) => d.buyer === PLAYER || d.seller === PLAYER || (met.some((r) => r.id === d.buyer) && met.some((r) => r.id === d.seller))).slice(-6).reverse();
+  if (seen.length) html += `<div style="font-size:12px;margin-top:4px">${seen.map((d) => `<div class="${d.seller === PLAYER ? "pos" : d.buyer === PLAYER ? "" : "zero"}">month ${d.month}: ${who(d.seller)} sold ${d.amount}${RES_SHORT[d.resource]} to ${who(d.buyer)} at ${name(d.planet)}, ¢${d.price.toFixed(2)} each</div>`).join("")}</div>`;
+  return html;
+}
+
 function factionRow(r: Rival) {
   if (!r.met) return `<div class="faction unknown"><span class="dot" style="background:#3a4060"></span>Unknown faction <small>not met yet: survey further</small></div>`;
   const why = checkPact(ui.empire, r.id);
@@ -104,5 +135,5 @@ function factionRow(r: Rival) {
   const btn = r.pact ? `<button data-pact="${r.id}" data-on="0" title="Ending a pact costs relation">End pact</button>`
     : `<button data-pact="${r.id}" data-on="1" ${why ? `disabled title="${why}"` : ""}>Trade pact</button>`;
   return `<div class="faction"><span class="dot" style="background:${rcolor(r)}"></span><b>${rname(r)}</b> ${btn}`
-    + `<small><span class="mood ${m}">${m}</span> · relation ${Math.round(r.relation)} · ${r.colonies.length} ${r.colonies.length === 1 ? "colony" : "colonies"}${r.pact ? ` · pact: +${DIPLOMACY.pactResearch} 🔬/month per colony` : ""}</small></div>`;
+    + `<small><span class="mood ${m}">${m}</span> · relation ${Math.round(r.relation)} · ${r.colonies.length} ${r.colonies.length === 1 ? "colony" : "colonies"} · ¢${fmt(r.credits ?? 0)}${r.pact ? ` · pact: +${DIPLOMACY.pactResearch} 🔬/month per colony, trade at ${Math.round(tariff(r.relation) * 100)}% tariff` : ""}</small></div>`;
 }

@@ -75,6 +75,19 @@ Tijmen asked for separate stock on the planet and off it, build times, travel ti
 - **Routes are only for lanes** between systems, depot to depot, with the same rules and priority as before.
 - **Saves are at version 9.** Share flags and same-system routes are dropped; each colony's orbital stock becomes its starter depot.
 
+## Trade (2026-12-07, Tijmen: "one thread for trade"; credits chosen by Tijmen, the rest reversible)
+
+- **Credits** (Tijmen's pick over barter). Each faction has a treasury, a ledger rather than cargo: money moves at once, goods only by freighter. Everyone starts with ¢200; selling earns credits, buying spends them. Nothing else costs credits yet.
+- **Markets**. Each faction prices each orbital good from supply (what its depots hold) and demand (what they keep back: goods waited on, 6 months of orbital upkeep, and a floor of 40; rivals keep more back for their ships). Price = base × ((want + 100) / (have + 100))^0.8, between ¼ and 4 times base. Bases: ⛏ 1, ⚡ 1.2, 🌾 1.5, ⚙ 4. Only goods in orbit trade, so surface surplus has to be lifted first.
+- **Trade routes are lane routes with a side**, from your depot to a depot of a faction you have a pact with, in a system you know. **Sell** carries goods out and is paid on delivery. **Buy** flies out empty, pays on loading, and brings the goods home ("N a trip" or "buy until N here"). A trip only flies if the host can pay (or you can), and it trades at the host's price on arrival, so prices can move while it flies. Fees and freighters are the normal logistics ones.
+- **War hooks**: the outbound trip is a Flight of kind `trade` (with its path, and its cargo when selling) and the way home is ordinary freight with the goods bought or not sold, so both legs can be intercepted. A trip that arrives after the pact ended, or at a colony that is gone, is turned away and flies its cargo home.
+- **Tariffs and relations**. The host charges a tariff by how it feels about the visitor: 5% friendly (40+), 10% neutral, 20% wary. Buyers pay price + tariff, sellers get price − tariff. Every deal between you and a rival warms relations by 0.5.
+- **Rivals trade**. Every 6 months each AI drops trade routes that no longer pay and opens its best new one (at most 2), if the margin is 20% or more after tariffs. They lift surface surpluses (300+) to orbit to sell. They buy from your depots under a pact (only what your depots can spare, at your prices), but never sell into them unasked, since that would spend your credits. Rivals that have met sign a pact of their own and trade with each other. A pact shares charts: a rival with a pact knows where your colonies are.
+- **Embargo**: per good, rivals may not buy it from your depots.
+- **UI**: credits in the header; on the galaxy panel a Trade section with every market's prices (red scarce, green glut), embargo toggles, your trade routes with live prices, rivals buying from you, and recent deals; the trade route form sits in each colony's Freight panel on the system map.
+- **Saves are at version 10.** Everyone gets ¢200; rivals get empty routes and partners, and a rival with no freighter gets one at its first colony (new games give every rival one, like yours).
+- **Open for later**: other uses for credits (buying ships or tech, upkeep), trade buildings that cut tariffs, price history, rivals offering one-off deals, sanctions as a war lever.
+
 ## Pillars (every feature must serve one)
 
 1. **Adjacency is everything.** Placement puzzles at every scale.

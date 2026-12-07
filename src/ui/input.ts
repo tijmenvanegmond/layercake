@@ -1,6 +1,7 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
 import { COLONY_SHIP, FREIGHTER, SCAN_RADIUS, TERRAIN_ACTIONS } from "../rules/data.ts";
 import { actionName, cancelOrder, order, setLift, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { quote } from "../rules/trade.ts";
 import { addRoute, buildShip, colonyOn, landed, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter } from "../rules/empire.ts";
 import { idxOf, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import type { Route } from "../rules/logistics.ts";
@@ -196,6 +197,25 @@ document.addEventListener("click", (e) => {
     const why = checkRoute(ui.empire, r);
     if (why) { sfx.error(); toast(why, "bad"); }
     else { ui.empire = addRoute(ui.empire, r); save(); sfx.orbit(); toast(`Freight route to ${planetOf(ui.empire.galaxy, r.to)!.name}: ${r.rule.kind === "fixed" ? `${r.rule.amount} ${r.resource} a trip` : `keep ${r.rule.level} ${r.resource} stocked`}, ${2 * travelTime(ui.empire.galaxy, r.from, r.to)} months a round trip`, "good"); }
+  }
+  else if (el.dataset.addtrade) {
+    const val = (id: string) => ($(id) as HTMLSelectElement).value;
+    const [kind, n] = val("tr-rule").split(":");
+    const side = val("tr-side") as "sell" | "buy";
+    const r = { from: Number(el.dataset.addtrade), to: Number(val("tr-to")), resource: val("tr-res") as Resource, trade: { side },
+      rule: (kind === "keep" ? { kind: "keep", level: Number(n) } : { kind: "fixed", amount: Number(n) }) as Route["rule"] };
+    const why = checkRoute(ui.empire, r);
+    if (why) { sfx.error(); toast(why, "bad"); }
+    else {
+      ui.empire = addRoute(ui.empire, r); save(); sfx.orbit();
+      const q = quote(ui.empire, ui.empire.routes[ui.empire.routes.length - 1]);
+      toast(`💱 Trade route: ${side} ${r.resource} at ${planetOf(ui.empire.galaxy, r.to)!.name}${q ? `, ¢${q.unit.toFixed(2)} each at today's prices` : ""}`, "good");
+    }
+  }
+  else if (el.dataset.embargo) {
+    const k = el.dataset.embargo as Resource, cur = ui.empire.embargo ?? [];
+    ui.empire = { ...ui.empire, embargo: cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k] }; save(); sfx.click();
+    toast(cur.includes(k) ? `Rivals may buy ${k} from your depots again` : `Embargo: rivals can't buy ${k} from your depots`);
   }
   else if (el.dataset.unroute) { ui.empire = removeRoute(ui.empire, Number(el.dataset.unroute)); save(); sfx.demolish(); }
   else if (el.dataset.prio) {
