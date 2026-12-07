@@ -3,6 +3,7 @@ import { RIVAL_BY_ID } from "../rules/empire.ts";
 import type { Empire, Flight } from "../rules/empire.ts";
 import { idxOf, sysOf } from "../rules/galaxy.ts";
 import { neighbours } from "../rules/engine.ts";
+import { strength } from "../rules/ground.ts";
 import { LIFTABLE } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
 import { centerOf, wholePath } from "./feedback.ts";
@@ -13,6 +14,7 @@ import { planetPos } from "./system.ts";
 import { ang, fmt, ORBIT_R0, xy } from "./util.ts";
 import { fleetAnchor, holderColor } from "./war.ts";
 import { afterShow, playDrop, playSkirmish } from "./arcade.ts";
+import type { PodKind } from "./arcade.ts";
 import type { Drop } from "../rules/empire.ts";
 import type { Warship } from "../rules/war.ts";
 
@@ -125,7 +127,7 @@ function ringFeedback(a: GameState, b: GameState, drops: Drop[], arrived: boolea
   if (!drops.length) {
     rest();
     // the front: if both sides lost troops this month, they traded fire across it
-    if (!arrived && (b.units ?? 0) < (a.units ?? 0)) {
+    if (!arrived && strength(b) < strength(a)) {
       const n = b.blocks.length, fronts: [number, number][] = [];
       b.blocks.forEach((x, i) => { if (x.owned && !x.holder) for (const j of neighbours(n, i)) if (b.blocks[j].holder) fronts.push([i, j]); });
       const foe = fronts.length ? b.blocks[fronts[0][1]].holder! : "";
@@ -136,10 +138,17 @@ function ringFeedback(a: GameState, b: GameState, drops: Drop[], arrived: boolea
   // a landing: the pods come down first, then whatever it changed on the ring
   const d = drops[0], mine = d.by === "player", color = mine ? YOU : holderColor(d.by);
   sfx.pod();
-  playDrop({ target: d.block, units: d.units, lost: d.lost, color, guns: gunsOf(b, d.owner), mine, done: () => {
-    const [cx, cy] = centerOf(d.block), made = d.units - d.lost;
+  const pods: { kind: PodKind; hit: boolean }[] = [];
+  const add = (kind: PodKind, n: number, hit: number) => { for (let k = 0; k < n; k++) pods.push({ kind, hit: k < hit }); };
+  add("infantry", d.units, d.lostInfantry);
+  for (const k of ["armor", "engineer", "commando"] as const) add(k, d.troops[k] ?? 0, d.lostTroops[k] ?? 0);
+  const theirs = (i: number) => (d.owner === "player" ? b.blocks[i].owned && !b.blocks[i].holder : b.blocks[i].holder === d.owner);
+  const having = (id: string) => b.blocks.map((x, i) => (x.building === id && theirs(i) ? i : -1)).filter((i) => i >= 0);
+  const sent = pods.length;
+  playDrop({ target: d.block, pods, color, guns: gunsOf(b, d.owner), batteries: having("flak_battery"), domes: having("shield_dome"), mine, done: () => {
+    const [cx, cy] = centerOf(d.block), made = sent - d.lost;
     if (made <= 0) { floatText(cx, cy - 30, mine ? "all shot down" : "invasion repelled!", mine ? "#ff8b8b" : YOU, { size: 22 }); if (!mine) sfx.good(); else sfx.bad(); }
-    else { explode([cx, cy], color, 1.2); floatText(cx, cy - 30, `${made} of ${d.units} landed`, mine ? YOU : "#ff8b8b", { size: 18 }); shake(7); sfx.boom(); }
+    else { explode([cx, cy], color, 1.2); floatText(cx, cy - 30, `${made} of ${sent} landed`, mine ? YOU : "#ff8b8b", { size: 18 }); shake(7); sfx.boom(); }
     rest();
   } });
 }

@@ -21,7 +21,7 @@ export { hops, travelTime } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import type { Deal } from "./trade.ts";
 import { RESOURCES } from "./types.ts";
-import type { GameState, LogEntry, Resource, Stock } from "./types.ts";
+import type { GameState, LogEntry, Resource, Stock, TroopId, Troops } from "./types.ts";
 
 export interface Colony {
   /** Galaxy-wide planet id (system * 100 + index, see galaxy.ts). */
@@ -39,8 +39,9 @@ export interface Flight {
   /** The freighter flying it, and the route it serves (freight only; balancing trips have no route). */
   hull?: number;
   route?: number;
-  /** Troop ships: units aboard, landing on the enemy colony at `to`. */
+  /** Troop ships: infantry aboard (and the specialists from the colony it left), landing on the enemy colony at `to`. */
   units?: number;
+  troops?: Troops;
   /** Systems it passes through, origin to destination: where war will block or intercept it. */
   path?: number[];
   /** A trade trip to a foreign depot (kind "trade"): sell the cargo there, or buy `amount` and bring it home. */
@@ -335,7 +336,10 @@ function shipyards(e: Empire, news: LogEntry[]): Empire {
     if (y.kind === "freighter") { hulls.push(newHull(id++, y.planet, y.hull)); news.push({ tick: e.month, text: `New ${HULL_BY_ID[y.hull ?? "freighter"].name.toLowerCase()} at ${name}`, kind: "good" }); }
     else if (y.kind === "troops") {
       const to = y.target!;
-      fleet.push({ kind: "troops", from: y.planet, to, depart: e.month, arrive: e.month + travelTime(e.galaxy, y.planet, to, e.avoid ?? []), units: GROUND.troopShip.units + techSum(empireTechs(e), "troopUnits"), path: pathBetween(e.galaxy, sysOf(y.planet), sysOf(to), e.avoid ?? []) });
+      // the colony's specialists (armor, engineers, commandos) go along
+      const home = colonies.find((c) => c.planet === y.planet), troops = home?.state.troops ?? {};
+      if (home && Object.values(troops).some((v) => (v ?? 0) > 0)) colonies = colonies.map((c) => (c === home ? { ...c, state: { ...c.state, troops: {} } } : c));
+      fleet.push({ kind: "troops", from: y.planet, to, depart: e.month, arrive: e.month + travelTime(e.galaxy, y.planet, to, e.avoid ?? []), units: GROUND.troopShip.units + techSum(empireTechs(e), "troopUnits"), troops, path: pathBetween(e.galaxy, sysOf(y.planet), sysOf(to), e.avoid ?? []) });
       news.push({ tick: e.month, text: `Troop ship launched from ${name} for ${planetOf(e.galaxy, to)!.name}`, kind: "info" });
     }
     else if (y.kind === "warship") { warships.push(newWarship(id++, sysOf(y.planet), y.planet, 2)); news.push({ tick: e.month, text: `New warship at ${name}`, kind: "good" }); }
@@ -487,7 +491,8 @@ function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: LogEntry
   for (const k of LIFTABLE) want[k] = (saving ? COLONY_SHIP.cost[k] ?? 0 : 0) + (SURVEY_SHIP.cost[k] ?? 0) + (arming ? (WARSHIP.cost[k] ?? 0) + 6 * (WARSHIP.upkeep[k] ?? 0) * WAR_FLEET : 0)
     + (r.war ? GROUND.troopShip.cost[k] ?? 0 : 0);
   const plan = (s: GameState, first: boolean) => {
-    if (!first || s.phase !== "colony") return aiExport(aiMonth(s));
+    const armed = !!r.war || arming;
+    if (!first || s.phase !== "colony") return aiExport(aiMonth(s, armed));
     // ships come from a shipyard in orbit: the first colony puts one up before anything else
     s = aiShipyard(s);
     s = aiExport(s); // launches lift what its ships and builds wait for by themselves
@@ -496,7 +501,7 @@ function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: LogEntry
     const keep = economy(s).net.minerals < AI_SAVE_FROM ? 0
       : Math.max(0, (want.minerals ?? 0) - s.orbitStock.minerals) + (grown ? 0 : CITY.upgradeCost[COLONY_SHIP.minCityLevel]);
     const held = Math.min(keep, s.stock.minerals);
-    return addStock(aiMonth(addStock(s, "minerals", -held)), "minerals", held);
+    return addStock(aiMonth(addStock(s, "minerals", -held), armed), "minerals", held);
   };
   let colonies = r.colonies.map((c, k) => ({ ...c, state: tick(plan(c.state, k === 0)) }));
   if (r.pact) colonies = colonies.map((c) => (landed(c) ? { ...c, state: addStock(c.state, "research", DIPLOMACY.pactResearch) } : c));
@@ -628,7 +633,11 @@ function dropColony(e: Empire, owner: string, planet: number): Empire {
 }
 
 /** A troop landing: `units` came down on `block`, `lost` of them were shot down by `owner`'s cities. */
-export interface Drop { planet: number; block: number; by: string; owner: string; units: number; lost: number }
+export interface Drop {
+  planet: number; block: number; by: string; owner: string;
+  /** Infantry and specialists that came down, and of those, what flak shot down (`lost` = pods hit in all). */
+  units: number; troops: Troops; lost: number; lostInfantry: number; lostTroops: Troops;
+}
 
 /** Troop ships that are due land: they reinforce their side's colony on that planet, or land a beachhead on the enemy
  *  colony's land, if their side still holds its orbit. Otherwise they are lost. */
@@ -649,28 +658,34 @@ function landings(e: Empire, news: LogEntry[]): Empire {
       continue;
     }
     // the defender's cities shoot some of them down on the way in
-    const sent = f.units ?? 0, lost = flakLosses(target.state, sent), units = sent - lost;
+    const flak = flakLosses(target.state, f.units ?? 0, f.troops ?? {}), lost = flak.lost;
+    const units = (f.units ?? 0) - flak.infantry, troops: Troops = {};
+    for (const [k, v] of Object.entries(f.troops ?? {}) as [TroopId, number][]) if (v - (flak.troops[k] ?? 0) > 0) troops[k] = v - (flak.troops[k] ?? 0);
+    const sent = (f.units ?? 0) + Object.values(f.troops ?? {}).reduce((t, v) => t + (v ?? 0), 0), landed = sent - lost;
     const site = home ? -1 : landingSite(target.state);
     if (!home && site < 0) { if (mine) news.push({ tick: e.month, text: `Your troops found nowhere to land on ${p.name}`, kind: "bad" }); continue; }
     // reinforcements come down on the front: a block of theirs next to the enemy (else any block they hold)
     const hb = home?.state.blocks ?? [], n = hb.length;
     const front = home ? hb.findIndex((b, i) => b.owned && !b.holder && neighbours(n, i).some((j) => hb[j].holder === owner)) : -1;
-    drops.push({ planet: f.to, block: home ? (front >= 0 ? front : Math.max(0, home.state.blocks.findIndex((b) => b.owned))) : site, by, owner, units: sent, lost });
-    if (units <= 0) {
+    drops.push({ planet: f.to, block: home ? (front >= 0 ? front : Math.max(0, home.state.blocks.findIndex((b) => b.owned))) : site, by, owner,
+      units: f.units ?? 0, troops: f.troops ?? {}, lost, lostInfantry: flak.infantry, lostTroops: flak.troops });
+    if (landed <= 0) {
       if (mine || owner === "player") news.push({ tick: e.month, text: mine ? `All ${sent} of your troops were shot down over ${p.name}` : `Your defences shot down all ${sent} of ${sideName(by)}'s troops over ${p.name}!`, kind: mine ? "bad" : "good" });
       continue;
     }
     if (home) {
-      next = setColony(next, by, f.to, { ...home.state, units: Math.round(((home.state.units ?? 0) + units) * 100) / 100 });
+      const have = { ...home.state.troops };
+      for (const [k, v] of Object.entries(troops) as [TroopId, number][]) have[k] = (have[k] ?? 0) + v;
+      next = setColony(next, by, f.to, { ...home.state, units: Math.round(((home.state.units ?? 0) + units) * 100) / 100, troops: have });
     } else {
-      const state = beachhead(newGame(p.seed, p.size, p.planetClass), target.state, owner, site, units, techsOf(next, by));
+      const state = beachhead(newGame(p.seed, p.size, p.planetClass), target.state, owner, site, units, techsOf(next, by), troops);
       next = addColony(next, by, { planet: f.to, state });
       // the defender's own view loses the block at once (as in a fight)
       next = setColony(next, owner, f.to, settleRing({ ...target.state, blocks: target.state.blocks.map((b, i) => (i === site ? { ...b, holder: by, owned: false, taken: undefined, border: 0, growth: 0 } : b)) }));
     }
     next = syncPlanets(next, f.to);
     const shot = lost ? ` (${lost} shot down)` : "";
-    if (mine || owner === "player") news.push({ tick: e.month, text: mine ? `${units} of your troops landed on ${p.name}${shot}` : `${sideName(by)} landed ${units} troops on ${p.name}!${shot}`, kind: mine ? "good" : "bad" });
+    if (mine || owner === "player") news.push({ tick: e.month, text: mine ? `${landed} of your troops landed on ${p.name}${shot}` : `${sideName(by)} landed ${landed} troops on ${p.name}!${shot}`, kind: mine ? "good" : "bad" });
   }
   return { ...next, drops };
 }

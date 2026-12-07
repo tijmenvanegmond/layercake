@@ -19,9 +19,20 @@ export function aiLand(s: GameState): GameState {
   return best >= 0 && sites[best] >= 0 ? apply(s, { kind: "land", block: best }) : s;
 }
 
-/** One month of decisions (no tick): place what the economy lacks, research, and expand when out of room. */
-export function aiMonth(s: GameState): GameState {
+/** Defences and barracks a colony at war (or arming for one) puts up, in this order, one at a time. */
+const DEFENCES = ["bunker", "flak_battery", "war_factory", "barracks", "shield_dome", "commando_school"];
+
+/** One month of decisions (no tick): place what the economy lacks, research, and expand when out of room. With
+ *  `armed` (at war or arming), it first fortifies: a defence or barracks building on a free slot, one at a time. */
+export function aiMonth(s: GameState, armed = false): GameState {
   if (s.phase !== "colony") return aiLand(s);
+  if (armed && !s.queue.some((o) => o.action.kind === "building" && DEFENCES.includes(o.action.id))) {
+    const have = new Set(s.blocks.filter((b) => b.owned && !b.holder).map((b) => b.building));
+    for (const id of DEFENCES.filter((x) => !have.has(x))) {
+      const k = s.blocks.findIndex((_, block) => !check(s, { kind: "building", id, block }));
+      if (k >= 0) { s = order(s, { kind: "building", id, block: k }); break; }
+    }
+  }
   const e = economy(s);
   const want = e.workersSupply - e.workersDemand < 2 ? "city" : e.net.food < 1 ? "farm"
     : e.net.energy < 2 ? "energy" : e.net.alloys <= 0 && e.net.minerals >= 4 ? "industry" : e.net.minerals < 3 ? "mine" : "industry";

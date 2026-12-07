@@ -1,12 +1,12 @@
 // The planet view: the ring as SVG wedges, cliffs, synergy arcs and the orbit stacks.
-import { groundSvg, holderColor, holderName } from "./war.ts";
+import { armyOnRing, groundSvg, holderColor, holderName } from "./war.ts";
 import { planetOf } from "../rules/galaxy.ts";
 import { LAYERS, SCAN_RADIUS, WARSHIP } from "../rules/data.ts";
 import { over, RIVAL_BY_ID } from "../rules/empire.ts";
 import { layerOf } from "../rules/war.ts";
 import { sysOf } from "../rules/galaxy.ts";
 import { pixelRing } from "./pixel.ts";
-import { activeSynergies, apply, queueEta, queuedOn, ruinFind, SMALL_BY_ID, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, isCliff, mateOf, ORBITAL_BY_ID, ringDist, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
+import { activeSynergies, apply, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, isCliff, mateOf, ORBITAL_BY_ID, ringDist, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
 import type { ActiveSynergy, Economy } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
 import { actionFor, hoverBlock, ui } from "./state.ts";
@@ -62,11 +62,10 @@ export function renderPlanet(eco: Economy) {
     out += `<g class="${classes}" data-i="${i}" ${isGhost ? 'opacity=".8"' : ""}>`;
     const d = b.district ? DISTRICT_BY_ID[b.district] : null;
     const bd = b.building ? BUILDING_BY_ID[b.building] : null;
-    const sm = b.small ? SMALL_BY_ID[b.small] : null;
     const t = TERRAIN_BY_ID[b.terrain];
     const ruin = b.terrain === "ruins" && b.vision >= 2 ? ` · excavating finds ${ruinFind(ui.state.seed, i).text}` : "";
     const terrTip = seen ? `${t.name}, height ${b.height}${t.blocker ? `. ${t.blocker}` : ""}${ruin}` : "Unknown: scan it from orbit";
-    const what = [d ? `${d.name}${d.id === "city" ? ` (level ${b.level})` : ""}` : "", bd?.name ?? "", sm?.name ?? ""].filter(Boolean).join(" · ");
+    const what = [d ? `${d.name}${d.id === "city" ? ` (level ${b.level})` : ""}` : "", bd?.name ?? ""].filter(Boolean).join(" · ");
     if (pixel) {
       // the pixel canvas draws the block; this is just its hit area and outline
       const dep = b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "Deposit not surveyed";
@@ -83,14 +82,14 @@ export function renderPlanet(eco: Economy) {
       }
       if (seen) out += `<path class="hit" d="${wedge(n, i, bb.terrain)}" fill="${t.color}"><title>${terrTip}</title></path>` + lbl(...bb.terrain, `${t.name.slice(0, 2)}${"ʼ".repeat(b.height)}`, t.color);
       else out += `<path class="hit fog" d="${wedge(n, i, bb.terrain)}"><title>${terrTip}</title></path>` + lbl(...bb.terrain, "?", "#20243a");
-      const dl = d ? (d.id === "city" ? `${d.short}${b.level}` : d.short) : sm ? sm.short : "";
-      out += d || sm ? `<path class="hit" d="${wedge(n, i, bb.district)}" fill="${d ? d.color : "#3a4060"}"><title>${what}</title></path>` + lbl(...bb.district, d && sm ? `${dl}·${sm.short}` : dl, d ? d.color : "#3a4060")
+      const dl = d ? (d.id === "city" ? `${d.short}${b.level}` : d.short) : "";
+      out += d ? `<path class="hit" d="${wedge(n, i, bb.district)}" fill="${d.color}"><title>${what}</title></path>` + lbl(...bb.district, dl, d.color)
         : `<path class="hit empty" d="${wedge(n, i, bb.district)}"/>`;
       out += bd ? `<path class="hit" d="${wedge(n, i, bb.building)}" fill="#8fb0ff"/>` + lbl(...bb.building, bd.short, "#8fb0ff")
         : `<path class="hit empty" d="${wedge(n, i, bb.building)}"/>`;
     }
     // ground war: a block another faction's troops hold is hatched in its colour
-    if (b.holder) out += `<path class="enemy-held" d="${wedge(n, i, [bb.district[0], bb.building[1]])}" fill="${holderColor(b.holder)}"><title>Held by ${holderName(b.holder)}: no yield for you, and nothing can be built here</title></path>`;
+    if (b.holder) out += `<path class="enemy-held" d="${wedge(n, i, [bb.district[0], bb.building[1]])}" fill="${holderColor(b.holder)}" style="color:${holderColor(b.holder)}"><title>Held by ${holderName(b.holder)}: no yield for you, and nothing can be built here</title></path>`;
     out += `</g>`;
   }
 
@@ -128,7 +127,7 @@ export function renderPlanet(eco: Economy) {
   if (ui.colony !== null) out += groundSvg(ui.colony, shown);
   out += renderOrbit(shown, eco);
   svg.innerHTML = out;
-  pixelRing(shown.blocks, ui.state.phase === "colony");
+  pixelRing(shown.blocks, ui.state.phase === "colony", ui.colony !== null ? armyOnRing(ui.colony, ui.state) : []);
 }
 
 /** Radius of an orbit layer's ring. */

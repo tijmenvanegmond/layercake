@@ -5,7 +5,7 @@ import { check, economy, newGame, settle } from "./engine.ts";
 import { checkInvade, checkSend, colonyOn, invade, othersOn, sendShip, tickEmpire, withColony } from "./empire.ts";
 import type { Drop, Empire } from "./empire.ts";
 import { sysOf } from "./galaxy.ts";
-import { beaten, fight, flakLosses, garrisonCap, nextTarget, raise } from "./ground.ts";
+import { beaten, fight, flakLosses, garrisonCap, nextTarget, raise, stepCost, strength, takeLosses } from "./ground.ts";
 import { borders, freeLand, holders, syncRing } from "./shared.ts";
 import type { GameState } from "./types.ts";
 import { newWarship } from "./war.ts";
@@ -158,11 +158,45 @@ test("a rival holding your orbit sends troops by the same rules", () => {
   assert.ok(e.rivals[0].yards.some((y) => y.kind === "troops" && y.target === a));
 });
 
-test("city defences shoot down landing troops: more with bigger cities, never more than half", () => {
+test("city defences shoot down landing troops: more with bigger cities and flak batteries, commandos never", () => {
   const s = newGame(3, 12, "continental");
-  const at = (levels: number[]) => ({ ...s, phase: "colony" as const, blocks: s.blocks.map((b, i) => (i < levels.length ? { ...b, owned: true, district: "city", level: levels[i] } : b)) });
-  assert.equal(flakLosses(at([]), 10), 0, "no cities, no flak");
-  assert.ok(flakLosses(at([1]), 10) <= flakLosses(at([3, 3]), 10));
-  assert.ok(flakLosses(at([3, 3]), 10) >= 1);
-  assert.equal(flakLosses(at([5, 5, 5, 5, 5, 5]), 10), 5, "capped at half");
+  const at = (levels: number[], building: string | null = null) => ({ ...s, phase: "colony" as const,
+    blocks: s.blocks.map((b, i) => (i < levels.length ? { ...b, owned: true, district: "city", level: levels[i], building: i === 0 ? building : null } : b)) });
+  const lost = (st: GameState, n: number, t = {}) => flakLosses(st, n, t).lost;
+  assert.equal(lost(at([]), 10), 0, "no cities, no flak");
+  assert.ok(lost(at([1]), 10) <= lost(at([3, 3]), 10));
+  assert.ok(lost(at([3, 3]), 10) >= 1);
+  assert.equal(lost(at([5, 5, 5, 5, 5, 5]), 10), 5, "capped at half");
+  assert.ok(lost(at([5, 5, 5, 5, 5, 5], "flak_battery"), 10) > 5, "batteries push past half");
+  assert.ok(lost(at([3], "flak_battery"), 10) > lost(at([3]), 10));
+  const f = flakLosses(at([5, 5, 5, 5, 5, 5]), 2, { commando: 4, armor: 2 });
+  assert.equal(f.lost, 2, "commandos can't be hit: half of the 4 others");
+  assert.equal(f.infantry, 2, "infantry is hit first");
+});
+
+test("troop types: strength, losses infantry first, armor pushes, engineers cross cliffs, bunkers and domes hold", () => {
+  assert.equal(strength({ units: 4, troops: { armor: 2, engineer: 1, commando: 1 } }), 4 + 6 + 1 + 2);
+  const hurt = takeLosses({ units: 2, troops: { armor: 2, engineer: 1 } }, 6);
+  assert.equal(hurt.units, 0); assert.equal(hurt.troops?.engineer, 0); assert.equal(hurt.troops?.armor, 1);
+  // a ring: you on 0-2, the enemy on 3-5; block 3 is up a cliff and has a bunker
+  let you = newGame(3, 6, "continental");
+  you = { ...you, phase: "colony", blocks: you.blocks.map((b, i) => ({ ...b, vision: 2, terrain: "plains", height: i === 3 ? 3 : 1, owned: i < 3, district: i === 0 ? "city" : null, level: i === 0 ? 1 : 0,
+    holder: i >= 3 ? "osk" : undefined, building: i === 3 ? "bunker" : null })) };
+  assert.equal(stepCost(you.blocks, 2, 3), 1 + GROUND.cliffExtra + 2, "cliff and bunker");
+  assert.equal(stepCost(you.blocks, 2, 3, true), 1, "engineers ignore both");
+  const domed = you.blocks.map((b, i) => (i === 4 ? { ...b, district: "city", level: 1, building: "shield_dome" } : b));
+  assert.equal(stepCost(domed, 2, 3), 1 + GROUND.cliffExtra + 2 + 1, "a shield dome next door adds a month");
+  // buildings train specialists over time, up to their max
+  let t: GameState = { ...you, blocks: you.blocks.map((b, i) => (i === 0 ? { ...b, building: "barracks" } : b)), tick: 0 };
+  for (let m = 0; m < 12; m++) t = raise({ ...t, tick: m });
+  assert.equal(t.troops?.engineer, 2);
+  assert.ok(garrisonCap(t) > garrisonCap(you));
+});
+
+test("rivals at war fortify: defences and barracks go up", () => {
+  let { e } = siege();
+  const DEF = ["bunker", "flak_battery", "war_factory", "barracks", "shield_dome", "commando_school"];
+  const fortified = (x: Empire) => x.rivals[0].colonies.some((c) => c.state.blocks.some((b) => b.building && DEF.includes(b.building)) || c.state.queue.some((o) => o.action.kind === "building" && DEF.includes(o.action.id)));
+  for (let m = 0; m < 24 && !fortified(e); m++) e = tickEmpire(e);
+  assert.ok(fortified(e));
 });

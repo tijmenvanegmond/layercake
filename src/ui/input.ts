@@ -1,6 +1,6 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
 import { COLONY_SHIP, FREIGHTER, LAYERS, SCAN_RADIUS, TERRAIN_ACTIONS, WARSHIP } from "../rules/data.ts";
-import { actionName, cancelOrder, order, setLift, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, TECH_BY_ID, TERRAIN_BY_ID , SMALL_BY_ID } from "../rules/engine.ts";
+import { actionName, cancelOrder, order, setLift, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { buildWarship, warshipMonths, checkBuildWarship, checkDeclare, checkInvade, checkMove, checkPeace, checkStation, declareWar, invade, moveFleet, offerPeace, station } from "../rules/empire.ts";
 import { addRoute, buildShip, colonyOn, landed, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID, shipMonths } from "../rules/empire.ts";
 import { openResearch } from "./research.ts";
@@ -24,7 +24,6 @@ export const tip = $("tip");
 export function toolName(t: NonNullable<Tool>) {
   if (t.kind === "district") return DISTRICT_BY_ID[t.id].name;
   if (t.kind === "building") return BUILDING_BY_ID[t.id].name;
-  if (t.kind === "small") return SMALL_BY_ID[t.id].name;
   if (t.kind === "orbital") return ORBITAL_BY_ID[t.id].name;
   if (t.kind === "terrain") return TERRAIN_ACTIONS.find((x) => x.id === t.id)!.name;
   return TOOL_TEXT[t.kind][0];
@@ -44,7 +43,7 @@ export function tipHtml(): string {
   const b = ui.state.blocks[ui.hover.block];
   if (b.vision === 0) return `<b>Block ${ui.hover.block + 1}</b><div class="zero">unknown</div>`;
   const parts = [TERRAIN_BY_ID[b.terrain].name + (b.height ? ` h${b.height}` : ""), b.vision >= 2 && b.deposit !== "none" ? DEPOSIT_BY_ID[b.deposit].name : "",
-    b.district ? DISTRICT_BY_ID[b.district].name + (b.district === "city" ? ` L${b.level}` : "") : "", b.building ? BUILDING_BY_ID[b.building].name : "", b.small ? SMALL_BY_ID[b.small].name : ""].filter(Boolean);
+    b.district ? DISTRICT_BY_ID[b.district].name + (b.district === "city" ? ` L${b.level}` : "") : "", b.building ? BUILDING_BY_ID[b.building].name : ""].filter(Boolean);
   const keep = b.owned && !b.district ? (TERRAIN_BY_ID[b.terrain].keep ?? []).filter((k) => !k.tech || ui.state.techs.includes(k.tech)).map((k) => k.desc).join(", ") : "";
   return `<b>Block ${ui.hover.block + 1}${b.owned ? "" : " · wild"}</b><div>${parts.join(" · ")}</div>${keep ? `<div class="pos">${keep}</div>` : ""}`;
 }
@@ -158,7 +157,7 @@ document.addEventListener("click", (e) => {
   if (el.dataset.tool) {
     const k = el.dataset.tool as NonNullable<Tool>["kind"];
     const id = el.dataset.id;
-    pickTool(k === "district" || k === "building" || k === "small" || k === "terrain" || k === "orbital" ? { kind: k, id: id! } : { kind: k as BlockTool });
+    pickTool(k === "district" || k === "building" || k === "terrain" || k === "orbital" ? { kind: k, id: id! } : { kind: k as BlockTool });
   } else if (el.dataset.speed) { ui.speed = Number(el.dataset.speed); sfx.click(); }
   else if (el.dataset.mute !== undefined) toggleMute();
   else if (el.dataset.art) { const k = el.dataset.art as "pixel" | "night"; ui.art[k] = !ui.art[k]; saveArt(); sfx.click(); }

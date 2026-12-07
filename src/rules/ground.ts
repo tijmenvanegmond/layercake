@@ -1,42 +1,73 @@
 // Ground war on a ring: two factions' colonies on one planet fight over their border, block by block, using the rules
 // borders follow. Pure. See shared.ts for how several factions share a ring.
 //
-// - Units: every city raises GROUND.raise units a month per level for its colony, up to GROUND.cap per level.
-//   Troop ships add units (or land a beachhead colony on a planet where their side has none). The defender's cities
-//   shoot some down on the way in (flakLosses).
-// - Each month two colonies at war that share a border both lose GROUND.attrition of the other's units. Then whoever
-//   has more works on the cheapest enemy block next to its own: 1 month, +1 across a cliff, + the city's level for a
-//   city. A block taken in war is `taken`: yours even without a city in reach. Cities taken raise units for the taker.
-// - A colony with no city and no units left falls: its blocks go to the side that beat it.
-import { CLIFF, GROUND } from "./data.ts";
+// - Units: every city raises GROUND.raise infantry a month per level for its colony, up to GROUND.cap per level
+//   (+ Barracks). Buildings with `trains` add armor, engineers and commandos (TROOPS). Troop ships carry infantry plus
+//   the specialists of the colony they leave from, and land them (or a beachhead colony on a planet where their side
+//   has none). The defender's cities and Flak Batteries shoot some down on the way in (flakLosses); commandos can't be hit.
+// - Each month two colonies at war that share a border both lose GROUND.attrition of the other's strength (infantry
+//   first). Then whoever is stronger works on the cheapest enemy block next to its own: 1 month, +1 across a cliff,
+//   + the city's level for a city, + a Bunker's fort, +1 under a Shield Dome (engineers ignore cliffs and forts);
+//   armor makes each won month count twice. A block taken in war is `taken`: yours even without a city in reach.
+//   Cities taken raise units for the taker.
+// - A colony with no city and no strength left falls: its blocks go to the side that beat it.
+import { BUILDINGS, CLIFF, GROUND, TROOPS } from "./data.ts";
 import { neighbours, ringDist, settle } from "./engine.ts";
-import type { Block, GameState } from "./types.ts";
+import type { Block, BuildingDef, GameState, TroopId, Troops } from "./types.ts";
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
 const own = (b: Block) => b.owned && !b.holder;
+const BUILDING = Object.fromEntries(BUILDINGS.map((b) => [b.id, b])) as Record<string, BuildingDef>;
+const SPECIALISTS: TroopId[] = ["engineer", "commando", "armor"]; // the order they are lost in, after infantry
+export const POWER = Object.fromEntries(TROOPS.map((t) => [t.id, t.power])) as Record<TroopId | "infantry", number>;
 const cityLevels = (s: GameState) => s.blocks.reduce((t, b) => t + (b.district === "city" && !b.holder ? b.level : 0), 0);
-/** Most units a colony's cities raise (troop ships can land more). */
-export const garrisonCap = (s: GameState) => cityLevels(s) * GROUND.cap;
+/** The buildings standing on a colony's own blocks. */
+const buildings = (s: GameState) => s.blocks.flatMap((b) => (own(b) && b.building && BUILDING[b.building] ? [BUILDING[b.building]] : []));
+/** Most infantry a colony's cities (and barracks) raise (troop ships can land more). */
+export const garrisonCap = (s: GameState) => cityLevels(s) * GROUND.cap + buildings(s).reduce((t, b) => t + (b.garrison ?? 0), 0);
 export const cities = (s: GameState) => s.blocks.filter((b) => b.district === "city" && !b.holder).length;
+/** Fighting strength: infantry plus each specialist's power. */
+export const strength = (s: { units?: number; troops?: Troops }) => (s.units ?? 0) + SPECIALISTS.reduce((t, k) => t + (s.troops?.[k] ?? 0) * POWER[k], 0);
 /** A colony that can't fight on: no city to raise units and none left. */
-export const beaten = (s: GameState) => s.phase === "colony" && cities(s) === 0 && (s.units ?? 0) < 1;
+export const beaten = (s: GameState) => s.phase === "colony" && cities(s) === 0 && strength(s) < 1;
 
-/** Troops a landing loses to the defender's city defences (whole units: one unit is one drop pod). */
-export function flakLosses(defender: GameState, units: number): number {
-  return Math.min(units, Math.round(units * Math.min(GROUND.flakMax, GROUND.flak * cityLevels(defender))));
+/** The share of a landing the defender's cities and Flak Batteries shoot down. */
+export function flakShare(defender: GameState) {
+  const batteries = buildings(defender).reduce((t, b) => t + (b.flak ?? 0), 0);
+  return Math.min(batteries ? GROUND.flakMaxBatteries : GROUND.flakMax, GROUND.flak * cityLevels(defender) + batteries);
 }
 
-/** Cities raise units (in peace too). */
+/** What a landing loses to the defender's flak (one unit is one drop pod; infantry is hit first, commandos never). */
+export function flakLosses(defender: GameState, infantry: number, troops: Troops = {}): { lost: number; infantry: number; troops: Troops } {
+  const exposed = infantry + (troops.engineer ?? 0) + (troops.armor ?? 0);
+  let left = Math.min(exposed, Math.round(exposed * flakShare(defender)));
+  const lost = left, hit: Troops = {};
+  const inf = Math.min(infantry, left); left -= inf;
+  for (const k of ["engineer", "armor"] as const) { const n = Math.min(troops[k] ?? 0, left); if (n) hit[k] = n; left -= n; }
+  return { lost, infantry: inf, troops: hit };
+}
+
+/** Cities raise infantry, and buildings train specialists (in peace too). */
 export function raise(s: GameState): GameState {
   if (s.phase !== "colony") return s;
   const units = s.units ?? 0, cap = garrisonCap(s);
-  return units < cap ? { ...s, units: r2(Math.min(cap, units + GROUND.raise * cityLevels(s))) } : s;
+  if (units < cap) s = { ...s, units: r2(Math.min(cap, units + GROUND.raise * cityLevels(s))) };
+  for (const k of SPECIALISTS) {
+    const by = buildings(s).filter((b) => b.trains?.troop === k);
+    if (!by.length || s.tick % by[0].trains!.every !== 0) continue;
+    const have = s.troops?.[k] ?? 0, max = by.reduce((t, b) => t + b.trains!.max, 0);
+    if (have < max) s = { ...s, troops: { ...s.troops, [k]: have + 1 } };
+  }
+  return s;
 }
 
-/** Months of winning it takes to take block j from next door i. */
-export function stepCost(blocks: Block[], i: number, j: number) {
-  const b = blocks[j];
-  return 1 + (Math.abs(blocks[i].height - b.height) >= CLIFF ? GROUND.cliffExtra : 0) + (b.district === "city" ? b.level : 0);
+/** Months of winning it takes to take block j from next door i (engineers ignore cliffs and forts). */
+export function stepCost(blocks: Block[], i: number, j: number, engineers = false) {
+  const b = blocks[j], n = blocks.length;
+  const fort = b.building ? BUILDING[b.building]?.fort ?? 0 : 0;
+  const shielded = blocks.some((x, k) => x.building && (BUILDING[x.building]?.shield ?? -1) >= ringDist(n, k, j) && x.holder === b.holder);
+  return 1 + (!engineers && Math.abs(blocks[i].height - b.height) >= CLIFF ? GROUND.cliffExtra : 0) + (b.district === "city" ? b.level : 0)
+    + (engineers ? 0 : fort) + (shielded ? 1 : 0);
 }
 /** The cheapest of `enemy`'s blocks next to one of yours (in your view), or null if you share no border. */
 export function nextTarget(s: GameState, enemy: string): { block: number; cost: number } | null {
@@ -46,7 +77,7 @@ export function nextTarget(s: GameState, enemy: string): { block: number; cost: 
     if (b.holder !== enemy) return;
     for (const i of neighbours(n, j)) {
       if (!own(s.blocks[i])) continue;
-      const cost = stepCost(s.blocks, i, j);
+      const cost = stepCost(s.blocks, i, j, (s.troops?.engineer ?? 0) > 0);
       if (!best || cost < best.cost) best = { block: j, cost };
     }
   });
@@ -57,7 +88,7 @@ export const fronts = (s: GameState, enemy: string) => nextTarget(s, enemy) !== 
 /** Block i changes hands: the winner's view takes it (by force), the loser's view marks it as the winner's. */
 function flip(winner: GameState, loser: GameState, wBy: string, i: number): [GameState, GameState] {
   const src = loser.blocks[i];
-  const w = winner.blocks.map((b, k) => (k === i ? { ...b, district: src.district, building: src.building, small: src.small ?? null, level: src.level, holder: undefined, taken: true } : b));
+  const w = winner.blocks.map((b, k) => (k === i ? { ...b, district: src.district, building: src.building, level: src.level, holder: undefined, taken: true } : b));
   const l = loser.blocks.map((b, k) => (k === i ? { ...b, holder: wBy, owned: false, taken: undefined, border: 0, growth: 0 } : b));
   return [settle({ ...winner, blocks: w }), settle({ ...loser, blocks: l })];
 }
@@ -67,13 +98,13 @@ export interface Fight { a: GameState; b: GameState; text: string[]; took?: { by
 /** A month of fighting between two colonies on one ring (a and b are each one's own view). Nothing if they share no border. */
 export function fight(a: GameState, aBy: string, b: GameState, bBy: string): Fight {
   if (a.phase !== "colony" || b.phase !== "colony" || !fronts(a, bBy)) return { a, b, text: [] };
-  const ua = a.units ?? 0, ub = b.units ?? 0;
-  const na = r2(Math.max(0, ua - ub * GROUND.attrition)), nb = r2(Math.max(0, ub - ua * GROUND.attrition));
-  a = { ...a, units: na }; b = { ...b, units: nb };
+  const sa = strength(a), sb = strength(b);
+  a = takeLosses(a, sb * GROUND.attrition); b = takeLosses(b, sa * GROUND.attrition);
+  const na = r2(strength(a)), nb = r2(strength(b));
   if (na === nb) return { a: { ...a, push: { ...a.push, [bBy]: 0 } }, b: { ...b, push: { ...b.push, [aBy]: 0 } }, text: [] };
   const aWins = na > nb;
   let [w, l, wBy, lBy] = aWins ? [a, b, aBy, bBy] : [b, a, bBy, aBy];
-  const progress = (w.push?.[lBy] ?? 0) + 1;
+  const progress = (w.push?.[lBy] ?? 0) + ((w.troops?.armor ?? 0) > 0 ? 2 : 1);
   l = { ...l, push: { ...l.push, [wBy]: 0 } };
   const t = nextTarget(w, lBy);
   let took: Fight["took"];
@@ -85,23 +116,37 @@ export function fight(a: GameState, aBy: string, b: GameState, bBy: string): Fig
   return aWins ? { a: w, b: l, text: [], took } : { a: l, b: w, text: [], took };
 }
 
-/** Where troops land on a ring: the enemy block farthest from the enemy's cities (not a city, not water). */
+/** Lose this much strength: infantry first, then engineers, commandos and armor (whole units). */
+export function takeLosses<T extends { units?: number; troops?: Troops }>(s: T, power: number): T {
+  const inf = Math.min(s.units ?? 0, power);
+  let left = power - inf;
+  const troops = { ...s.troops };
+  for (const k of SPECIALISTS) {
+    const n = Math.min(troops[k] ?? 0, Math.round(left / POWER[k]));
+    if (n > 0) { troops[k] = (troops[k] ?? 0) - n; left -= n * POWER[k]; }
+  }
+  return { ...s, units: r2(Math.max(0, (s.units ?? 0) - inf)), troops };
+}
+
+/** Where troops land on a ring: the enemy block farthest from the enemy's cities (not a city, not water, not under a
+ *  Shield Dome), or -1 if there is nowhere. */
 export function landingSite(enemyView: GameState): number {
-  const n = enemyView.blocks.length;
-  const cs = enemyView.blocks.map((b, i) => (b.district === "city" && own(b) ? i : -1)).filter((i) => i >= 0);
+  const n = enemyView.blocks.length, bs = enemyView.blocks;
+  const cs = bs.map((b, i) => (b.district === "city" && own(b) ? i : -1)).filter((i) => i >= 0);
   const far = (i: number) => Math.min(...cs.map((c) => ringDist(n, i, c)), n);
-  const ok = enemyView.blocks.map((_, i) => i).filter((i) => own(enemyView.blocks[i]) && enemyView.blocks[i].district !== "city" && enemyView.blocks[i].terrain !== "water");
+  const shielded = (i: number) => bs.some((x, k) => own(x) && x.building && (BUILDING[x.building]?.shield ?? -1) >= ringDist(n, k, i));
+  const ok = bs.map((_, i) => i).filter((i) => own(bs[i]) && bs[i].district !== "city" && bs[i].terrain !== "water" && !shielded(i));
   return [...ok].sort((a, b) => far(b) - far(a) || a - b)[0] ?? -1;
 }
 
 /** A beachhead: a new colony view of the ring for the invader, holding only the landing block, with its troops. */
-export function beachhead(fresh: GameState, enemyView: GameState, enemyBy: string, block: number, units: number, techs: string[]): GameState {
+export function beachhead(fresh: GameState, enemyView: GameState, enemyBy: string, block: number, units: number, techs: string[], troops: Troops = {}): GameState {
   const blocks = fresh.blocks.map((b, i) => {
     const e = enemyView.blocks[i];
     const seen = { ...b, terrain: e.terrain, height: e.height, vision: Math.max(b.vision, 1) as Block["vision"] };
-    if (i === block) return { ...seen, district: e.district, building: e.building, small: e.small ?? null, level: e.level, taken: true };
-    return own(e) ? { ...seen, district: e.district, building: e.building, small: e.small ?? null, level: e.level, holder: enemyBy, owned: false } : seen;
+    if (i === block) return { ...seen, district: e.district, building: e.building, level: e.level, taken: true };
+    return own(e) ? { ...seen, district: e.district, building: e.building, level: e.level, holder: enemyBy, owned: false } : seen;
   });
   const zero = { minerals: 0, energy: 0, food: 0, alloys: 0, research: 0 };
-  return settle({ ...fresh, phase: "colony", scansLeft: 0, blocks, units, techs, stock: { ...zero }, orbitStock: { ...zero } });
+  return settle({ ...fresh, phase: "colony", scansLeft: 0, blocks, units, troops, techs, stock: { ...zero }, orbitStock: { ...zero } });
 }

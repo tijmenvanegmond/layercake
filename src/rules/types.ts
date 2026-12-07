@@ -26,31 +26,8 @@ export interface TerrainDef {
   deposits: Record<string, number>;
   /** A blocker: no district and no landing here. The text says why and what to do instead (clear it, tap it, keep it). */
   blocker?: string;
-  /** What a held block of this terrain gives while nothing stands on it but small structures (the "keep it" choice). */
+  /** What a held block of this terrain gives while nothing stands on it (the "keep it" choice). */
   keep?: { effect: Effect; desc: string; tech?: string }[];
-}
-
-/** A small structure: cheap, quick, one per block. It stands on bare ground or beside a district (see `with`),
- *  and its neighbour bonuses are ordinary SYNERGIES that match `small`. */
-export interface SmallDef {
-  id: string;
-  name: string;
-  short: string;
-  cost: Partial<Stock>;
-  months: number;
-  /** Terrains it can stand on. */
-  terrain: string[];
-  /** Districts it can share a block with (it can always stand on bare ground). */
-  with: string[];
-  /** Needs one of these deposits under the block (and a deep survey to know it). */
-  deposit?: string[];
-  tech?: string;
-  effect: Effect;
-  /** Extra on a matching block. Every field that is set must match. */
-  bonus?: { terrain?: string; deposit?: string; minHeight?: number; effect: Effect; desc: string }[];
-  /** On build: deep-surveys every block within this many steps. */
-  reveal?: number;
-  desc: string;
 }
 
 /** What an excavated ruin turns out to hold. Picked per block from the planet's seed, so a deep survey can tell in advance. */
@@ -81,6 +58,27 @@ export interface BuildingDef {
   tech?: string;
   /** Orbital structures over this block cost this fraction less. */
   orbitDiscount?: number;
+  /** Ground war (ground.ts): extra share of landing troops this building's flak shoots down. */
+  flak?: number;
+  /** Months more the enemy needs to take this block. */
+  fort?: number;
+  /** Landings can't come down within this many steps, and the enemy needs a month more to take those blocks. */
+  shield?: number;
+  /** More infantry the colony's cities can keep. */
+  garrison?: number;
+  /** Trains one of this troop type every `every` months, up to `max` per building. */
+  trains?: { troop: TroopId; every: number; max: number };
+}
+
+/** Ground troop types besides infantry (which cities raise, counted in GameState.units). */
+export type TroopId = "armor" | "engineer" | "commando";
+export type Troops = Partial<Record<TroopId, number>>;
+export interface TroopDef {
+  id: TroopId | "infantry";
+  name: string;
+  /** Fighting strength of one unit. */
+  power: number;
+  desc: string;
 }
 
 /** A district placed on a given terrain gets this on top. */
@@ -106,7 +104,6 @@ export interface Match {
   deposit?: string;
   district?: string;
   building?: string;
-  small?: string;
 }
 
 /** Fires once for every pair of neighbouring blocks where one matches `a` and the other `b`. */
@@ -304,8 +301,6 @@ export interface Block {
   deposit: string;
   district: string | null;
   building: string | null;
-  /** A small structure (SMALLS) on the block, beside its district or on bare ground. Missing in old saves = none. */
-  small?: string | null;
   /** City level (1..CITY.maxLevel) when the district is a city, else 0. A city claims blocks within `level` steps. */
   level: number;
   /** City border: how many steps it has grown so far (up to its reach), and months of growth toward the next step. */
@@ -359,6 +354,8 @@ export interface GameState {
   /** Ground war (ground.ts): this colony's units (raised by its cities, or landed), and months of winning toward the
    *  next block, per enemy faction on the ring. */
   units?: number;
+  /** Specialist troops (armor, engineers, commandos), trained by buildings. */
+  troops?: Troops;
   push?: Record<string, number>;
   tick: number;
   /** Recent happenings, newest last (capped). The UI shows new entries as toasts. */
@@ -381,7 +378,6 @@ export interface Order {
 export type Action =
   | { kind: "district"; id: string; block: number }
   | { kind: "building"; id: string; block: number }
-  | { kind: "small"; id: string; block: number }
   | { kind: "terrain"; id: string; block: number }
   | { kind: "demolish"; block: number }
   | { kind: "dig"; block: number }

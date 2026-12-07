@@ -8,6 +8,7 @@ import { ui } from "./state.ts";
 import { $, svg } from "./util.ts";
 import { makeWarp, TILE } from "./warp.ts";
 import type { Warp } from "./warp.ts";
+import type { Soldier } from "./war.ts";
 
 export { TILE };
 export const H = 48, R0 = 150, R1 = 390;
@@ -50,7 +51,7 @@ const ALT: Record<string, [string, string]> = {
 };
 
 type Sprite = { rows: string[]; smoke?: [number, number, string][] };
-/** Districts: 8 wide. Buildings: 5 wide. Small structures: 3 wide. Bottom row stands on the ground. */
+/** Districts: 8 wide. Buildings: 5 wide. Bottom row stands on the ground. */
 const DISTRICT: Record<string, Sprite> = {
   farm: { rows: [
     "......S.",
@@ -104,20 +105,21 @@ const BUILDING: Record<string, Sprite> = {
   power_plant: { rows: ["..e..", ".eee.", "vvvvv", "vYvYv", "vvvvv"], smoke: [[2, 5, "steam"]] },
   vertical_farm: { rows: [".vvv.", ".lgl.", ".vvv.", ".gla.", ".vvv.", ".lgl.", ".vvv.", ".viv."] },
   core_tap: { rows: ["..s..", ".s.s.", ".sFs.", "s.F.s", "s.F.s", "SSFSS"] },
+  // defences and barracks
+  flak_battery: { rows: ["S...S", ".S.S.", "..k..", ".kkk.", "SkLkS", "SSSSS"] },
+  bunker: { rows: [".NNN.", "NNNNN", "NkkkN", "NNNNN"] },
+  shield_dome: { rows: [".jjj.", "j...j", "j.s.j", "jsssj", "SSSSS"] },
+  barracks: { rows: ["....r", "...rr", "rrrrr", "wWwWw", "wwiww"] },
+  war_factory: { rows: ["B..B.", "B..B.", "BBBBB", "bkkkb", "bkkkb", "bbbbb"], smoke: [[0, 6, "smoke"]] },
+  commando_school: { rows: ["..E..", "..s..", "kkkkk", "kWkWk", "kkikk"] },
 };
-const SMALL: Record<string, Sprite> = {
-  shrine: { rows: [".r.", "rrr", "w.w", "wYw"] },
-  watchtower: { rows: [".A.", "uuu", ".u.", ".u.", ".u.", "u.u"] },
-  mast: { rows: [".L.", ".s.", ".s.", ".s.", ".s.", "s.s"] },
-  minehead: { rows: [".K.", "s.s", "sxs"] },
-  plot: { rows: [".l.", "aGa"] },
-  panels: { rows: ["pPp", "s.s"] },
-  forage: { rows: ["i..", "ii.", "iiF"] },
-  magma_tap: { rows: [".F.", ".s.", "SsS"] },
-  gas_well: { rows: ["F..", "s..", "sss", "S.S"] },
-  ice_well: { rows: [".c.", "vcv", "vvv"] },
-  crystal_drill: { rows: [".s.", "szs", ".z.", "zSz"] },
-  field_station: { rows: ["s.E", "s..", "vvv", "vcv"] },
+
+/** Troops on the ring (armyOnRing): c is the side's colour, y a hard hat, k dark kit, s a gun barrel. */
+const SOLDIER: Record<Soldier["kind"], string[][]> = {
+  infantry: [[".c.", "ccc", ".c.", "c.c"], [".c.", "ccc", ".c.", ".c."]],
+  engineer: [[".y.", "ccc", ".c.", "c.c"], [".y.", "ccc", ".c.", ".c."]],
+  commando: [[".k.", "kck", ".k.", "k.k"], [".k.", "kck", ".k.", ".k."]],
+  armor: [["..cc..", "ccccss", "kkkkk."], ["..cc..", "ccccss", ".kkkkk"]],
 };
 
 // ------------------------------------------------------------------ strip drawing (into an RGBA buffer)
@@ -128,7 +130,7 @@ const MANTLE = ["#ffd070", "#ff8a32", "#d8482a", "#8a2430"];
 const LIGHT = Math.atan2(-0.75, -0.66);
 
 /** Draw the strip for these blocks, lit by a sun at angle `light`; `colony` dims land you don't hold. */
-export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean): Uint8ClampedArray {
+export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean, army: Soldier[] = []): Uint8ClampedArray {
   const n = blocks.length, W = n * TILE, buf = new Uint8ClampedArray(W * H * 4);
   let f = 1, dim = 1, x0 = 0;
   const put = (x: number, row: number, col: string, raw: boolean) => {
@@ -244,7 +246,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     }
     if (t === "crater" && !built) { for (let x = 3; x < 13; x++) { const d = Math.round(2 - Math.abs(x - 8) / 3); for (let r = 1; r <= d; r++) px(x, s - r, P.crater2); } px(2, s, P.crater); px(13, s, P.crater); }
 
-    // ---- district (cols 3-10, or centred without a building), building (cols 11-15), small structure (cols 0-2)
+    // ---- district (cols 3-10, or centred without a building), building (cols 11-15)
     const d = b.district, dx = b.building ? 3 : 5;
     if (d === "city") city(b.level ?? 1, dx);
     else if (d && DISTRICT[d]) {
@@ -253,8 +255,6 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     } else if (d) rect(dx, s, 8, 3, DISTRICT_BY_ID[d]?.color ?? P.wall);
     if (b.building === "arcology") arcology();
     else if (b.building && BUILDING[b.building]) sprite(BUILDING[b.building], 11, s);
-    const blocker = !!TERRAIN_BY_ID[t]?.blocker;
-    if (b.small && SMALL[b.small]) sprite(SMALL[b.small], d || blocker ? 0 : 6, s);
 
     function city(level: number, x: number) {
       const towers = 2 + Math.min(3, level), span = 8;
@@ -283,12 +283,25 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       px(13, s + h, P.steel); glow(13, s + h + 1, P.glass, frame % 2 === 0);
     }
   });
+  // troops stand on the ground in front of everything, a few per block, marching on the spot
+  for (const u of army) {
+    const b = blocks[u.block];
+    if (!b) continue;
+    x0 = u.block * TILE; f = 1; dim = 1;
+    const rows = SOLDIER[u.kind][(frame + u.slot + u.block) % 2], w = rows[0].length;
+    const at = (u.kind === "armor" ? 1 : 2) + ((u.slot * 5 + (u.kind === "armor" ? 7 : u.kind === "engineer" ? 4 : u.kind === "commando" ? 10 : 0)) % (TILE - w - 1));
+    const s0 = surfaceRow(b.vision >= 1 ? b.height : 1);
+    rows.forEach((line, r) => { for (let c = 0; c < w; c++) {
+      const ch = line[c]; if (ch === ".") continue;
+      put(at + c, s0 + rows.length - 1 - r, ch === "c" ? u.color : ch === "y" ? P.lit : ch === "s" ? P.steel : "#1a1c26", true);
+    } });
+  }
   return buf;
 }
 
 // ------------------------------------------------------------------ canvas
 let canvas: HTMLCanvasElement | null = null, warp: Warp | null = null;
-let current: { blocks: Block[]; colony: boolean; key: string; ver: number } | null = null;
+let current: { blocks: Block[]; colony: boolean; army: Soldier[]; key: string; ver: number } | null = null;
 let ver = 0;
 let shown = "";
 /** Seconds of unpaused play: animations hold still while paused and never restart on a re-render. */
@@ -307,9 +320,9 @@ function ensureCanvas() {
 const active = () => ui.view === "planet" && ui.art.pixel;
 
 /** Called by renderPlanet with the blocks to show (the ghost preview included). Redraws only if they changed. */
-export function pixelRing(blocks: Block[], colony: boolean) {
-  const key = JSON.stringify(blocks) + colony;
-  if (current?.key !== key) current = { blocks, colony, key, ver: ++ver };
+export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = []) {
+  const key = JSON.stringify(blocks) + colony + JSON.stringify(army);
+  if (current?.key !== key) current = { blocks, colony, army, key, ver: ++ver };
   draw();
 }
 
@@ -336,7 +349,7 @@ function draw() {
   shown = key;
   Object.assign(cv.style, { width: `${side}px`, height: `${side}px`, left: `${(box.w - side) / 2}px`, top: `${(box.h - side) / 2}px` });
   warp!.resize(size);
-  warp!.draw(drawStrip(current.blocks, frame, light, current.colony), current.blocks.length, H);
+  warp!.draw(drawStrip(current.blocks, frame, light, current.colony, current.army), current.blocks.length, H);
 }
 
 function loop() { draw(); requestAnimationFrame(loop); }

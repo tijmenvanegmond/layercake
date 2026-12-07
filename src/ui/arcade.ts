@@ -13,16 +13,25 @@ const ROW = 5, AH = 70; // rows of 5 units from the deposit band out to the edge
 const T_FALL = 3.8, T_LAND = 0.7, SPEED = 95; // seconds of descent, of the final landing, flak speed in pixels/s
 const rgba = (hex: string, a = 255) => { const v = [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16)); return ((a << 24) | (v[2] << 16) | (v[1] << 8) | v[0]) >>> 0; };
 const FIRE = ["#ffffff", "#fff3a0", "#ffd060", "#ff9a3a", "#e0502a", "#8a3a3a", "#4a3a44"].map((c) => rgba(c));
+const DOME = rgba("#90d8ff", 170), YELLOW = rgba("#ffd060"), STEALTH = rgba("#262836"), HEAVY_TRAIL = rgba("#ff5a4a", 220);
 const TRACER = rgba("#fff6c0"), TRAIL = rgba("#ffb84a", 200), MUZZLE = rgba("#ffffff"), GUN = rgba("#9aa0b0"), GUN2 = rgba("#5a6070"), DUST = rgba("#c8b088"), FLAME = [rgba("#ffd060"), rgba("#ff7a2a")];
 
 /** Drop pod, top row outermost: a capsule with a window, landing legs and retro flames under it (toward the ground). */
 const POD = ["..h..", ".hhh.", "hwhwh", "hhhhh", "d.d.d", ".f.f."];
+/** Per troop type: armor comes in a heavy lander, engineers' pods have a yellow band, commandos' are dark. */
+const PODS: Record<PodKind, string[]> = {
+  infantry: POD,
+  engineer: ["..h..", ".hhh.", "hwhwh", "yyyyy", "d.d.d", ".f.f."],
+  commando: ["..k..", ".kkk.", "khkhk", "kkkkk", "k.k.k", ".f.f."],
+  armor: ["..hhh..", ".hhhhh.", "hhwhwhh", "hhhhhhh", "hdhdhdh", "d.d.d.d", ".f.f.f."],
+};
+export type PodKind = "infantry" | "armor" | "engineer" | "commando";
 
-type Pod = { k: number; x0: number; r0: number; dieAt: number | null; dead: boolean };
-type Shot = { t0: number; t1: number; x0: number; y0: number; x1: number; y1: number; hit: boolean };
+type Pod = { k: number; kind: PodKind; x0: number; r0: number; dieAt: number | null; dead: boolean };
+type Shot = { t0: number; t1: number; x0: number; y0: number; x1: number; y1: number; hit: boolean; heavy?: boolean };
 type Spark = { x: number; y: number; vx: number; vy: number; t0: number; life: number; dust?: boolean };
 type Show = {
-  n: number; W: number; target: number; heights: number[]; color: number; dark: number; guns: number[];
+  n: number; W: number; target: number; heights: number[]; color: number; dark: number; guns: number[]; batteries: number[]; domes: number[];
   pods: Pod[]; shots: Shot[]; sparks: Spark[]; t: number; end: number; done: () => void; skirmish: boolean;
 };
 
@@ -66,7 +75,7 @@ const wrapDx = (W: number, dx: number) => ((((dx + W / 2) % W) + W) % W) - W / 2
 
 /** Where pod k is at time t (strip coordinates: x column, y row). */
 function podAt(s: Show, p: Pod, t: number): [number, number] {
-  const land = surfaceRow(s.heights[s.target]) + POD.length - 2, tx = colOf(s.target);
+  const land = surfaceRow(s.heights[s.target]) + PODS[p.kind].length - 2, tx = colOf(s.target);
   const fall = Math.min(1, t / T_FALL);
   // the formation steps sideways (a tick every quarter second) while it comes down
   const step = Math.floor(t * 4), sway = [0, 1, 2, 1, 0, -1, -2, -1][step % 8] * 1.5;
@@ -75,32 +84,35 @@ function podAt(s: Show, p: Pod, t: number): [number, number] {
   return [x, y];
 }
 
-/** Play a troop landing on the ring in view. `guns` are the defender's city blocks; `lost` pods get shot down. */
-export function playDrop(opts: { target: number; units: number; lost: number; color: string; guns: number[]; mine: boolean; done: () => void }) {
+/** Play a troop landing on the ring in view: one pod per entry of `pods` (those with `hit` get shot down). `guns` are
+ *  the defender's city blocks, `batteries` its Flak Batteries (they fire more), `domes` its Shield Domes. */
+export function playDrop(opts: { target: number; pods: { kind: PodKind; hit: boolean }[]; color: string; guns: number[]; batteries: number[]; domes: number[]; mine: boolean; done: () => void }) {
   ensure();
   if (show) finish();
   const blocks = ui.state.blocks, n = blocks.length, W = n * TILE;
   const heights = blocks.map((b) => (b.vision >= 1 ? b.height : 1));
-  const count = Math.max(1, Math.min(24, opts.units)), perRow = 6;
-  const pods: Pod[] = [];
-  for (let k = 0; k < count; k++) {
-    const row = Math.floor(k / perRow), inRow = Math.min(perRow, count - row * perRow), c = k % perRow;
-    pods.push({ k, x0: colOf(opts.target) + (c - (inRow - 1) / 2) * 6, r0: AH + 2 + row * 7, dieAt: null, dead: false });
-  }
-  // exactly `lost` pods are hit (one pod per unit), spread over the descent
-  const lost = Math.min(count, Math.round((opts.lost / Math.max(1, opts.units)) * count));
-  const order = pods.map((p) => p.k).sort(() => Math.random() - 0.5).slice(0, lost);
-  const s: Show = { n, W, target: opts.target, heights, color: rgba(opts.color), dark: rgba(shade(opts.color)), guns: opts.guns, pods, shots: [], sparks: [], t: 0, end: T_FALL + T_LAND + 0.9, done: opts.done, skirmish: false };
-  order.forEach((k, j) => { pods[k].dieAt = 0.9 + ((T_FALL - 1.2) * (j + Math.random() * 0.6)) / Math.max(1, lost); });
-  if (opts.guns.length) {
+  // heavy landers first (the back row), then the rest mixed through the formation
+  const list = [...opts.pods].sort((a, b) => (a.kind === "armor" ? 0 : 1) - (b.kind === "armor" ? 0 : 1) || Math.random() - 0.5).slice(0, 24);
+  const perRow = 6, pods: Pod[] = [];
+  list.forEach((x, k) => {
+    const row = Math.floor(k / perRow), inRow = Math.min(perRow, list.length - row * perRow), c = k % perRow;
+    pods.push({ k, kind: x.kind, x0: colOf(opts.target) + (c - (inRow - 1) / 2) * 7, r0: AH + 2 + row * 8, dieAt: null, dead: false });
+  });
+  const doomed = list.map((x, k) => (x.hit ? k : -1)).filter((k) => k >= 0).sort(() => Math.random() - 0.5);
+  const guns = [...opts.guns, ...opts.batteries];
+  const s: Show = { n, W, target: opts.target, heights, color: rgba(opts.color), dark: rgba(shade(opts.color)), guns, batteries: opts.batteries, domes: opts.domes, pods, shots: [], sparks: [], t: 0, end: T_FALL + T_LAND + 0.9, done: opts.done, skirmish: false };
+  doomed.forEach((k, j) => { pods[k].dieAt = 0.9 + ((T_FALL - 1.2) * (j + Math.random() * 0.6)) / Math.max(1, doomed.length); });
+  if (guns.length) {
     for (const p of pods) if (p.dieAt !== null) aim(s, p, p.dieAt, true);
-    // and plenty of misses: more guns, more flak
-    const misses = 4 + opts.guns.length * 4;
-    for (let j = 0; j < misses; j++) { const p = pods[Math.floor(Math.random() * pods.length)], t = 0.6 + Math.random() * (T_FALL - 0.6); if (p.dieAt === null || p.dieAt > t) aim(s, p, t, false); }
+    // and plenty of misses: more guns, more flak (batteries fire three times as much)
+    const misses = 4 + opts.guns.length * 4 + opts.batteries.length * 12;
+    for (let j = 0; j < misses; j++) { const p = pods[Math.floor(Math.random() * pods.length)], t = 0.6 + Math.random() * (T_FALL - 0.6); if (p.kind !== "commando" && (p.dieAt === null || p.dieAt > t)) aim(s, p, t, false); }
   }
   show = s; last = performance.now();
-  const total = opts.units;
-  hud!.innerHTML = `<b>${opts.mine ? "Your drop pods are going in" : "Enemy drop pods incoming"}</b>: ${total} troops${opts.guns.length ? `, ${opts.guns.length} cit${opts.guns.length === 1 ? "y" : "ies"} firing` : ", no defences"} <button>Skip ⏭</button>`;
+  const count = (k: PodKind) => opts.pods.filter((p) => p.kind === k).length;
+  const what = [`${count("infantry")} infantry`, count("armor") ? `${count("armor")} armor` : "", count("engineer") ? `${count("engineer")} engineer${count("engineer") > 1 ? "s" : ""}` : "", count("commando") ? `${count("commando")} commando${count("commando") > 1 ? "s" : ""}` : ""].filter(Boolean).join(", ");
+  const def = [opts.guns.length ? `${opts.guns.length} cit${opts.guns.length === 1 ? "y" : "ies"}` : "", opts.batteries.length ? `${opts.batteries.length} flak batter${opts.batteries.length === 1 ? "y" : "ies"}` : ""].filter(Boolean).join(" and ");
+  hud!.innerHTML = `<b>${opts.mine ? "Your drop pods are going in" : "Enemy drop pods incoming"}</b>: ${what}${def ? `. ${def} firing` : ". No defences"} <button>Skip ⏭</button>`;
   hud!.style.display = "";
   canvas!.style.display = "";
   requestAnimationFrame(frame);
@@ -112,7 +124,7 @@ export function playSkirmish(fronts: [number, number][], colorA: string, colorB:
   ensure();
   const blocks = ui.state.blocks, n = blocks.length;
   const heights = blocks.map((b) => (b.vision >= 1 ? b.height : 1));
-  const s: Show = { n, W: n * TILE, target: fronts[0][0], heights, color: rgba(colorA), dark: rgba(colorB), guns: [], pods: [], shots: [], sparks: [], t: 0, end: 1.6, done: () => {}, skirmish: true };
+  const s: Show = { n, W: n * TILE, target: fronts[0][0], heights, color: rgba(colorA), dark: rgba(colorB), guns: [], batteries: [], domes: [], pods: [], shots: [], sparks: [], t: 0, end: 1.6, done: () => {}, skirmish: true };
   for (const [a, b] of fronts.slice(0, 4)) for (let k = 0; k < 6; k++) {
     const [from, to] = k % 2 ? [b, a] : [a, b], t0 = Math.random() * 0.9;
     const x0 = colOf(from) + (Math.random() * 6 - 3), y0 = surfaceRow(heights[from]) + 2 + Math.random() * 3;
@@ -135,7 +147,7 @@ function aim(s: Show, p: Pod, t: number, hit: boolean) {
   const t0 = t - Math.hypot(x1 - x0, y1 - y0) / SPEED;
   if (t0 < 0.15) return;
   // a miss flies on past its mark
-  s.shots.push({ t0, t1: hit ? t : t + 0.6, x0, y0, x1: hit ? x1 : x0 + (x1 - x0) * 1.6, y1: hit ? y1 : y0 + (y1 - y0) * 1.6, hit });
+  s.shots.push({ t0, t1: hit ? t : t + 0.6, x0, y0, x1: hit ? x1 : x0 + (x1 - x0) * 1.6, y1: hit ? y1 : y0 + (y1 - y0) * 1.6, hit, heavy: s.batteries.includes(g) });
 }
 
 function burst(s: Show, x: number, y: number, k: number, speed: number, dust = false) {
@@ -156,6 +168,8 @@ function frame(now: number) {
   } else {
     for (const sh of s.shots) if (sh.hit && s.t >= sh.t1 && s.t - dt < sh.t1) burst(s, sh.x1, sh.y1, 6, 14);
   }
+  // heavy flak bursts in the air where it ends, hit or miss
+  if (!s.skirmish) for (const sh of s.shots) if (sh.heavy && !sh.hit && s.t >= sh.t1 && s.t - dt < sh.t1) burst(s, sh.x1, sh.y1, 5, 10);
   if (s.t >= s.end) { finish(); return; }
   draw(s);
   requestAnimationFrame(frame);
@@ -171,21 +185,28 @@ function draw(s: Show) {
   const put = (x: number, y: number, c: number) => { const xi = Math.round(x), yi = Math.round(y); if (yi < 0 || yi >= AH) return; buf[(AH - 1 - yi) * W + (((xi % W) + W) % W)] = c; };
   const t = s.t, fr = Math.floor(t * 8);
   // the defenders' guns: a turret on each city block, flashing as it fires
+  // shield domes: a shimmering bubble over the block and its neighbours
+  for (const d of s.domes) {
+    const cx = colOf(d), y0 = surfaceRow(s.heights[d]);
+    for (let dx = -TILE - 6; dx <= TILE + 6; dx++) { const r = Math.round(10 * Math.sqrt(Math.max(0, 1 - (dx / (TILE + 7)) ** 2))); if ((dx + fr) % 3) put(cx + dx, y0 + r, DOME); }
+  }
   for (const g of s.guns) {
     const x = g * TILE + 2, y = surfaceRow(s.heights[g]);
     put(x - 1, y, GUN2); put(x, y, GUN); put(x + 1, y, GUN2); put(x, y + 1, GUN); put(x, y + 2, GUN2);
+    if (s.batteries.includes(g)) { put(x - 1, y + 1, GUN); put(x + 1, y + 1, GUN); put(x - 1, y + 2, GUN2); put(x + 1, y + 2, GUN2); }
     if (s.shots.some((sh) => Math.abs(sh.x0 - x) < 1 && t >= sh.t0 && t < sh.t0 + 0.08)) { put(x, y + 3, MUZZLE); put(x - 1, y + 3, FIRE[2]); put(x + 1, y + 3, FIRE[2]); }
   }
   // pods
   for (const p of s.pods) {
     if (p.dead) continue;
     const [x, y] = podAt(s, p, t);
-    POD.forEach((line, r) => {
+    const sprite = PODS[p.kind], half = (sprite[0].length - 1) / 2;
+    sprite.forEach((line, r) => {
       for (let c = 0; c < line.length; c++) {
         const ch = line[c];
         if (ch === ".") continue;
-        if (ch === "f") { if ((fr + p.k + c) % 2) put(x + c - 2, y - r, FLAME[(fr + c) % 2]); continue; }
-        put(x + c - 2, y - r, ch === "w" ? MUZZLE : ch === "d" ? s.dark : s.color);
+        if (ch === "f") { if ((fr + p.k + c) % 2 && p.kind !== "commando") put(x + c - half, y - r, FLAME[(fr + c) % 2]); continue; }
+        put(x + c - half, y - r, ch === "w" ? MUZZLE : ch === "d" ? s.dark : ch === "y" ? YELLOW : ch === "k" ? STEALTH : s.color);
       }
     });
   }
@@ -194,7 +215,7 @@ function draw(s: Show) {
     if (t < sh.t0 || t > sh.t1) continue;
     const u = (t - sh.t0) / (sh.t1 - sh.t0), x = sh.x0 + (sh.x1 - sh.x0) * u, y = sh.y0 + (sh.y1 - sh.y0) * u;
     const len = Math.hypot(sh.x1 - sh.x0, sh.y1 - sh.y0) || 1, dx = (sh.x1 - sh.x0) / len, dy = (sh.y1 - sh.y0) / len;
-    put(x - dx * 2, y - dy * 2, TRAIL); put(x - dx, y - dy, TRAIL); put(x, y, s.skirmish ? (sh.hit ? FIRE[1] : TRACER) : TRACER);
+    put(x - dx * 2, y - dy * 2, sh.heavy ? HEAVY_TRAIL : TRAIL); put(x - dx, y - dy, sh.heavy ? HEAVY_TRAIL : TRAIL); put(x, y, s.skirmish ? (sh.hit ? FIRE[1] : TRACER) : TRACER);
   }
   // explosions: sparks cool from white to smoke and fall toward the ground
   for (const p of s.sparks) {
