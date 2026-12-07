@@ -296,6 +296,8 @@ test("dig lowers a block, digs out its deposit, and peaks need Deep Excavation",
   assert.match(check(s, { kind: "dig", block: 1 })!, /Deep Excavation/);
   assert.match(check(s, { kind: "dig", block: 2 })!, /Clear the block/);
   assert.match(check(s, { kind: "dig", block: 3 })!, /sea level/);
+  assert.match(check(s, { kind: "research", id: "deep_excavation" })!, /Needs Prospecting first/, "the tree has prerequisites");
+  s = { ...s, techs: ["prospecting"] };
   s = apply(s, { kind: "research", id: "deep_excavation" });
   assert.equal(s.stock.research, 20);
   s = apply(s, { kind: "dig", block: 1 });
@@ -353,7 +355,7 @@ test("surface scan then deep survey; Deep Core Sensors halve the deep cost", () 
   s = apply(s, { kind: "deep", block: 2 });
   assert.equal(s.blocks[2].vision, 2);
   assert.equal(s.stock.energy, 200 - SURVEY_COST - DEEP_COST);
-  s = apply(s, { kind: "research", id: "deep_core" });
+  s = apply({ ...s, techs: [...s.techs, "prospecting"] }, { kind: "research", id: "deep_core" });
   s.blocks[4].vision = 1;
   s = apply(s, { kind: "deep", block: 4 });
   assert.equal(s.stock.energy, 200 - SURVEY_COST - DEEP_COST - Math.ceil(DEEP_COST / 2), "works far from your land too");

@@ -109,7 +109,26 @@ function logged(s: GameState, ...entries: LogEntry[]): GameState {
 /** Raise vision of block i to at least v. Mutates the given (already copied) blocks. */
 function see(blocks: Block[], i: number, v: Vision) { if (blocks[i].vision < v) blocks[i].vision = v; }
 /** Energy for a deep survey (halved by Deep Core Sensors). */
-export const deepCost = (s: GameState) => (s.techs.includes("deep_core") ? Math.ceil(DEEP_COST / 2) : DEEP_COST);
+export const deepCost = (s: GameState) => Math.ceil(DEEP_COST * techMult(s.techs, "deepCostMult"));
+
+// ------------------------------------------------------------------ research
+/** Sum of an additive tech modifier over the techs known. */
+export const techSum = (techs: string[], k: "depotMult" | "launchUp" | "colonyShipMonths" | "tenders") =>
+  techs.reduce((t, id) => t + (TECH_BY_ID[id]?.mods?.[k] ?? 0), 0);
+/** Product of a multiplying tech modifier over the techs known (1 when none). */
+export const techMult = (techs: string[], k: "deepCostMult" | "surveyCostMult") =>
+  techs.reduce((t, id) => t * (TECH_BY_ID[id]?.mods?.[k] ?? 1), 1);
+/** Requirements of a tech not known yet. */
+export const missingFor = (techs: string[], id: string) => (TECH_BY_ID[id]?.requires ?? []).filter((r) => !techs.includes(r));
+/** Why a tech can't be researched with these techs known (ignoring cost), or null. */
+export function techBlocked(techs: string[], id: string): string | null {
+  const t = TECH_BY_ID[id];
+  if (!t) return "Unknown tech";
+  if (techs.includes(id)) return "Already researched";
+  if (t.soon) return `Comes with ${t.soon}`;
+  const miss = missingFor(techs, id);
+  return miss.length ? `Needs ${miss.map((r) => TECH_BY_ID[r].name).join(" and ")} first` : null;
+}
 const touchesOwned = (s: GameState, i: number) => neighbours(s.blocks.length, i).some((j) => s.blocks[j].owned);
 
 /** Blocks each city reaches: spreads level + baseReach steps both ways round the ring; a step across a cliff costs
@@ -245,7 +264,7 @@ function orbitIndex(orbit: (string | null)[][]): (p: OrbitPos) => number {
 
 /** Raw yield of each block (district + building + terrain bonus + synergies), then each orbit slot
  *  (end 0 levels, then end 1 levels), before staffing and shortages. */
-export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], syn = activeSynergies(blocks)): { add: Yield; mult: Mult; sources: string[] }[] {
+export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], syn = activeSynergies(blocks), techs: string[] = []): { add: Yield; mult: Mult; sources: string[] }[] {
   const n = blocks.length;
   const out = [...blocks, ...orbit.flat()].map(() => ({ add: {} as Yield, mult: {} as Mult, sources: [] as string[] }));
   const apply = (i: number, e: Effect | undefined, why: string) => {
@@ -263,6 +282,7 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], syn 
       apply(i, { add }, `City level ${b.level}`);
     }
     for (const tb of TERRAIN_BONUSES) {
+      if (tb.tech && !techs.includes(tb.tech)) continue;
       if (tb.district !== b.district || (tb.terrain && tb.terrain !== b.terrain) || (tb.deposit && tb.deposit !== b.deposit)
         || (tb.building && tb.building !== b.building)) continue;
       const levels = tb.minHeight === undefined ? 1 : b.height < tb.minHeight ? 0 : tb.perLevel ? b.height - tb.minHeight + 1 : 1;
@@ -311,7 +331,7 @@ const zero = () => Object.fromEntries(RESOURCES.map((k) => [k, 0])) as Record<Re
 export function launchCapacity(s: GameState) {
   const ports = s.blocks.filter((b) => b.building === "spaceport").length;
   const elevators = s.orbit.filter((o) => o[0] === "elevator").length;
-  const tiers: [number, number][] = [[LAUNCH.elevator * elevators, LAUNCH.elevatorEnergy], [LAUNCH.spaceport * ports, LAUNCH.spaceportEnergy], [LAUNCH.base, LAUNCH.upEnergy]];
+  const tiers: [number, number][] = [[LAUNCH.elevator * elevators, LAUNCH.elevatorEnergy], [LAUNCH.spaceport * ports, LAUNCH.spaceportEnergy], [LAUNCH.base + techSum(s.techs, "launchUp"), LAUNCH.upEnergy]];
   const live = tiers.filter(([u]) => u > 0);
   const up = live.reduce((t, [u]) => t + u, 0);
   return { up, down: up * LAUNCH.downMult, energyPerUnit: live[0][1], tiers: live, ports, elevators };
@@ -350,7 +370,7 @@ export function economy(state: GameState): Economy {
   // blocks enemy troops hold produce nothing for you (and their cities house none of your workers)
   const mine = state.blocks.some((b) => b.holder) ? state.blocks.map((b) => (b.holder ? { ...b, district: null, building: null } : b)) : state.blocks;
   const syn = activeSynergies(mine);
-  const raw = rawYields(mine, state.orbit, syn);
+  const raw = rawYields(mine, state.orbit, syn, state.techs);
   const n = state.blocks.length;
   let supply = 0, demand = 0;
   for (const r of raw) { const w = r.add.workers ?? 0; if (w > 0) supply += w; else demand -= w; }
@@ -531,7 +551,7 @@ export function waitingFor(s: GameState): Partial<Stock> {
 }
 /** The orbit here is a depot: how many units it holds at most (all goods together). */
 export function depotCapacity(s: GameState) {
-  return DEPOT.base + DEPOT.perDepot * countOrbital(s, "depot");
+  return Math.round((DEPOT.base + DEPOT.perDepot * countOrbital(s, "depot")) * (1 + techSum(s.techs, "depotMult")));
 }
 export const depotUsed = (s: GameState) => LIFTABLE.reduce((t, k) => t + Math.max(0, s.orbitStock[k]), 0);
 
@@ -642,10 +662,7 @@ function afford(s: GameState, a: Action): string | null {
 /** Why an action can't be done right now, or null if it can. */
 export function check(state: GameState, a: Action): string | null {
   if (a.kind === "research") {
-    const t = TECH_BY_ID[a.id];
-    if (!t) return "Unknown tech";
-    if (state.techs.includes(a.id)) return "Already researched";
-    return afford(state, a);
+    return techBlocked(state.techs, a.id) ?? afford(state, a);
   }
   if (a.kind === "orbital" || a.kind === "deorbit") {
     if (state.phase !== "colony") return "Land first";

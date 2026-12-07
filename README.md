@@ -15,6 +15,8 @@ A small browser game. Your planet's surface is a ring of blocks, one per point o
 
 **Star system.** Each system is generated from its seed: a star (red dwarf to blue giant) and 4 to 7 planets. Distance from the star, scaled by its brightness, decides each planet's zone (hot, temperate, cold) and so its class: desert or volcanic close in; continental, ocean or tropical in the temperate band (always at least one); arctic or barren further out; gas giants past the frost line, which can't be landed on yet. Pick a planet on the system map and send the colony ship; you can redirect it until you land. Ships take months to fly (more across FTL lanes); the maps and the sidebar show them in flight with their ETA. More colony ships are built in 6 months at a Space Shipyard of a colony with a level 2 city (200 minerals, 60 alloys, 50 food, from orbit). Orbital goods sit in depots shared across each system; freighters (one per colony to start, more from its shipyard) fly routes from orbit to orbit and back, carrying one cargo per trip (energy per unit at the source), and research is shared. Tab cycles from the system map through your colonies.
 
+**Research.** One tech tree for the whole empire, drawn as the layers of the cake: Interstellar, Orbit & logistics, Surface and Deep, plus Military and Trade branches that are placeholders for now. Techs need earlier techs and unlock buildings, orbitals, a freighter hull and empire-wide bonuses. Every colony's research is pooled each month and spent on the research queue in order; progress on a tech is kept if you drop it. With nothing queued, research banks up and is spent once you queue something. Press T (or the 🔬 button) for the research window: drag to pan, wheel to zoom, click a tech to queue it with whatever it still needs, shift-click to research it next.
+
 **Landing and territory.** A new planet starts hidden. Your colony ship gets 3 orbital scan sweeps (each reveals 5 blocks' terrain and height), then you pick where to land; that block becomes your first City and the clock starts. Cities grow borders: a city's border starts 1 step out and spreads one more step every few months (6, then 12, 18...) up to level + 1 steps (so a new city grows to 2). A step across a cliff costs 2, and borders stop at blocks nobody has scanned. Expanding means ground-scanning past your edge (reveals terrain and height), a deep survey (any range, reveals the deposit), then founding a new city on any scanned land that suits one, even outside your borders, or growing a city (up to level 4). Blocks with a district stay yours even outside any city's reach.
 
 **Orbit.** Orbit has three layers, low, mid and high, with one slot over every block in each, so a planet of n blocks has 3n slots and no more. You pick the layer when you build; each layer up costs 25% more and takes 2 months longer. A block and the block opposite it share one lane (which is why planet sizes are always even): you can build over a block you hold, or over the block opposite it when nobody else holds that, and structures anywhere in a lane can trigger lane synergies. Each structure fits certain layers: Orbital Depot (low, mid), Space Shipyard (mid), Zero-G Foundry and Orbital Habitat (low, mid), Solar Array (any), Survey Satellite (any; it surveys further from higher up), Defence Platform (high, mid), and the Space Elevator (low only, tethered to the block below: it takes that block's building slot and gives it +50% output). Scrap a structure to free its slot (half its cost back). Hover a block to see its lane.
@@ -52,7 +54,7 @@ Needs Node 22.18 or newer (the tests run TypeScript directly).
 - The left sidebar lists neighbours: other planets in this system and systems one FTL lane away, with who holds them. Click to jump; ◀ hides it.
 - While a scan tool is armed, hovering shows its footprint (pulsing blue = still unknown) and the tooltip says how many unknown blocks it would uncover. It never shows what is underneath before you scan.
 - Space pauses. ⏩ runs 3 months per second.
-- Hotkeys: 1-5 districts (city, farm, mine, generator, industry), G grow city, S ground scan (or orbital scan before landing), V deep survey, D dig, X demolish, L land, M mutes sound.
+- Hotkeys: 1-5 districts (city, farm, mine, generator, industry), G grow city, S ground scan (or orbital scan before landing), V deep survey, D dig, X demolish, L land, T research tree, M mutes sound.
 - Hover a block for a tooltip of what the current tool would do. Locked items show the research they need; costs you can't pay show in red.
 - Random events (meteors, good harvests, flares, blights, new veins, uplift) hit every 20-35 months and show as toasts.
 - The game saves itself in the browser (localStorage). "New system" starts a new game.
@@ -75,6 +77,7 @@ Each colony has a surface stockpile (districts, buildings, cities) and an orbita
 | `src/rules/shared.ts` | Pure shared planets: syncing several factions' views of one ring, free land, border edges |
 | `src/rules/ground.ts` | Pure ground war between colonies on one ring: units raised by cities, fights over the border, beachheads |
 | `src/rules/logistics.ts` | Pure logistics: freighter hulls, routes (fixed cargo or keep-stocked, with priority), system depots and requests, the monthly dispatcher (auto-haul in a system, overflow, lane routes), delivery, overview report |
+| `src/rules/research.ts` | Pure research: tech status, the queue (with prerequisite chains), pooled monthly research, ETAs, tree layout columns |
 | `src/rules/testkit.ts` | Shared helpers for the rule tests |
 | `src/rules/ai.ts` | Greedy planet planner used by rivals and the smoke test |
 | `src/ui/galaxy.ts` | Galaxy map and survey panel |
@@ -83,6 +86,7 @@ Each colony has a surface stockpile (districts, buildings, cities) and an orbita
 | `src/ui/planet.ts` | Planet ring: wedges, cliffs, synergy arcs, the three orbit layers and the warships in them |
 | `src/ui/system.ts` | System map and its side panel |
 | `src/ui/war.ts` | Warship lines, blockade banner, fleets on the galaxy map, fleet orders |
+| `src/ui/research.ts` | The full-screen research window (pannable tree graph and queue) and the side panel's research summary |
 | `src/ui/menu.ts` | The context build menu for blocks and orbit slots |
 | `src/ui/fleet.ts` | Ships in flight on the maps, and fleet lists with ETAs |
 | `src/ui/nav.ts` | Left sidebar: neighbouring planets and systems, your ships in flight |

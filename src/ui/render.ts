@@ -12,6 +12,7 @@ import type { Resource } from "../rules/types.ts";
 import { isMuted } from "./fx.ts";
 import { renderPlanet } from "./planet.ts";
 import { renderMenu } from "./menu.ts";
+import { renderResearch, renderTechs } from "./research.ts";
 import { deliveriesTo } from "../rules/logistics.ts";
 import { actionFor, clockRuns, ui } from "./state.ts";
 import type { BlockTool, Tool } from "./state.ts";
@@ -31,13 +32,14 @@ export function render() {
   renderNav();
   if (ui.view !== "planet") renderMenu();
   galaxySvg.style.display = ui.view === "galaxy" ? "" : "none";
-  if (ui.view === "galaxy") { sysSvg.style.display = "none"; renderGalaxy(); renderGalaxySide(); return; }
-  if (sysView) { renderSystem(); renderSystemSide(); return; }
+  if (ui.view === "galaxy") { sysSvg.style.display = "none"; renderGalaxy(); renderGalaxySide(); renderResearch(); return; }
+  if (sysView) { renderSystem(); renderSystemSide(); renderResearch(); return; }
   renderPlanet(eco);
   renderMenu();
   renderTools();
   renderInfo(eco);
   renderTechs();
+  renderResearch();
   renderSynergies(eco);
 }
 
@@ -54,6 +56,8 @@ export function renderBar(eco: Economy) {
   const goal = ui.won ? `<span class="win">Goal reached in month ${ui.state.tick}!</span>`
     : `<span class="goal" title="${GOAL}">Held ${held}/${n} · lanes ${lanes}/${n / 2}</span>`;
   const time = ui.state.phase === "orbit" ? `<span class="goal">In orbit: scan, then land</span>` : `<span>Month ${ui.state.tick}</span>${sp}`;
+  const rs = ui.empire.research?.queue[0];
+  const research = `<button data-openresearch class="${ui.research ? "on" : ""}" title="Research tree (T)">🔬 ${rs ? TECH_BY_ID[rs].name : "Research"}</button>`;
   const mute = `<button data-mute title="Sound on/off (M)">${isMuted() ? "🔇" : "🔊"}</button>`;
   const here = ui.colony !== null ? planetOf(ui.empire.galaxy, ui.colony)! : null;
   const nav = (ui.view !== "planet" && here ? `<button data-view="planet" title="Back to your colony (Tab)">🪐 ${here.name}</button>` : "")
@@ -62,10 +66,10 @@ export function renderBar(eco: Economy) {
   if (ui.colony === null) {
     const f = ui.empire.fleet.find((x) => x.kind === "colony");
     const msg = f ? `🚀 Colony ship on its way to ${planetOf(ui.empire.galaxy, f.to)!.name}: ${Math.max(0, f.arrive - ui.empire.month)} months` : `☀ ${ui.sys.name} system: pick a world for your colony ship`;
-    setHtml("bar", `<span class="goal">${msg}</span><span class="spacer"></span>${clockRuns() ? sp : ""}${nav}${mute}`);
+    setHtml("bar", `<span class="goal">${msg}</span><span class="spacer"></span>${clockRuns() ? sp : ""}${nav}${research}${mute}`);
     return;
   }
-  setHtml("bar", `${res}${w}<span class="spacer"></span>${goal}${time}${nav}${mute}`);
+  setHtml("bar", `${res}${w}<span class="spacer"></span>${goal}${time}${nav}${research}${mute}`);
 }
 
 export const HOTKEYS: Record<string, string> = {
@@ -221,16 +225,6 @@ export function renderInfo(eco: Economy) {
     else if (ui.state.phase === "colony") html += `<div>If done, per month: ${yieldList(preview(ui.state, a)!)}</div>`;
   }
   setHtml("info", html);
-}
-
-export function renderTechs() {
-  setHtml("techs", `<h3>Research</h3><div class="techs">${TECHS.map((t) => {
-    const has = ui.state.techs.includes(t.id);
-    const why = check(ui.state, { kind: "research", id: t.id });
-    const pct = has ? 100 : Math.min(100, Math.round((ui.state.stock.research / t.cost) * 100));
-    return `<button data-tech="${t.id}" ${why ? "disabled" : ""} class="tech ${has ? "on" : why ? "" : "ready"}" title="${t.desc}${why && !has ? ` (${why})` : ""}">`
-      + `<span class="fill" style="width:${pct}%"></span><span class="tname">${has ? "✓ " : ""}${t.name}</span><small>${has ? "researched" : `${t.cost} 🔬 · ${t.desc}`}</small></button>`;
-  }).join("")}</div>`);
 }
 
 export function renderSynergies(eco: Economy) {

@@ -299,3 +299,39 @@ button.danger { border-color: rgba(224, 96, 96, .6); color: #ffb3b3; }
 .fx-banner-text { font-weight: 800; text-anchor: middle; dominant-baseline: central; letter-spacing: .5px; }
 .fx-banner { transform-box: fill-box; transform-origin: center; }
 @media (prefers-reduced-motion: reduce) { .fleet .engine, .hover-bob, .blockade-ring, .front-line, .muzzle, .taking { animation: none; } .muzzle { opacity: .6; } }
+/* ------------------------------------------------------------------ research window */
+#research { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; background: #0a0d1cf2; backdrop-filter: blur(3px); }
+#research[hidden] { display: none; }
+#rs-head { display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+#rs-head b { font-size: 16px; }
+#rs-head .hint { font-size: 12px; }
+#rs-body { flex: 1; display: flex; min-height: 0; }
+#rs-graph { flex: 1; position: relative; overflow: hidden; cursor: grab; touch-action: none; user-select: none; }
+#rs-graph.dragging { cursor: grabbing; }
+#rs-graph svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+#rs-side { width: 320px; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--line); padding: 12px; font-size: 13px; }
+#rs-side ul { margin: 6px 0; padding-left: 16px; } #rs-side li { font-size: 12px; color: #c9d1ee; }
+#rs-side .qrow button { padding: 0 6px; font-size: 11px; }
+#rs-graph .bname { font-size: 15px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+#rs-graph .bdesc { font-size: 11px; fill: var(--dim); }
+#rs-graph .edge { fill: none; stroke: #39406a; stroke-width: 2; }
+#rs-graph .edge.open { stroke: #7fa8ff; }
+#rs-graph .edge.done { stroke: #5fd38a88; }
+#rs-graph .edge.soon { stroke-dasharray: 5 5; }
+#rs-graph .edge.hot { stroke: #ffd36b; stroke-width: 3; }
+#rs-graph .node { cursor: pointer; }
+#rs-graph .node .nb { fill: #161a30; stroke: #39406a; stroke-width: 1.5; }
+#rs-graph .node .np { opacity: .28; pointer-events: none; }
+#rs-graph .node .nn { font-size: 14px; font-weight: 600; fill: var(--text); pointer-events: none; }
+#rs-graph .node .ns { font-size: 11.5px; fill: #aab2cf; pointer-events: none; }
+#rs-graph .node.known .nb { fill: #1b2c26; stroke: #5fd38a88; }
+#rs-graph .node.known .np { opacity: .12; }
+#rs-graph .node.available .nb { stroke: #7fa8ff; animation: rs-ready 1.8s ease-in-out infinite; }
+#rs-graph .node.queued .nb { stroke: #ffd36b; stroke-width: 2; }
+#rs-graph .node.locked { opacity: .62; }
+#rs-graph .node.soon { opacity: .5; cursor: default; }
+#rs-graph .node.soon .nb { stroke-dasharray: 5 4; fill: #12152a; }
+#rs-graph .node.hover .nb { stroke: #ffd36b; stroke-width: 2.5; }
+#rs-graph .qb { fill: #ffd36b; } #rs-graph .qn { font-size: 12px; font-weight: 700; fill: #1a1a10; text-anchor: middle; pointer-events: none; }
+@keyframes rs-ready { 50% { stroke: #b8d0ff; } }
+@media (prefers-reduced-motion: reduce) { #rs-graph .node.available .nb { animation: none; } }

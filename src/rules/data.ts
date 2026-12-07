@@ -2,7 +2,7 @@
 // Ported from the Stellaris mod's tools/generate.py (terrain, districts, buildings, terrain bonuses,
 // synergies, techs, terrain actions), with Stellaris jobs/modifiers turned into direct per-tick yields.
 import type {
-  BuildingDef, DepositDef, EventDef, OrbitalDef, OrbitSynergyDef, DigDef, DistrictDef, PlanetClassDef, StarDef, Stock, SynergyDef, TechDef,
+  BuildingDef, DepositDef, EventDef, OrbitalDef, OrbitSynergyDef, DigDef, DistrictDef, PlanetClassDef, StarDef, Stock, SynergyDef, TechBranchDef, TechDef,
   TerrainActionDef, TerrainBonusDef, TerrainDef,
 } from "./types.ts";
 
@@ -66,6 +66,10 @@ export const BUILDINGS: BuildingDef[] = [
     effect: { mult: { minerals: 0.5 } }, desc: "+50% minerals here" },
   { id: "power_plant", name: "Power Plant", short: "Pwr", districts: ["energy"], cost: 150,
     effect: { mult: { energy: 0.5 } }, desc: "+50% energy here" },
+  { id: "vertical_farm", name: "Vertical Farm", short: "VFm", districts: ["city"], cost: 150, tech: "vertical_farms",
+    effect: { add: { food: 3, energy: -1 } }, desc: "+3 food in the city" },
+  { id: "core_tap", name: "Core Tap", short: "Tap", districts: ["mine"], cost: 300, tech: "core_tap",
+    effect: { add: { energy: 6, minerals: 2 } }, desc: "+6 energy, +2 minerals from the mantle" },
 ];
 
 export const TERRAIN_BONUSES: TerrainBonusDef[] = [
@@ -81,6 +85,12 @@ export const TERRAIN_BONUSES: TerrainBonusDef[] = [
   { district: "farm", terrain: "water", effect: { add: { food: 1 } }, desc: "Aquaculture: +1 food" },
   { district: "mine", deposit: "oil", effect: { add: { energy: 5 }, mult: { minerals: -0.75 } }, desc: "Oil well: +5 energy, little ore" },
   { district: "city", building: "observatory", minHeight: 1, perLevel: true, effect: { add: { research: 1 } }, desc: "Observatory up high: +1 research per height level" },
+  // from research
+  { district: "mine", deposit: "minerals", tech: "prospecting", effect: { add: { minerals: 1 } }, desc: "Prospecting: +1 mineral on a deposit" },
+  { district: "farm", terrain: "fertile", tech: "soil_science", effect: { add: { food: 1 } }, desc: "Soil Science: +1 food on fertile soil" },
+  { district: "city", building: "arcology", tech: "dense_living", effect: { add: { workers: 2 } }, desc: "Dense Living: Arcology +2 workers" },
+  { district: "energy", terrain: "geothermal", tech: "geothermal_taps", effect: { add: { energy: 2 } }, desc: "Geothermal Taps: +2 energy on a vent" },
+  { district: "mine", deposit: "crystals", tech: "crystal_lattices", effect: { add: { research: 2 } }, desc: "Crystal Lattices: +2 research on crystals" },
 ];
 
 export const SYNERGIES: SynergyDef[] = [
@@ -114,14 +124,64 @@ export const SYNERGIES: SynergyDef[] = [
     onB: { add: { workers: -1 } }, desc: "Generator next to a park: park -1 worker" },
 ];
 
+// ------------------------------------------------------------------ research
+// The tech tree is drawn as layers of a cake: Interstellar on top, Deep at the bottom. A tech's column is the length of
+// its longest chain of requirements, so `requires` alone decides the layout. Research is pooled across the empire
+// and goes into the queue (empire.ts); a tech's `cost` is research points.
+export const TECH_BRANCHES: TechBranchDef[] = [
+  { id: "interstellar", name: "Interstellar", color: "#b48cff", desc: "Survey ships, colony ships and reaching other stars" },
+  { id: "orbit", name: "Orbit & logistics", color: "#7fa8ff", desc: "Launches, depots, freighters and orbital structures" },
+  { id: "surface", name: "Surface", color: "#79b84a", desc: "Cities, farms and reshaping the ground" },
+  { id: "deep", name: "Deep", color: "#c9762a", desc: "Mining, digging and the core" },
+  // PLACEHOLDER(war): the war feature fills this branch (orbital sieges, surface fronts). Keep the ids; remove `soon`.
+  { id: "military", name: "Military", color: "#e0607a", desc: "Fleets, sieges and surface fronts", soon: "war" },
+  // PLACEHOLDER(trade): the rival-trade feature fills this branch. Keep the ids; remove `soon`.
+  { id: "trade", name: "Trade", color: "#4fd1c5", desc: "Trading with rival factions", soon: "trade" },
+];
+
 export const TECHS: TechDef[] = [
-  { id: "ocean_platforms", name: "Ocean Platforms", cost: 40, desc: "Districts can be built on water." },
-  { id: "deep_excavation", name: "Deep Excavation", cost: 80, desc: "Mountain peaks (height 3) can be dug down." },
-  { id: "land_reclamation", name: "Land Reclamation", cost: 120, desc: "Empty water can be drained into fertile soil." },
-  { id: "arcology_project", name: "Arcology Project", cost: 60, desc: "Unlocks the Arcology." },
-  { id: "orbital_logistics", name: "Orbital Logistics", cost: 100, desc: "Unlocks the Spaceport and the Zero-G Foundry." },
-  { id: "elevator_theory", name: "Elevator Theory", cost: 160, desc: "Unlocks the Space Elevator." },
-  { id: "deep_core", name: "Deep Core Sensors", cost: 90, desc: "Deep surveys cost half." },
+  // Interstellar
+  { id: "stellar_cartography", name: "Stellar Cartography", branch: "interstellar", cost: 60,
+    desc: "Survey ships cost half.", mods: { surveyCostMult: 0.5 } },
+  { id: "colony_pods", name: "Colony Pods", branch: "interstellar", cost: 140, requires: ["stellar_cartography"],
+    desc: "Colony ships take 2 months less at the shipyard.", mods: { colonyShipMonths: 2 } },
+  { id: "tender_fleets", name: "Tender Fleets", branch: "interstellar", cost: 220, requires: ["colony_pods", "bulk_haulers"],
+    desc: "Every new colony arrives with a second freighter.", mods: { tenders: 1 } },
+  // Orbit & logistics
+  { id: "orbital_logistics", name: "Orbital Logistics", branch: "orbit", cost: 100, desc: "Unlocks the Spaceport and the Zero-G Foundry." },
+  { id: "compressed_storage", name: "Compressed Storage", branch: "orbit", cost: 120, requires: ["orbital_logistics"],
+    desc: "Every depot holds 50% more.", mods: { depotMult: 0.5 } },
+  { id: "bulk_haulers", name: "Bulk Haulers", branch: "orbit", cost: 150, requires: ["orbital_logistics"],
+    desc: "Unlocks the Bulk Hauler: a freighter with a 60-unit hold." },
+  { id: "elevator_theory", name: "Elevator Theory", branch: "orbit", cost: 160, requires: ["orbital_logistics"], desc: "Unlocks the Space Elevator." },
+  { id: "mass_drivers", name: "Mass Drivers", branch: "orbit", cost: 220, requires: ["elevator_theory"],
+    desc: "Every colony launches 20 more units a month.", mods: { launchUp: 20 } },
+  // Surface
+  { id: "ocean_platforms", name: "Ocean Platforms", branch: "surface", cost: 40, desc: "Districts can be built on water." },
+  { id: "soil_science", name: "Soil Science", branch: "surface", cost: 50, desc: "Farms on fertile soil: +1 food." },
+  { id: "arcology_project", name: "Arcology Project", branch: "surface", cost: 60, desc: "Unlocks the Arcology." },
+  { id: "land_reclamation", name: "Land Reclamation", branch: "surface", cost: 120, requires: ["ocean_platforms"], desc: "Empty water can be drained into fertile soil." },
+  { id: "vertical_farms", name: "Vertical Farms", branch: "surface", cost: 130, requires: ["soil_science", "arcology_project"], desc: "Unlocks the Vertical Farm, a city building." },
+  { id: "dense_living", name: "Dense Living", branch: "surface", cost: 200, requires: ["arcology_project"], desc: "Arcologies: +2 workers." },
+  // Deep
+  { id: "prospecting", name: "Prospecting", branch: "deep", cost: 40, desc: "Mines on mineral deposits: +1 mineral." },
+  { id: "deep_excavation", name: "Deep Excavation", branch: "deep", cost: 80, requires: ["prospecting"], desc: "Mountain peaks (height 3) can be dug down." },
+  { id: "deep_core", name: "Deep Core Sensors", branch: "deep", cost: 90, requires: ["prospecting"], desc: "Deep surveys cost half.", mods: { deepCostMult: 0.5 } },
+  { id: "geothermal_taps", name: "Geothermal Taps", branch: "deep", cost: 140, requires: ["deep_excavation"], desc: "Generators on vents: +2 energy." },
+  { id: "crystal_lattices", name: "Crystal Lattices", branch: "deep", cost: 150, requires: ["deep_core"], desc: "Mines on rare crystals: +2 research." },
+  { id: "core_tap", name: "Core Tap", branch: "deep", cost: 320, requires: ["geothermal_taps", "crystal_lattices"], desc: "Unlocks the Core Tap, a mine building that reaches the mantle." },
+  // PLACEHOLDER(war): filled in by the war feature. Change desc, cost and requires freely; keep the ids stable.
+  { id: "war_orbital_defence", name: "Orbital Defence", branch: "military", cost: 120, requires: ["orbital_logistics"], soon: "war",
+    desc: "Placeholder: defence platforms over your colonies." },
+  { id: "war_siege", name: "Siege Doctrine", branch: "military", cost: 200, requires: ["war_orbital_defence"], soon: "war",
+    desc: "Placeholder: blockade and besiege a rival's orbit." },
+  { id: "war_ground_forces", name: "Ground Forces", branch: "military", cost: 200, requires: ["war_orbital_defence"], soon: "war",
+    desc: "Placeholder: armies that push borders block by block." },
+  // PLACEHOLDER(trade): filled in by the rival-trade feature. Change desc, cost and requires freely; keep the ids stable.
+  { id: "trade_charters", name: "Trade Charters", branch: "trade", cost: 100, requires: ["stellar_cartography"], soon: "trade",
+    desc: "Placeholder: lane routes to a rival's depot under a pact." },
+  { id: "trade_exchanges", name: "Commodity Exchanges", branch: "trade", cost: 180, requires: ["trade_charters", "compressed_storage"], soon: "trade",
+    desc: "Placeholder: buy and sell goods at going rates." },
 ];
 
 export const TERRAIN_ACTIONS: TerrainActionDef[] = [
@@ -264,6 +324,11 @@ export const GROUND = {
 export const SHARED = { exchange: 0.5, tension: 0.05 };
 
 export const FREIGHTER = { hold: 25, cost: { alloys: 30, minerals: 20 } as Partial<Stock>, buildMonths: 2 };
+/** Freighter hull types. The plain freighter is FREIGHTER; others need research. */
+export const HULLS = [
+  { id: "freighter", name: "Freighter", ...FREIGHTER },
+  { id: "bulk", name: "Bulk Hauler", hold: 60, cost: { alloys: 60, minerals: 40 } as Partial<Stock>, buildMonths: 3, tech: "bulk_haulers" },
+];
 
 export const SYSTEM = {
   planets: { min: 4, max: 7 },

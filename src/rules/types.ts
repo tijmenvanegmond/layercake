@@ -64,6 +64,8 @@ export interface TerrainBonusDef {
   minHeight?: number;
   /** Effect is applied once per height level at or above minHeight. */
   perLevel?: boolean;
+  /** Only once this tech is known. */
+  tech?: string;
   effect: Effect;
   desc: string;
 }
@@ -89,11 +91,44 @@ export interface SynergyDef {
   bad?: boolean;
 }
 
+/** A research branch: one band ("layer") of the tech tree. */
+export interface TechBranchDef {
+  id: string;
+  name: string;
+  color: string;
+  desc: string;
+  /** Set while the branch is only placeholders that another feature (war, trade) will fill. */
+  soon?: string;
+}
+
+/** Empire-wide modifiers a tech grants once known. Effects on single blocks go in TERRAIN_BONUSES with `tech`. */
+export interface TechMods {
+  /** Each depot holds this fraction more (0.5 = +50%). */
+  depotMult?: number;
+  /** Extra launch capacity up per month at every colony (down gets twice this, like the rest). */
+  launchUp?: number;
+  /** Deep surveys cost this fraction of their price. */
+  deepCostMult?: number;
+  /** Survey ships cost this fraction of their price. */
+  surveyCostMult?: number;
+  /** Months taken off building a colony ship. */
+  colonyShipMonths?: number;
+  /** Extra freighters every new colony arrives with. */
+  tenders?: number;
+}
+
 export interface TechDef {
   id: string;
   name: string;
+  /** TECH_BRANCHES id. */
+  branch: string;
   cost: number; // research
+  /** Techs that must be known first. */
+  requires?: string[];
   desc: string;
+  mods?: TechMods;
+  /** Placeholder: can't be researched yet. Names the feature that will fill it in ("war", "trade"). */
+  soon?: string;
 }
 
 export interface TerrainActionDef {

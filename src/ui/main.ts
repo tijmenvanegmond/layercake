@@ -52,7 +52,7 @@ function frame(now: number) {
       sfx.orbit(); setTimeout(sfx.scan, 250);
     }
     const seen = new Set(was.news ?? []); // news made by your own clicks was toasted already
-    for (const n of ui.empire.news ?? []) if (!seen.has(n)) { toast(n.text, n.kind, 6000); if (n.kind === "bad") sfx.bad(); else sfx.good(); }
+    for (const n of ui.empire.news ?? []) if (!seen.has(n)) { toast(n.text.startsWith("Researched") ? `🔬 ${n.text}` : n.text, n.kind, 6000); if (n.kind === "bad") sfx.bad(); else if (n.text.startsWith("Researched")) sfx.research(); else sfx.good(); }
     checkWin();
     save();
     render();
