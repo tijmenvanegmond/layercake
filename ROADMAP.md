@@ -76,6 +76,17 @@ Tijmen asked for separate stock on the planet and off it, build times, travel ti
 - **Depots don't jam** (Tijmen: a depot full of other goods left no room for what a build needed). Each month, goods nobody waits for (beyond waiting builds, yards and 6 months of upkeep) go down to the surface by themselves, most plentiful first, when the depot is over capacity or a launch up needs room. Goods with their own launch order up aren't sent down to make room for another. Launches for goods that builds wait for go first. Uses the free down capacity; the Logistics panel says what went down and which goods fill a nearly full depot.
 - **Saves are at version 9.** Share flags and same-system routes are dropped; each colony's orbital stock becomes its starter depot.
 
+## Research tree (2026-12-07, Tijmen: "a research tree, with a separate window for it"; all reversible)
+
+- **Research is pooled.** Every colony's research (it still lands in each colony's surface stock) is gathered each month and spent on the empire's research queue, head first, overflow to the next. Progress is kept per tech, so dropping or reordering loses nothing. With an empty queue it banks up in the colonies and is spent once you queue something. This replaces buying a tech instantly from one colony's stock.
+- **The tree is layers.** Branches stack like the cake: Interstellar, Orbit & logistics, Surface, Deep, then Military and Trade. A tech's column is its longest chain of requirements, so `requires` alone lays the tree out. 26 techs, 5 of them placeholders.
+- **Queueing a locked tech queues what it needs**, in dependency order. Shift-click (or ↑ in the queue) researches it next, pulling its requirements forward with it. Removing a tech removes queued techs that need it.
+- **New techs**: Prospecting, Geothermal Taps, Crystal Lattices and Core Tap (a mine building) in Deep; Soil Science, Vertical Farms (a city building) and Dense Living on the Surface; Compressed Storage (+50% depots), Bulk Haulers (a 60-hold freighter hull) and Mass Drivers (+20 launches) in Orbit; Stellar Cartography (survey ships half price), Colony Pods (2 months off colony ships) and Tender Fleets (a second freighter for new colonies) in Interstellar. Deep Excavation and Deep Core Sensors now need Prospecting; Land Reclamation needs Ocean Platforms; Elevator Theory needs Orbital Logistics.
+- **Placeholders for war and trade**: Orbital Defence, Siege Doctrine, Ground Forces (Military) and Trade Charters, Commodity Exchanges (Trade) show in the tree as "coming with war/trade" and can't be researched. Those features fill them in and keep the ids.
+- **Rivals** still buy techs instantly from their own stock, now in tree order.
+- **Saves are at version 10.** Every save gets an empty queue. Known techs stay known even where the tree now puts a requirement before them, and banked research is spent once something is queued.
+- **Balance is unchanged for now**: a new colony makes 1 research a month, so the tree is slow without Research Campuses and Observatories. Worth a look once it's been played.
+
 ## Pillars (every feature must serve one)
 
 1. **Adjacency is everything.** Placement puzzles at every scale.

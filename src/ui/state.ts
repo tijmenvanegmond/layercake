@@ -18,7 +18,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 const SAVE_KEY = "radial-planets-save";
 const LEGACY_KEY = "radial-planets-save-v9";
 export type Save = { version: number; empire: Empire; colony: number | null };
@@ -68,6 +68,9 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
     const { shares: _gone, ...empire } = s.empire;
     return { ...s, version: 9, empire: { ...empire, routes: empire.routes.filter((r: any) => Math.floor(r.from / 100) !== Math.floor(r.to / 100)) } };
   },
+  // v9 -> v10: the research tree. Techs already known stay known (they live on the colonies), even where the new tree
+  // puts a requirement before them; research banked in the colonies is spent once something is queued
+  9: (s) => ({ ...s, version: 10, empire: { ...s.empire, research: { queue: [], progress: {} } } }),
 };
 
 export function migrate(raw: unknown): Save | null {
@@ -127,6 +130,8 @@ export const ui = {
   /** ticks per second, 0 = paused */
   speed: 1,
   won: false,
+  /** The research window is open. */
+  research: false,
 };
 ui.view = ui.colony === null ? "system" : "planet";
 ui.at = ui.colony === null ? 0 : sysOf(ui.colony);

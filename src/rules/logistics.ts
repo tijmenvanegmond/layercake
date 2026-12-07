@@ -12,7 +12,7 @@
 // - War hooks: flights carry their path (galaxy.ts laneOpen decides which lanes can be flown), cargo sits in the flight
 //   until it lands (so it can be intercepted), and deliver() drops cargo whose destination is gone. A depot is a colony
 //   orbit, so blockading or taking an orbit cuts it out.
-import { FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT } from "./data.ts";
+import { FREIGHT, FREIGHTER, HULLS, INTERSTELLAR_FREIGHT_MULT } from "./data.ts";
 import { depotCapacity, depotUsed, economy, LIFTABLE, waitingFor } from "./engine.ts";
 import { pathBetween, planetOf, sysOf, travelTime } from "./galaxy.ts";
 import { RESOURCES } from "./types.ts";
@@ -24,6 +24,8 @@ export interface Hull {
   /** The colony it docks at and serves. */
   home: number;
   hold: number;
+  /** HULLS id when not the plain freighter. */
+  kind?: string;
   /** Month it is docked at home again (<= now: docked). */
   busyUntil: number;
 }
@@ -38,7 +40,10 @@ export interface Route {
   priority: number;
 }
 
-export const newHull = (id: number, home: number): Hull => ({ id, home, hold: FREIGHTER.hold, busyUntil: 0 });
+export const newHull = (id: number, home: number, kind?: string): Hull => {
+  const h = HULLS.find((x) => x.id === kind);
+  return h && h.id !== "freighter" ? { id, home, hold: h.hold, busyUntil: 0, kind: h.id } : { id, home, hold: FREIGHTER.hold, busyUntil: 0 };
+};
 const landedAt = (e: Empire, p: number): Colony | null => e.colonies.find((c) => c.planet === p && c.state.phase === "colony") ?? null;
 /** Orbital energy per unit carried (more between systems). */
 export const freightRate = (from: number, to: number) => FREIGHT.energyPerUnit * (sysOf(from) === sysOf(to) ? 1 : INTERSTELLAR_FREIGHT_MULT);

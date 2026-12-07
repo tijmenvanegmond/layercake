@@ -1,7 +1,8 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
-import { COLONY_SHIP, FREIGHTER, SCAN_RADIUS, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { SCAN_RADIUS, TERRAIN_ACTIONS } from "../rules/data.ts";
 import { actionName, cancelOrder, order, setLift, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
-import { addRoute, buildShip, colonyOn, landed, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter } from "../rules/empire.ts";
+import { addRoute, buildShip, colonyOn, landed, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID, shipMonths } from "../rules/empire.ts";
+import { openResearch } from "./research.ts";
 import { idxOf, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import type { Route } from "../rules/logistics.ts";
 import { RESOURCES } from "../rules/types.ts";
@@ -125,6 +126,13 @@ export function pickTool(next: NonNullable<Tool>) {
 document.addEventListener("keydown", (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toUpperCase();
+  if (k === "T") { openResearch(); render(); return; }
+  if (ui.research) {
+    if (e.key === "Escape") openResearch(false);
+    else if (e.key === " ") { e.preventDefault(); if (clockRuns()) { ui.speed = ui.speed ? 0 : 1; sfx.click(); render(); } }
+    else if (k === "M") { toast(toggleMute() ? "🔇 Sound off" : "🔊 Sound on"); render(); }
+    return;
+  }
   if (e.key === "Escape") { if (ui.menu) closeMenu(); else goUp(); render(); return; }
   if (e.key === " ") { e.preventDefault(); if (clockRuns()) { ui.speed = ui.speed ? 0 : 1; sfx.click(); render(); } return; }
   if (e.key === "Tab" && ui.empire.colonies.length) { e.preventDefault(); cycleView(); render(); return; }
@@ -185,7 +193,7 @@ document.addEventListener("click", (e) => {
     else {
       ui.empire = buildShip(ui.empire, k); save();
       sfx.land(); shake(4);
-      toast(`🚀 Colony ship on the slipway: ready in ${COLONY_SHIP.buildMonths} months`, "good");
+      toast(`🚀 Colony ship on the slipway: ready in ${shipMonths(ui.empire)} months`, "good");
     }
   }
   else if (el.dataset.addroute) {
@@ -203,11 +211,11 @@ document.addEventListener("click", (e) => {
     if (r) { ui.empire = setPriority(ui.empire, r.id, Math.max(0, r.priority + Number(el.dataset.d))); save(); sfx.click(); }
   }
   else if (el.dataset.buildfreighter) {
-    const k = Number(el.dataset.buildfreighter), why = checkBuildFreighter(ui.empire, k);
+    const k = Number(el.dataset.buildfreighter), hull = el.dataset.hull ?? "freighter", why = checkBuildFreighter(ui.empire, k, hull);
     if (why) { sfx.error(); toast(why, "bad"); }
-    else { ui.empire = buildFreighter(ui.empire, k); save(); sfx.build(); toast(`🚚 Freighter on the slipway: ready in ${FREIGHTER.buildMonths} months`, "good"); }
+    else { ui.empire = buildFreighter(ui.empire, k, hull); save(); sfx.build(); toast(`🚚 ${HULL_BY_ID[hull].name} on the slipway: ready in ${HULL_BY_ID[hull].buildMonths} months`, "good"); }
   }
-  else if (el.dataset.tech) doAction({ kind: "research", id: el.dataset.tech });
+  else if (el.dataset.openresearch !== undefined) openResearch(true);
   else if (el.dataset.mclose !== undefined) closeMenu();
   else if (el.dataset.cancel) {
     const o = ui.state.queue[Number(el.dataset.cancel)];

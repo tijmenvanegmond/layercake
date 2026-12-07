@@ -1,6 +1,5 @@
 // The galaxy map: star systems on the galaxy ring, FTL lanes, and the side panel for surveying.
-import { SURVEY_SHIP } from "../rules/data.ts";
-import { checkPact, checkSurvey, HOME, landed, mood, RIVAL_BY_ID, surveyable, travelTime } from "../rules/empire.ts";
+import { checkPact, checkSurvey, surveyCost, HOME, landed, mood, RIVAL_BY_ID, surveyable, travelTime } from "../rules/empire.ts";
 import { fleetList, flights, galaxyShips } from "./fleet.ts";
 import type { Rival } from "../rules/empire.ts";
 import { DIPLOMACY } from "../rules/data.ts";
@@ -8,6 +7,7 @@ import { pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import type { Resource } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { routeRow, STAR_BY_ID } from "./system.ts";
+import { renderTechs } from "./research.ts";
 import { logisticsReport } from "../rules/logistics.ts";
 import { CX, CY, galaxySvg, RES_SHORT, setHtml } from "./util.ts";
 
@@ -69,7 +69,7 @@ export function renderGalaxySide() {
   } else {
     html = `<h3>Unsurveyed system</h3>`;
     const from = ui.empire.colonies.filter(landed);
-    const cost = Object.entries(SURVEY_SHIP.cost).map(([r, v]) => `${v} ${RES_SHORT[r as Resource]}`).join(" ");
+    const cost = Object.entries(surveyCost(ui.empire)).map(([r, v]) => `${v} ${RES_SHORT[r as Resource]}`).join(" ");
     if (!surveyable(ui.empire).includes(s)) html += `<div class="zero">No FTL lane reaches it from a system you know. Survey closer systems first.</div>`;
     else if (!from.length) html += `<div class="zero">Land a colony first: survey ships launch from colonies.</div>`;
     else {
@@ -81,7 +81,7 @@ export function renderGalaxySide() {
     }
   }
   setHtml("info", html);
-  setHtml("techs", "");
+  renderTechs();
   setHtml("synergies", "");
 }
 

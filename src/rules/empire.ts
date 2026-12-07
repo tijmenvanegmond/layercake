@@ -1,12 +1,14 @@
 // The empire: a generated galaxy, the systems you know, and every colony in it. Each colony is a full planet game
 // (its own ring, stock and borders); the empire ticks them together, shares research between them,
 // and runs freight routes. Pure, like the engine.
-import { CITY, COLONY_SHIP, DIPLOMACY, FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT, RIVALS, SURVEY_SHIP } from "./data.ts";
+import { CITY, COLONY_SHIP, DIPLOMACY, FREIGHT, HULLS, INTERSTELLAR_FREIGHT_MULT, RIVALS, SURVEY_SHIP } from "./data.ts";
 import { aiLand, aiLift, aiMonth } from "./ai.ts";
-import { check, LIFTABLE, newGame, order, tick } from "./engine.ts";
+import { check, LIFTABLE, newGame, order, TECH_BY_ID, techMult, techSum, tick } from "./engine.ts";
 import { generateGalaxy, laneNeighbours, pathBetween, pid, planetOf, sysOf, travelTime } from "./galaxy.ts";
 import { available, deliver, dispatch, newHull, withNearby } from "./logistics.ts";
 import type { Hull, Route } from "./logistics.ts";
+import { knownTechs, newResearch, researchMonth } from "./research.ts";
+import type { Research } from "./research.ts";
 export { addRoute, available, checkRoute, removeRoute, routeThroughput, setPriority, systemOrbit } from "./logistics.ts";
 export { hops, travelTime } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
@@ -34,7 +36,9 @@ export interface Flight {
 }
 /** A job at a colony's shipyard: a colony ship, a freighter, or a survey ship being readied for `target` (a system).
  *  `waiting` is what still has to arrive at this colony's depot; the job only progresses once it is all here. */
-export interface Yard { planet: number; left: number; kind?: "colony" | "freighter" | "survey"; target?: number; waiting?: Partial<Stock> }
+export interface Yard { planet: number; left: number; kind?: "colony" | "freighter" | "survey"; target?: number; waiting?: Partial<Stock>;
+  /** HULLS id of a freighter job (default: the plain freighter). */
+  hull?: string }
 
 export interface Empire {
   galaxy: Galaxy;
@@ -57,6 +61,8 @@ export interface Empire {
   /** Freighters you own, and the next id for hulls and routes. */
   hulls: Hull[];
   nextId: number;
+  /** The research queue and progress (techs themselves live on every colony's state). */
+  research: Research;
 }
 
 /** An AI faction: its own known systems, colonies and ships, plus how it feels about you. */
@@ -78,7 +84,7 @@ export interface Rival {
 export const HOME = 0;
 export function newEmpire(seed: number): Empire {
   const galaxy = generateGalaxy(seed);
-  return { galaxy, known: [HOME], colonies: [], ships: COLONY_SHIP.start, routes: [], rivals: spawnRivals(galaxy), month: 0, news: [], fleet: [], yards: [], hulls: [], nextId: 1 };
+  return { galaxy, known: [HOME], colonies: [], ships: COLONY_SHIP.start, routes: [], rivals: spawnRivals(galaxy), month: 0, news: [], fleet: [], yards: [], hulls: [], nextId: 1, research: newResearch() };
 }
 
 /** Rivals start spread around the ring from you, each already landed on the best world of its home system. */
@@ -152,9 +158,10 @@ function settle(e: Empire, f: Flight, news: LogEntry[]): Empire {
   const rivals = e.rivals.map((r) => (systemsOf(r.colonies).has(sysOf(f.to)) && !e.colonies.some((c) => sysOf(c.planet) === sysOf(f.to))
     ? { ...r, relation: clampRel(r.relation - DIPLOMACY.intrusion) } : r));
   news.push({ tick: e.month, text: `Colony ship arrived at ${p.name}: scan, then land`, kind: "good" });
-  // the colony ship carries a freighter tender, which stays with the new colony
-  const id = e.nextId ?? 1;
-  return { ...e, colonies: [...e.colonies, { planet: f.to, state }], rivals, hulls: [...(e.hulls ?? []), newHull(id, f.to)], nextId: id + 1 };
+  // the colony ship carries a freighter tender (more with Tender Fleets), which stays with the new colony
+  const id = e.nextId ?? 1, tenders = 1 + techSum(empireTechs(e), "tenders");
+  const fresh = Array.from({ length: tenders }, (_, k) => newHull(id + k, f.to));
+  return { ...e, colonies: [...e.colonies, { planet: f.to, state }], rivals, hulls: [...(e.hulls ?? []), ...fresh], nextId: id + tenders };
 }
 
 /** Everything due this month lands: colony ships settle, survey ships chart their system, freight unloads. */
@@ -188,20 +195,27 @@ export function checkBuildShip(e: Empire, planet: number): string | null {
 export function buildShip(e: Empire, planet: number): Empire {
   const why = checkBuildShip(e, planet);
   if (why) throw new Error(why);
-  return pay(e, { planet, left: COLONY_SHIP.buildMonths, kind: "colony" }, COLONY_SHIP.cost);
+  return pay(e, { planet, left: shipMonths(e), kind: "colony" }, COLONY_SHIP.cost);
 }
-/** Why this colony can't build a freighter now, or null. */
-export function checkBuildFreighter(e: Empire, planet: number): string | null {
+/** Months a colony ship takes at the shipyard (Colony Pods shorten it). */
+export const shipMonths = (e: Empire) => Math.max(1, COLONY_SHIP.buildMonths - techSum(empireTechs(e), "colonyShipMonths"));
+export const HULL_BY_ID = Object.fromEntries(HULLS.map((h) => [h.id, h]));
+/** Why this colony can't build a freighter of this hull type now, or null. */
+export function checkBuildFreighter(e: Empire, planet: number, hull = "freighter"): string | null {
+  const h = HULL_BY_ID[hull];
+  if (!h) return "Unknown hull";
+  if (h.tech && !empireTechs(e).includes(h.tech)) return `Needs ${TECH_BY_ID[h.tech].name}`;
   const c = colonyOn(e, planet);
   if (!c || !landed(c)) return "Only a landed colony can build ships";
   if ((e.yards ?? []).some((y) => y.planet === planet)) return "The shipyard is busy";
-  const short = lacks(available(e, planet), FREIGHTER.cost);
+  const short = lacks(available(e, planet), h.cost);
   return short ? `Needs ${short[1]} ${short[0]} in orbit` : null;
 }
-export function buildFreighter(e: Empire, planet: number): Empire {
-  const why = checkBuildFreighter(e, planet);
+export function buildFreighter(e: Empire, planet: number, hull = "freighter"): Empire {
+  const why = checkBuildFreighter(e, planet, hull);
   if (why) throw new Error(why);
-  return pay(e, { planet, left: FREIGHTER.buildMonths, kind: "freighter" }, FREIGHTER.cost);
+  const h = HULL_BY_ID[hull];
+  return pay(e, { planet, left: h.buildMonths, kind: "freighter", ...(hull === "freighter" ? {} : { hull }) }, h.cost);
 }
 /** Shipyards work a month; finished ships join the spare pool. */
 function shipyards(e: Empire, news: LogEntry[]): Empire {
@@ -222,7 +236,7 @@ function shipyards(e: Empire, news: LogEntry[]): Empire {
   const hulls = [...(e.hulls ?? [])], fleet = [...(e.fleet ?? [])];
   for (const y of done) {
     const name = planetOf(e.galaxy, y.planet)!.name;
-    if (y.kind === "freighter") { hulls.push(newHull(id++, y.planet)); news.push({ tick: e.month, text: `New freighter at ${name}`, kind: "good" }); }
+    if (y.kind === "freighter") { hulls.push(newHull(id++, y.planet, y.hull)); news.push({ tick: e.month, text: `New ${HULL_BY_ID[y.hull ?? "freighter"].name.toLowerCase()} at ${name}`, kind: "good" }); }
     else if (y.kind === "survey") {
       const to = pid(y.target!, 0);
       fleet.push({ kind: "survey", from: y.planet, to, depart: e.month, arrive: e.month + travelTime(e.galaxy, y.planet, to), path: pathBetween(e.galaxy, sysOf(y.planet), y.target!) });
@@ -259,17 +273,22 @@ export function checkSurvey(e: Empire, from: number, system: number): string | n
     || (e.yards ?? []).some((y) => y.kind === "survey" && y.target === system)) return "A survey ship is already on its way";
   if (!surveyable(e).includes(system)) return "No FTL lane from a system you know";
   if ((e.yards ?? []).some((y) => y.planet === from)) return "The shipyard is busy";
-  const short = lacks(available(e, from), SURVEY_SHIP.cost);
+  const short = lacks(available(e, from), surveyCost(e));
   return short ? `Needs ${short[1]} ${short[0]} in orbit` : null;
+}
+/** What a survey ship costs this empire (Stellar Cartography halves it). */
+export function surveyCost(e: Empire): Partial<Stock> {
+  const m = techMult(empireTechs(e), "surveyCostMult");
+  return Object.fromEntries(Object.entries(SURVEY_SHIP.cost).map(([k, v]) => [k, Math.ceil(v! * m)]));
 }
 export function survey(e: Empire, from: number, system: number): Empire {
   const why = checkSurvey(e, from, system);
   if (why) throw new Error(why);
-  return pay(e, { planet: from, left: SURVEY_SHIP.prepMonths, kind: "survey", target: system }, SURVEY_SHIP.cost);
+  return pay(e, { planet: from, left: SURVEY_SHIP.prepMonths, kind: "survey", target: system }, surveyCost(e));
 }
 
 /** Every tech any colony knows. */
-export const empireTechs = (e: Empire) => [...new Set(e.colonies.flatMap((c) => c.state.techs))];
+export const empireTechs = knownTechs;
 
 /** Research is shared: a tech learnt anywhere is known everywhere. */
 function shareTechs(e: Empire): Empire {
@@ -288,6 +307,7 @@ export function tickEmpire(e: Empire): Empire {
   const month = (e.month ?? 0) + 1;
   const news: LogEntry[] = [];
   let next: Empire = { ...e, month, colonies: e.colonies.map((c) => (landed(c) ? { ...c, state: tick(c.state) } : c)) };
+  next = researchMonth(next, news, month);
   next = withNearby(shipyards(arrivals(dispatch(withNearby(next)), news), news));
   const rivals = (next.rivals ?? []).map((r, i) => rivalTurn(next, r, i, month, news));
   next = { ...next, rivals };
@@ -304,7 +324,7 @@ const addStock = (s: GameState, k: Resource, v: number): GameState => ({ ...s, s
 function asEmpire(e: Empire, r: Rival): Empire {
   const you: Rival = { id: "player", known: e.known, colonies: e.colonies, ships: e.ships, met: true, relation: 0, pact: false, fleet: e.fleet, yards: e.yards };
   return { galaxy: e.galaxy, known: r.known, colonies: r.colonies, ships: r.ships, routes: [], rivals: [you, ...e.rivals.filter((x) => x.id !== r.id)], month: e.month, news: [],
-    fleet: r.fleet ?? [], yards: r.yards ?? [], hulls: r.hulls ?? [], nextId: r.nextId ?? 1 };
+    fleet: r.fleet ?? [], yards: r.yards ?? [], hulls: r.hulls ?? [], nextId: r.nextId ?? 1, research: newResearch() };
 }
 const backToRival = (r: Rival, x: Empire): Rival => ({ ...r, known: x.known, colonies: x.colonies, ships: x.ships, fleet: x.fleet, yards: x.yards, hulls: x.hulls, nextId: x.nextId });
 
