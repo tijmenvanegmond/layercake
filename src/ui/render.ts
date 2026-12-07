@@ -4,7 +4,7 @@ import { planetOf, sysOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { shipsLeft } from "../rules/empire.ts";
-import { BUILD_TIME, CITY, DIG, GOAL, LAUNCH, ORBIT_SYNERGIES, SCAN_RADIUS, SYNERGIES, TECHS, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN_RADIUS, SYNERGIES, TECHS, TERRAIN_ACTIONS } from "../rules/data.ts";
 import { actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { RESOURCES } from "../rules/types.ts";
@@ -50,7 +50,7 @@ export function renderBar(eco: Economy) {
   const sp = [0, 1, 3].map((s) => `<button data-speed="${s}" class="${ui.speed === s ? "on" : ""}">${s === 0 ? "⏸" : s === 1 ? "▶" : "⏩"}</button>`).join("");
   const n = ui.state.blocks.length;
   const held = ui.state.blocks.filter((b) => b.owned).length;
-  const lanes = ui.state.orbit.slice(0, n / 2).filter((o, i) => o.length + ui.state.orbit[mateOf(n, i)].length > 0).length;
+  const lanes = ui.state.orbit.slice(0, n / 2).filter((o, i) => [...o, ...ui.state.orbit[mateOf(n, i)]].some(Boolean)).length;
   const goal = ui.won ? `<span class="win">Goal reached in month ${ui.state.tick}!</span>`
     : `<span class="goal" title="${GOAL}">Held ${held}/${n} · lanes ${lanes}/${n / 2}</span>`;
   const time = ui.state.phase === "orbit" ? `<span class="goal">In orbit: scan, then land</span>` : `<span>Month ${ui.state.tick}</span>${sp}`;
@@ -115,7 +115,7 @@ function queuePanel() {
   const q = ui.state.queue;
   const rows = q.map((o, k) => {
     const pct = Math.round(((o.total - o.left) / o.total) * 100);
-    const where = "block" in o.action ? (o.action.kind === "orbital" ? ` · orbit ${o.action.block + 1}` : ` · block ${o.action.block + 1}`) : "";
+    const where = "block" in o.action ? (o.action.kind === "orbital" ? ` · ${LAYERS[o.action.layer].short.toLowerCase()} orbit ${o.action.block + 1}` : ` · block ${o.action.block + 1}`) : "";
     const wait = Object.entries(o.waiting ?? {}).filter(([, v]) => (v ?? 0) > 0);
     const coming = ui.colony !== null ? deliveriesTo(ui.empire, ui.colony).filter((f) => wait.some(([r]) => r === f.cargo!.resource)) : [];
     const waitText = wait.length ? `<small class="${coming.length ? "" : "neg"}"> · waiting for ${wait.map(([r, v]) => `${fmt(v!)}${RES_SHORT[r as Resource]}`).join(" ")}${coming.length ? `, arriving in ${Math.max(0, Math.min(...coming.map((f) => f.arrive)) - ui.empire.month)} mo` : ": no free freighter or none in the system"}</small>` : "";
@@ -140,7 +140,8 @@ function depotLine(L: Economy["launch"]) {
 
 function logisticsPanel(eco: Economy) {
   const L = eco.launch, cap = launchCapacity(ui.state);
-  const src = `${LAUNCH.base} shuttles${cap.ports ? ` + ${cap.ports}× Spaceport` : ""}${cap.elevators ? ` + ${cap.elevators}× Elevator` : ""}`;
+  const src = [cap.elevators ? `${cap.elevators}× Elevator: ${LAUNCH.elevator * cap.elevators} at ${LAUNCH.elevatorEnergy}⚡` : "", cap.ports ? `${cap.ports}× Spaceport: ${LAUNCH.spaceport * cap.ports} at ${LAUNCH.spaceportEnergy}⚡` : "",
+    `shuttles: ${LAUNCH.base} at ${LAUNCH.upEnergy}⚡`].filter(Boolean).join(", then ") + ". A Space Elevator is the fast, cheap way up.";
   const table = `<table class="stocks"><tr><th></th>${LIFTABLE.map((k) => `<th title="${k}">${RES_SHORT[k]}</th>`).join("")}</tr>`
     + `<tr><td title="Surface: districts, buildings, cities">🏔</td>${LIFTABLE.map((k) => `<td>${fmt(ui.state.stock[k])}</td>`).join("")}</tr>`
     + `<tr><td title="Orbit: orbitals, ships, freight">🛰</td>${LIFTABLE.map((k) => `<td>${fmt(ui.state.orbitStock[k])}</td>`).join("")}</tr></table>`;
@@ -150,7 +151,7 @@ function logisticsPanel(eco: Economy) {
   }).join("");
   const sys = ui.colony !== null ? sysOf(ui.colony) : ui.at;
   return `<h3 style="margin-top:8px">Logistics <span class="zero" style="text-transform:none;letter-spacing:0">(surface ⇄ orbit)</span></h3>${table}
-    <div class="caps"><span title="${src}">⬆ ${L.usedUp}/${L.capUp} per mo</span><span>⬇ ${L.usedDown}/${L.capDown} per mo</span><span title="Surface energy per unit sent up">⚡ ${L.energyPerUnit}/unit up${L.energy ? ` (${L.energy}/mo)` : ""}</span></div>
+    <div class="caps"><span title="${src}">⬆ ${L.usedUp}/${L.capUp} per mo</span><span>⬇ ${L.usedDown}/${L.capDown} per mo</span><span title="Surface energy per unit sent up, cheapest capacity first: ${src}">⚡ from ${L.energyPerUnit}/unit up${L.energy ? ` (${L.energy}/mo)` : ""}</span></div>
     ${orders || `<div class="zero" style="font-size:12px">No launch orders. Orbitals, ships and freight only use what is in orbit; districts and buildings only use the surface.</div>`}
     <div class="row" style="margin-top:4px"><select id="lf-dir"><option value="up">⬆ Up</option><option value="down">⬇ Down</option></select>
     <select id="lf-amt">${LAUNCH.amounts.map((a) => `<option>${a}</option>`).join("")}</select>
@@ -183,22 +184,22 @@ export function renderInfo(eco: Economy) {
     if (t.kind === "district") { name = DISTRICT_BY_ID[t.id].name + " district"; }
     else if (t.kind === "building") { name = BUILDING_BY_ID[t.id].name; desc = BUILDING_BY_ID[t.id].desc; }
     else if (t.kind === "terrain") { const ta = TERRAIN_ACTIONS.find((x) => x.id === t.id)!; name = ta.name; desc = ta.desc; }
-    else if (t.kind === "orbital") { const o = ORBITAL_BY_ID[t.id]; name = o.name; desc = `${o.desc}. Click a block to add it on top of that block's orbit stack. You can build over a block if you hold it or the block opposite it; each level up costs more.`; }
+    else if (t.kind === "orbital") { const o = ORBITAL_BY_ID[t.id]; name = o.name; desc = `${o.desc}. Click a block to build it in ${LAYERS[o.layers[0]].name.toLowerCase()} over it, or click an orbit slot to pick the layer (${o.layers.map((l) => LAYERS[l].short).join("/")}). You can build over a block you hold, or over the block opposite it if nobody holds that; each layer up costs more and takes longer.`; }
     else [name, desc] = TOOL_TEXT[t.kind];
     html += `<h3>Tool: ${name}</h3>${desc ? `<div>${desc}</div>` : ""}<div class="zero" style="font-size:12px">Green outline = allowed. Right-click or Esc to drop the tool.</div>`;
   }
   if (target && target.level !== undefined) {
     const { block, level } = target, id = ui.state.orbit[block][level];
     if (id) {
-      const oe = eco.orbit[block][level];
-      html += `<h3 style="margin-top:6px">${ORBITAL_BY_ID[id].name}, level ${level + 1} over block ${block + 1}</h3>`;
+      const oe = eco.orbit[block][level]!;
+      html += `<h3 style="margin-top:6px">${ORBITAL_BY_ID[id].name}, ${LAYERS[level].name.toLowerCase()} over block ${block + 1}</h3>`;
       html += `<div>${yieldList(oe.yield)}</div><ul>${oe.sources.map((s) => `<li>${s}</li>`).join("")}</ul>`;
-    }
+    } else html += `<h3 style="margin-top:6px">${LAYERS[level].name} over block ${block + 1}: free</h3><div class="zero" style="font-size:12px">${LAYERS[level].desc}</div>`;
   } else if (target) {
     const i = target.block, b = ui.state.blocks[i], be = eco.blocks[i];
     const n = ui.state.blocks.length, stack = ui.state.orbit[i];
     html += `<h3 style="margin-top:6px">Block ${i + 1}${b.owned ? "" : " (not yours)"} · lane with block ${mateOf(n, i) + 1}</h3>`;
-    if (stack.length) html += `<div class="zero" style="font-size:12px">Orbit: ${stack.map((x) => ORBITAL_BY_ID[x].name).join(", ")}</div>`;
+    if (stack.some(Boolean)) html += `<div class="zero" style="font-size:12px">Orbit: ${([2, 1, 0] as const).filter((l) => stack[l]).map((l) => `${LAYERS[l].short} ${ORBITAL_BY_ID[stack[l]!].name}`).join(", ")}</div>`;
     if (b.vision === 0) html += `<div class="zero">Unknown. Ground-scan it from a neighbouring block you hold.</div>`;
     else {
       if (b.district === "city") html += `<div>City level ${b.level}: border ${Math.min(b.border, reachOf(b))} of ${reachOf(b)} steps${b.border < reachOf(b) ? `, grows in ${growthNeeded(b) - b.growth} months` : ""}. Borders only spread into scanned land; cliffs cost ${CITY.cliffSteps} steps.</div>`;
@@ -209,14 +210,14 @@ export function renderInfo(eco: Economy) {
       }
     }
   } else if (!ui.tool) {
-    html += `<h3>How to play</h3><div>Each block stacks a deposit (innermost), terrain, a district, and a building. Higher ground makes the terrain band thicker; neighbours 2+ levels apart are split by a cliff (orange) and share no synergies. City borders grow outward over the months into scanned land (up to city level + 1 steps, cliffs cost 2; faint gold = where a border is growing). Ground-scan past the edge, then found a new city there or grow one. The lane across the planet holds orbital structures. Synergies show as glowing arcs (green good, red bad).</div>`;
+    html += `<h3>How to play</h3><div>Each block stacks a deposit (innermost), terrain, a district, and a building. Higher ground makes the terrain band thicker; neighbours 2+ levels apart are split by a cliff (orange) and share no synergies. City borders grow outward over the months into scanned land (up to city level + 1 steps, cliffs cost 2; faint gold = where a border is growing). Ground-scan past the edge, then found a new city there or grow one. Orbit has three layers (low, mid, high) with one slot over each block; the lane across the planet links a block's orbit with the opposite block's. Synergies show as glowing arcs (green good, red bad).</div>`;
   }
   const a = actionFor(ui.tool, target);
   if (a) {
     const why = check(ui.state, a);
     if (why) html += `<div class="why">✗ ${why}</div>`;
     else if (a.kind === "upgrade") html += `<div>Level ${ui.state.blocks[a.block].level + 1} for ${CITY.upgradeCost[ui.state.blocks[a.block].level + 1]} minerals. Per month: ${yieldList(preview(ui.state, a)!)}</div>`;
-    else if (a.kind === "orbital") html += `<div>Level ${ui.state.orbit[a.block].length + 1} for ${costText(orbitalCost(ui.state, a.id, a.block))}. Per month: ${yieldList(preview(ui.state, a)!)}</div>`;
+    else if (a.kind === "orbital") html += `<div>${LAYERS[a.layer].name} for ${costText(orbitalCost(ui.state, a.id, a.block, a.layer))}. Per month: ${yieldList(preview(ui.state, a)!)}</div>`;
     else if (ui.state.phase === "colony") html += `<div>If done, per month: ${yieldList(preview(ui.state, a)!)}</div>`;
   }
   setHtml("info", html);

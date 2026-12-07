@@ -107,7 +107,7 @@ export const UPKEEP_MONTHS = 6;
 export function requestsOf(e: Empire, c: Colony): Partial<Stock> {
   const out: Partial<Stock> = { ...waitingFor(c.state) };
   for (const y of e.yards ?? []) if (y.planet === c.planet) for (const [k, v] of Object.entries(y.waiting ?? {}) as [Resource, number][]) if (v > 0) out[k] = (out[k] ?? 0) + v;
-  const use = economy(c.state).orbit.flat();
+  const use = economy(c.state).orbit.flat().filter((o) => o !== null);
   for (const k of LIFTABLE) {
     const burn = -use.reduce((t, o) => t + Math.min(0, o.yield[k] ?? 0), 0);
     if (burn > 0) out[k] = (out[k] ?? 0) + burn * UPKEEP_MONTHS;

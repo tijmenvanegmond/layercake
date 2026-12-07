@@ -1,11 +1,11 @@
 // Pure game rules. Every function takes a state and returns data or a new state; nothing mutates.
 import {
-  BASE_YIELD, BUILDINGS, CITY, CLIFF, DEPOSITS, DIG, DISTRICTS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCAN_RADIUS, SCANS,
+  BASE_YIELD, BUILDINGS, CITY, CLIFF, DEPOSITS, DIG, DISTRICTS, LAYERS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCAN_RADIUS, SCANS,
   SURVEY_COST, DEEP_COST, BUILD_TIME, DEPOT, LAUNCH, START_ORBIT, EVENTS, EVENTS_EVERY, MAX_BLOCKS, MIN_BLOCKS, PLANET_CLASSES, REFUND, START_STOCK, SYNERGIES, TECHS,
   TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES,
 } from "./data.ts";
 import { RESOURCES } from "./types.ts";
-import type { Action, Block, Effect, GameState, Lift, LogEntry, Match, Mult, Order, OrbitSynergyDef, Resource, Stock, SynergyDef, Vision, Yield } from "./types.ts";
+import type { Action, Block, Effect, GameState, Layer, Lift, LogEntry, Match, Mult, Order, OrbitSynergyDef, Resource, Stock, SynergyDef, Vision, Yield } from "./types.ts";
 
 const byId = <T extends { id: string }>(xs: T[]) => Object.fromEntries(xs.map((x) => [x.id, x])) as Record<string, T>;
 export const TERRAIN_BY_ID = byId(TERRAIN);
@@ -27,11 +27,35 @@ export const evenSize = (size: number) => {
 export const mateOf = (n: number, i: number) => (i + n / 2) % n;
 /** Lane number of block i (0 .. n/2 - 1). */
 export const laneOf = (n: number, i: number) => i % (n / 2);
-/** Cost of the next orbital structure `id` over block i (rises with height). */
-export function orbitalCost(s: GameState, id: string, i: number): Partial<Record<Resource, number>> {
-  const b = s.blocks[i], disc = b.building ? BUILDING_BY_ID[b.building].orbitDiscount ?? 0 : 0;
-  const level = s.orbit[i].length, k = (1 + ORBIT_COST_STEP * level) * (1 - disc);
+/** Orbit layers, low to high. */
+export const ORBIT_LAYERS: readonly Layer[] = [0, 1, 2];
+/** An empty orbit over one block: a slot in each layer. */
+export const emptyOrbit = (): (string | null)[] => [null, null, null];
+/** Orbital cost of structure `id` over block i in a layer (rises with the layer; a Spaceport below takes a share off). */
+export function orbitalCost(s: GameState, id: string, i: number, layer: number = ORBITAL_BY_ID[id].layers[0]): Partial<Record<Resource, number>> {
+  const b = s.blocks[i], disc = b?.building ? BUILDING_BY_ID[b.building].orbitDiscount ?? 0 : 0;
+  const k = (1 + ORBIT_COST_STEP * layer) * (1 - disc);
   return Object.fromEntries(Object.entries(ORBITAL_BY_ID[id].cost).map(([r, v]) => [r, Math.round(v * k)]));
+}
+/** Every built structure with where it is. */
+export const orbitals = (orbit: (string | null)[][]) =>
+  orbit.flatMap((o, block) => o.flatMap((id, layer) => (id ? [{ id, block, layer: layer as Layer }] : [])));
+export const countOrbital = (s: GameState, id: string) => orbitals(s.orbit).filter((o) => o.id === id).length;
+/** Old saves stacked orbitals with no cap: fit each stack into the three layers, each structure in its first free
+ *  allowed layer (its home layer first), else any free allowed slot over this block. What doesn't fit is returned. */
+export function layerStacks(old: string[][]): { orbit: (string | null)[][]; dropped: string[] } {
+  const dropped: string[] = [];
+  const orbit = old.map((stack) => {
+    const o = emptyOrbit();
+    // the most constrained first (an elevator only fits low)
+    for (const id of [...stack].sort((a, b) => (ORBITAL_BY_ID[a]?.layers.length ?? 3) - (ORBITAL_BY_ID[b]?.layers.length ?? 3))) {
+      const def = ORBITAL_BY_ID[id];
+      const at = def ? def.layers.find((l) => !o[l]) : undefined;
+      if (at === undefined) dropped.push(id); else o[at] = id;
+    }
+    return o;
+  });
+  return { orbit, dropped };
 }
 /** Steps between two blocks around the ring. */
 export const ringDist = (n: number, a: number, b: number) => { const d = Math.abs(a - b) % n; return Math.min(d, n - d); };
@@ -71,7 +95,7 @@ export function newGame(seed: number, size: number, planetClass: string): GameSt
   });
   // every planet gets at least one decent landing site
   if (!blocks.some((b) => b.terrain === "plains" || b.terrain === "fertile")) Object.assign(blocks[Math.floor(r() * n)], { terrain: "plains", height: 1 });
-  const orbit = blocks.map(() => [] as string[]);
+  const orbit = blocks.map(emptyOrbit);
   return { seed, planetClass, phase: "orbit", scansLeft: SCANS, blocks, orbit, stock: { ...START_STOCK },
     orbitStock: { ...START_ORBIT }, lifts: [], queue: [], techs: [], tick: 0,
     log: [], nextEvent: EVENTS_EVERY.max };
@@ -123,7 +147,7 @@ export function settle(s: GameState): GameState {
 }
 export function goalReached(s: GameState): boolean {
   const n = s.blocks.length;
-  return s.blocks.every((b) => b.owned) && s.orbit.slice(0, n / 2).every((o, i) => o.length + s.orbit[mateOf(n, i)].length > 0);
+  return s.blocks.every((b) => b.owned) && s.orbit.slice(0, n / 2).every((o, i) => [...o, ...s.orbit[mateOf(n, i)]].some(Boolean));
 }
 
 export const neighbours = (n: number, i: number): [number, number] => [(i - 1 + n) % n, (i + 1) % n];
@@ -167,8 +191,8 @@ export interface BlockEconomy {
 
 export interface Economy {
   blocks: BlockEconomy[];
-  /** [block][level], same shape as state.orbit. */
-  orbit: BlockEconomy[][];
+  /** [block][layer], same shape as state.orbit (null for an empty slot). */
+  orbit: (BlockEconomy | null)[][];
   orbitSynergies: ActiveOrbitSynergy[];
   /** Surface stock change per month, launches included. */
   net: Record<Resource, number>;
@@ -193,15 +217,16 @@ function multInto(t: Mult, m: Mult | undefined) {
 }
 
 /** A structure's place: over which block, at which level. */
+/** A slot in orbit: the block it is over and its layer (`level`: 0 low, 1 mid, 2 high). */
 export interface OrbitPos { block: number; level: number }
 export interface ActiveOrbitSynergy { synergy: OrbitSynergyDef; a: OrbitPos; b: OrbitPos }
 
 /** Orbit synergies: every pair of structures in the same lane (over a block or over its opposite). */
-export function orbitSynergies(orbit: string[][]): ActiveOrbitSynergy[] {
+export function orbitSynergies(orbit: (string | null)[][]): ActiveOrbitSynergy[] {
   const out: ActiveOrbitSynergy[] = [];
   const n = orbit.length;
   for (let lane = 0; lane < n / 2; lane++) {
-    const all: OrbitPos[] = [lane, mateOf(n, lane)].flatMap((block) => orbit[block].map((_, level) => ({ block, level })));
+    const all: OrbitPos[] = [lane, mateOf(n, lane)].flatMap((block) => orbit[block].flatMap((id, level) => (id ? [{ block, level }] : [])));
     const id = (p: OrbitPos) => orbit[p.block][p.level];
     for (const a of all) for (const b of all) {
       if (a === b) continue;
@@ -211,7 +236,7 @@ export function orbitSynergies(orbit: string[][]): ActiveOrbitSynergy[] {
   return out;
 }
 /** Index of each orbit structure in the flat list rawYields returns after the blocks. */
-function orbitIndex(orbit: string[][]): (p: OrbitPos) => number {
+function orbitIndex(orbit: (string | null)[][]): (p: OrbitPos) => number {
   const start: number[] = [];
   let k = orbit.length;
   for (const o of orbit) { start.push(k); k += o.length; }
@@ -220,7 +245,7 @@ function orbitIndex(orbit: string[][]): (p: OrbitPos) => number {
 
 /** Raw yield of each block (district + building + terrain bonus + synergies), then each orbit slot
  *  (end 0 levels, then end 1 levels), before staffing and shortages. */
-export function rawYields(blocks: Block[], orbit: string[][] = [], syn = activeSynergies(blocks)): { add: Yield; mult: Mult; sources: string[] }[] {
+export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], syn = activeSynergies(blocks)): { add: Yield; mult: Mult; sources: string[] }[] {
   const n = blocks.length;
   const out = [...blocks, ...orbit.flat()].map(() => ({ add: {} as Yield, mult: {} as Mult, sources: [] as string[] }));
   const apply = (i: number, e: Effect | undefined, why: string) => {
@@ -250,6 +275,7 @@ export function rawYields(blocks: Block[], orbit: string[][] = [], syn = activeS
   }
   const at = orbitIndex(orbit);
   orbit.forEach((stack, block) => stack.forEach((id, level) => {
+    if (!id) return;
     const o = ORBITAL_BY_ID[id];
     apply(at({ block, level }), o.effect, `${o.name}: ${o.desc}`);
     if (o.anchor && blocks[block].district) apply(block, o.anchor, `${o.name} overhead: ${o.desc}`);
@@ -280,13 +306,30 @@ const r2 = (x: number) => Math.round(x * 100) / 100;
 export const LIFTABLE: Resource[] = RESOURCES.filter((k) => k !== "research");
 const zero = () => Object.fromEntries(RESOURCES.map((k) => [k, 0])) as Record<Resource, number>;
 
-/** Launch capacity per month (units up, units down) and the energy each unit lifted up costs. */
+/** Launch capacity per month (units up, units down). Capacity comes in tiers, cheapest first: elevators, spaceports,
+ *  shuttles; `energyPerUnit` is what the first unit up costs, and `tiers` lists [units, energy each]. */
 export function launchCapacity(s: GameState) {
   const ports = s.blocks.filter((b) => b.building === "spaceport").length;
   const elevators = s.orbit.filter((o) => o[0] === "elevator").length;
-  const up = LAUNCH.base + LAUNCH.spaceport * ports + LAUNCH.elevator * elevators;
-  return { up, down: up * LAUNCH.downMult, energyPerUnit: elevators ? LAUNCH.elevatorEnergy : LAUNCH.upEnergy, ports, elevators };
+  const tiers: [number, number][] = [[LAUNCH.elevator * elevators, LAUNCH.elevatorEnergy], [LAUNCH.spaceport * ports, LAUNCH.spaceportEnergy], [LAUNCH.base, LAUNCH.upEnergy]];
+  const live = tiers.filter(([u]) => u > 0);
+  const up = live.reduce((t, [u]) => t + u, 0);
+  return { up, down: up * LAUNCH.downMult, energyPerUnit: live[0][1], tiers: live, ports, elevators };
 }
+/** Energy to lift `amt` more units when `used` units already went up this month. */
+export function liftEnergy(tiers: [number, number][], used: number, amt: number): number {
+  let e = 0, at = 0;
+  for (const [u, per] of tiers) {
+    const lo = Math.max(used, at), hi = Math.min(used + amt, at + u);
+    if (hi > lo) e += (hi - lo) * per;
+    at += u;
+  }
+  return e;
+}
+/** A blockade this deep stops launches (and raids the depot): an enemy fleet in low orbit. */
+export const launchesBlocked = (s: GameState) => !!s.blockaded && (s.siege ?? 0) === 0;
+/** A blockade this deep stops the shipyards: an enemy fleet in mid or low orbit. */
+export const yardsBlocked = (s: GameState) => !!s.blockaded && (s.siege ?? 0) <= 1;
 export interface Launch {
   capUp: number; capDown: number; usedUp: number; usedDown: number; energyPerUnit: number;
   /** Units actually moved per order this month (same order as state.lifts); positive = up. */
@@ -338,7 +381,7 @@ export function economy(state: GameState): Economy {
   const launch: Launch = { capUp: cap.up, capDown: cap.down, usedUp: 0, usedDown: 0, energyPerUnit: cap.energyPerUnit, moved: [], energy: 0, cleared: {} };
   const sur = Object.fromEntries(RESOURCES.map((k) => [k, state.stock[k] + net[k]])) as Record<Resource, number>;
   const orb = Object.fromEntries(RESOURCES.map((k) => [k, orbitStock[k] + orbitNet[k]])) as Record<Resource, number>;
-  const lifts = state.phase === "colony" && !state.blockaded ? state.lifts ?? [] : []; // a blockade stops every launch
+  const lifts = state.phase === "colony" && !launchesBlocked(state) ? state.lifts ?? [] : []; // a low-orbit blockade stops every launch
   const capacity = depotCapacity(state);
   const used = () => LIFTABLE.reduce((t, r) => t + Math.max(0, orb[r]), 0);
   const wants: Partial<Stock> = { ...waitingFor(state) }; // orders placed since the empire last set state.wants count too
@@ -356,7 +399,7 @@ export function economy(state: GameState): Economy {
       launch.cleared[k] = (launch.cleared[k] ?? 0) + amt;
     }
   };
-  if (state.phase === "colony" && !state.blockaded) { clear(used() - capacity, false); clear(used() - capacity, true); }
+  if (state.phase === "colony" && !launchesBlocked(state)) { clear(used() - capacity, false); clear(used() - capacity, true); }
   // goods that builds wait for go up first
   const short = (k: Resource) => (wants[k] ?? 0) > orb[k];
   const seq = lifts.map((_, i) => i).sort((a, b) => Number(short(lifts[b].resource)) - Number(short(lifts[a].resource)));
@@ -365,12 +408,18 @@ export function economy(state: GameState): Economy {
     const l = lifts[i], k = l.resource;
     let amt = 0;
     if (l.up) {
-      const perUnit = 1 + (k === "energy" ? cap.energyPerUnit : 0);
-      const can = () => Math.min(l.amount, cap.up - launch.usedUp, k === "energy" ? sur.energy / perUnit : sur[k], k === "energy" ? Infinity : sur.energy / cap.energyPerUnit);
+      // energy runs out: the most this many units' fares (and, lifting energy, the units themselves) allow
+      const fare = (x: number) => liftEnergy(cap.tiers, launch.usedUp, x) + (k === "energy" ? x : 0);
+      const can = () => {
+        let x = Math.floor(Math.min(l.amount, cap.up - launch.usedUp, sur[k]));
+        while (x > 0 && fare(x) > sur.energy + 1e-9) x--;
+        return x;
+      };
       if (can() >= 1 && capacity - used() < can()) clear(Math.ceil(can() - (capacity - used())), false);
       amt = Math.max(0, Math.floor(Math.min(can(), capacity - used())));
-      sur[k] -= amt; orb[k] += amt; sur.energy -= amt * cap.energyPerUnit;
-      launch.usedUp += amt; launch.energy += amt * cap.energyPerUnit;
+      const e = liftEnergy(cap.tiers, launch.usedUp, amt);
+      sur[k] -= amt; orb[k] += amt; sur.energy -= e;
+      launch.usedUp += amt; launch.energy += e;
     } else {
       amt = Math.max(0, Math.floor(Math.min(l.amount, cap.down - launch.usedDown, orb[k])));
       orb[k] -= amt; sur[k] += amt; launch.usedDown += amt;
@@ -386,7 +435,7 @@ export function economy(state: GameState): Economy {
   const at = orbitIndex(state.orbit);
   return {
     blocks: all.slice(0, n),
-    orbit: state.orbit.map((stack, block) => stack.map((_, level) => all[at({ block, level })])),
+    orbit: state.orbit.map((stack, block) => stack.map((id, level) => (id ? all[at({ block, level })] : null))),
     orbitSynergies: orbitSynergies(state.orbit),
     net, orbitNet, orbitShortages, launch, workersSupply: supply, workersDemand: demand, staffing, shortages, synergies: syn,
   };
@@ -482,7 +531,7 @@ export function waitingFor(s: GameState): Partial<Stock> {
 }
 /** The orbit here is a depot: how many units it holds at most (all goods together). */
 export function depotCapacity(s: GameState) {
-  return DEPOT.base + DEPOT.perDepot * s.orbit.reduce((t, st) => t + st.filter((id) => id === "depot").length, 0);
+  return DEPOT.base + DEPOT.perDepot * countOrbital(s, "depot");
 }
 export const depotUsed = (s: GameState) => LIFTABLE.reduce((t, k) => t + Math.max(0, s.orbitStock[k]), 0);
 
@@ -500,6 +549,7 @@ export function actionName(a: Action): string {
     case "building": return BUILDING_BY_ID[a.id].name;
     case "terrain": return TERRAIN_ACTION_BY_ID[a.id].name;
     case "orbital": return ORBITAL_BY_ID[a.id].name;
+    case "deorbit": return "Scrap";
     case "research": return TECH_BY_ID[a.id].name;
     case "upgrade": return "City growth";
     case "dig": return "Dig";
@@ -516,7 +566,7 @@ export function costOf(state: GameState, a: Action): { surface: Partial<Stock>; 
   const surface = (c: Partial<Stock>) => ({ surface: c, orbit: {} });
   switch (a.kind) {
     case "research": return surface({ research: TECH_BY_ID[a.id].cost });
-    case "orbital": return { surface: {}, orbit: orbitalCost(state, a.id, a.block) };
+    case "orbital": return { surface: { ...ORBITAL_BY_ID[a.id].groundCost }, orbit: orbitalCost(state, a.id, a.block, a.layer) };
     case "upgrade": return surface({ minerals: CITY.upgradeCost[state.blocks[a.block].level + 1] });
     case "survey": return surface({ energy: SURVEY_COST });
     case "deep": return surface({ energy: deepCost(state) });
@@ -535,15 +585,23 @@ export function buildTime(state: GameState, a: Action): number {
     case "terrain": return BUILD_TIME.terrain;
     case "dig": return BUILD_TIME.dig;
     case "upgrade": return BUILD_TIME.upgrade + state.blocks[a.block].level + 1;
-    case "orbital": return BUILD_TIME.orbital + BUILD_TIME.orbitalPerLevel * state.orbit[a.block].length;
+    case "orbital": return BUILD_TIME.orbital + BUILD_TIME.orbitalPerLevel * a.layer;
     default: return 0;
   }
 }
 /** Months until order k in the queue is done (the builder does them in order). */
 export const queueEta = (s: GameState, k: number) => (s.queue ?? []).slice(0, k + 1).reduce((t, o) => t + o.left, 0);
-/** The queued order on this block (or this block's orbit when `orbit`), if any. */
-export const queuedOn = (s: GameState, block: number, orbit = false) =>
-  (s.queue ?? []).find((o) => "block" in o.action && o.action.block === block && (o.action.kind === "orbital") === orbit);
+/** The queued order on this block's ground, or (with a layer) in that orbit slot over it, if any. */
+export const queuedOn = (s: GameState, block: number, layer?: number) =>
+  (s.queue ?? []).find((o) => "block" in o.action && o.action.block === block
+    && (layer === undefined ? o.action.kind !== "orbital" : o.action.kind === "orbital" && o.action.layer === layer));
+/** A grounded structure (the elevator's foot) on this block, built or queued. */
+const footOn = (s: GameState, block: number) => {
+  const low = s.orbit[block]?.[0];
+  if (low && ORBITAL_BY_ID[low].grounded) return ORBITAL_BY_ID[low];
+  const q = queuedOn(s, block, 0);
+  return q && q.action.kind === "orbital" && ORBITAL_BY_ID[q.action.id].grounded ? ORBITAL_BY_ID[q.action.id] : null;
+};
 
 /** Pay for an action and queue it (or do it now, if it takes no time). Throws if `check` says no. */
 export function order(state: GameState, a: Action): GameState {
@@ -589,16 +647,26 @@ export function check(state: GameState, a: Action): string | null {
     if (state.techs.includes(a.id)) return "Already researched";
     return afford(state, a);
   }
-  if (a.kind === "orbital") {
+  if (a.kind === "orbital" || a.kind === "deorbit") {
+    if (state.phase !== "colony") return "Land first";
+    const n = state.blocks.length, b = state.blocks[a.block];
+    if (!b || !ORBIT_LAYERS.includes(a.layer)) return "No such slot";
+    const name = LAYERS[a.layer].name;
+    if (queuedOn(state, a.block, a.layer)) return "Already building in this slot";
+    if (a.kind === "deorbit") return state.orbit[a.block][a.layer] ? null : "Nothing there to scrap";
     const o = ORBITAL_BY_ID[a.id];
     if (!o) return "Unknown structure";
     if (o.tech && !state.techs.includes(o.tech)) return `Needs ${TECH_BY_ID[o.tech].name}`;
-    if (state.phase !== "colony") return "Land first";
-    const n = state.blocks.length;
-    if (!state.blocks[a.block]) return "No such block";
-    if (!state.blocks[a.block].owned && !state.blocks[mateOf(n, a.block)].owned) return `Hold this block or block ${mateOf(n, a.block) + 1} opposite it`;
-    if (o.lowOnly && state.orbit[a.block].length > 0) return `${o.name} only fits in the lowest slot`;
-    if (queuedOn(state, a.block, true)) return "Already building in this orbit";
+    const mate = state.blocks[mateOf(n, a.block)];
+    // over your own block, or over the block opposite yours when nobody holds it
+    if (!b.owned && (b.holder || !mate.owned)) return b.holder ? "Another faction holds the block below" : `Hold this block or block ${mateOf(n, a.block) + 1} opposite it`;
+    if (!o.layers.includes(a.layer)) return `${o.name} goes in ${o.layers.map((l) => LAYERS[l].name.toLowerCase()).join(" or ")}`;
+    if (state.orbit[a.block][a.layer]) return `${name} over this block is taken`;
+    if (o.grounded) {
+      if (!b.owned) return `${o.name} stands on the block below: hold it`;
+      if (b.building) return `${o.name} needs the building slot below free`;
+      if (queuedOn(state, a.block)) return "Under construction below";
+    }
     return queueFull(state) ?? afford(state, a);
   }
   const b = state.blocks[a.block];
@@ -651,6 +719,7 @@ export function check(state: GameState, a: Action): string | null {
       if (bd.tech && !state.techs.includes(bd.tech)) return `Needs ${TECH_BY_ID[bd.tech].name}`;
       if (!b.district) return "Build a district first";
       if (b.building) return "Block already has a building";
+      { const foot = footOn(state, a.block); if (foot) return `The ${foot.name}'s foot takes this building slot`; }
       if (!bd.districts.includes(b.district)) return `${bd.name} needs ${bd.districts.map((d) => DISTRICT_BY_ID[d].name).join(" or ")}`;
       return afford(state, a);
     }
@@ -693,11 +762,21 @@ function effect(state: GameState, a: Action): GameState {
   if (a.kind === "orbital") {
     const o = ORBITAL_BY_ID[a.id];
     const orbit = state.orbit.map((e) => [...e]);
-    orbit[a.block].push(a.id);
+    orbit[a.block][a.layer] = a.id;
     const blocks = state.blocks.map((b) => ({ ...b }));
     const n = blocks.length;
-    if (o.surveyRadius) blocks.forEach((_, i) => { if (ringDist(n, i, a.block) <= o.surveyRadius!) see(blocks, i, 2); });
+    if (o.surveyRadius) blocks.forEach((_, i) => { if (ringDist(n, i, a.block) <= o.surveyRadius! + a.layer) see(blocks, i, 2); });
     return { ...state, stock, orbit, blocks };
+  }
+  if (a.kind === "deorbit") {
+    // scrapped: half its orbital cost comes back to the depot
+    const id = state.orbit[a.block][a.layer]!;
+    const orbit = state.orbit.map((e) => [...e]);
+    orbit[a.block][a.layer] = null;
+    const orbitStock = { ...state.orbitStock };
+    for (const [k, v] of Object.entries(orbitalCost(state, id, a.block, a.layer)) as [Resource, number][]) orbitStock[k] += Math.floor(v * REFUND);
+    const { [`${a.block}-${a.layer}`]: _gone, ...orbitDamage } = state.orbitDamage ?? {};
+    return { ...state, stock, orbit, orbitStock, orbitDamage };
   }
   const blocks = state.blocks.map((b) => ({ ...b }));
   const b = blocks[a.block];

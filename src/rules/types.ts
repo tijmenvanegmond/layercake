@@ -135,17 +135,24 @@ export interface OrbitalDef {
   short: string;
   cost: Partial<Record<Resource, number>>;
   effect: Effect;
-  /** Only as the first (lowest) structure over a block. */
-  lowOnly?: boolean;
+  /** Paid from the surface stock (a grounded structure's foot), on top of `cost` from orbit. */
+  groundCost?: Partial<Record<Resource, number>>;
+  /** Orbit layers it can go in (0 low, 1 mid, 2 high). The first is its home layer, which the build menu suggests. */
+  layers: Layer[];
+  /** Also stands on the block below: needs that block held by you with its building slot free, and takes that slot. */
+  grounded?: boolean;
   /** Multiplier applied to the anchor block (the block under this end of the lane). */
   anchor?: Effect;
-  /** On build: surveys every block within this many steps of the anchor. */
+  /** On build: surveys every block within this many steps of the anchor, plus one per layer up. */
   surveyRadius?: number;
   desc: string;
   tech?: string;
 }
 
 /** Fires for every pair of orbital structures in the same lane (a block and its opposite share one lane). */
+/** Orbit layers around a planet: 0 low, 1 mid, 2 high. Each layer has one slot over every block. */
+export type Layer = 0 | 1 | 2;
+
 export interface OrbitSynergyDef {
   id: string;
   name: string;
@@ -242,9 +249,11 @@ export interface GameState {
   phase: "orbit" | "colony";
   scansLeft: number;
   blocks: Block[];
-  /** Orbital structures stacked outward over each block: orbit[block][level]. No cap; higher costs more.
-   *  Block i and block i + n/2 share one lane. */
-  orbit: string[][];
+  /** Orbital structures in three layers over each block: orbit[block][layer] (0 low, 1 mid, 2 high), null when empty.
+   *  Higher layers cost more and take longer. Block i and block i + n/2 share one lane. */
+  orbit: (string | null)[][];
+  /** Damage taken by orbital structures that can be shot at (defence platforms), keyed "block-layer". */
+  orbitDamage?: Record<string, number>;
   /** Goods on the ground: districts, buildings and the city draw from here. */
   stock: Stock;
   /** Goods in orbit: orbital structures, ships and freight draw from here. Research is data and always lands on the surface. */
@@ -260,9 +269,11 @@ export interface GameState {
    *  Goods up to this amount are never sent down to make room. Without it, the queue's waiting goods count. */
   wants?: Partial<Stock>;
   techs: string[];
-  /** An enemy fleet holds this colony's orbit (set by the empire each month, see war.ts): the surface economy runs,
-   *  but launches stop, freighters can't reach the depot, and the shipyard waits. */
+  /** An enemy fleet holds this colony's orbit (set by the empire each month, see war.ts): freighters can't reach the depot.
+   *  How deep it holds is `siege`: high (2) only that, mid (1) also stops the shipyards, low (0, the default) also
+   *  stops launches and raids the depot. The surface economy always runs. */
   blockaded?: boolean;
+  siege?: Layer;
   /** Ground war (ground.ts): this colony's units (raised by its cities, or landed), and months of winning toward the
    *  next block, per enemy faction on the ring. */
   units?: number;
@@ -296,5 +307,6 @@ export type Action =
   | { kind: "upgrade"; block: number }
   | { kind: "survey"; block: number }
   | { kind: "deep"; block: number }
-  | { kind: "orbital"; id: string; block: number }
+  | { kind: "orbital"; id: string; block: number; layer: Layer }
+  | { kind: "deorbit"; block: number; layer: Layer }
   | { kind: "research"; id: string };

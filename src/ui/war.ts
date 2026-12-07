@@ -1,12 +1,13 @@
 // War in the UI: warship lines on colony panels, fleets on the galaxy map, and the fleet orders on the galaxy panel.
 // The rules live in ../rules/war.ts; this only draws them and offers the buttons (handled in input.ts).
-import { GROUND, SHARED, WARSHIP } from "../rules/data.ts";
+import { GROUND, LAYERS, SHARED, WARSHIP } from "../rules/data.ts";
 import { fronts, garrisonCap } from "../rules/ground.ts";
-import { checkBuildWarship, checkInvade, checkMove, colonyOn, fleetTime, landed, othersOn, RIVAL_BY_ID, rivalOn, stationed, travelTime } from "../rules/empire.ts";
+import { checkBuildWarship, checkInvade, checkMove, colonyOn, fleetTime, landed, othersOn, over, RIVAL_BY_ID, rivalOn, shipyardsAt, stationed, travelTime } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
+import { layerOf, overPlanet } from "../rules/war.ts";
 import type { Warship } from "../rules/war.ts";
-import type { Resource } from "../rules/types.ts";
+import type { Layer, Resource } from "../rules/types.ts";
 import { systemXY } from "./galaxy.ts";
 import { planetPos } from "./system.ts";
 import { ang, bands, CX, CY, T0, wedge, xy } from "./util.ts";
@@ -25,11 +26,13 @@ const enemiesAt = (s: number) => (ui.empire.known.includes(s) ? ui.empire.rivals
 /** Warships at this colony's system, and a button to build one at its shipyard. */
 export function warLine(k: number) {
   const s = sysOf(k), mine = stationed(ui.empire.warships ?? [], s);
+  const yards = shipyardsAt(ui.empire, k);
   const yard = (ui.empire.yards ?? []).find((y) => y.planet === k && y.kind === "warship");
   const why = checkBuildWarship(ui.empire, k);
   return `<div class="hulls">⚔ ${mine.length} warship${mine.length === 1 ? "" : "s"} in ${sname(s)}${mine.length ? ` (hull ${hull(mine)})` : ""}`
     + (yard ? ` · one more in ${yard.left} mo` : ` <button data-buildwarship="${k}" ${why ? "disabled" : ""} title="${why ?? `Build a warship: ${cost} from orbit, ${WARSHIP.buildMonths} months. Upkeep ${WARSHIP.upkeep.energy}⚡ ${WARSHIP.upkeep.alloys}⚙ a month from a depot in its system or one lane away`}">+ Warship <small>${cost}🛰</small></button>`)
-    + `</div>${groundLine(k)}${blockadeLine(k)}`;
+    + `</div>${yards.total ? `<div class="zero" style="font-size:12px">🛠 ${yards.total} Space Shipyard${yards.total > 1 ? "s" : ""} in orbit, ${yards.free} free</div>` : `<div class="zero" style="font-size:12px">🛠 No Space Shipyard yet: build one in mid orbit (click a mid-orbit slot) to build ships here.</div>`}`
+    + `${orbitFleetLine(k)}${groundLine(k)}${blockadeLine(k)}`;
 }
 
 export const holderColor = (id: string) => (id === "player" ? YOU : RIVAL_BY_ID[id]?.color ?? "#e06060");
@@ -71,7 +74,8 @@ export function invadePanel(planet: number) {
   const c = r.colonies.find((x) => x.planet === planet)!, s = c.state;
   const mine = colonyOn(ui.empire, planet)?.state;
   let html = `<h3 style="margin-top:10px">Invasion</h3>`;
-  html += `<div style="font-size:12px">${s.blockaded ? `<span class="pos">Your fleet holds its orbit.</span>` : `<span class="neg">Their orbit is free: park warships in this system to blockade it before troops can land.</span>`} Their units: about ${units(s.units ?? 0)}.</div>`;
+  const depth = s.blockaded ? s.siege ?? 0 : null;
+  html += `<div style="font-size:12px">${depth === 0 ? `<span class="pos">Your fleet holds its low orbit: troops can land.</span>` : depth !== null ? `<span class="zero">Your fleet holds its ${LAYERS[depth].name.toLowerCase()}. Move it down to low orbit to land troops.</span>` : `<span class="neg">Their orbit is free: clear its defences and put warships in low orbit over it before troops can land.</span>`} Their units: about ${units(s.units ?? 0)}.</div>`;
   if (mine) html += `<div class="hulls">🪖 You hold ${mine.blocks.filter((b) => b.owned && !b.holder).length} of ${mine.blocks.length} blocks here with ${units(mine.units ?? 0)} units.</div>`;
   const coming = (ui.empire.fleet ?? []).filter((f) => f.kind === "troops" && f.to === planet);
   for (const f of coming) html += `<div style="font-size:12px">🪖 Troop ship (${f.units}) lands in ${Math.max(0, f.arrive - ui.empire.month)} mo</div>`;
@@ -83,12 +87,36 @@ export function invadePanel(planet: number) {
   return html + `<button data-invade="${planet}" data-from="${site.planet}" class="big" ${why ? `disabled title="${why}"` : ""}>🪖 Send ${GROUND.troopShip.units} troops from ${planetOf(ui.empire.galaxy, site.planet)!.name} <small>${cost}🛰 · ${GROUND.troopShip.buildMonths} mo + ${travelTime(ui.empire.galaxy, site.planet, planet)} mo flight${why ? ` · ${why}` : ""}</small></button>`;
 }
 
-/** A red banner when an enemy fleet holds this colony's orbit. */
+/** A red banner when an enemy fleet holds this colony's orbit, saying how deep. */
 export function blockadeLine(k: number) {
   const c = colonyOn(ui.empire, k);
   if (!c?.state.blockaded) return "";
-  const who = ui.empire.rivals.filter((r) => stationed(r.warships ?? [], sysOf(k)).length).map((r) => RIVAL_BY_ID[r.id].name).join(", ");
-  return `<div class="blockade">⛔ Blockaded${who ? ` by the ${who}` : ""}: the surface still works, but launches stop, freighters can't reach this depot, the shipyard waits, and raiders take a tenth of the depot every month. Send warships to break it.</div>`;
+  const who = ui.empire.rivals.filter((r) => over(r.warships ?? [], k).length).map((r) => RIVAL_BY_ID[r.id].name).join(", ");
+  const d = c.state.siege ?? 0;
+  const what = d === 0 ? "launches stop, freighters can't reach this depot, the shipyards wait, and raiders take a tenth of the depot every month"
+    : d === 1 ? "freighters can't reach this depot and the shipyards wait; launches still run" : "freighters can't reach this depot; launches and shipyards still run";
+  return `<div class="blockade">⛔ Blockaded from ${LAYERS[d].name.toLowerCase()}${who ? ` by the ${who}` : ""}: the surface still works, but ${what}. Send warships, or build defence platforms, to break it.</div>`;
+}
+
+/** The orbit over this colony's planet: who has warships in which layer, and buttons to move yours in the system here. */
+export function orbitFleetLine(k: number) {
+  const s = sysOf(k), mine = ui.empire.warships ?? [];
+  const rows = ([2, 1, 0] as const).map((l) => {
+    const yours = over(mine, k, l).length;
+    const theirs = ui.empire.rivals.map((r) => [r, over(r.warships ?? [], k, l).length] as const).filter(([, x]) => x);
+    const bits = [yours ? `<span style="color:${YOU}">⚔${yours} yours</span>` : "", ...theirs.map(([r, x]) => `<span style="color:${RIVAL_BY_ID[r.id].color}">⚔${x} ${RIVAL_BY_ID[r.id].name}</span>`)].filter(Boolean);
+    // your ships parked elsewhere in this system (or in another layer here) can come to this layer at once
+    const groups = new Map<string, { planet: number; layer: Layer; n: number }>();
+    for (const w of stationed(mine, s)) {
+      const p = overPlanet(w), wl = layerOf(w);
+      if (p === k && wl === l) continue;
+      const key = `${p}-${wl}`;
+      groups.set(key, { planet: p, layer: wl, n: (groups.get(key)?.n ?? 0) + 1 });
+    }
+    const btns = [...groups.values()].map((g) => `<button data-station="${g.planet}" data-slayer="${g.layer}" data-to="${k}" data-tolayer="${l}" title="Move ${g.n} warship${g.n > 1 ? "s" : ""} from ${LAYERS[g.layer].name.toLowerCase()}${g.planet !== k ? ` over ${planetOf(ui.empire.galaxy, g.planet)?.name}` : ""} to ${LAYERS[l].name.toLowerCase()} here (at once)">⇢${g.n}${g.planet !== k ? ` from ${planetOf(ui.empire.galaxy, g.planet)?.name}` : ` from ${LAYERS[g.layer].short}`}</button>`).join("");
+    return `<div class="orbit-row" title="${LAYERS[l].desc}"><b>${LAYERS[l].short}</b> ${bits.join(" · ") || `<span class="zero">no warships</span>`} ${btns}</div>`;
+  }).join("");
+  return `<div class="orbit-fleets"><div class="zero" style="font-size:12px">Fleets in orbit: high screens the layers below in battle and holds the system against enemy freight; low blockades hardest.</div>${rows}</div>`;
 }
 
 // ------------------------------------------------------------------ graphics
@@ -110,7 +138,7 @@ const canSee = (sd: Side, s: number) => sd.id === "player" || ui.empire.known.in
 function blockadesIn(s: number) {
   const out: { planet: number; color: string }[] = [];
   for (const c of ui.empire.colonies) if (sysOf(c.planet) === s && c.state.blockaded) {
-    const by = ui.empire.rivals.find((r) => stationed(r.warships ?? [], s).length);
+    const by = ui.empire.rivals.find((r) => over(r.warships ?? [], c.planet).length);
     out.push({ planet: c.planet, color: by ? RIVAL_BY_ID[by.id].color : "#ff6b6b" });
   }
   for (const r of ui.empire.rivals) for (const c of r.colonies) if (sysOf(c.planet) === s && c.state.blockaded) out.push({ planet: c.planet, color: YOU });
@@ -239,10 +267,16 @@ export function systemWarPanel(s: number) {
   const ws = ui.empire.warships ?? [];
   let html = "";
   const here = stationed(ws, s);
-  if (here.length) html += `<div style="font-size:12px;margin-top:4px;color:${YOU}">⚔ Your fleet: ${here.length} warship${here.length === 1 ? "" : "s"}, hull ${hull(here)}</div>`;
+  /** "2 over Kalo (high), 1 over Mer (low)" */
+  const where = (l: Warship[]) => {
+    const m = new Map<string, number>();
+    for (const w of l) { const key = `${planetOf(ui.empire.galaxy, overPlanet(w))?.name ?? "?"} (${LAYERS[layerOf(w)].short.toLowerCase()})`; m.set(key, (m.get(key) ?? 0) + 1); }
+    return [...m].map(([k, n]) => `${n} over ${k}`).join(", ");
+  };
+  if (here.length) html += `<div style="font-size:12px;margin-top:4px;color:${YOU}">⚔ Your fleet: ${here.length} warship${here.length === 1 ? "" : "s"}, hull ${hull(here)} · ${where(here)}</div>`;
   for (const r of enemiesAt(s)) {
     const l = stationed(r.warships ?? [], s);
-    html += `<div style="font-size:12px;margin-top:4px;color:${RIVAL_BY_ID[r.id].color}">⚔ ${r.met ? RIVAL_BY_ID[r.id].name : "Unknown"} fleet: ${l.length} warship${l.length === 1 ? "" : "s"}${r.war ? " · at war with you" : ""}</div>`;
+    html += `<div style="font-size:12px;margin-top:4px;color:${RIVAL_BY_ID[r.id].color}">⚔ ${r.met ? RIVAL_BY_ID[r.id].name : "Unknown"} fleet: ${l.length} warship${l.length === 1 ? "" : "s"} · ${where(l)}${r.war ? " · at war with you" : ""}</div>`;
   }
   const from = [...new Set(ws.filter((w) => w.to === undefined && w.at !== s).map((w) => w.at))];
   for (const a of from) {
