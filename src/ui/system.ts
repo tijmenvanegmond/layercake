@@ -4,7 +4,7 @@ import { deliveriesTo, docked, hullsAt, routeStatus } from "../rules/logistics.t
 import type { Route } from "../rules/logistics.ts";
 import { fleetList, flights, systemShips } from "./fleet.ts";
 import { COLONY_SHIP, FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT, STARS, SYSTEM, WARSHIP, GROUND } from "../rules/data.ts";
-import { blockadeLine, invadePanel, warLine } from "./war.ts";
+import { blockadeLine, invadePanel, sharedLine, warLine } from "./war.ts";
 import { pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import { CLASS_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { GameState, Resource, SystemPlanet } from "../rules/types.ts";
@@ -175,6 +175,7 @@ export function renderSystemSide() {
     if (p.kind === "gas") html += `<div class="zero" style="margin-top:4px">No surface to land on. Gas giants can't be colonised yet.</div>`;
     else {
       const here = colonyOn(ui.empire, id);
+      html += sharedLine(id);
       if (here && landed(here)) {
         html += `<div style="margin-top:4px">${stockLine(here.state)}</div>`;
         html += `<button data-goto class="big">Go to this colony (month ${here.state.tick})</button>`;

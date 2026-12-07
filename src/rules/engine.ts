@@ -116,7 +116,7 @@ export function territory(blocks: Block[], full = false): boolean[] {
 /** Recompute ownership (city reach, plus any block with a district). Held blocks count as fully scanned. */
 export function settle(s: GameState): GameState {
   const reach = territory(s.blocks);
-  const blocks = s.blocks.map((b, i) => ({ ...b, owned: !b.holder && (reach[i] || b.district !== null) }));
+  const blocks = s.blocks.map((b, i) => ({ ...b, owned: !b.holder && (reach[i] || b.district !== null || !!b.taken) }));
   const n = blocks.length;
   blocks.forEach((b, i) => { if (b.owned) see(blocks, i, 2); });
   return { ...s, blocks };
@@ -486,7 +486,7 @@ export function depotCapacity(s: GameState) {
 }
 export const depotUsed = (s: GameState) => LIFTABLE.reduce((t, k) => t + Math.max(0, s.orbitStock[k]), 0);
 
-function refund(s: GameState, o: Order): GameState {
+export function refund(s: GameState, o: Order): GameState {
   const stock = { ...s.stock }, orbitStock = { ...s.orbitStock };
   for (const [k, v] of Object.entries(o.paid.surface) as [Resource, number][]) stock[k] += v;
   for (const [k, v] of Object.entries(o.paid.orbit) as [Resource, number][]) orbitStock[k] += v;

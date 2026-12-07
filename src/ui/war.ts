@@ -1,8 +1,8 @@
 // War in the UI: warship lines on colony panels, fleets on the galaxy map, and the fleet orders on the galaxy panel.
 // The rules live in ../rules/war.ts; this only draws them and offers the buttons (handled in input.ts).
-import { GROUND, WARSHIP } from "../rules/data.ts";
-import { garrisonCap } from "../rules/ground.ts";
-import { checkBuildWarship, checkInvade, checkMove, colonyOn, fleetTime, landed, RIVAL_BY_ID, rivalOn, stationed, travelTime } from "../rules/empire.ts";
+import { GROUND, SHARED, WARSHIP } from "../rules/data.ts";
+import { fronts, garrisonCap } from "../rules/ground.ts";
+import { checkBuildWarship, checkInvade, checkMove, colonyOn, fleetTime, landed, othersOn, RIVAL_BY_ID, rivalOn, stationed, travelTime } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
 import { planetOf, sysOf } from "../rules/galaxy.ts";
 import type { Warship } from "../rules/war.ts";
@@ -32,26 +32,46 @@ export const holderColor = (id: string) => (id === "player" ? YOU : RIVAL_BY_ID[
 export const holderName = (id: string) => (id === "player" ? "your troops" : `${RIVAL_BY_ID[id]?.name ?? "enemy"} troops`);
 const units = (x: number) => Math.floor(x);
 
-/** Your colony's garrison, and any enemy troops on its ring. */
+/** Your colony's garrison, who else holds land on this planet, and any ground war here. */
 export function groundLine(k: number) {
   const s = colonyOn(ui.empire, k)?.state;
   if (!s || s.phase !== "colony") return "";
-  const f = s.front, held = s.blocks.filter((b) => b.holder).length;
-  return `<div class="hulls" title="Cities raise ${GROUND.raise} units a month per level, up to ${GROUND.cap} per level">🪖 Garrison ${units(s.units ?? 0)}/${garrisonCap(s)}</div>`
-    + (f ? `<div class="blockade">⚔ Ground war: ${holderName(f.by)} hold ${held} block${held === 1 ? "" : "s"} with ${units(f.units)} units against your ${units(s.units ?? 0)}. Whoever has more units takes a block next to its own each month (cliffs and cities take longer). Lose every city and the planet falls.</div>` : "");
+  let html = `<div class="hulls" title="Cities raise ${GROUND.raise} units a month per level, up to ${GROUND.cap} per level">🪖 Garrison ${units(s.units ?? 0)}/${garrisonCap(s)}</div>`;
+  for (const o of othersOn(ui.empire, k)) {
+    const r = ui.empire.rivals.find((x) => x.id === o.by)!, held = s.blocks.filter((b) => b.holder === o.by).length;
+    const touching = fronts(s, o.by);
+    html += r.war
+      ? `<div class="blockade">⚔ Ground war here: the ${holderName(o.by).replace(" troops", "")} hold ${held} block${held === 1 ? "" : "s"} with about ${units(o.state.units ?? 0)} units against your ${units(s.units ?? 0)}. ${touching ? "Whoever has more units takes a block on the border each month (cliffs and cities take longer). A colony with no city and no units left falls." : "Your borders don't touch yet, so nobody fights."}</div>`
+      : `<div class="shared" style="border-color:${holderColor(o.by)}">⚑ Shared planet: the ${holderName(o.by).replace(" troops", "")} hold ${held} block${held === 1 ? "" : "s"}${touching ? `. ${r.pact ? `Your pact turns each border edge into +${SHARED.exchange} 🔬 a month for both sides` : `Every border edge without a pact costs ${SHARED.tension} relation a month`}` : ""}.</div>`;
+  }
+  return html;
 }
 
-/** On an enemy colony (system map): its ground war, and sending troops when you hold its orbit. */
+/** Who holds land on a planet (system map), with a coloured bar of the ring. */
+export function sharedLine(planet: number) {
+  const views = othersOn(ui.empire, planet), mine = colonyOn(ui.empire, planet);
+  if (!views.length || (!mine && views.length < 1)) return "";
+  const n = views[0].state.blocks.length;
+  const holderAt = (i: number) => (mine?.state.phase === "colony" && mine.state.blocks[i].owned && !mine.state.blocks[i].holder ? "player" : views.find((v) => v.state.blocks[i].owned && !v.state.blocks[i].holder)?.by ?? null);
+  const who = Array.from({ length: n }, (_, i) => holderAt(i));
+  const count = (id: string | null) => who.filter((x) => x === id).length;
+  const ids = [...new Set(who.filter((x): x is string => !!x))];
+  return `<div class="ringbar">${who.map((x) => `<span style="background:${x ? holderColor(x) : "#2a3050"}"></span>`).join("")}</div>`
+    + `<div style="font-size:12px">${ids.map((id) => `<span style="color:${holderColor(id)}">${id === "player" ? "You" : RIVAL_BY_ID[id]?.name}: ${count(id)}</span>`).join(" · ")} · free: ${count(null)} of ${n} blocks${!mine && count(null) ? ". You can settle beside them: land on free ground, and borders grow until they meet." : ""}</div>`;
+}
+
+/** On an enemy colony (system map): the ground war there, and sending troops when you hold its orbit. */
 export function invadePanel(planet: number) {
   const r = rivalOn(ui.empire, planet);
   if (!r || !r.war) return "";
   const c = r.colonies.find((x) => x.planet === planet)!, s = c.state;
+  const mine = colonyOn(ui.empire, planet)?.state;
   let html = `<h3 style="margin-top:10px">Invasion</h3>`;
-  html += `<div style="font-size:12px">${s.blockaded ? `<span class="pos">Your fleet holds its orbit.</span>` : `<span class="neg">Their orbit is free: park warships in this system to blockade it before troops can land.</span>`} Garrison about ${units(s.units ?? 0)} units.</div>`;
-  if (s.front?.by === "player") html += `<div class="hulls">🪖 Your troops hold ${s.blocks.filter((b) => b.holder).length} of ${s.blocks.length} blocks with ${units(s.front.units)} units.</div>`;
+  html += `<div style="font-size:12px">${s.blockaded ? `<span class="pos">Your fleet holds its orbit.</span>` : `<span class="neg">Their orbit is free: park warships in this system to blockade it before troops can land.</span>`} Their units: about ${units(s.units ?? 0)}.</div>`;
+  if (mine) html += `<div class="hulls">🪖 You hold ${mine.blocks.filter((b) => b.owned && !b.holder).length} of ${mine.blocks.length} blocks here with ${units(mine.units ?? 0)} units.</div>`;
   const coming = (ui.empire.fleet ?? []).filter((f) => f.kind === "troops" && f.to === planet);
   for (const f of coming) html += `<div style="font-size:12px">🪖 Troop ship (${f.units}) lands in ${Math.max(0, f.arrive - ui.empire.month)} mo</div>`;
-  const from = ui.empire.colonies.filter(landed).sort((a, b) => travelTime(ui.empire.galaxy, a.planet, planet) - travelTime(ui.empire.galaxy, b.planet, planet));
+  const from = ui.empire.colonies.filter(landed).filter((x) => x.planet !== planet).sort((a, b) => travelTime(ui.empire.galaxy, a.planet, planet) - travelTime(ui.empire.galaxy, b.planet, planet));
   if (!from.length) return html;
   const site = from.find((x) => !checkInvade(ui.empire, x.planet, planet)) ?? from[0];
   const why = checkInvade(ui.empire, site.planet, planet);

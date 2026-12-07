@@ -125,7 +125,7 @@ test("rivals start landed far around the ring and expand on their own", () => {
   assert.ok(e.rivals.every((r) => r.colonies.every((c) => c.state.tick > 0)));
 });
 
-test("contact, pacts and their research, and rival planets are off limits", () => {
+test("contact, pacts and their research, and rival planets can be shared", () => {
   let e = newEmpire(3);
   const r = e.rivals[0], home = sysOf(r.colonies[0].planet);
   assert.equal(checkPact(e, r.id), "You haven't met them");
@@ -133,7 +133,7 @@ test("contact, pacts and their research, and rival planets are off limits", () =
   e = tickEmpire(e);
   assert.ok(e.rivals[0].met, "surveying their system makes contact");
   assert.ok(e.news.some((n) => /First contact/.test(n.text)));
-  assert.match(checkSend(e, r.colonies[0].planet)!, /Settled by/);
+  assert.doesNotMatch(checkSend(e, r.colonies[0].planet) ?? "", /Settled by|already/, "free land beside them can be settled");
   e = setPact(e, r.id, true);
   assert.ok(e.rivals[0].pact);
   const rel = e.rivals[0].relation;

@@ -259,3 +259,6 @@ button.danger { border-color: rgba(224, 96, 96, .6); color: #ffb3b3; }
 .wfleet text { font-size: 15px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: #070a14; stroke-width: 3px; pointer-events: all; }
 .flight-line.war { stroke-dasharray: 2 5; stroke-width: 2; opacity: .8; }
 .enemy-held { fill-opacity: .45; pointer-events: none; stroke: #070a14; stroke-width: 1; }
+.shared { font-size: 12px; margin: 4px 0; padding: 5px 7px; border-radius: 6px; border: 1px solid; background: rgba(255, 255, 255, .04); }
+.ringbar { display: flex; gap: 1px; height: 8px; margin: 6px 0 3px; border-radius: 4px; overflow: hidden; }
+.ringbar span { flex: 1; }

@@ -259,6 +259,10 @@ export const GROUND = {
   cliffExtra: 1,
 };
 
+/** Shared planets (shared.ts): a ring several factions settle. Per border edge (two neighbouring blocks held by two
+ *  factions), every month: with a trade pact both sides gain `exchange` research; without one, relations sour by `tension`. */
+export const SHARED = { exchange: 0.5, tension: 0.05 };
+
 export const FREIGHTER = { hold: 25, cost: { alloys: 30, minerals: 20 } as Partial<Stock>, buildMonths: 2 };
 
 export const SYSTEM = {

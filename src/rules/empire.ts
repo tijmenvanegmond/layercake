@@ -1,8 +1,10 @@
 // The empire: a generated galaxy, the systems you know, and every colony in it. Each colony is a full planet game
 // (its own ring, stock and borders); the empire ticks them together, shares research between them,
 // and runs freight routes. Pure, like the engine.
-import { CITY, COLONY_SHIP, DIPLOMACY, FREIGHT, FREIGHTER, GROUND, INTERSTELLAR_FREIGHT_MULT, RIVALS, SURVEY_SHIP, WARSHIP } from "./data.ts";
-import { capture, groundMonth, landTroops } from "./ground.ts";
+import { CITY, COLONY_SHIP, DIPLOMACY, FREIGHT, FREIGHTER, GROUND, SHARED, INTERSTELLAR_FREIGHT_MULT, RIVALS, SURVEY_SHIP, WARSHIP } from "./data.ts";
+import { beachhead, beaten, fight, landingSite, raise } from "./ground.ts";
+import { borders, freeLand, syncRing } from "./shared.ts";
+import type { View } from "./shared.ts";
 import { aiLand, aiLift, aiMonth } from "./ai.ts";
 import { check, economy, LIFTABLE, newGame, order, tick } from "./engine.ts";
 import { generateGalaxy, laneNeighbours, pathBetween, pid, planetOf, sysOf, travelTime } from "./galaxy.ts";
@@ -137,9 +139,9 @@ export function checkSend(e: Empire, planet: number): string | null {
   const p = planetOf(e.galaxy, planet);
   if (!p) return "No such planet";
   if (!e.known.includes(sysOf(planet))) return "Survey this system first";
-  const other = rivalOn(e, planet);
-  if (other) return `Settled by the ${RIVAL_BY_ID[other.id]?.name ?? "other side"}`;
   if (p.kind === "gas") return "Gas giants have no surface to land on";
+  // shared planets: you can settle beside others while some land is still free
+  if (!colonyOn(e, planet) && othersOn(e, planet).length && !freeLand(othersOn(e, planet), p.size)) return "No free land left on it";
   const here = colonyOn(e, planet);
   if (here) return landed(here) ? "You already have a colony here" : "Your ship is already here";
   if ((e.fleet ?? []).some((f) => f.kind === "colony" && f.to === planet)) return "Your ship is already on its way here";
@@ -161,9 +163,12 @@ export function sendShip(e: Empire, planet: number): Empire {
 /** A colony ship reaches its world: it goes into orbit there (scan, then land), unless someone got there first. */
 function settle(e: Empire, f: Flight, news: LogEntry[]): Empire {
   const p = planetOf(e.galaxy, f.to)!;
-  const taken = rivalOn(e, f.to) ?? (colonyOn(e, f.to) ? true : null);
-  if (taken) { news.push({ tick: e.month, text: `Colony ship reached ${p.name}, but it was already settled. The ship is waiting for new orders`, kind: "bad" }); return e; }
-  const state = { ...newGame(p.seed, p.size, p.planetClass), techs: empireTechs(e) };
+  const others = othersOn(e, f.to);
+  if (colonyOn(e, f.to) || (others.length && !freeLand(others, p.size))) { news.push({ tick: e.month, text: `Colony ship reached ${p.name}, but there is no free land left. The ship is waiting for new orders`, kind: "bad" }); return e; }
+  // beside others on a shared planet: you see their land from orbit and can only land on free ground
+  const fresh = { ...newGame(p.seed, p.size, p.planetClass), techs: empireTechs(e) };
+  const state = others.length ? syncRing([{ by: "self", state: fresh }, ...others])[0] : fresh;
+  if (others.length) news.push({ tick: e.month, text: `${p.name} is shared: ${[...new Set(others.map((o) => o.by))].map(sideName).join(", ")} already hold${others.length === 1 && others[0].by !== "player" ? "s" : ""} land there`, kind: "info" });
   // settling a system a rival already holds sours relations
   const rivals = e.rivals.map((r) => (systemsOf(r.colonies).has(sysOf(f.to)) && !e.colonies.some((c) => sysOf(c.planet) === sysOf(f.to))
     ? { ...r, relation: clampRel(r.relation - DIPLOMACY.intrusion) } : r));
@@ -339,7 +344,32 @@ function shareTechs(e: Empire): Empire {
 
 /** Replace one colony's planet game (after the player acted there). */
 export const withColony = (e: Empire, planet: number, state: GameState): Empire =>
-  shareTechs({ ...e, colonies: e.colonies.map((c) => (c.planet === planet ? { ...c, state } : c)) });
+  syncPlanets(shareTechs({ ...e, colonies: e.colonies.map((c) => (c.planet === planet ? { ...c, state } : c)) }), planet);
+
+// ------------------------------------------------------------------ shared planets
+/** Every other faction's colony on this planet, as views of the ring (from this empire's side: you are e.colonies). */
+export function othersOn(e: Empire, planet: number): View[] {
+  return e.rivals.flatMap((r) => r.colonies.filter((c) => c.planet === planet).map((c) => ({ by: r.id, state: c.state })));
+}
+/** Every faction's view of every planet more than one faction holds. */
+function sharedViews(e: Empire, only?: number): Map<number, View[]> {
+  const out = new Map<number, View[]>();
+  const add = (by: string, cols: Colony[]) => { for (const c of cols) if (only === undefined || c.planet === only) out.set(c.planet, [...(out.get(c.planet) ?? []), { by, state: c.state }]); };
+  add("player", e.colonies);
+  for (const r of e.rivals) add(r.id, r.colonies);
+  for (const [p, v] of out) if (v.length < 2) out.delete(p);
+  return out;
+}
+/** Bring every view of shared rings in line (who holds which block). */
+export function syncPlanets(e: Empire, only?: number): Empire {
+  if (e.rivals.some((r) => r.id === "player")) return e; // a rival's own view (asEmpire): the real sync runs at the top level
+  let next = e;
+  for (const [planet, views] of sharedViews(e, only)) {
+    const states = syncRing(views);
+    states.forEach((st, k) => { if (st !== views[k].state) next = setColony(next, views[k].by, planet, st); });
+  }
+  return next;
+}
 
 // ------------------------------------------------------------------ freight
 /** One month: every landed colony, freighters load, flights land, shipyards work, then the rivals' turn and diplomacy. */
@@ -354,7 +384,9 @@ export function tickEmpire(e: Empire): Empire {
   next = diplomacy(next, news);
   next = { ...next, rivals: next.rivals.map((r) => rivalWar(next, r, news)) };
   next = warMonth(next, news);
+  next = syncPlanets(next);
   next = groundWar(next, news);
+  next = borderLife(next);
   return news.length ? { ...next, news: [...(next.news ?? []), ...news].slice(-30) } : next;
 }
 
@@ -427,7 +459,8 @@ function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: LogEntry
     const yours = systemsOf(e.colonies);
     const targets = x.known.flatMap((s) => x.galaxy.systems[s].planets.map((p, k) => ({ p, id: s * 100 + k, s })))
       .filter(({ id }) => !checkSend(x, id))
-      .sort((a, b) => Number(yours.has(a.s)) - Number(yours.has(b.s)) || Number(b.p.zone === "temperate") - Number(a.p.zone === "temperate"));
+      .sort((a, b) => Number(othersOn(x, a.id).length > 0) - Number(othersOn(x, b.id).length > 0) // free worlds first, then shared ones
+        || Number(yours.has(a.s)) - Number(yours.has(b.s)) || Number(b.p.zone === "temperate") - Number(a.p.zone === "temperate"));
     if (targets.length) {
       x = sendShip(x, targets[0].id); // it lands (aiLand) the month it arrives, in aiMonth
     }
@@ -490,64 +523,107 @@ export function setPact(e: Empire, id: string, on: boolean): Empire {
 // ------------------------------------------------------------------ ground war
 /** Every side's colonies, labelled with who holds them ("player" or a rival id). */
 const sideOf = (e: Empire, id: string) => (id === "player" ? e.colonies : e.rivals.find((r) => r.id === id)?.colonies ?? []);
-const atWarWith = (e: Empire, a: string, b: string) => (a === "player" ? e.rivals.find((r) => r.id === b)?.war : b === "player" ? e.rivals.find((r) => r.id === a)?.war : false);
+const atWarWith = (e: Empire, a: string, b: string) => (a === b ? false : a === "player" ? !!e.rivals.find((r) => r.id === b)?.war : b === "player" ? !!e.rivals.find((r) => r.id === a)?.war : false);
 const sideName = (id: string) => (id === "player" ? "you" : `the ${RIVAL_BY_ID[id]?.name ?? id}`);
-
-/** Troop ships that are due land on their enemy colony, if their side still holds its orbit; otherwise they are lost. */
-function landings(e: Empire, news: LogEntry[]): Empire {
-  const sides: { id: string; fleet: Flight[] }[] = [{ id: "player", fleet: e.fleet ?? [] }, ...e.rivals.map((r) => ({ id: r.id, fleet: r.fleet ?? [] }))];
-  const due = sides.flatMap((s) => s.fleet.filter((f) => f.kind === "troops" && f.arrive <= e.month).map((f) => ({ by: s.id, f })));
-  if (!due.length) return e;
-  let next: Empire = { ...e, fleet: (e.fleet ?? []).filter((f) => !(f.kind === "troops" && f.arrive <= e.month)),
-    rivals: e.rivals.map((r) => ({ ...r, fleet: (r.fleet ?? []).filter((f) => !(f.kind === "troops" && f.arrive <= e.month)) })) };
-  for (const { by, f } of due) {
-    const owner = ["player", ...e.rivals.map((r) => r.id)].find((id) => sideOf(next, id).some((c) => c.planet === f.to));
-    const c = owner ? sideOf(next, owner).find((x) => x.planet === f.to) : undefined;
-    const name = planetOf(e.galaxy, f.to)!.name;
-    const mine = by === "player", theirs = owner === "player";
-    if (!owner || !c || owner === by || !atWarWith(next, by, owner) || !c.state.blockaded || (c.state.front && c.state.front.by !== by)) {
-      if (mine) news.push({ tick: e.month, text: `Your troop ship couldn't land on ${name}: the orbit isn't yours`, kind: "bad" });
-      continue;
-    }
-    const state = landTroops(c.state, by, f.units ?? 0);
-    next = setColony(next, owner, f.to, state);
-    if (mine || theirs) news.push({ tick: e.month, text: mine ? `${f.units} of your troops landed on ${name}` : `${sideName(by)} landed ${f.units} troops on ${name}!`, kind: mine ? "good" : "bad" });
-  }
-  return next;
-}
+const sides = (e: Empire) => ["player", ...e.rivals.map((r) => r.id)];
+const techsOf = (e: Empire, id: string) => [...new Set(sideOf(e, id).flatMap((c) => c.state.techs))];
 
 function setColony(e: Empire, owner: string, planet: number, state: GameState): Empire {
   if (owner === "player") return { ...e, colonies: e.colonies.map((c) => (c.planet === planet ? { ...c, state } : c)) };
   return { ...e, rivals: e.rivals.map((r) => (r.id === owner ? { ...r, colonies: r.colonies.map((c) => (c.planet === planet ? { ...c, state } : c)) } : r)) };
 }
+function addColony(e: Empire, owner: string, c: Colony): Empire {
+  if (owner === "player") return { ...e, colonies: [...e.colonies, c] };
+  return { ...e, rivals: e.rivals.map((r) => (r.id === owner ? { ...r, colonies: [...r.colonies, c] } : r)) };
+}
+/** A colony is gone: with it its freighters, shipyard jobs and routes. */
+function dropColony(e: Empire, owner: string, planet: number): Empire {
+  const drop = <T extends { colonies: Colony[]; hulls?: Hull[]; yards?: Yard[] }>(x: T): T => ({ ...x, colonies: x.colonies.filter((c) => c.planet !== planet),
+    hulls: (x.hulls ?? []).filter((h) => h.home !== planet), yards: (x.yards ?? []).filter((y) => y.planet !== planet) });
+  if (owner === "player") return { ...drop(e), routes: e.routes.filter((r) => r.from !== planet && r.to !== planet) };
+  return { ...e, rivals: e.rivals.map((r) => (r.id === owner ? drop(r) : r)) };
+}
 
-/** A month of ground war on every ring with enemy troops; a planet whose last city falls changes hands. */
-function groundWar(e: Empire, news: LogEntry[]): Empire {
-  let next = e;
-  for (const owner of ["player", ...e.rivals.map((r) => r.id)]) {
-    for (const c of sideOf(next, owner)) {
-      if (c.state.phase !== "colony") continue;
-      const by = c.state.front?.by;
-      const res = groundMonth(c.state, !!by && !!atWarWith(next, owner, by));
-      const name = planetOf(e.galaxy, c.planet)!.name;
-      if (owner === "player" || by === "player") for (const t of res.text) news.push({ tick: e.month, text: `${name}: ${t.replace("Enemy troops", owner === "player" ? "Enemy troops" : "Your troops").replace("Your troops retook", owner === "player" ? "Your troops retook" : "Enemy troops retook").replace("The invaders were", owner === "player" ? "The invaders were" : "Your troops were")}`, kind: "info" });
-      next = setColony(next, owner, c.planet, res.state);
-      if (res.fell) next = handOver(next, owner, by!, c.planet, news);
+/** Troop ships that are due land: they reinforce their side's colony on that planet, or land a beachhead on the enemy
+ *  colony's land, if their side still holds its orbit. Otherwise they are lost. */
+function landings(e: Empire, news: LogEntry[]): Empire {
+  const all: { id: string; fleet: Flight[] }[] = [{ id: "player", fleet: e.fleet ?? [] }, ...e.rivals.map((r) => ({ id: r.id, fleet: r.fleet ?? [] }))];
+  const due = all.flatMap((s) => s.fleet.filter((f) => f.kind === "troops" && f.arrive <= e.month).map((f) => ({ by: s.id, f })));
+  if (!due.length) return e;
+  const gone = (f: Flight) => f.kind === "troops" && f.arrive <= e.month;
+  let next: Empire = { ...e, fleet: (e.fleet ?? []).filter((f) => !gone(f)), rivals: e.rivals.map((r) => ({ ...r, fleet: (r.fleet ?? []).filter((f) => !gone(f)) })) };
+  for (const { by, f } of due) {
+    const p = planetOf(e.galaxy, f.to)!, mine = by === "player";
+    const owner = sides(next).find((id) => id !== by && sideOf(next, id).some((c) => c.planet === f.to));
+    const target = owner ? sideOf(next, owner).find((c) => c.planet === f.to)! : undefined;
+    const home = sideOf(next, by).find((c) => c.planet === f.to);
+    if (!owner || !target || !atWarWith(next, by, owner) || !target.state.blockaded) {
+      if (mine) news.push({ tick: e.month, text: `Your troop ship couldn't land on ${p.name}: the orbit isn't yours`, kind: "bad" });
+      continue;
     }
+    if (home) {
+      next = setColony(next, by, f.to, { ...home.state, units: Math.round(((home.state.units ?? 0) + (f.units ?? 0)) * 100) / 100 });
+    } else {
+      const site = landingSite(target.state);
+      if (site < 0) { if (mine) news.push({ tick: e.month, text: `Your troops found nowhere to land on ${p.name}`, kind: "bad" }); continue; }
+      const state = beachhead(newGame(p.seed, p.size, p.planetClass), target.state, owner, site, f.units ?? 0, techsOf(next, by));
+      next = addColony(next, by, { planet: f.to, state });
+    }
+    next = syncPlanets(next, f.to);
+    if (mine || owner === "player") news.push({ tick: e.month, text: mine ? `${f.units} of your troops landed on ${p.name}` : `${sideName(by)} landed ${f.units} troops on ${p.name}!`, kind: mine ? "good" : "bad" });
   }
   return next;
 }
 
-/** The colony on `planet` passes from `owner` to `by`, with its ring; hulls, yards and routes tied to it are lost. */
-function handOver(e: Empire, owner: string, by: string, planet: number, news: LogEntry[]): Empire {
-  const c = sideOf(e, owner).find((x) => x.planet === planet)!;
-  const state = capture(c.state);
-  const name = planetOf(e.galaxy, planet)!.name;
-  news.push({ tick: e.month, text: by === "player" ? `${name} is yours: its last city fell to your troops` : owner === "player" ? `${name} fell to ${sideName(by)}` : `${name} fell to ${sideName(by)}`, kind: by === "player" ? "good" : owner === "player" ? "bad" : "info" });
-  const drop = (side: { colonies: Colony[]; hulls?: Hull[]; yards?: Yard[] }) => ({ colonies: side.colonies.filter((x) => x.planet !== planet), hulls: (side.hulls ?? []).filter((h) => h.home !== planet), yards: (side.yards ?? []).filter((y) => y.planet !== planet) });
-  let next: Empire = owner === "player" ? { ...e, ...drop(e), routes: e.routes.filter((r) => r.from !== planet && r.to !== planet) }
-    : { ...e, rivals: e.rivals.map((r) => (r.id === owner ? { ...r, ...drop(r) } : r)) };
-  if (by === "player") next = { ...next, colonies: [...next.colonies, { planet, state: { ...state, techs: [...new Set([...empireTechs(next), ...state.techs])] } }] };
-  else next = { ...next, rivals: next.rivals.map((r) => (r.id === by ? { ...r, colonies: [...r.colonies, { planet, state }] } : r)) };
+/** A month on every ring: cities raise units; colonies at war that share a border fight; a beaten colony falls. */
+function groundWar(e: Empire, news: LogEntry[]): Empire {
+  let next = e;
+  for (const id of sides(e)) for (const c of sideOf(e, id)) { const st = raise(c.state); if (st !== c.state) next = setColony(next, id, c.planet, st); }
+  for (const [planet, views] of sharedViews(next)) {
+    const name = planetOf(e.galaxy, planet)!.name;
+    for (let i = 0; i < views.length; i++) for (let j = i + 1; j < views.length; j++) {
+      const a = views[i].by, b = views[j].by;
+      if (!atWarWith(next, a, b)) continue;
+      const va = sideOf(next, a).find((c) => c.planet === planet)!, vb = sideOf(next, b).find((c) => c.planet === planet)!;
+      const r = fight(va.state, a, vb.state, b);
+      next = setColony(setColony(next, a, planet, r.a), b, planet, r.b);
+      if (r.took && (a === "player" || b === "player")) {
+        const you = r.took.by === "player";
+        news.push({ tick: e.month, text: `${name}: ${you ? "your troops took" : `${sideName(r.took.by)} took`} ${r.took.city ? "the city on " : ""}block ${r.took.block + 1}`, kind: you ? "good" : "bad" });
+      }
+      next = syncPlanets(next, planet);
+    }
+    // a colony with no city and no units falls: its land goes to the strongest side at war with it here
+    for (const v of sharedViews(next, planet).get(planet) ?? []) {
+      if (!beaten(v.state)) continue;
+      const foes = (sharedViews(next, planet).get(planet) ?? []).filter((x) => atWarWith(next, x.by, v.by));
+      if (!foes.length) continue;
+      const w = [...foes].sort((x, y) => (y.state.units ?? 0) - (x.state.units ?? 0))[0];
+      next = setColony(next, w.by, planet, { ...w.state, blocks: w.state.blocks.map((b) => (b.holder === v.by ? { ...b, holder: undefined, taken: true } : b)) });
+      next = syncPlanets(dropColony(next, v.by, planet), planet);
+      if (v.by === "player" || w.by === "player") news.push({ tick: e.month, text: w.by === "player" ? `${name}: the ${sideName(v.by).replace("the ", "")} colony fell. The planet's land is yours` : `${name}: your colony fell to ${sideName(w.by)}`, kind: w.by === "player" ? "good" : "bad" });
+    }
+  }
   return shareTechs(next);
+}
+
+/** Shared borders: with a trade pact each border edge trades research both ways; without one it breeds tension. */
+function borderLife(e: Empire): Empire {
+  let next = e;
+  for (const [planet, views] of sharedViews(e)) {
+    for (const [key, edges] of borders(views)) {
+      const [a, b] = key.split("|");
+      const other = a === "player" ? b : b === "player" ? a : null;
+      if (!other) continue;
+      const r = next.rivals.find((x) => x.id === other);
+      if (!r || r.war) continue;
+      if (r.pact) {
+        for (const id of ["player", other]) {
+          const c = sideOf(next, id).find((x) => x.planet === planet);
+          if (c) next = setColony(next, id, planet, { ...c.state, stock: { ...c.state.stock, research: c.state.stock.research + SHARED.exchange * edges } });
+        }
+      } else next = { ...next, rivals: next.rivals.map((x) => (x.id === other ? { ...x, relation: clampRel(x.relation - SHARED.tension * edges) } : x)) };
+    }
+  }
+  return next;
 }

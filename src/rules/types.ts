@@ -225,9 +225,11 @@ export interface Block {
   /** Derived after every action: inside some city's reach, or has a district on it. */
   owned: boolean;
   vision: Vision;
-  /** Held by another faction's troops (its id, or "player"): a ground front, or that faction's side of a shared planet.
-   *  It yields nothing to the planet's owner, isn't owned, and can't be built on. */
+  /** Shared planets (shared.ts): held by another faction on this ring (its id, or "player"). Synced from that faction's
+   *  own view every month: it yields nothing here, isn't owned, can't be built on, and city borders stop at it. */
   holder?: string;
+  /** Taken by force (ground war): yours even without a city in reach. */
+  taken?: boolean;
 }
 
 /** 0 = unknown, 1 = seen from orbit (terrain, height), 2 = surveyed (deposit too). */
@@ -261,18 +263,16 @@ export interface GameState {
   /** An enemy fleet holds this colony's orbit (set by the empire each month, see war.ts): the surface economy runs,
    *  but launches stop, freighters can't reach the depot, and the shipyard waits. */
   blockaded?: boolean;
-  /** Ground war (ground.ts): the owner's garrison (raised by its cities), and another faction's troops on this ring. */
+  /** Ground war (ground.ts): this colony's units (raised by its cities, or landed), and months of winning toward the
+   *  next block, per enemy faction on the ring. */
   units?: number;
-  front?: Front;
+  push?: Record<string, number>;
   tick: number;
   /** Recent happenings, newest last (capped). The UI shows new entries as toasts. */
   log: LogEntry[];
   /** Month of the next random event. */
   nextEvent: number;
 }
-
-/** Another faction's troops on a ring: who, how many, and months of progress toward the next block (either way). */
-export interface Front { by: string; units: number; progress: number; push?: number }
 
 /** A standing order to move goods between the surface and orbit every month (up costs energy; down is free). */
 export interface Lift { resource: Resource; amount: number; up: boolean }
