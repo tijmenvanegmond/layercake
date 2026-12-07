@@ -380,6 +380,38 @@ export const TROOPS: TroopDef[] = [
   { id: "commando", name: "Commandos", power: 2, desc: "Their pods come down dark: flak can't hit them" },
 ];
 
+/** Population (pops.ts and the engine). Pops are one number per colony: cities (and anything else that gives
+ *  workers) house them, districts give them jobs, and job blocks run at pops / jobs when there are too few.
+ *  Each month, with room to house them and food in store: pops grow by base + rate * pops * (free housing share),
+ *  each new pop eating `foodPerPop` from the stock. Out of food they starve; over housing they drift away. */
+export const POP = {
+  /** Pops a colony ship sets down (and a new colony ship takes from the colony that builds it). */
+  landing: 3,
+  colonists: 2,
+  base: 0.15,
+  rate: 0.08,
+  foodPerPop: 6,
+  /** Growth multipliers: more than `idle` pops without a job, no food surplus, an enemy fleet in orbit. */
+  idle: 1,
+  jobless: 0.5,
+  noSurplus: 0.5,
+  blockade: 0.5,
+  /** Share of pops lost a month while the food store is empty and food runs short. */
+  starve: 0.05,
+  /** Share of the pops over housing that leave each month. */
+  overcrowd: 0.1,
+  /** Recruitment: pops one infantry unit takes, pops one specialist takes, and pops a colony never drafts below. */
+  infantry: 0.2,
+  specialist: 1,
+  reserve: 2,
+  /** Levy (a colony setting): cities raise infantry this many times faster, up to this many times the garrison cap. */
+  levy: { raise: 2, cap: 1.5 },
+  /** Shared planets: each month this share of the gap moves from a crowded or jobless colony to a neighbour with room. */
+  migrate: 0.1,
+  /** A city taken in ground war: this share of the people it housed die; the rest stay and join the taker. */
+  cityDeaths: 0.5,
+};
+
 export const GROUND = {
   /** Units a month each city raises per level, up to `cap` per level (for its own side of the ring). */
   raise: 0.25,

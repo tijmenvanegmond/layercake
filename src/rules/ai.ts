@@ -3,6 +3,7 @@
 import { DISTRICTS, FREIGHTER, MARKET, TECHS, TERRAIN_ACTIONS } from "./data.ts";
 import { apply, check, countOrbital, economy, launchCapacity, LIFTABLE, order, setLift, waitingFor } from "./engine.ts";
 import type { GameState, Resource, Stock } from "./types.ts";
+import { demobilise } from "./ground.ts";
 import { sysOf, travelTime } from "./galaxy.ts";
 import { addRoute, checkRoute, hullsAt } from "./logistics.ts";
 import type { Route } from "./logistics.ts";
@@ -26,6 +27,9 @@ const DEFENCES = ["bunker", "flak_battery", "war_factory", "barracks", "shield_d
  *  `armed` (at war or arming), it first fortifies: a defence or barracks building on a free slot, one at a time. */
 export function aiMonth(s: GameState, armed = false): GameState {
   if (s.phase !== "colony") return aiLand(s);
+  // a levy while at war (or arming) drafts more infantry; in peace they go back to work
+  if (armed && !s.levy && s.pops !== undefined) s = { ...s, levy: true };
+  else if (!armed && s.levy) s = demobilise(s);
   if (armed && !s.queue.some((o) => o.action.kind === "building" && DEFENCES.includes(o.action.id))) {
     const have = new Set(s.blocks.filter((b) => b.owned && !b.holder).map((b) => b.building));
     for (const id of DEFENCES.filter((x) => !have.has(x))) {
@@ -34,7 +38,8 @@ export function aiMonth(s: GameState, armed = false): GameState {
     }
   }
   const e = economy(s);
-  const want = e.workersSupply - e.workersDemand < 2 ? "city" : e.net.food < 1 ? "farm"
+  // housing first (pops grow into it), then food (growth eats it), then what the economy lacks
+  const want = e.housing - e.workersDemand < 2 ? "city" : e.net.food < 1 ? "farm"
     : e.net.energy < 2 ? "energy" : e.net.alloys <= 0 && e.net.minerals >= 4 ? "industry" : e.net.minerals < 3 ? "mine" : "industry";
   for (const id of [want, "farm", "energy", "mine", "industry"]) {
     const i = s.blocks.findIndex((_, k) => !check(s, { kind: "district", id, block: k }));

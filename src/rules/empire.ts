@@ -1,8 +1,9 @@
 // The empire: a generated galaxy, the systems you know, and every colony in it. Each colony is a full planet game
 // (its own ring, stock and borders); the empire ticks them together, shares research between them,
 // and runs freight routes. Pure, like the engine.
-import { CITY, COLONY_SHIP, DIPLOMACY, FREIGHT, FREIGHTER, GROUND, HULLS, MARKET, SHARED, INTERSTELLAR_FREIGHT_MULT, RIVALS, SURVEY_SHIP, WARSHIP } from "./data.ts";
-import { beachhead, beaten, fight, flakLosses, landingSite, raise } from "./ground.ts";
+import { CITY, COLONY_SHIP, DIPLOMACY, FREIGHT, FREIGHTER, GROUND, HULLS, MARKET, POP, SHARED, INTERSTELLAR_FREIGHT_MULT, RIVALS, SURVEY_SHIP, WARSHIP } from "./data.ts";
+import { beachhead, beaten, draft, draftable, fight, flakLosses, landingSite, raise } from "./ground.ts";
+import { migrate } from "./pops.ts";
 import { borders, freeLand, syncRing } from "./shared.ts";
 import type { View } from "./shared.ts";
 import { aiExport, aiLand, aiMonth, aiShipyard, aiTrade } from "./ai.ts";
@@ -248,16 +249,33 @@ export function checkBuildShip(e: Empire, planet: number): string | null {
   const c = colonyOn(e, planet);
   if (!c || !landed(c)) return "Only a landed colony can build ships";
   if (!c.state.blocks.some((b) => b.district === "city" && b.level >= COLONY_SHIP.minCityLevel)) return `Needs a city of level ${COLONY_SHIP.minCityLevel} for colonists`;
+  if (draftable(c.state) < POP.colonists) return `Needs ${POP.colonists} pops to spare for colonists (keeps ${POP.reserve})`;
   const busy = yardCheck(e, planet);
   if (busy) return busy;
   const short = lacks(available(e, planet), COLONY_SHIP.cost);
   return short ? `Needs ${short[1]} ${short[0]} in orbit` : null;
 }
 
+/** Take pops from a colony (colonists, troop ship crews). */
+const takePops = (e: Empire, planet: number, n: number): Empire =>
+  ({ ...e, colonies: e.colonies.map((c) => (c.planet === planet ? { ...c, state: draft(c.state, n) } : c)) });
+/** Infantry a troop ship carries. */
+export const troopShipUnits = (e: Empire) => GROUND.troopShip.units + techSum(empireTechs(e), "troopUnits");
+/** A troop ship's infantry come out of the colony's garrison first; the rest are drafted from its pops. */
+export function crewFrom(s: GameState, units: number): { units: number; pops: number } {
+  const fromGarrison = Math.min(s.units ?? 0, units);
+  return { units: fromGarrison, pops: Math.round((units - fromGarrison) * POP.infantry * 100) / 100 };
+}
+const takeCrew = (e: Empire, planet: number): Empire => ({ ...e, colonies: e.colonies.map((c) => {
+  if (c.planet !== planet) return c;
+  const crew = crewFrom(c.state, troopShipUnits(e));
+  return { ...c, state: draft({ ...c.state, units: Math.round(((c.state.units ?? 0) - crew.units) * 100) / 100 }, crew.pops) };
+}) });
+
 export function buildShip(e: Empire, planet: number): Empire {
   const why = checkBuildShip(e, planet);
   if (why) throw new Error(why);
-  return pay(e, { planet, left: shipMonths(e), kind: "colony" }, COLONY_SHIP.cost);
+  return pay(takePops(e, planet, POP.colonists), { planet, left: shipMonths(e), kind: "colony" }, COLONY_SHIP.cost);
 }
 /** Months a colony ship takes at the shipyard (Colony Pods shorten it). */
 export const warshipMonths = (e: Empire) => Math.max(1, WARSHIP.buildMonths - techSum(empireTechs(e), "warshipMonths"));
@@ -302,6 +320,8 @@ export function checkInvade(e: Empire, from: number, target: number): string | n
   if (!owner.war) return "You aren't at war with them";
   const t = owner.colonies.find((x) => x.planet === target)!;
   if (!t.state.blockaded || (t.state.siege ?? 0) !== 0) return "Hold its low orbit first: clear its defences and put warships in low orbit over it";
+  const crew = crewFrom(c.state, troopShipUnits(e));
+  if (draftable(c.state) < crew.pops) return `Needs ${troopShipUnits(e)} infantry: ${crew.units ? `${Math.floor(crew.units)} from the garrison and ` : ""}${crew.pops} pops to spare (keeps ${POP.reserve})`;
   const busy = yardCheck(e, from);
   if (busy) return busy;
   const short = lacks(available(e, from), GROUND.troopShip.cost);
@@ -310,7 +330,7 @@ export function checkInvade(e: Empire, from: number, target: number): string | n
 export function invade(e: Empire, from: number, target: number): Empire {
   const why = checkInvade(e, from, target);
   if (why) throw new Error(why);
-  return pay(e, { planet: from, left: GROUND.troopShip.buildMonths, kind: "troops", target }, GROUND.troopShip.cost);
+  return pay(takeCrew(e, from), { planet: from, left: GROUND.troopShip.buildMonths, kind: "troops", target }, GROUND.troopShip.cost);
 }
 /** Shipyards work a month; finished ships join the spare pool. */
 function shipyards(e: Empire, news: LogEntry[]): Empire {
@@ -339,7 +359,7 @@ function shipyards(e: Empire, news: LogEntry[]): Empire {
       // the colony's specialists (armor, engineers, commandos) go along
       const home = colonies.find((c) => c.planet === y.planet), troops = home?.state.troops ?? {};
       if (home && Object.values(troops).some((v) => (v ?? 0) > 0)) colonies = colonies.map((c) => (c === home ? { ...c, state: { ...c.state, troops: {} } } : c));
-      fleet.push({ kind: "troops", from: y.planet, to, depart: e.month, arrive: e.month + travelTime(e.galaxy, y.planet, to, e.avoid ?? []), units: GROUND.troopShip.units + techSum(empireTechs(e), "troopUnits"), troops, path: pathBetween(e.galaxy, sysOf(y.planet), sysOf(to), e.avoid ?? []) });
+      fleet.push({ kind: "troops", from: y.planet, to, depart: e.month, arrive: e.month + travelTime(e.galaxy, y.planet, to, e.avoid ?? []), units: troopShipUnits(e), troops, path: pathBetween(e.galaxy, sysOf(y.planet), sysOf(to), e.avoid ?? []) });
       news.push({ tick: e.month, text: `Troop ship launched from ${name} for ${planetOf(e.galaxy, to)!.name}`, kind: "info" });
     }
     else if (y.kind === "warship") { warships.push(newWarship(id++, sysOf(y.planet), y.planet, 2)); news.push({ tick: e.month, text: `New warship at ${name}`, kind: "good" }); }
@@ -450,6 +470,7 @@ export function tickEmpire(e: Empire): Empire {
   next = warMonth(next, news);
   next = syncPlanets(next);
   next = groundWar(next, news);
+  next = migration(next, news);
   next = borderLife(next);
   return news.length ? { ...next, news: [...(next.news ?? []), ...news].slice(-30) } : next;
 }
@@ -652,7 +673,10 @@ function landings(e: Empire, news: LogEntry[]): Empire {
     const p = planetOf(e.galaxy, f.to)!, mine = by === "player";
     const owner = sides(next).find((id) => id !== by && sideOf(next, id).some((c) => c.planet === f.to));
     const target = owner ? sideOf(next, owner).find((c) => c.planet === f.to)! : undefined;
-    const home = sideOf(next, by).find((c) => c.planet === f.to);
+    const found = sideOf(next, by).find((c) => c.planet === f.to);
+    // troops of yours already there but pushed off every block they held: this landing makes a new beachhead for them
+    const stranded = !!found && !found.state.blocks.some((b) => b.owned && !b.holder);
+    const home = stranded ? undefined : found;
     if (!owner || !target || !atWarWith(next, by, owner) || !target.state.blockaded) {
       if (mine) news.push({ tick: e.month, text: `Your troop ship couldn't land on ${p.name}: the orbit isn't yours`, kind: "bad" });
       continue;
@@ -678,8 +702,16 @@ function landings(e: Empire, news: LogEntry[]): Empire {
       for (const [k, v] of Object.entries(troops) as [TroopId, number][]) have[k] = (have[k] ?? 0) + v;
       next = setColony(next, by, f.to, { ...home.state, units: Math.round(((home.state.units ?? 0) + units) * 100) / 100, troops: have });
     } else {
-      const state = beachhead(newGame(p.seed, p.size, p.planetClass), target.state, owner, site, units, techsOf(next, by), troops);
-      next = addColony(next, by, { planet: f.to, state });
+      if (stranded) {
+        const have = { ...found!.state.troops };
+        for (const [k, v] of Object.entries(troops) as [TroopId, number][]) have[k] = (have[k] ?? 0) + v;
+        const src = target.state.blocks[site];
+        next = setColony(next, by, f.to, settleRing({ ...found!.state, units: Math.round(((found!.state.units ?? 0) + units) * 100) / 100, troops: have,
+          blocks: found!.state.blocks.map((b, i) => (i === site ? { ...b, district: src.district, building: src.building, level: src.level, holder: undefined, taken: true } : b)) }));
+      } else {
+        const state = beachhead(newGame(p.seed, p.size, p.planetClass), target.state, owner, site, units, techsOf(next, by), troops);
+        next = addColony(next, by, { planet: f.to, state });
+      }
       // the defender's own view loses the block at once (as in a fight)
       next = setColony(next, owner, f.to, settleRing({ ...target.state, blocks: target.state.blocks.map((b, i) => (i === site ? { ...b, holder: by, owned: false, taken: undefined, border: 0, growth: 0 } : b)) }));
     }
@@ -720,6 +752,25 @@ function groundWar(e: Empire, news: LogEntry[]): Empire {
     }
   }
   return shareTechs(next);
+}
+
+/** Shared planets: homeless and jobless pops move to a neighbour on the ring with homes and jobs to spare. */
+function migration(e: Empire, news: LogEntry[]): Empire {
+  let next = e;
+  for (const [planet, views] of sharedViews(e)) {
+    const { states, moves } = migrate(views);
+    states.forEach((st, k) => { if (st !== views[k].state) next = setColony(next, views[k].by, planet, st); });
+    // news when a whole pop crossed this month (the player is told about their own people)
+    const name = planetOf(e.galaxy, planet)!.name;
+    for (const m of moves) {
+      if (m.from !== "player" && m.to !== "player") continue;
+      const before = views.find((v) => v.by === "player")!.state.pops ?? 0;
+      const after = next.colonies.find((c) => c.planet === planet)?.state.pops ?? 0;
+      if (Math.floor(before) !== Math.floor(after)) news.push({ tick: e.month, text: m.to === "player" ? `${name}: settlers from ${sideName(m.from)} moved into your cities` : `${name}: your jobless people are moving to ${sideName(m.to)}`, kind: m.to === "player" ? "good" : "bad" });
+      break;
+    }
+  }
+  return next;
 }
 
 /** Shared borders: with a trade pact each border edge trades research both ways; without one it breeds tension. */

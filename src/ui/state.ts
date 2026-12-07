@@ -4,7 +4,7 @@ import { colonyOn, newEmpire, spawnRivals, withColony } from "../rules/empire.ts
 import { nearbyFor } from "../rules/logistics.ts";
 import type { Empire } from "../rules/empire.ts";
 import { generateGalaxy, idxOf, sysOf } from "../rules/galaxy.ts";
-import { goalReached, layerStacks, newGame, ORBITAL_BY_ID, refund } from "../rules/engine.ts";
+import { economy, goalReached, layerStacks, newGame, ORBITAL_BY_ID, refund } from "../rules/engine.ts";
 import { FREIGHT, FREIGHTER, MARKET, START_ORBIT } from "../rules/data.ts";
 import type { Action, GameState, Layer, StarSystem } from "../rules/types.ts";
 
@@ -18,7 +18,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 14;
+export const SAVE_VERSION = 15;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -124,6 +124,13 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   13: (s) => {
     const colony = (c: any) => (c.state?.blocks ? { ...c, state: { ...c.state, blocks: c.state.blocks.map(({ small: _, ...b }: any) => b) } } : c);
     return { ...s, version: 14, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
+      rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
+  },
+  // v14 -> v15: pops. Every landed colony starts with as many pops as it has housing (so nothing runs short on load);
+  // colonies still in orbit get 0 (landing sets down the colonists)
+  14: (s) => {
+    const colony = (c: any) => (c.state?.blocks ? { ...c, state: { ...c.state, pops: c.state.phase === "colony" ? economy(c.state).housing : 0 } } : c);
+    return { ...s, version: 15, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
       rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
   },
 };
