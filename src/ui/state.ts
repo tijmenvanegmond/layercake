@@ -5,7 +5,7 @@ import { nearbyFor } from "../rules/logistics.ts";
 import type { Empire } from "../rules/empire.ts";
 import { generateGalaxy, idxOf, sysOf } from "../rules/galaxy.ts";
 import { goalReached, newGame } from "../rules/engine.ts";
-import { FREIGHT, FREIGHTER, START_ORBIT } from "../rules/data.ts";
+import { FREIGHT, FREIGHTER, MARKET, START_ORBIT } from "../rules/data.ts";
 import type { Action, GameState, StarSystem } from "../rules/types.ts";
 
 export type BlockTool = "demolish" | "dig" | "scan" | "land" | "upgrade" | "survey" | "deep";
@@ -18,7 +18,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 const SAVE_KEY = "radial-planets-save";
 const LEGACY_KEY = "radial-planets-save-v9";
 export type Save = { version: number; empire: Empire; colony: number | null };
@@ -68,6 +68,15 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
     const { shares: _gone, ...empire } = s.empire;
     return { ...s, version: 9, empire: { ...empire, routes: empire.routes.filter((r: any) => Math.floor(r.from / 100) !== Math.floor(r.to / 100)) } };
   },
+  // v9 -> v10: trade. Every faction gets a treasury of credits; rivals get routes and trade partners of their own,
+  // and a rival without any freighter gets one at its first colony (like yours, its first colony now comes with one)
+  9: (s) => ({ ...s, version: 10, empire: { ...s.empire, credits: MARKET.startCredits, deals: [], embargo: [],
+    rivals: s.empire.rivals.map((r: any) => {
+      const first = r.colonies.find((c: any) => c.state.phase === "colony");
+      const id = r.nextId ?? 1, give = (r.hulls ?? []).length === 0 && first;
+      return { ...r, credits: MARKET.startCredits, routes: [], partners: [],
+        hulls: give ? [{ id, home: first.planet, hold: FREIGHTER.hold, busyUntil: 0 }] : r.hulls ?? [], nextId: give ? id + 1 : id };
+    }) } }),
 };
 
 export function migrate(raw: unknown): Save | null {

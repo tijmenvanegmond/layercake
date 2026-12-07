@@ -2,7 +2,7 @@
 // Ported from the Stellaris mod's tools/generate.py (terrain, districts, buildings, terrain bonuses,
 // synergies, techs, terrain actions), with Stellaris jobs/modifiers turned into direct per-tick yields.
 import type {
-  BuildingDef, DepositDef, EventDef, OrbitalDef, OrbitSynergyDef, DigDef, DistrictDef, PlanetClassDef, StarDef, Stock, SynergyDef, TechDef,
+  BuildingDef, DepositDef, EventDef, OrbitalDef, OrbitSynergyDef, DigDef, DistrictDef, PlanetClassDef, Resource, StarDef, Stock, SynergyDef, TechDef,
   TerrainActionDef, TerrainBonusDef, TerrainDef,
 } from "./types.ts";
 
@@ -322,3 +322,36 @@ export const MAX_BLOCKS = 30;
 export const REFUND = 0.5;
 /** Win: hold every block and have at least one structure in every lane. */
 export const GOAL = "Hold every block and put a structure in every orbit lane";
+
+/** Trade with other factions. Credits are a faction's treasury: a ledger, not cargo. Goods still only move by freighter.
+ *  Each faction's market prices its orbital goods from supply (what its depots hold) and demand (what they keep back). */
+export const MARKET = {
+  /** Credits every faction starts with. */
+  startCredits: 200,
+  /** Price in credits of one unit when supply meets demand. */
+  base: { minerals: 1, energy: 1.2, food: 1.5, alloys: 4 } as Partial<Record<Resource, number>>,
+  /** Price = base * ((want + depth) / (have + depth)) ^ elasticity, kept within [min, max] times base. */
+  depth: 100,
+  elasticity: 0.8,
+  min: 0.25,
+  max: 4,
+  /** Units of each good every depot keeps back before it sells (on top of what its builds wait for and its upkeep). */
+  floor: 40,
+  /** Rivals keep more back: they save up for colony and survey ships in orbit. */
+  aiFloor: { minerals: 200, energy: 60, food: 60, alloys: 80 } as Partial<Record<Resource, number>>,
+  /** Tariff the host charges a visitor, by how the host feels about them: buyers pay more, sellers get less. */
+  tariff: { friendly: 0.05, neutral: 0.1, wary: 0.2 },
+  /** How rivals feel about each other (they don't keep relations with each other yet). */
+  rivalRelation: 10,
+  /** Relation gained per completed deal between you and a rival. */
+  warmth: 0.5,
+  /** Trade routes an AI faction runs at most, and the margin it wants before opening one. */
+  aiRoutes: 2,
+  aiMargin: 1.2,
+  /** An AI lifts a good to orbit to sell once this much of it piles up on the surface. */
+  aiExport: 300,
+  /** Months between an AI's looks at its trade routes. */
+  aiEvery: 6,
+  /** Deals remembered for the trade overview. */
+  log: 30,
+};

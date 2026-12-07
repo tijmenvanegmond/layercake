@@ -9,7 +9,7 @@ import { CX, CY, RES_SHORT } from "./util.ts";
 
 export interface Seen { f: Flight; owner: string; color: string }
 const YOU = "#ffd36b";
-const ICON: Record<Flight["kind"], string> = { colony: "🚀", survey: "🛰", freight: "📦" };
+const ICON: Record<Flight["kind"], string> = { colony: "🚀", survey: "🛰", freight: "📦", trade: "💱" };
 
 /** Your flights, plus rival flights touching a system you know. */
 export function flights(): Seen[] {
