@@ -73,6 +73,7 @@ Tijmen asked for separate stock on the planet and off it, build times, travel ti
 - **Capacity**: a starter depot holds 400; each Orbital Depot (new orbital, 60 minerals + 20 alloys) adds 600. Launches up stop when the depot is full.
 - **Freighters haul inside a system by themselves.** Each month the nearest idle freighter in the system carries goods to every request (waiting orders, waiting yards, and 6 months of orbital upkeep) from the depot with the most spare, then moves overflow from full depots to the one with most room. There are no in-system routes and no share toggle any more.
 - **Routes are only for lanes** between systems, depot to depot, with the same rules and priority as before.
+- **Depots don't jam** (Tijmen: a depot full of other goods left no room for what a build needed). Each month, goods nobody waits for (beyond waiting builds, yards and 6 months of upkeep) go down to the surface by themselves, most plentiful first, when the depot is over capacity or a launch up needs room. Goods with their own launch order up aren't sent down to make room for another. Launches for goods that builds wait for go first. Uses the free down capacity; the Logistics panel says what went down and which goods fill a nearly full depot.
 - **Saves are at version 9.** Share flags and same-system routes are dropped; each colony's orbital stock becomes its starter depot.
 
 ## Pillars (every feature must serve one)

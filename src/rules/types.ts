@@ -251,6 +251,9 @@ export interface GameState {
   /** Goods in the other depots of this system (set by the empire each month; not this planet's to spend directly,
    *  but orders can count on them: freighters bring them here). */
   nearby?: Stock;
+  /** What this depot's requests need kept in orbit (waiting builds and yards, orbital upkeep; set by the empire each month).
+   *  Goods up to this amount are never sent down to make room. Without it, the queue's waiting goods count. */
+  wants?: Partial<Stock>;
   techs: string[];
   tick: number;
   /** Recent happenings, newest last (capped). The UI shows new entries as toasts. */

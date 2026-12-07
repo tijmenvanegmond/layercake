@@ -7,7 +7,7 @@ import { economy } from "./engine.ts";
 import type { Empire } from "./empire.ts";
 import { pathBetween, pid, sysOf, travelTime } from "./galaxy.ts";
 import { addRoute, available, checkRoute, deliver, deliveriesTo, dispatch, freightRate, hullsAt, logisticsReport, nearbyFor, removeRoute, routeStatus, routeThroughput, setPriority, systemOrbit, withNearby } from "./logistics.ts";
-import { depotCapacity, order } from "./engine.ts";
+import { depotCapacity, depotUsed, order, tick } from "./engine.ts";
 import { DEPOT, ORBITALS } from "./data.ts";
 import { build, fly, landFirst, richColony } from "./testkit.ts";
 import type { Stock } from "./types.ts";
@@ -58,6 +58,29 @@ test("depots: each colony's orbit has a capacity; Orbital Depots add to it; laun
   assert.ok(ORBITALS.some((o) => o.id === "depot"));
   const full = { ...s, orbitStock: { minerals: DEPOT.base, energy: 0, food: 0, alloys: 0, research: 0 }, lifts: [{ resource: "minerals" as const, amount: 10, up: true }] };
   assert.equal(economy(full).launch.moved[0], 0, "no room: nothing goes up");
+});
+
+test("a depot full of one good doesn't jam: goods nobody asked for go down to make room for what is lifted", () => {
+  const { e, a } = pair();
+  const s = colonyOn(e, a)!.state;
+  // the jam Tijmen hit: the depot is full of energy, and the minerals a build needs can't come up
+  const jammed = { ...s, orbitStock: { minerals: 0, energy: DEPOT.base, food: 0, alloys: 0, research: 0 }, lifts: [{ resource: "minerals" as const, amount: 10, up: true }] };
+  const eco = economy(jammed);
+  assert.ok(eco.launch.moved[0] > 0, "minerals still go up");
+  assert.ok((eco.launch.cleared.energy ?? 0) >= eco.launch.moved[0], "energy went down to make room");
+  const t = tick(jammed);
+  assert.ok(t.orbitStock.minerals > 0);
+  assert.ok(depotUsed(t) <= depotCapacity(t), "never over capacity");
+});
+
+test("a depot over capacity sends goods nobody asked for down, but keeps what builds wait for", () => {
+  const { e, a } = pair();
+  const s = colonyOn(e, a)!.state;
+  const over = { ...s, lifts: [], orbitStock: { minerals: 300, energy: 300, food: 0, alloys: 0, research: 0 },
+    queue: [{ action: { kind: "orbital" as const, id: "solar", block: 0 }, left: 4, total: 4, paid: { surface: {}, orbit: {} }, waiting: { minerals: 300 } }] };
+  const eco = economy(over);
+  assert.equal(eco.launch.cleared.minerals ?? 0, 0, "minerals are waited for: they stay");
+  assert.ok((eco.launch.cleared.energy ?? 0) > 0, "energy goes down");
 });
 
 test("the system's goods are one inventory: an orbital ordered where the goods aren't waits for freighters", () => {

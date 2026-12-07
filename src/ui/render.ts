@@ -126,6 +126,17 @@ function queuePanel() {
     + (rows || `<div class="zero" style="font-size:12px">Idle. Builds are paid when ordered and take months; the builder does them in order.</div>`);
 }
 
+/** This depot's fill, what fills it when it's nearly full, and what went down by itself to keep it from jamming. */
+function depotLine(L: Economy["launch"]) {
+  const used = depotUsed(ui.state), cap = depotCapacity(ui.state), full = used >= cap * 0.9;
+  const hogs = [...LIFTABLE].filter((k) => ui.state.orbitStock[k] >= 1).sort((a, b) => ui.state.orbitStock[b] - ui.state.orbitStock[a]).slice(0, 2)
+    .map((k) => `${fmt(ui.state.orbitStock[k])} ${RES_SHORT[k]}`).join(", ");
+  const cleared = (Object.entries(L.cleared) as [Resource, number][]).filter(([, v]) => v >= 1).map(([k, v]) => `${fmt(v)} ${RES_SHORT[k]}`).join(", ");
+  return `<div class="${full ? "neg" : "zero"}" style="font-size:12px">This depot: ${fmt(used)}/${cap}${full ? ` · nearly full (mostly ${hogs})` : ""}. Build an Orbital Depot for more.</div>`
+    + (cleared ? `<div class="zero" style="font-size:12px">⬇ ${cleared} going down this month to keep room for what builds and launches need.</div>` : "")
+    + `<div class="zero" style="font-size:12px">Orbital builds can use goods anywhere in the system: freighters bring them here. Goods nobody needs go down by themselves when the depot fills up.</div>`;
+}
+
 function logisticsPanel(eco: Economy) {
   const L = eco.launch, cap = launchCapacity(ui.state);
   const src = `${LAUNCH.base} shuttles${cap.ports ? ` + ${cap.ports}× Spaceport` : ""}${cap.elevators ? ` + ${cap.elevators}× Elevator` : ""}`;
@@ -134,7 +145,7 @@ function logisticsPanel(eco: Economy) {
     + `<tr><td title="Orbit: orbitals, ships, freight">🛰</td>${LIFTABLE.map((k) => `<td>${fmt(ui.state.orbitStock[k])}</td>`).join("")}</tr></table>`;
   const orders = ui.state.lifts.map((l, i) => {
     const moved = Math.abs(L.moved[i] ?? 0), stalled = moved < l.amount;
-    return `<div class="route">${l.up ? "⬆" : "⬇"} ${l.amount} ${RES_SHORT[l.resource]} ${l.resource}/mo <span class="${stalled ? "neg" : "zero"}">(${moved} moving${stalled ? ": capacity or stock" : ""})</span> <button data-unlift="${i}" title="Stop this launch order">✕</button></div>`;
+    return `<div class="route">${l.up ? "⬆" : "⬇"} ${l.amount} ${RES_SHORT[l.resource]} ${l.resource}/mo <span class="${stalled ? "neg" : "zero"}">(${moved} moving${stalled ? `: ${l.up && depotUsed(ui.state) >= depotCapacity(ui.state) - 1 ? "depot full" : "capacity or stock"}` : ""})</span> <button data-unlift="${i}" title="Stop this launch order">✕</button></div>`;
   }).join("");
   const sys = ui.colony !== null ? sysOf(ui.colony) : ui.at;
   return `<h3 style="margin-top:8px">Logistics <span class="zero" style="text-transform:none;letter-spacing:0">(surface ⇄ orbit)</span></h3>${table}
@@ -144,7 +155,7 @@ function logisticsPanel(eco: Economy) {
     <select id="lf-amt">${LAUNCH.amounts.map((a) => `<option>${a}</option>`).join("")}</select>
     <select id="lf-res">${LIFTABLE.map((r) => `<option value="${r}">${RES_SHORT[r]} ${r}</option>`).join("")}</select>
     <span>/mo</span><button data-addlift>Set</button></div>
-    ${ui.colony !== null ? `<div class="zero" style="font-size:12px">This depot: ${fmt(depotUsed(ui.state))}/${depotCapacity(ui.state)} (build an Orbital Depot for more). Orbital builds can use goods anywhere in the system: freighters bring them here.</div>` + hullLine(ui.colony) + deliveryLines(ui.colony) : ""}${systemOrbitLine(sys)}`;
+    ${ui.colony !== null ? depotLine(L) + hullLine(ui.colony) + deliveryLines(ui.colony) : ""}${systemOrbitLine(sys)}`;
 }
 
 export function yieldList(y: Partial<Record<string, number>>) {

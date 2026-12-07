@@ -292,6 +292,8 @@ export interface Launch {
   /** Units actually moved per order this month (same order as state.lifts); positive = up. */
   moved: number[];
   energy: number;
+  /** Goods sent down by themselves this month to keep the depot within capacity or make room for launches up. */
+  cleared: Partial<Stock>;
 }
 
 /**
@@ -331,24 +333,47 @@ export function economy(state: GameState): Economy {
 
   // launches: work on running totals so an order can't move goods that aren't there
   const cap = launchCapacity(state);
-  const launch: Launch = { capUp: cap.up, capDown: cap.down, usedUp: 0, usedDown: 0, energyPerUnit: cap.energyPerUnit, moved: [], energy: 0 };
+  const launch: Launch = { capUp: cap.up, capDown: cap.down, usedUp: 0, usedDown: 0, energyPerUnit: cap.energyPerUnit, moved: [], energy: 0, cleared: {} };
   const sur = Object.fromEntries(RESOURCES.map((k) => [k, state.stock[k] + net[k]])) as Record<Resource, number>;
   const orb = Object.fromEntries(RESOURCES.map((k) => [k, orbitStock[k] + orbitNet[k]])) as Record<Resource, number>;
-  for (const l of state.phase === "colony" ? state.lifts ?? [] : []) {
-    const k = l.resource;
+  const lifts = state.phase === "colony" ? state.lifts ?? [] : [];
+  const capacity = depotCapacity(state);
+  const used = () => LIFTABLE.reduce((t, r) => t + Math.max(0, orb[r]), 0);
+  const wants: Partial<Stock> = { ...waitingFor(state) }; // orders placed since the empire last set state.wants count too
+  for (const [k, v] of Object.entries(state.wants ?? {}) as [Resource, number][]) wants[k] = Math.max(v, wants[k] ?? 0);
+  const liftedUp = new Set(lifts.filter((l) => l.up && l.amount > 0).map((l) => l.resource));
+  /** Keep the depot from jamming: send down up to n units of goods nobody waits for, the most plentiful first.
+   *  Goods with a launch order up are only cleared when `any` (the depot is over capacity). Down launches are free. */
+  const clear = (n: number, any: boolean) => {
+    while (n >= 1 && cap.down - launch.usedDown >= 1) {
+      const spare = (k: Resource) => (any || !liftedUp.has(k) ? Math.floor(orb[k] - (wants[k] ?? 0)) : 0);
+      const k = [...LIFTABLE].sort((a, b) => spare(b) - spare(a))[0];
+      const amt = Math.min(n, spare(k), Math.floor(cap.down - launch.usedDown));
+      if (amt < 1) return;
+      orb[k] -= amt; sur[k] += amt; launch.usedDown += amt; n -= amt;
+      launch.cleared[k] = (launch.cleared[k] ?? 0) + amt;
+    }
+  };
+  if (state.phase === "colony") { clear(used() - capacity, false); clear(used() - capacity, true); }
+  // goods that builds wait for go up first
+  const short = (k: Resource) => (wants[k] ?? 0) > orb[k];
+  const seq = lifts.map((_, i) => i).sort((a, b) => Number(short(lifts[b].resource)) - Number(short(lifts[a].resource)));
+  launch.moved = lifts.map(() => 0);
+  for (const i of seq) {
+    const l = lifts[i], k = l.resource;
     let amt = 0;
     if (l.up) {
       const perUnit = 1 + (k === "energy" ? cap.energyPerUnit : 0);
-      const room = depotCapacity(state) - LIFTABLE.reduce((t, r) => t + Math.max(0, orb[r]), 0);
-      amt = Math.min(l.amount, cap.up - launch.usedUp, room, k === "energy" ? sur.energy / perUnit : sur[k], k === "energy" ? Infinity : sur.energy / cap.energyPerUnit);
-      amt = Math.max(0, Math.floor(amt));
+      const can = () => Math.min(l.amount, cap.up - launch.usedUp, k === "energy" ? sur.energy / perUnit : sur[k], k === "energy" ? Infinity : sur.energy / cap.energyPerUnit);
+      if (can() >= 1 && capacity - used() < can()) clear(Math.ceil(can() - (capacity - used())), false);
+      amt = Math.max(0, Math.floor(Math.min(can(), capacity - used())));
       sur[k] -= amt; orb[k] += amt; sur.energy -= amt * cap.energyPerUnit;
       launch.usedUp += amt; launch.energy += amt * cap.energyPerUnit;
     } else {
       amt = Math.max(0, Math.floor(Math.min(l.amount, cap.down - launch.usedDown, orb[k])));
       orb[k] -= amt; sur[k] += amt; launch.usedDown += amt;
     }
-    launch.moved.push(l.up ? amt : -amt);
+    launch.moved[i] = l.up ? amt : -amt;
   }
   for (const k of RESOURCES) {
     net[k] = r2(sur[k] - state.stock[k]);
