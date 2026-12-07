@@ -251,7 +251,7 @@ export function sideMonth<S extends Side>(g: Galaxy, side: S, held: Set<number>,
     if (f.depart > month || !held.has(flightSystem(f, month))) return true;
     if (f.hull !== undefined) lostHulls.add(f.hull);
     const where = nameOf(g, flightSystem(f, month));
-    const what = f.kind === "freight" ? `freighter with ${f.cargo?.amount ?? 0} ${f.cargo?.resource ?? "cargo"}` : f.kind === "colony" ? "colony ship" : f.kind === "troops" ? `troop ship with ${f.units} units` : "survey ship";
+    const what = f.kind === "trade" ? `trader${f.cargo ? ` with ${f.cargo.amount} ${f.cargo.resource}` : ""}` : f.kind === "freight" ? `freighter with ${f.cargo?.amount ?? 0} ${f.cargo?.resource ?? "cargo"}` : f.kind === "colony" ? "colony ship" : f.kind === "troops" ? `troop ship with ${f.units} units` : "survey ship";
     news.push(you ? { tick: month, text: `Your ${what} was destroyed by an enemy fleet at ${where}`, kind: "bad" }
       : { tick: month, text: `Your fleet at ${where} caught an enemy ${what}`, kind: "good" });
     return false;

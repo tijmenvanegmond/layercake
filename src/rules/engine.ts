@@ -113,7 +113,7 @@ export const deepCost = (s: GameState) => Math.ceil(DEEP_COST * techMult(s.techs
 
 // ------------------------------------------------------------------ research
 /** Sum of an additive tech modifier over the techs known. */
-export const techSum = (techs: string[], k: "depotMult" | "launchUp" | "colonyShipMonths" | "tenders") =>
+export const techSum = (techs: string[], k: "depotMult" | "launchUp" | "colonyShipMonths" | "tenders" | "warshipMonths" | "troopUnits") =>
   techs.reduce((t, id) => t + (TECH_BY_ID[id]?.mods?.[k] ?? 0), 0);
 /** Product of a multiplying tech modifier over the techs known (1 when none). */
 export const techMult = (techs: string[], k: "deepCostMult" | "surveyCostMult") =>

@@ -2,7 +2,7 @@
 // Ported from the Stellaris mod's tools/generate.py (terrain, districts, buildings, terrain bonuses,
 // synergies, techs, terrain actions), with Stellaris jobs/modifiers turned into direct per-tick yields.
 import type {
-  BuildingDef, DepositDef, EventDef, OrbitalDef, OrbitSynergyDef, DigDef, DistrictDef, PlanetClassDef, StarDef, Stock, SynergyDef, TechBranchDef, TechDef,
+  BuildingDef, DepositDef, EventDef, OrbitalDef, OrbitSynergyDef, DigDef, DistrictDef, PlanetClassDef, Resource, StarDef, Stock, SynergyDef, TechBranchDef, TechDef,
   TerrainActionDef, TerrainBonusDef, TerrainDef,
 } from "./types.ts";
 
@@ -133,8 +133,7 @@ export const TECH_BRANCHES: TechBranchDef[] = [
   { id: "orbit", name: "Orbit & logistics", color: "#7fa8ff", desc: "Launches, depots, freighters and orbital structures" },
   { id: "surface", name: "Surface", color: "#79b84a", desc: "Cities, farms and reshaping the ground" },
   { id: "deep", name: "Deep", color: "#c9762a", desc: "Mining, digging and the core" },
-  // PLACEHOLDER(war): the war feature fills this branch (orbital sieges, surface fronts). Keep the ids; remove `soon`.
-  { id: "military", name: "Military", color: "#e0607a", desc: "Fleets, sieges and surface fronts", soon: "war" },
+  { id: "military", name: "Military", color: "#e0607a", desc: "Fleets, sieges and surface fronts" },
   // PLACEHOLDER(trade): the rival-trade feature fills this branch. Keep the ids; remove `soon`.
   { id: "trade", name: "Trade", color: "#4fd1c5", desc: "Trading with rival factions", soon: "trade" },
 ];
@@ -170,13 +169,12 @@ export const TECHS: TechDef[] = [
   { id: "geothermal_taps", name: "Geothermal Taps", branch: "deep", cost: 140, requires: ["deep_excavation"], desc: "Generators on vents: +2 energy." },
   { id: "crystal_lattices", name: "Crystal Lattices", branch: "deep", cost: 150, requires: ["deep_core"], desc: "Mines on rare crystals: +2 research." },
   { id: "core_tap", name: "Core Tap", branch: "deep", cost: 320, requires: ["geothermal_taps", "crystal_lattices"], desc: "Unlocks the Core Tap, a mine building that reaches the mantle." },
-  // PLACEHOLDER(war): filled in by the war feature. Change desc, cost and requires freely; keep the ids stable.
-  { id: "war_orbital_defence", name: "Orbital Defence", branch: "military", cost: 120, requires: ["orbital_logistics"], soon: "war",
-    desc: "Placeholder: defence platforms over your colonies." },
-  { id: "war_siege", name: "Siege Doctrine", branch: "military", cost: 200, requires: ["war_orbital_defence"], soon: "war",
-    desc: "Placeholder: blockade and besiege a rival's orbit." },
-  { id: "war_ground_forces", name: "Ground Forces", branch: "military", cost: 200, requires: ["war_orbital_defence"], soon: "war",
-    desc: "Placeholder: armies that push borders block by block." },
+  { id: "war_orbital_defence", name: "Orbital Defence", branch: "military", cost: 120,
+    desc: "Unlocks Defence Platforms: they fight enemy warships over your colonies and stop blockades." },
+  { id: "war_siege", name: "Siege Doctrine", branch: "military", cost: 200, requires: ["war_orbital_defence"], mods: { warshipMonths: 1 },
+    desc: "Warships come off the slipway a month sooner (3 months instead of 4)." },
+  { id: "war_ground_forces", name: "Ground Forces", branch: "military", cost: 200, requires: ["war_orbital_defence"], mods: { troopUnits: 5 },
+    desc: "Troop ships carry 15 units instead of 10." },
   // PLACEHOLDER(trade): filled in by the rival-trade feature. Change desc, cost and requires freely; keep the ids stable.
   { id: "trade_charters", name: "Trade Charters", branch: "trade", cost: 100, requires: ["stellar_cartography"], soon: "trade",
     desc: "Placeholder: lane routes to a rival's depot under a pact." },
@@ -436,7 +434,7 @@ export const ORBITALS: OrbitalDef[] = [
   { id: "elevator", name: "Space Elevator", short: "Elv", cost: { alloys: 50 }, groundCost: { minerals: 200 }, layers: [0], grounded: true, tech: "elevator_theory",
     effect: { add: { energy: -2 } }, anchor: { mult: { minerals: 0.5, energy: 0.5, food: 0.5, alloys: 0.5, research: 0.5 } },
     desc: "Low orbit only, tethered to the block below (it takes that block's building slot). Lifts 60 goods a month at 0.05 energy each, and the block below gets +50% output" },
-  { id: "defence", name: "Defence Platform", short: "Def", cost: { alloys: 60, minerals: 40 }, effect: { add: { energy: -1 } }, layers: [2, 1],
+  { id: "defence", name: "Defence Platform", short: "Def", cost: { alloys: 60, minerals: 40 }, tech: "war_orbital_defence", effect: { add: { energy: -1 } }, layers: [2, 1],
     desc: "Fights enemy warships over this planet (hits like a warship, 60 hull, repairs 10 a month out of battle). A planet with a platform can't be blockaded until it falls" },
 ];
 export const ORBIT_SYNERGIES: OrbitSynergyDef[] = [
@@ -455,3 +453,36 @@ export const MAX_BLOCKS = 30;
 export const REFUND = 0.5;
 /** Win: hold every block and have at least one structure in every lane (any layer). */
 export const GOAL = "Hold every block and put a structure in every orbit lane";
+
+/** Trade with other factions. Credits are a faction's treasury: a ledger, not cargo. Goods still only move by freighter.
+ *  Each faction's market prices its orbital goods from supply (what its depots hold) and demand (what they keep back). */
+export const MARKET = {
+  /** Credits every faction starts with. */
+  startCredits: 200,
+  /** Price in credits of one unit when supply meets demand. */
+  base: { minerals: 1, energy: 1.2, food: 1.5, alloys: 4 } as Partial<Record<Resource, number>>,
+  /** Price = base * ((want + depth) / (have + depth)) ^ elasticity, kept within [min, max] times base. */
+  depth: 100,
+  elasticity: 0.8,
+  min: 0.25,
+  max: 4,
+  /** Units of each good every depot keeps back before it sells (on top of what its builds wait for and its upkeep). */
+  floor: 40,
+  /** Rivals keep more back: they save up for colony and survey ships in orbit. */
+  aiFloor: { minerals: 200, energy: 60, food: 60, alloys: 80 } as Partial<Record<Resource, number>>,
+  /** Tariff the host charges a visitor, by how the host feels about them: buyers pay more, sellers get less. */
+  tariff: { friendly: 0.05, neutral: 0.1, wary: 0.2 },
+  /** How rivals feel about each other (they don't keep relations with each other yet). */
+  rivalRelation: 10,
+  /** Relation gained per completed deal between you and a rival. */
+  warmth: 0.5,
+  /** Trade routes an AI faction runs at most, and the margin it wants before opening one. */
+  aiRoutes: 2,
+  aiMargin: 1.2,
+  /** An AI lifts a good to orbit to sell once this much of it piles up on the surface. */
+  aiExport: 300,
+  /** Months between an AI's looks at its trade routes. */
+  aiEvery: 6,
+  /** Deals remembered for the trade overview. */
+  log: 30,
+};

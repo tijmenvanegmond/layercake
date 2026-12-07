@@ -5,7 +5,7 @@ import { nearbyFor } from "../rules/logistics.ts";
 import type { Empire } from "../rules/empire.ts";
 import { generateGalaxy, idxOf, sysOf } from "../rules/galaxy.ts";
 import { goalReached, layerStacks, newGame, ORBITAL_BY_ID, refund } from "../rules/engine.ts";
-import { FREIGHT, FREIGHTER, START_ORBIT } from "../rules/data.ts";
+import { FREIGHT, FREIGHTER, MARKET, START_ORBIT } from "../rules/data.ts";
 import type { Action, GameState, Layer, StarSystem } from "../rules/types.ts";
 
 export type BlockTool = "demolish" | "dig" | "scan" | "land" | "upgrade" | "survey" | "deep";
@@ -18,8 +18,10 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 12;
-const SAVE_KEY = "radial-planets-save";
+export const SAVE_VERSION = 13;
+const MAIN_KEY = "radial-planets-save";
+/** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
+const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
 const LEGACY_KEY = "radial-planets-save-v9";
 export type Save = { version: number; empire: Empire; colony: number | null };
 // eslint-style any: migrations deal with old, untyped shapes
@@ -108,6 +110,15 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   // v11 -> v12: the research tree. Techs already known stay known (they live on the colonies), even where the new tree
   // puts a requirement before them; research banked in the colonies is spent once something is queued
   11: (s) => ({ ...s, version: 12, empire: { ...s.empire, research: { queue: [], progress: {} } } }),
+  // v12 -> v13: trade. Every faction gets a treasury of credits; rivals get routes and trade partners of their own,
+  // and a rival without any freighter gets one at its first colony (like yours, its first colony now comes with one)
+  12: (s) => ({ ...s, version: 13, empire: { ...s.empire, credits: MARKET.startCredits, deals: [], embargo: [],
+    rivals: s.empire.rivals.map((r: any) => {
+      const first = r.colonies.find((c: any) => c.state.phase === "colony");
+      const id = r.nextId ?? 1, give = (r.hulls ?? []).length === 0 && first;
+      return { ...r, credits: MARKET.startCredits, routes: [], partners: [],
+        hulls: give ? [{ id, home: first.planet, hold: FREIGHTER.hold, busyUntil: 0 }] : r.hulls ?? [], nextId: give ? id + 1 : id };
+    }) } }),
 };
 
 export function migrate(raw: unknown): Save | null {
@@ -124,7 +135,7 @@ export function migrate(raw: unknown): Save | null {
 
 function load(): Save | null {
   try {
-    return migrate(JSON.parse(localStorage.getItem(SAVE_KEY) ?? localStorage.getItem(LEGACY_KEY) ?? "null"));
+    return migrate(JSON.parse(localStorage.getItem(SAVE_KEY) ?? localStorage.getItem(MAIN_KEY) ?? localStorage.getItem(LEGACY_KEY) ?? "null"));
   } catch { return null; }
 }
 

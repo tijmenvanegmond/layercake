@@ -2,7 +2,7 @@
 // The rules live in ../rules/war.ts; this only draws them and offers the buttons (handled in input.ts).
 import { GROUND, LAYERS, SHARED, WARSHIP } from "../rules/data.ts";
 import { fronts, garrisonCap } from "../rules/ground.ts";
-import { checkBuildWarship, checkInvade, checkMove, colonyOn, fleetTime, landed, othersOn, over, RIVAL_BY_ID, rivalOn, shipyardsAt, stationed, travelTime } from "../rules/empire.ts";
+import { checkBuildWarship, warshipMonths, checkInvade, checkMove, colonyOn, fleetTime, landed, othersOn, over, RIVAL_BY_ID, rivalOn, shipyardsAt, stationed, travelTime } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { layerOf, overPlanet } from "../rules/war.ts";
@@ -30,7 +30,7 @@ export function warLine(k: number) {
   const yard = (ui.empire.yards ?? []).find((y) => y.planet === k && y.kind === "warship");
   const why = checkBuildWarship(ui.empire, k);
   return `<div class="hulls">⚔ ${mine.length} warship${mine.length === 1 ? "" : "s"} in ${sname(s)}${mine.length ? ` (hull ${hull(mine)})` : ""}`
-    + (yard ? ` · one more in ${yard.left} mo` : ` <button data-buildwarship="${k}" ${why ? "disabled" : ""} title="${why ?? `Build a warship: ${cost} from orbit, ${WARSHIP.buildMonths} months. Upkeep ${WARSHIP.upkeep.energy}⚡ ${WARSHIP.upkeep.alloys}⚙ a month from a depot in its system or one lane away`}">+ Warship <small>${cost}🛰</small></button>`)
+    + (yard ? ` · one more in ${yard.left} mo` : ` <button data-buildwarship="${k}" ${why ? "disabled" : ""} title="${why ?? `Build a warship: ${cost} from orbit, ${warshipMonths(ui.empire)} months. Upkeep ${WARSHIP.upkeep.energy}⚡ ${WARSHIP.upkeep.alloys}⚙ a month from a depot in its system or one lane away`}">+ Warship <small>${cost}🛰</small></button>`)
     + `</div>${yards.total ? `<div class="zero" style="font-size:12px">🛠 ${yards.total} Space Shipyard${yards.total > 1 ? "s" : ""} in orbit, ${yards.free} free</div>` : `<div class="zero" style="font-size:12px">🛠 No Space Shipyard yet: build one in mid orbit (click a mid-orbit slot) to build ships here.</div>`}`
     + `${orbitFleetLine(k)}${groundLine(k)}${blockadeLine(k)}`;
 }

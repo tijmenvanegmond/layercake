@@ -115,6 +115,10 @@ export interface TechMods {
   colonyShipMonths?: number;
   /** Extra freighters every new colony arrives with. */
   tenders?: number;
+  /** Months taken off building a warship. */
+  warshipMonths?: number;
+  /** Extra units every troop ship carries. */
+  troopUnits?: number;
 }
 
 export interface TechDef {

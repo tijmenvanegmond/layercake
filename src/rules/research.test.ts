@@ -21,9 +21,9 @@ test("the tree is well formed: known branches, real requirements, no cycles, pla
     for (const r of t.requires ?? []) assert.ok(TECH_BY_ID[r], `${t.id} requires ${r}, which exists`);
     for (const r of t.requires ?? []) assert.ok(depth[r] < depth[t.id], `${t.id} sits right of ${r}`);
     const soon = TECH_BRANCHES.find((b) => b.id === t.branch)!.soon;
-    assert.equal(t.soon, soon, `${t.id}: placeholders exactly in the war and trade branches`);
+    assert.equal(t.soon, soon, `${t.id}: placeholders exactly in the branches still to come`);
   }
-  assert.ok(TECHS.filter((t) => t.soon === "war").length >= 2 && TECHS.filter((t) => t.soon === "trade").length >= 2);
+  assert.ok(TECHS.filter((t) => t.soon === "trade").length >= 2);
   for (const b of TECH_BRANCHES) if (!b.soon) assert.ok(TECHS.some((t) => t.branch === b.id && !t.requires?.length), `${b.name} has a starting tech`);
 });
 
@@ -31,11 +31,11 @@ test("prerequisites: a tech is locked until its requirements are known; placehol
   let { e, a } = richColony();
   assert.equal(techStatus(e, "prospecting"), "available");
   assert.equal(techStatus(e, "deep_core"), "locked");
-  assert.equal(techStatus(e, "war_siege"), "soon");
+  assert.equal(techStatus(e, "trade_exchanges"), "soon");
+  assert.equal(techStatus(e, "war_orbital_defence"), "available");
   const s = colonyOn(e, a)!.state;
   assert.match(check(s, { kind: "research", id: "core_tap" })!, /Needs Geothermal Taps and Crystal Lattices first/);
-  assert.match(check(s, { kind: "research", id: "war_orbital_defence" })!, /Comes with war/);
-  assert.match(checkQueue(e, "war_siege")!, /comes with war/);
+  assert.match(check(s, { kind: "research", id: "trade_charters" })!, /Comes with trade/);
   assert.match(checkQueue(e, "trade_exchanges")!, /comes with trade/);
   e = setResearch(e, a, 0, ["prospecting"]);
   assert.equal(techStatus(e, "deep_core"), "available");

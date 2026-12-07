@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFENCE, DIPLOMACY, WAR, WARSHIP } from "./data.ts";
-import { apply, economy, setLift } from "./engine.ts";
-import { buildWarship, checkBuildWarship, checkMove, checkPeace, checkStation, colonyOn, declareWar, moveFleet, offerPeace, station, tickEmpire, withColony } from "./empire.ts";
+import { DEFENCE, DIPLOMACY, TECHS, WAR, WARSHIP } from "./data.ts";
+import { apply, check, economy, setLift } from "./engine.ts";
+import { buildWarship, warshipMonths, checkBuildWarship, checkMove, checkPeace, checkStation, colonyOn, declareWar, moveFleet, offerPeace, station, tickEmpire, withColony } from "./empire.ts";
 import type { Empire, Rival } from "./empire.ts";
 import { laneNeighbours, pathBetween, pid, sysOf } from "./galaxy.ts";
 import { battle, fleetTime, heldAgainst, newWarship } from "./war.ts";
@@ -79,7 +79,9 @@ test("the blockade goes as deep as the enemy fleet sits: high cuts freight, mid 
 test("defence platforms fight for their planet and keep it from being blockaded until they fall", () => {
   let { e, a } = richColony();
   const s = colonyOn(e, a)!.state, k = s.blocks.findIndex((b) => b.owned);
-  e = withColony(e, a, apply({ ...s, orbitStock: { ...s.orbitStock, alloys: 1000, minerals: 1000 } }, { kind: "orbital", id: "defence", block: k, layer: 2 }));
+  assert.match(check(s, { kind: "orbital", id: "defence", block: k, layer: 2 })!, /Needs Orbital Defence/);
+  const armed = { ...s, techs: [...s.techs, "war_orbital_defence"], orbitStock: { ...s.orbitStock, alloys: 1000, minerals: 1000 } };
+  e = withColony(e, a, apply(armed, { kind: "orbital", id: "defence", block: k, layer: 2 }));
   e = withRival(e, { war: { since: 0 }, relation: -80, warships: [newWarship(500, sysOf(a), a, 0)] });
   e = tickEmpire(e);
   assert.ok(!colonyOn(e, a)!.state.blockaded, "the platform contests the orbit");
@@ -238,4 +240,12 @@ test("old saves migrate to three orbit layers, with a shipyard for every colony 
   assert.equal(t.orbit.flat().filter((x) => x === "shipyard").length, 1, "a shipyard in mid orbit");
   assert.equal(checkBuildWarship(m.empire, a), null, "so it still builds ships");
   assert.ok(m.empire.rivals.every((r) => r.colonies.every((c) => c.state.orbit.every((o) => o.length === 3))));
+});
+
+test("military research: Siege Doctrine speeds up warships, Ground Forces adds troop units", () => {
+  let { e, a } = richColony();
+  const before = warshipMonths(e);
+  e = withColony(e, a, { ...colonyOn(e, a)!.state, techs: [...colonyOn(e, a)!.state.techs, "war_siege", "war_ground_forces"] });
+  assert.equal(warshipMonths(e), before - 1);
+  assert.ok(TECHS.find((t) => t.id === "war_ground_forces")!.mods!.troopUnits! > 0);
 });
