@@ -4,7 +4,7 @@ import { planetOf, sysOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { shipsLeft } from "../rules/empire.ts";
-import { POP, BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN_RADIUS, SYNERGIES, TECHS, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { BASE_YIELD, POP, BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN_RADIUS, SYNERGIES, TECHS, TERRAIN_ACTIONS } from "../rules/data.ts";
 import { popGrowth, actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { RESOURCES } from "../rules/types.ts";
@@ -140,7 +140,7 @@ export function renderTools() {
   }
   const armed = ui.tool ? `<div class="armed">⚒ <b>${toolLabel(ui.tool)}</b> <span class="zero">Esc to stop</span></div>` : "";
   const ships = shipsLeft(ui.empire);
-  setHtml("tools", `${armed}${queuePanel()}
+  setHtml("tools", `${armed}${foodPanel(economy(ui.state))}${queuePanel()}
     <h3>Ships${ships ? ` <span class="sub">${ships} ready</span>` : ""}</h3>${ui.colony !== null ? shipButton(ui.colony) + hullLine(ui.colony) + warLine(ui.colony) : ""}`);
 }
 
@@ -176,6 +176,26 @@ function depotLine(L: Economy["launch"]) {
   const cleared = (Object.entries(L.cleared) as [Resource, number][]).filter(([, v]) => v >= 1).map(([k, v]) => `${fmt(v)}${RES_SHORT[k]}`).join(" ");
   return `<div class="depot" title="Orbital Depots add room"><span>🛰 Depot</span><span class="dbar"><span style="width:${pct}%" class="${used >= cap * 0.9 ? "over" : ""}"></span></span><small>${fmt(used)}/${cap}</small></div>`
     + (cleared ? `<div class="zero hint">⬇ ${cleared} sent down to make room</div>` : "");
+}
+
+/** Where the colony's food comes from and where it goes, with a warning before (and while) pops starve. */
+function foodPanel(eco: Economy) {
+  const blocks = eco.blocks.reduce((t, b) => t + (b.yield.food ?? 0), 0);
+  const base = BASE_YIELD.food, g = popGrowth(ui.state, eco);
+  const stock = ui.state.stock.food, net = eco.net.food - g.food;
+  const row = (label: string, v: number, tip = "") => (v ? `<div class="food-row"${tip ? ` title="${tip}"` : ""}><span>${label}</span><b class="${v > 0 ? "pos" : "neg"}">${signed(Math.round(v * 100) / 100)}</b></div>` : "");
+  let warn = "";
+  if (eco.shortages.includes("food")) warn = `<div class="food-warn starving">⚠ Starving: pops die and food users run at half</div>`;
+  else if (net < 0) {
+    const months = Math.floor(stock / -net);
+    warn = `<div class="food-warn ${months < 12 ? "starving" : ""}">⚠ Food runs out in ${months} mo</div>`;
+  } else if (g.why === "no food in store") warn = `<div class="food-warn">Growth waits for food</div>`;
+  return `<h3>Food <span class="sub">🌾${Math.floor(stock)} · ${signed(Math.round(net * 100) / 100)}/mo</span></h3>`
+    + `<div class="food">${row("Farms and land", blocks)}${row("Colony base", base)}`
+    + row(`${Math.floor(eco.pops)} pops eat`, -eco.upkeep.pops, `${POP.food} food a month per pop`)
+    + row("Garrison eats", -eco.upkeep.troops, `Soldiers eat what the pops they were drafted from ate: ${POP.food * POP.infantry} per infantry, ${POP.food * POP.specialist} per specialist`)
+    + row("New pops", -g.food, `Each new pop eats ${POP.foodPerPop} food from the store as it grows`)
+    + `</div>${warn}`;
 }
 
 function renderLogistics(eco: Economy) {

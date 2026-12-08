@@ -3,7 +3,7 @@ import { aiLand, aiMonth } from "./ai.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { activeSynergies, promised, apply, buildTime, cancelOrder, check, economy, ruinFind, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, tick } from "./engine.ts";
-import { AUTO_LIFT, BUILD_TIME, LAUNCH, REFUND, BUILDINGS, CITY, DEEP_COST, DEPOSITS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCANS, SURVEY_COST, DIG, DISTRICTS, MAX_HEIGHT, PLANET_CLASSES, RUIN_FINDS, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
+import { BASE_YIELD, POP, AUTO_LIFT, BUILD_TIME, LAUNCH, REFUND, BUILDINGS, CITY, DEEP_COST, DEPOSITS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCANS, SURVEY_COST, DIG, DISTRICTS, MAX_HEIGHT, PLANET_CLASSES, RUIN_FINDS, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
 import type { Block, GameState } from "./types.ts";
 
 /** A hand-built planet: each entry is "terrain/district/building/height/deposit" with "-" for none.
@@ -334,7 +334,7 @@ test("shortage halves blocks that consume the missing resource", () => {
 test("tick adds net yield and never goes below zero", () => {
   const t = tick(planet(["plains/city", "plains/farm", "plains", "plains", "plains", "plains"], { food: 0 }));
   assert.equal(t.tick, 1);
-  assert.equal(t.stock.food, 4, "farm 4 + colony base 1 - city 1");
+  assert.equal(t.stock.food, Math.round((4 + BASE_YIELD.food - 4 * POP.food) * 100) / 100, "farm 4 + colony base - 4 pops eating");
   const u = tick(planet(["plains/city", "plains/city", "plains/city", "mountain/mine", "mountain/mine", "mountain/mine"], { energy: 0.2 }));
   assert.equal(u.stock.energy, 0);
 });

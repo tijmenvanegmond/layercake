@@ -40,6 +40,16 @@ _Draft 2, 2026-12-06. Direction chosen by Tijmen: **B. Radial 4X**, a full galax
 - **Diplomacy is peaceful for now.** You make first contact when you know a system they hold (or they know yours). Relations run from -100 to 100. They drop 0.25 a month for each pair of your and their colonies in the same or neighbouring systems, and drop 30 when you settle a system they hold. A trade pact (needs relation of at least -10) gives every colony on both sides +1 research a month and warms relations. Below -50 they are hostile, which is where war will hook in.
 - **Planets have galaxy-wide ids** (system × 100 + index), so colonies and freight work across systems without special cases.
 
+## Design calls made (2026-12-08, food per head; all reversible)
+
+Tijmen said yes to pops eating food per head.
+
+- **Every pop eats POP.food (0.4) a month**; soldiers eat as the pops they were drafted from (0.08 per infantry, 0.4 per specialist), so a big standing army or a levy strains food. Cities no longer have their own food upkeep (their people eat instead).
+- **Colony base food 1 -> 2**, so a fresh landing (3 pops) stays slightly positive and early growth isn't strangled. Farms stay at 4 (one farm feeds 10 pops). Greedy-bot sims: early growth the same or faster, fewer starving months than the old city upkeep on most classes; volcanic worlds (few farm sites) starve more.
+- **Colony panel** has a Food section: farms, base, pops, garrison and new pops, the net, and a warning with months left before the store runs out (red while starving).
+- **Rivals** farm ahead for the pops still to come into free housing (and whenever food is short), before more cities.
+- No save change: the shape is the same, only the economy differs, so SAVE_VERSION stays 15.
+
 ## Design calls made (2026-12-07, pops; all reversible)
 
 Tijmen asked for pops, growth and recruitment, and picked one pop count per colony with jobs on blocks (not per city, not per block).

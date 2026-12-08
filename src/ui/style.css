@@ -442,3 +442,8 @@ table.market button.on { background: #5a2a2a; }
 .pips.mid i.on { background: #ffd36b; }
 .pips.low i.on { background: #ff6b6b; }
 .fleet-row .fhint { color: #ffd36b; opacity: .8; font-size: 11px; margin-bottom: 4px; }
+.res.pops .d { margin-left: 2px; }
+.food { font-size: 12px; display: grid; gap: 1px; max-width: 260px; }
+.food-row { display: flex; justify-content: space-between; }
+.food-warn { font-size: 12px; margin-top: 4px; color: #ffcf6b; }
+.food-warn.starving { color: #ff7a6b; font-weight: 600; }
