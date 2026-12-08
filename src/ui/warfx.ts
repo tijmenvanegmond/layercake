@@ -94,8 +94,8 @@ export function warFeedback(was: Empire, now: Empire) {
     // a space battle over this planet plays out first, then the landings and the ring
     const fight = (now.battles ?? []).find((x) => x.planet === ui.colony);
     if (fight && b) {
-      const lost = (l: typeof fight.mine) => l.filter((f) => f.dmg >= f.hp).length, foe = RIVAL_BY_ID[fight.foe];
-      const title = `<b>Battle in orbit</b> with the ${foe?.name ?? "enemy"}: you lose ${lost(fight.mine)}, they lose ${lost(fight.theirs)}`;
+      const count = (l: typeof fight.mine) => { const ships = l.filter((f) => f.block === undefined).length, guns = l.length - ships; return `${ships} ship${ships === 1 ? "" : "s"}${guns ? ` + ${guns} platform${guns === 1 ? "" : "s"}` : ""}`; };
+      const title = `<b>Battle in orbit</b> with the ${RIVAL_BY_ID[fight.foe]?.name ?? "enemy"}: ${count(fight.mine)} against ${count(fight.theirs)}`;
       playBattle(fight, b.blocks.length, YOU, holderColor(fight.foe), title, ground);
     } else ground();
   }

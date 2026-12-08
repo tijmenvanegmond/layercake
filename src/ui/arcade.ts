@@ -4,6 +4,7 @@
 // pod per unit, and exactly the pods the rules say were shot down are hit. The galaxy clock holds while it plays;
 // Esc, Space or the Skip button ends it.
 import { ui } from "./state.ts";
+import { battleShowing } from "./battle.ts";
 import { surfaceRow, TILE, R0 } from "./pixel.ts";
 import { $, svg } from "./util.ts";
 import { makeWarp } from "./warp.ts";
@@ -41,8 +42,10 @@ let warp: Warp | null = null;
 const later: (() => void)[] = [];
 let last = 0;
 
-/** A show is playing (the galaxy clock waits for it). */
-export const showing = () => show !== null && !show.skirmish;
+/** A show is playing, a landing here or a space battle (battle.ts): the galaxy clock and the news wait for it. */
+export const showing = () => (show !== null && !show.skirmish) || battleShowing();
+/** A space battle ended: run what waited for it (unless a landing is playing now). */
+export function flushLater() { if (!showing()) for (const fn of later.splice(0)) fn(); }
 
 function ensure() {
   if (canvas) return;
@@ -66,7 +69,7 @@ function finish() {
   if (canvas) canvas.style.display = "none";
   if (hud) hud.style.display = "none";
   s.done();
-  for (const fn of later.splice(0)) fn();
+  flushLater();
 }
 
 const colOf = (block: number) => block * TILE + 8;
