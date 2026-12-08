@@ -463,6 +463,17 @@ export const GROUND = {
    *  landing must be (after flak) against the defenders' strength before they try. */
   retryMonths: 12,
   aiOdds: 0.5,
+  /** Drops: troop ships wait in high orbit (out of reach of the ground and the pods' path) until you pick a block.
+   *  Every enemy warship or platform in mid or low orbit the pods fall past shoots down this much more, up to dropMax. */
+  orbitFlak: 0.1,
+  dropMax: 0.9,
+  /** Your warships in low orbit cover the pods: this share less shot down per 10 attack, up to coverMax. */
+  cover: 0.15,
+  coverMax: 0.75,
+  /** Your warships in mid orbit (with no enemy there) bombard: the ground loses this much strength per point of attack. */
+  bombard: 0.02,
+  /** Troop ships waiting in high orbit with enemy warships or platforms there (and none of yours) lose this share a month. */
+  exposed: 1 / 3,
 };
 
 /** Shared planets (shared.ts): a ring several factions settle. Per border edge (two neighbouring blocks held by two

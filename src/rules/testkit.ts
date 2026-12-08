@@ -1,7 +1,7 @@
 // Shared helpers for the rule tests (not a test file itself).
 import { COLONY_SHIP } from "./data.ts";
 import { apply, check, economy } from "./engine.ts";
-import { colonyOn, newEmpire, sendShip, tickEmpire, withColony } from "./empire.ts";
+import { bestDrop, colonyOn, newEmpire, orderDrop, sendShip, tickEmpire, withColony } from "./empire.ts";
 import type { Empire } from "./empire.ts";
 import type { GameState } from "./types.ts";
 
@@ -43,3 +43,8 @@ export function withShipyard(s: GameState): GameState {
   const k = Math.max(0, s.blocks.findIndex((x) => x.district === "city"));
   return { ...s, orbit: s.orbit.map((o, i) => (i === k ? [o[0], "shipyard", o[2]] : o)) };
 }
+
+/** Your forces waiting in high orbit go down where they do best next month (what a player would pick). */
+export const dropAll = (e: Empire): Empire => (e.landers ?? []).reduce((x, l) => (l.drop === undefined && bestDrop(x, l.planet) >= 0 ? orderDrop(x, l.planet, bestDrop(x, l.planet)) : x), e);
+/** `units` of your infantry in high orbit over `target`, ordered down next month. */
+export const troopsDown = (e: Empire, target: number, units: number): Empire => ({ ...e, landers: [{ planet: target, units, troops: {}, drop: bestDrop(e, target) }] });

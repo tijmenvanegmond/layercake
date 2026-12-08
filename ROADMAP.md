@@ -263,3 +263,15 @@ These are three ways to aim the same vision, and they differ in what the game is
 - **Stance**: *withdraw* (the default, for you and rivals) pulls back to the nearest safe colony system when the enemy over its planet outguns it 1.2 to 1 (defence bonus counted), or when its hull falls below 35% away from home; it repairs and goes back to its orders at 90%. *Fight on* stays to the last ship.
 - **Rivals** use the same fleets: their ships regroup into one fleet per system, withdraw when beaten and sit out their war plans while repairing. So their raiders no longer die to a single Defence Platform, and wars last a bit longer.
 - Not done (ideas): ship classes (fast raiders, heavy line ships, carriers), escort orders that shadow troop ships, fleet doctrines (focus fire on platforms vs ships), a fleet marker you can drag on the galaxy map.
+
+## Design calls made (2026-12-08, invasions; all reversible)
+
+Tijmen: build up an invasion force in high orbit (outside defence range), send it down onto tiles you choose, with a fleet bombarding from mid or covering the pods from low.
+
+- Troop ships no longer land on arrival: they join one force per planet in high orbit, and more ships add to it. Sending one no longer needs the orbit held first.
+- You pick the block (any enemy block that isn't a city, water or under a Shield Dome, or your own foothold's land to reinforce). The force drops whole, next month.
+- Pods are shot by the ground's flak plus 10% for every enemy warship or platform in mid or low orbit they fall past (max 90%). Your warships in low orbit cover them: 15% fewer per 10 attack (3 frigates about 45%, max 75%).
+- Your warships in mid orbit, with no enemy there, bombard: their troops lose 0.02 strength per point of attack a month (a cruiser 0.5, a frigate 0.2). No news line for it, the Invasion panel says so.
+- A waiting force with enemy warships or platforms in high orbit and none of yours loses a third a month. Peace (or no enemy left) brings it down on your own land, or home.
+- Rivals use the same forces and drop as soon as they blockade the planet, where they do best.
+- No save bump: landers are optional fields; troop ships already in flight join a force when they arrive.

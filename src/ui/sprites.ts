@@ -388,6 +388,16 @@ export const SHIP_ART: Record<string, string[]> = {
     ".kCcccckkkkkk...",
     "..kCcccK........",
     "...kkkk........."],
+  // a troop transport: a boxy hull with a rack of drop pods underneath
+  transport: [
+    "..kkkkkkkk..",
+    ".kCcccccccK.",
+    "fkcsssssscCk",
+    "FkcshhhhscCk",
+    "fkcsssssscCk",
+    ".kCcccccccK.",
+    "..koOkoOko..",
+    "...k..k..k.."],
 };
 
 const shade = (hex: string, f: number) => `#${[1, 3, 5].map((k) => Math.round(Math.min(255, parseInt(hex.slice(k, k + 2), 16) * f)).toString(16).padStart(2, "0")).join("")}`;

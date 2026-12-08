@@ -2,14 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GROUND, SHARED } from "./data.ts";
 import { check, economy, newGame, settle } from "./engine.ts";
-import { checkInvade, checkSend, colonyOn, invade, othersOn, sendShip, tickEmpire, withColony } from "./empire.ts";
+import { bombarding, checkDrop, checkInvade, checkSend, colonyOn, dropOdds, dropTargets, exposedAt, invade, landersOf, orderDrop, othersOn, sendShip, tickEmpire, withColony } from "./empire.ts";
 import type { Drop, Empire } from "./empire.ts";
 import { sysOf } from "./galaxy.ts";
 import { beaten, fight, flakLosses, garrisonCap, nextTarget, raise, stepCost, strength, takeLosses } from "./ground.ts";
 import { borders, freeLand, holders, syncRing } from "./shared.ts";
 import type { GameState } from "./types.ts";
 import { newWarship } from "./war.ts";
-import { fly, richColony, withShipyard } from "./testkit.ts";
+import { dropAll, fly, richColony, troopsDown, withShipyard } from "./testkit.ts";
 
 /** A flat, fully scanned ring of n blocks with a level-1 city at each of `cities`. */
 function ring(cities: number[], n = 10): GameState {
@@ -122,6 +122,7 @@ test("at peace, colonies sharing a planet don't fight", () => {
 });
 
 /** You at war with the first rival, with a fleet holding its home orbit and plenty of goods. */
+const withRival = (e: Empire, planet: number, state: GameState): Empire => ({ ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, colonies: r.colonies.map((c) => (c.planet === planet ? { ...c, state } : c)) } : r)) });
 function siege(): { e: Empire; a: number; target: number } {
   let { e, a } = richColony();
   // a grown home: a level-4 city with a farm and a generator, full of pops, with a big standing garrison (troop ships draw on it first, then on the pops)
@@ -144,7 +145,7 @@ test("you can invade an enemy colony whose orbit you hold: a beachhead, then the
   assert.equal(checkInvade(e, a, target), null);
   for (let m = 0; m < 200 && e.rivals[0].colonies.some((c) => c.planet === target); m++) {
     if (!e.yards.length && !checkInvade(e, a, target)) e = invade(e, a, target);
-    e = tickEmpire(e);
+    e = dropAll(tickEmpire(e));
     drops.push(...(e.drops ?? []));
     // troops pushed off every block wait for the next ship, which lands a new beachhead
     if (colonyOn(e, target)?.state.blocks.some((b) => b.taken)) held = true;
@@ -164,6 +165,10 @@ test("a rival holding your orbit sends troops by the same rules", () => {
     colonies: r.colonies.map((c) => ({ ...c, state: withShipyard({ ...c.state, orbitStock: lots, pops: 10 }) })) } : r)) };
   for (let m = 0; m < 8 && !e.rivals[0].yards.some((y) => y.kind === "troops"); m++) e = tickEmpire(e);
   assert.ok(e.rivals[0].yards.some((y) => y.kind === "troops" && y.target === a));
+  // and they come down on their own once the ship is over your planet
+  let landed = false;
+  for (let m = 0; m < 40 && !landed; m++) { e = tickEmpire(e); landed = (e.drops ?? []).some((d) => d.by === e.rivals[0].id && d.planet === a); }
+  assert.ok(landed, "the rival dropped its troops");
 });
 
 test("city defences shoot down landing troops: more with bigger cities and flak batteries, commandos never", () => {
@@ -211,11 +216,11 @@ test("rivals at war fortify: defences and barracks go up", () => {
 
 test("regression: a landing shot down to the last pod captures nothing and nothing 'falls'", () => {
   let { e, a, target } = siege();
-  const path = [sysOf(a), sysOf(target)];
   // heavy defences: flak batteries on big cities
   e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, colonies: r.colonies.map((c) => (c.planet === target ? { ...c, state: { ...c.state,
     blocks: c.state.blocks.map((b) => (b.owned && !b.holder ? { ...b, level: b.district === "city" ? 8 : b.level, building: "flak_battery" } : b)) } } : c)) } : r)) };
-  e = { ...e, fleet: [...e.fleet, { kind: "troops", from: a, to: target, depart: e.month, arrive: e.month + 1, units: 1, path }] };
+  e = { ...e, warships: e.warships!.map((w) => ({ ...w, layer: 2 as const })) }; // no cover from low orbit
+  e = troopsDown(e, target, 1);
   const before = e.news.length;
   e = tickEmpire(e);
   const d = (e.drops ?? []).find((x) => x.planet === target)!;
@@ -231,7 +236,7 @@ test("regression: a beachhead wiped out says so, not that a colony fell", () => 
   let { e, a, target } = siege();
   // their colony is strong on the ground; two of your troops get through and are wiped out
   e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, colonies: r.colonies.map((c) => (c.planet === target ? { ...c, state: { ...c.state, units: 40 } } : c)) } : r)) };
-  e = { ...e, fleet: [...e.fleet, { kind: "troops", from: a, to: target, depart: e.month, arrive: e.month + 1, units: 3, path: [sysOf(a), sysOf(target)] }] };
+  e = troopsDown(e, target, 3);
   const before = e.news.length;
   for (let m = 0; m < 12; m++) e = tickEmpire(e);
   const fresh = e.news.slice(before).map((n) => n.text).join(" | ");
@@ -251,7 +256,7 @@ test("rivals wait after a failed landing before sending troops again", () => {
 test("regression: one line for a landing beaten as it touches down, and no troops linger off the ring", () => {
   let { e, a, target } = siege();
   e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, colonies: r.colonies.map((c) => (c.planet === target ? { ...c, state: { ...c.state, units: 40 } } : c)) } : r)) };
-  e = { ...e, fleet: [...e.fleet, { kind: "troops", from: a, to: target, depart: e.month, arrive: e.month + 1, units: 9, path: [sysOf(a), sysOf(target)] }] };
+  e = troopsDown(e, target, 9);
   for (let m = 0; m < 12; m++) {
     const before = e.news.length;
     e = tickEmpire(e);
@@ -266,7 +271,7 @@ test("regression: one line for a landing beaten as it touches down, and no troop
 
 test("regression: a foothold that took a city and was then thrown back is a failed landing, not a fallen colony", () => {
   let { e, a, target } = siege();
-  e = { ...e, fleet: [...e.fleet, { kind: "troops", from: a, to: target, depart: e.month, arrive: e.month + 1, units: 6, path: [sysOf(a), sysOf(target)] }] };
+  e = troopsDown(e, target, 6);
   e = tickEmpire(e);
   const c = colonyOn(e, target)!;
   assert.ok(c && c.state.beachhead, "landed");
@@ -282,4 +287,51 @@ test("regression: a foothold that took a city and was then thrown back is a fail
   assert.ok(!colonyOn(e, target), "thrown back: " + fresh);
   assert.match(fresh, /landing force was wiped out/);
   assert.doesNotMatch(fresh, /colony fell/);
+});
+
+test("troop ships wait in high orbit until you pick a block; low-orbit cover, mid-orbit bombardment, exposed waiting", () => {
+  let { e, a, target } = siege();
+  const theirs = () => e.rivals[0].colonies.find((c) => c.planet === target)!.state;
+  // a troop ship arrives and waits: nothing lands on its own
+  e = { ...e, fleet: [...e.fleet, { kind: "troops", from: a, to: target, depart: e.month, arrive: e.month + 1, units: 10, path: [sysOf(a), sysOf(target)] }] };
+  e = tickEmpire(e);
+  assert.equal(landersOf(e).length, 1);
+  assert.equal(landersOf(e)[0].units, 10);
+  assert.ok(!colonyOn(e, target) && !(e.drops ?? []).length, "waiting, not landed");
+  // a second ship joins the same force
+  e = { ...e, fleet: [...e.fleet, { kind: "troops", from: a, to: target, depart: e.month, arrive: e.month + 1, units: 10, path: [sysOf(a), sysOf(target)] }] };
+  e = tickEmpire(e);
+  assert.equal(landersOf(e).length, 1);
+  assert.equal(landersOf(e)[0].units, 20);
+  // cover: ships in low orbit cut the share shot down; with them in high instead, more is lost
+  const covered = dropOdds(e, target).share;
+  const bare = dropOdds({ ...e, warships: e.warships!.map((w) => ({ ...w, layer: 2 as const })) }, target).share;
+  assert.ok(covered < bare, `cover helps: ${covered} < ${bare}`);
+  // pick a block: cities and our own nonsense are refused, a drop site is fine
+  const sites = dropTargets(e, target);
+  const city = theirs().blocks.findIndex((b) => b.owned && b.district === "city");
+  assert.ok(city >= 0 && !sites.includes(city));
+  assert.ok(checkDrop(e, target, city));
+  const pick = sites[sites.length - 1];
+  e = orderDrop(e, target, pick);
+  e = tickEmpire(e);
+  const d = (e.drops ?? []).find((x) => x.planet === target)!;
+  assert.ok(d && d.block === pick, "came down where you picked");
+  assert.ok(colonyOn(e, target)?.state.blocks[pick].owned, "the beachhead is that block");
+  assert.equal(landersOf(e).length, 0);
+  // bombardment from mid orbit wears their troops down
+  const fresh = siege().e;
+  let b: Empire = { ...fresh, warships: fresh.warships!.map((w) => ({ ...w, layer: 1 as const })) };
+  b = withRival(b, target, { ...fresh.rivals[0].colonies.find((c) => c.planet === target)!.state, units: 20 });
+  assert.ok(bombarding(b, target));
+  const t0 = strength(b.rivals[0].colonies.find((c) => c.planet === target)!.state);
+  b = tickEmpire(b);
+  const t1 = strength(b.rivals[0].colonies.find((c) => c.planet === target)!.state);
+  assert.ok(t1 < t0, `bombarded: ${t1} < ${t0}`);
+  // waiting in high orbit next to an enemy warship, unescorted: the force takes losses
+  let x: Empire = { ...fresh, warships: [], landers: [{ planet: target, units: 30, troops: {} }],
+    rivals: fresh.rivals.map((r, i) => (i === 0 ? { ...r, warships: [newWarship(77, sysOf(target), target, 2)] } : r)) };
+  assert.ok(exposedAt(x, target));
+  x = tickEmpire(x);
+  assert.ok((landersOf(x)[0]?.units ?? 0) < 30, "exposed forces lose ships");
 });

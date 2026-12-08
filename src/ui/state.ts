@@ -243,6 +243,8 @@ export const ui = {
   preview: null as Action | null,
   hover: null as Target | null,
   pinned: null as Target | null,
+  /** Picking where troops waiting over this planet (a planet id) drop: clicks on the ring choose the block. */
+  drop: null as number | null,
   /** ticks per second, 0 = paused */
   speed: 1,
   won: false,
