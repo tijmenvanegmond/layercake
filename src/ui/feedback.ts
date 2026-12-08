@@ -34,15 +34,7 @@ export function moneyFloats(before: GameState, after: GameState, x: number, y: n
     const d = (after.orbitStock?.[r] ?? 0) - (before.orbitStock?.[r] ?? 0);
     if (Math.abs(d) < 0.5) continue;
     floatText(x, y + k * 22, `${d > 0 ? "+" : ""}${fmt(d)} ${RES_SHORT[r]} 🛰`, d > 0 ? RES_COLOR[r] : "#ff7b7b", { delay: k * 90, size: 21 });
-    pulse(document.querySelector(`[data-orb="${r}"] b`), d > 0 ? "#5fd38a" : "#ff6b6b");
-    k++;
-  }
-  if (before.phase !== "colony") return;
-  const n0 = economy(before).net, n1 = economy(after).net;
-  for (const r of RESOURCES) {
-    const d = n1[r] - n0[r];
-    if (Math.abs(d) < 0.05) continue;
-    floatText(x, y + k * 22, `${d > 0 ? "+" : ""}${fmt(d)} ${RES_SHORT[r]}/mo`, d > 0 ? "#7dffa8" : "#ff9b8b", { delay: 350 + k * 90, size: 18 });
+    pulse(document.querySelector(`[data-orb="${r}"]`), d > 0 ? "#5fd38a" : "#ff6b6b");
     k++;
   }
 }
@@ -59,14 +51,14 @@ export function synergyFeedback(before: GameState, after: GameState) {
     const [x, y] = xy(bands(after.blocks[s.a].height).district[1] + 10, (a0 + a1) / 2);
     const col = s.synergy.bad ? "#ff6b6b" : "#5fd38a";
     setTimeout(() => { burst(x, y, col, 10, 36); ring(x, y, col, 40, 3); floatText(x, y - 14, s.synergy.bad ? "⚠" : "✦", col, { size: 26 }); }, 250 + k * 150);
-    toast(`${s.synergy.bad ? "⚠ Clash" : "✦ Synergy"}: ${s.synergy.desc}`, s.synergy.bad ? "bad" : "syn");
     k++;
   }
   const orbKey = (o: { synergy: { id: string }; a: Target; b: Target }) => `${o.synergy.id}:${o.a.block}-${o.a.level}:${o.b.block}-${o.b.level}`;
   const owas = new Set(economy(before).orbitSynergies.map(orbKey));
   for (const o of economy(after).orbitSynergies) {
     if (owas.has(orbKey(o))) continue;
-    toast(`✦ Orbit synergy: ${o.synergy.desc}`, "syn");
+    const [x, y] = pipAt(o.a.block, o.a.level ?? 0);
+    setTimeout(() => { ring(x, y, "#5fd38a", 40, 3); floatText(x, y - 14, "✦", "#5fd38a", { size: 26 }); }, 250 + k * 150);
     k++;
   }
   if (k) setTimeout(() => (k && activeSynergies(after.blocks).some((s) => s.synergy.bad && !was.has(synKey(s))) ? sfx.bad() : sfx.synergy()), 220);
@@ -193,17 +185,6 @@ export function tickFeedback(before: GameState, after: GameState) {
   logFeedback(before, after, true);
   gainedFeedback(before, after);
   synergyFeedback(before, after);
-  // the monthly harvest: each working block puffs its main product (thinned out at fast speed)
-  if (ui.speed > 1 && after.tick % 3 !== 0) return;
-  const eco = economy(after);
-  after.blocks.forEach((b, i) => {
-    if (!b.district) return;
-    let best: Resource | null = null;
-    for (const r of RESOURCES) if ((eco.blocks[i].yield[r] ?? 0) > (best ? eco.blocks[i].yield[best] ?? 0 : 0.4)) best = r;
-    if (!best) return;
-    const [x, y] = xy(bands(b.height).building[1] + 14, ang(after.blocks.length, i));
-    floatText(x, y, `+${fmt(eco.blocks[i].yield[best]!)}${RES_SHORT[best]}`, RES_COLOR[best], { size: 14, delay: i * 18, rise: 26 });
-  });
 }
 
 export function reject(t: Target, why: string) {

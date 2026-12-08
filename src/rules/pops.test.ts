@@ -56,17 +56,32 @@ test("pops grow into free housing, eating food; full housing stops growth, and j
   const busy3 = popGrowth(colony(["city", "farm", "farm", "-"], 3)).change;
   assert.ok(idle < busy3, `jobless ${idle} < employed ${busy3}`);
   assert.ok(busy > 0);
-  // no food in store: no growth
+  // no food in store: growth only as far as this month's spare food feeds new pops
   const poor = colony(["city", "-", "-", "-"], 2, 0);
-  assert.equal(popGrowth(poor).change < 0 || popGrowth(poor).change === 0, true);
+  assert.ok(popGrowth(poor).change <= economy(poor).net.food / POP.foodPerPop + 0.005, "rounded to hundredths");
+});
+
+test("pops and soldiers eat food per head: a fresh colony stays just positive, a big army strains it", () => {
+  const fresh = colony(["city", "-", "-", "-"], POP.landing);
+  const e = economy(fresh);
+  assert.equal(e.upkeep.pops, Math.round(POP.landing * POP.food * 100) / 100);
+  assert.ok(e.net.food > 0, `a fresh landing feeds itself (${e.net.food})`);
+  const armed = { ...fresh, units: 20, troops: { armor: 2 } };
+  const a = economy(armed);
+  assert.equal(a.upkeep.troops, Math.round((20 * POP.infantry + 2 * POP.specialist) * POP.food * 100) / 100);
+  assert.ok(a.net.food < e.net.food && a.net.food < 0, "a big garrison eats the colony into a shortage");
+  // more pops eat more: a full level-4 city needs farms
+  const big = colony(["city", "-", "-", "-"], 10);
+  big.blocks[0].level = 4;
+  assert.ok(economy(big).net.food < 0);
 });
 
 test("pops starve when food runs out, and drift away when there are more than housing", () => {
-  const hungry = colony(["city", "city", "-", "-"], 4, 0); // the cities eat more food than the base yield, nothing grows it
+  const hungry = colony(["city", "city", "-", "-"], 8, 0); // 8 pops eat more than the base yield, and nothing grows food
   assert.ok(economy(hungry).shortages.includes("food"));
   const g = popGrowth(hungry);
   assert.equal(g.why, "starving");
-  assert.ok(tick(hungry).pops! < 4);
+  assert.ok(tick(hungry).pops! < 8);
   const crowded = colony(["city", "farm", "-", "-"], 8);
   const c = popGrowth(crowded);
   assert.equal(c.why, "not enough housing");

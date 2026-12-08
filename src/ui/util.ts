@@ -1,12 +1,11 @@
 // Shared UI helpers: DOM access, number formatting, resource labels and the ring geometry.
 import type { ActiveSynergy } from "../rules/engine.ts";
 import type { Block, Match, Resource } from "../rules/types.ts";
+import { px } from "./icons.ts";
 
 export const RES_SHORT: Record<Resource, string> = { minerals: "⛏", energy: "⚡", food: "🌾", alloys: "⚙", research: "🔬" };
 export const RES_COLOR: Record<Resource, string> = { minerals: "#e0b070", energy: "#ffe066", food: "#8fe07a", alloys: "#c0c8e0", research: "#9fc4ff" };
-export const RES_ICON: Record<Resource | "workers", string> = {
-  minerals: "⛏ Minerals", energy: "⚡ Energy", food: "🌾 Food", alloys: "⚙ Alloys", research: "🔬 Research", workers: "👷 Workers",
-};
+export const RES_NAME: Record<Resource, string> = { minerals: "Minerals", energy: "Energy", food: "Food", alloys: "Alloys", research: "Research" };
 
 
 export const $ = (id: string) => document.getElementById(id)!;
@@ -24,7 +23,7 @@ export function setHtml(id: string, html: string) {
   const kept = [...el.querySelectorAll<HTMLSelectElement | HTMLInputElement>("select[id], input[id]")].map((c) => [c.id, c.value] as const);
   const open = new Set([...el.querySelectorAll<HTMLDetailsElement>("details[id]")].filter((d) => d.open).map((d) => d.id));
   lastHtml.set(id, html);
-  el.innerHTML = html;
+  el.innerHTML = px(html);
   for (const [cid, v] of kept) {
     const c = el.querySelector<HTMLSelectElement | HTMLInputElement>(`#${CSS.escape(cid)}`);
     if (c && (c.tagName !== "SELECT" || [...(c as HTMLSelectElement).options].some((o) => o.value === v))) c.value = v;

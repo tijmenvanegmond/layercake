@@ -2,6 +2,7 @@
 // The rules in ../rules stay pure; everything here is what the browser remembers between clicks.
 import { colonyOn, newEmpire, spawnRivals, withColony } from "../rules/empire.ts";
 import { nearbyFor } from "../rules/logistics.ts";
+import { groupLoose } from "../rules/navy.ts";
 import type { Empire } from "../rules/empire.ts";
 import { generateGalaxy, idxOf, sysOf } from "../rules/galaxy.ts";
 import { economy, goalReached, layerStacks, newGame, ORBITAL_BY_ID, refund } from "../rules/engine.ts";
@@ -18,7 +19,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 15;
+export const SAVE_VERSION = 16;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -133,6 +134,9 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
     return { ...s, version: 15, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
       rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
   },
+  // v15 -> v16: fleets. Warships are grouped into fleets by where they are (yours hold, rivals' follow their war plans)
+  15: (s) => ({ ...s, version: 16, empire: { ...groupLoose(s.empire.galaxy, s.empire, false),
+    rivals: s.empire.rivals.map((r: any) => groupLoose(s.empire.galaxy, r, true)) } }),
 };
 
 export function migrate(raw: unknown): Save | null {
@@ -182,6 +186,8 @@ export const ui = {
   selected: null as number | null,
   /** System picked on the galaxy map. */
   gsel: null as number | null,
+  /** The fleet picked in the fleet list: order buttons on the maps are for it. */
+  fleet: null as number | null,
   tool: null as Tool,
   /** The open context menu: what it is for and where it was clicked (screen px). */
   menu: null as { target: Target; x: number; y: number } | null,
@@ -197,7 +203,19 @@ export const ui = {
   /** How the ring is drawn: pixel art bent round the planet (or the classic solid bands), and whether the sun
    *  moves round it. Kept apart from the save, like the sound setting. */
   art: loadArt(),
+  /** Which side-panel tab the planet view shows. */
+  tab: "colony" as SideTab,
+  /** The options popover (sound, ring style, new game) is open. */
+  opts: false,
+  /** Which side-panel tab the galaxy view shows. */
+  gtab: "fleets" as GalaxyTab,
+  /** The alerts tray is open. */
+  tray: false,
+  /** The keys overlay is open. */
+  help: false,
 };
+export type GalaxyTab = "fleets" | "factions" | "trade" | "freight";
+export type SideTab = "colony" | "logistics" | "research" | "synergies";
 
 function loadArt(): { pixel: boolean; night: boolean } {
   const fresh = { pixel: true, night: false };

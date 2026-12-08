@@ -16,6 +16,8 @@ import { knownTechs, newResearch, researchMonth } from "./research.ts";
 import type { Research } from "./research.ts";
 import { newWarship, rivalArming, rivalWar, warMonth } from "./war.ts";
 import type { Warship } from "./war.ts";
+import { besidesRepairs, navyMonth } from "./navy.ts";
+import type { Fleet } from "./navy.ts";
 export { checkDeclare, checkMove, checkPeace, checkStation, declareWar, fleetTime, moveFleet, offerPeace, over, station, stationed } from "./war.ts";
 export { addRoute, available, checkRoute, removeRoute, routeThroughput, setPriority, systemOrbit } from "./logistics.ts";
 export { hops, travelTime } from "./galaxy.ts";
@@ -78,6 +80,8 @@ export interface Empire {
   /** Your warships (war.ts), and the systems enemy fleets hold against you (civilian flights route around them). */
   warships?: Warship[];
   avoid?: number[];
+  /** Your fleets: named groups of warships with standing orders (navy.ts). */
+  navy?: Fleet[];
   /** Troop landings this month, for the UI to play out (replaced every month). */
   drops?: Drop[];
   /** The research queue and progress (techs themselves live on every colony's state). */
@@ -105,6 +109,7 @@ export interface Rival {
   nextId?: number;
   warships?: Warship[];
   avoid?: number[];
+  navy?: Fleet[];
   /** At war with you since this month (null or missing: at peace). */
   war?: { since: number; suing?: boolean } | null;
   /** After a landing that was shot down or wiped out, no new troop ship before this month. */
@@ -468,8 +473,9 @@ export function tickEmpire(e: Empire): Empire {
   next = { ...next, rivals };
   next = withNearby(settleTrades(next, news));
   next = diplomacy(next, news);
-  next = { ...next, rivals: next.rivals.map((r) => rivalWar(next, r, news)) };
+  next = { ...next, rivals: next.rivals.map((r) => besidesRepairs(r, (x) => rivalWar(next, x, news))) };
   next = warMonth(next, news);
+  next = navyMonth(next, news);
   next = syncPlanets(next);
   next = groundWar(next, news);
   next = migration(next, news);
@@ -494,10 +500,10 @@ export function asEmpire(e: Empire, r: Rival): Empire {
   // a pact shares charts: it knows where your colonies are
   const known = r.pact ? [...new Set([...r.known, ...systemsOf(e.colonies.filter(landed))])] : r.known;
   return { galaxy: e.galaxy, known, colonies: r.colonies, ships: r.ships, routes: r.routes ?? [], rivals: [you, ...others], month: e.month, news: [],
-    fleet: r.fleet ?? [], yards: r.yards ?? [], hulls: r.hulls ?? [], nextId: r.nextId ?? 1, warships: r.warships ?? [], avoid: r.avoid ?? [], research: newResearch(),
+    fleet: r.fleet ?? [], yards: r.yards ?? [], hulls: r.hulls ?? [], nextId: r.nextId ?? 1, warships: r.warships ?? [], navy: r.navy ?? [], avoid: r.avoid ?? [], research: newResearch(),
     credits: r.credits ?? 0, embargo: r.embargo ?? [] };
 }
-const backToRival = (r: Rival, x: Empire): Rival => ({ ...r, known: x.known, colonies: x.colonies, ships: x.ships, fleet: x.fleet, yards: x.yards, hulls: x.hulls, nextId: x.nextId, warships: x.warships, routes: x.routes });
+const backToRival = (r: Rival, x: Empire): Rival => ({ ...r, known: x.known, colonies: x.colonies, ships: x.ships, fleet: x.fleet, yards: x.yards, hulls: x.hulls, nextId: x.nextId, warships: x.warships, navy: x.navy, routes: x.routes });
 
 function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: LogEntry[]): Rival {
   // its ships fly and its yards build by the same rules as yours (its own news stays private)

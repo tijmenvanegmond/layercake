@@ -40,6 +40,16 @@ _Draft 2, 2026-12-06. Direction chosen by Tijmen: **B. Radial 4X**, a full galax
 - **Diplomacy is peaceful for now.** You make first contact when you know a system they hold (or they know yours). Relations run from -100 to 100. They drop 0.25 a month for each pair of your and their colonies in the same or neighbouring systems, and drop 30 when you settle a system they hold. A trade pact (needs relation of at least -10) gives every colony on both sides +1 research a month and warms relations. Below -50 they are hostile, which is where war will hook in.
 - **Planets have galaxy-wide ids** (system × 100 + index), so colonies and freight work across systems without special cases.
 
+## Design calls made (2026-12-08, food per head; all reversible)
+
+Tijmen said yes to pops eating food per head.
+
+- **Every pop eats POP.food (0.4) a month**; soldiers eat as the pops they were drafted from (0.08 per infantry, 0.4 per specialist), so a big standing army or a levy strains food. Cities no longer have their own food upkeep (their people eat instead).
+- **Colony base food 1 -> 2**, so a fresh landing (3 pops) stays slightly positive and early growth isn't strangled. Farms stay at 4 (one farm feeds 10 pops). Greedy-bot sims: early growth the same or faster, fewer starving months than the old city upkeep on most classes; volcanic worlds (few farm sites) starve more.
+- **Colony panel** has a Food section: farms, base, pops, garrison and new pops, the net, and a warning with months left before the store runs out (red while starving).
+- **Rivals** farm ahead for the pops still to come into free housing (and whenever food is short), before more cities.
+- No save change: the shape is the same, only the economy differs, so SAVE_VERSION stays 15.
+
 ## Design calls made (2026-12-07, pops; all reversible)
 
 Tijmen asked for pops, growth and recruitment, and picked one pop count per colony with jobs on blocks (not per city, not per block).
@@ -226,3 +236,11 @@ These are three ways to aim the same vision, and they differ in what the game is
 - **Room for demand**: a demanded lift may send down goods that only a manual order brought up; the buffer and what is waited for stay.
 - **The bottleneck shows**: the Logistics panel lists what went up and why, and what waits on launch capacity, pointing at Spaceports and Space Elevators.
 - **Rivals** use the same launches (aiLift is gone). Their export lifts now rotate: once 200 of a good sits in orbit, the launch goes to the next surface pile, so their markets differ enough to trade.
+
+## Fleet management (2026-12-08, Tijmen: "we also need to add fleet management"; all reversible)
+- **Fleets are named groups of warships** (src/rules/navy.ts). Every warship belongs to one. Your first fleet takes reinforcements, so new ships fly to it on their own; switch that to any fleet, or off (then each new ship is a fleet of its own). Old saves group their ships by where they are (save v16).
+- **Fleet list** on the galaxy panel: rename in place, ships and a blocky hull gauge, what it is doing, Split (the most damaged half becomes a new fleet, to send home), Merge into (ships elsewhere fly over), Reinforce, stance.
+- **Orders**, carried out at the end of each month after the battles: *hold* (default, and what a manual move sets); *patrol* between two systems, 2 months at each in high orbit (so it catches enemy freight); *guard* a post, answering any enemy fleet at a colony system of yours within 2 lanes, then coming back; *blockade* an enemy colony from low orbit (the deepest blockade, troops can land). Pick a fleet's ◎ Orders, then right-click a system to send it; a picked system shows Move / Guard / Patrol; an enemy colony's Invasion panel shows Blockade. Layer moves on a colony panel are now per fleet.
+- **Stance**: *withdraw* (the default, for you and rivals) pulls back to the nearest safe colony system when the enemy over its planet outguns it 1.2 to 1 (defence bonus counted), or when its hull falls below 35% away from home; it repairs and goes back to its orders at 90%. *Fight on* stays to the last ship.
+- **Rivals** use the same fleets: their ships regroup into one fleet per system, withdraw when beaten and sit out their war plans while repairing. So their raiders no longer die to a single Defence Platform, and wars last a bit longer.
+- Not done (ideas): ship classes (fast raiders, heavy line ships, carriers), escort orders that shadow troop ships, fleet doctrines (focus fire on platforms vs ships), a fleet marker you can drag on the galaxy map.

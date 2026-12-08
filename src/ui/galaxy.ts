@@ -1,4 +1,5 @@
 // The galaxy map: star systems on the galaxy ring, FTL lanes, and the side panel for surveying.
+import type { GalaxyTab } from "./state.ts";
 import { SURVEY_SHIP } from "../rules/data.ts";
 import { checkDeclare, checkPeace, checkPact, checkSurvey, surveyCost, HOME, landed, mood, RIVAL_BY_ID, surveyable, travelTime } from "../rules/empire.ts";
 import { fleetList, flights, galaxyShips } from "./fleet.ts";
@@ -10,7 +11,8 @@ import { ui } from "./state.ts";
 import { routeRow, STAR_BY_ID } from "./system.ts";
 import { renderTechs } from "./research.ts";
 import { logisticsReport } from "../rules/logistics.ts";
-import { atWarSince, fleetsOverview, galaxyFleets, systemWarPanel, warButtons } from "./war.ts";
+import { atWarSince, galaxyFleets, systemWarPanel, warButtons } from "./war.ts";
+import { fleetsPanel, systemOrders } from "./navy.ts";
 import { CX, CY, fmt, galaxySvg, RES_SHORT, setHtml } from "./util.ts";
 import { market, PLAYER, tariff, tradeRoutesOf } from "../rules/trade.ts";
 import { LIFTABLE } from "../rules/engine.ts";
@@ -56,15 +58,19 @@ export function renderGalaxy() {
 
 export function renderGalaxySide() {
   const g = ui.empire.galaxy, known = ui.empire.known;
-  setHtml("tools", `<h3>Galaxy</h3><div class="zero" style="font-size:12px">${known.length} of ${g.systems.length} systems surveyed · ${plural(ui.empire.colonies.filter(landed).length, "colony", "colonies")}. Survey ships reveal systems one FTL lane out from the ones you know. Click a system.</div>`
-    + `<h3 style="margin-top:10px">Factions</h3>${ui.empire.rivals.map(factionRow).join("")}`
-    + fleetsOverview()
-    + tradeOverview()
-    + logisticsOverview()
-    + `<h3 style="margin-top:10px">In flight</h3>${fleetList(flights(), "Nothing in flight.")}`);
+  // tabs, like the planet view's: one panel at a time
+  const fleets = (ui.empire.navy ?? []).filter((f) => (ui.empire.warships ?? []).some((w) => w.fleet === f.id)).length;
+  const atWar = ui.empire.rivals.some((r) => r.war);
+  const tabs: [GalaxyTab, string, string][] = [["fleets", "⚔ Fleets", fleets ? `${fleets}` : ""], ["factions", "⚑ Factions", atWar ? "!" : ""], ["trade", "💰 Trade", ""], ["freight", "📦 Freight", ""]];
+  setHtml("tabs", tabs.map(([id, label, b]) => `<button data-gtab="${id}" class="${ui.gtab === id ? "on" : ""}">${label}${b ? `<span class="badge ${b === "!" ? "warn" : ""}">${b}</span>` : ""}</button>`).join(""));
+  const body = ui.gtab === "fleets" ? fleetsPanel() + `<h3 style="margin-top:10px">In flight</h3>${fleetList(flights(), "Nothing in flight.")}`
+    : ui.gtab === "factions" ? `<h3>Factions <span class="sub">${known.length}/${g.systems.length} systems known · ${plural(ui.empire.colonies.filter(landed).length, "colony", "colonies")}</span></h3>${ui.empire.rivals.map(factionRow).join("")}`
+    : ui.gtab === "trade" ? tradeOverview()
+    : logisticsOverview();
+  setHtml("tools", body);
   const s = ui.gsel;
   let html = "";
-  if (s === null) html = `<h3>Pick a system</h3><div>Bright stars are surveyed. Dashed lanes lead to systems you can survey next.</div>`;
+  if (s === null) html = "";
   else if (known.includes(s)) {
     const sys = g.systems[s];
     const rocky = sys.planets.filter((p) => p.kind === "rocky").length;
@@ -72,7 +78,7 @@ export function renderGalaxySide() {
     const cols = coloniesIn(s);
     if (cols.length) html += `<div class="zero" style="font-size:12px;margin-top:4px">Your colonies: ${cols.map((c) => planetOf(g, c.planet)!.name).join(", ")}</div>`;
     for (const r of rivalsIn(s)) html += `<div style="font-size:12px;margin-top:4px;color:${rcolor(r)}">⚑ ${rname(r)}: ${r.colonies.filter((c) => sysOf(c.planet) === s).map((c) => planetOf(g, c.planet)!.name).join(", ")}</div>`;
-    html += systemWarPanel(s);
+    html += systemWarPanel(s) + systemOrders(s);
     html += `<button data-opensys="${s}" class="big">Open the system map</button>`;
   } else {
     html = `<h3>Unsurveyed system</h3>`;
@@ -100,7 +106,7 @@ function logisticsOverview() {
   const short = rep.shortages.map((s) => `<div class="neg" style="font-size:12px">⚠ ${name(s.planet)}: short of ${s.resource} ${s.where === "orbit" ? "in orbit 🛰" : "on the surface"}</div>`).join("");
   return `<h3 style="margin-top:10px">Logistics</h3>`
     + `<div class="zero" style="font-size:12px">🚚 ${rep.hulls.total} freighters · ${rep.hulls.docked} docked · ${rep.hulls.away} away · ${rep.routes.length} routes${rep.stalled.length ? ` · <span class="neg">${rep.stalled.length} stalled</span>` : ""}</div>`
-    + (rep.routes.length ? rep.routes.sort((a, b) => Number(b.stalled) - Number(a.stalled)).map((r) => routeRow(r.route, null)).join("") : `<div class="zero" style="font-size:12px">No lane routes. Inside a system, freighters haul between depots by themselves; lane routes (from a colony's system map) link systems.</div>`)
+    + (rep.routes.length ? rep.routes.sort((a, b) => Number(b.stalled) - Number(a.stalled)).map((r) => routeRow(r.route, null)).join("") : `<div class="zero" style="font-size:12px">No lane routes.</div>`)
     + rep.waiting.map((w) => `<div style="font-size:12px" class="${w.coming ? "" : "neg"}">📦 ${name(w.planet)} waits for ${Math.round(w.missing)} ${w.resource}${w.coming ? ` (${Math.round(w.coming)} on the way)` : ": nothing on the way"}</div>`).join("")
     + short;
 }
@@ -118,7 +124,7 @@ function tradeOverview() {
     return `<td class="${ratio > 1.25 ? "neg" : ratio < 0.8 ? "pos" : ""}" title="holds ${fmt(m[k].have)} · keeps back ${fmt(m[k].want)}">¢${m[k].price.toFixed(2)}</td>`;
   };
   const embargo = e.embargo ?? [];
-  let html = `<h3 style="margin-top:10px">Trade</h3><div class="zero" style="font-size:12px">💰 <b class="pos">¢${fmt(e.credits ?? 0)}</b> credits. Prices follow supply and demand in each faction's depots (red: scarce, green: glut). Visitors pay the host's price plus a tariff, sellers get it less the tariff. Set trade routes from a colony's system map.</div>`;
+  let html = `<h3 style="margin-top:10px">Trade</h3><div class="zero" style="font-size:12px" title="Prices follow supply and demand (red: scarce, green: glut). Visitors pay the host's price plus a tariff.">💰 <b class="pos">¢${fmt(e.credits ?? 0)}</b></div>`;
   html += `<table class="market"><tr><th></th><th>You</th>${theirs.map(({ r }) => `<th style="color:${rcolor(r)}" title="${r.pact ? `pact · your tariff ${Math.round(tariff(r.relation) * 100)}%` : "no pact: no trade"}">${rname(r).split(" ")[0]}${r.pact ? "" : " ✕"}</th>`).join("")}<th title="Goods rival freighters may not buy from your depots">Embargo</th></tr>`
     + goods.map((k) => `<tr><td>${RES_SHORT[k]}</td>${cell(mine, k)}${theirs.map(({ m }) => cell(m, k)).join("")}`
       + `<td><button data-embargo="${k}" class="${embargo.includes(k) ? "on" : ""}" title="${embargo.includes(k) ? "Embargoed: rivals can't buy this from you. Click to lift" : "Embargo: stop rivals buying this from your depots"}">${embargo.includes(k) ? "🚫 on" : "off"}</button></td></tr>`).join("")

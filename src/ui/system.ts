@@ -115,10 +115,10 @@ function freightPanel(k: number) {
   const routes = ui.empire.routes.filter((r) => r.from === k || r.to === k);
   const others = ui.empire.colonies.filter((c) => landed(c) && sysOf(c.planet) !== sysOf(k));
   let html = `<h3 style="margin-top:10px">Freight</h3>${hullLine(k)}${deliveryLines(k)}`
-    + `<div class="zero" style="font-size:12px">Inside ${ui.empire.galaxy.systems[sysOf(k)].name}, freighters haul between depots by themselves: to builds and shipyards waiting for goods, and overflow to depots with room. Lane routes link to colonies in other systems.</div>`;
+    ;
   html += routes.map((r) => routeRow(r, k)).join("");
   html += tradeForm(k);
-  if (!others.length) return html + `<div class="zero" style="font-size:12px">Settle another system to open a lane route (fees ${FREIGHT.energyPerUnit * INTERSTELLAR_FREIGHT_MULT} ⚡ a unit).</div>`;
+  if (!others.length) return html + `<div class="zero" style="font-size:12px" title="Fees ${FREIGHT.energyPerUnit * INTERSTELLAR_FREIGHT_MULT} energy a unit">Lane routes open once you settle another system.</div>`;
   return html + `<div class="row" style="margin-top:4px">Lane route: <select id="rt-res">${RES_LIST.filter((r) => r !== "research").map((r) => `<option value="${r}">${RES_SHORT[r]} ${r}</option>`).join("")}</select>
     to <select id="rt-to">${others.map((c) => `<option value="${c.planet}">${pname(c.planet)} (${travelTime(ui.empire.galaxy, k, c.planet)} mo)</option>`).join("")}</select></div>
     <div class="row"><select id="rt-rule">${FREIGHT.amounts.map((a) => `<option value="fixed:${a}">carry ${a} a trip</option>`).join("")}${FREIGHT.keepLevels.map((a) => `<option value="keep:${a}">keep ${a} stocked there</option>`).join("")}</select>
@@ -131,7 +131,7 @@ export const tradePartners = () => ui.empire.rivals.filter((r) => r.met && r.pac
 /** The form to open a trade route from this colony's depot to a foreign one. */
 function tradeForm(k: number) {
   const ps = tradePartners();
-  if (!ps.length) return `<div class="zero" style="font-size:12px;margin-top:4px">💱 Trade: sign a trade pact with a faction you've met (galaxy map) to buy and sell at their depots.</div>`;
+  if (!ps.length) return `<div class="zero" style="font-size:12px;margin-top:4px">💱 Trade needs a pact (galaxy map).</div>`;
   return `<div class="row" style="margin-top:6px">💱 <select id="tr-side"><option value="sell">Sell</option><option value="buy">Buy</option></select>
     <select id="tr-res">${RES_LIST.filter((r) => r !== "research").map((r) => `<option value="${r}">${RES_SHORT[r]} ${r}</option>`).join("")}</select>
     at <select id="tr-to">${ps.map(({ r, planet }) => `<option value="${planet}">${pname(planet)} · ${RIVAL_BY_ID[r.id].name} (${travelTime(ui.empire.galaxy, k, planet)} mo)</option>`).join("")}</select></div>
