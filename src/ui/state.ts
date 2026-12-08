@@ -19,7 +19,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 16;
+export const SAVE_VERSION = 17;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -137,6 +137,22 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   // v15 -> v16: fleets. Warships are grouped into fleets by where they are (yours hold, rivals' follow their war plans)
   15: (s) => ({ ...s, version: 16, empire: { ...groupLoose(s.empire.galaxy, s.empire, false),
     rivals: s.empire.rivals.map((r: any) => groupLoose(s.empire.galaxy, r, true)) } }),
+  // v16 -> v17: orbitals level up (new ids for levels 2-3; existing ones are level 1) and warships have classes (existing
+  // ones are frigates). Survey satellites deorbit once their survey is done: those still up come down (half refunded).
+  16: (s) => {
+    const colony = (c: any) => {
+      if (!c.state?.orbit) return c;
+      const orbitStock = { ...c.state.orbitStock };
+      const orbit = c.state.orbit.map((st: (string | null)[]) => st.map((id) => {
+        if (id !== "satellite") return id;
+        orbitStock.minerals = (orbitStock.minerals ?? 0) + 50;
+        return null;
+      }));
+      return { ...c, state: { ...c.state, orbit, orbitStock } };
+    };
+    return { ...s, version: 17, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
+      rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
+  },
 };
 
 export function migrate(raw: unknown): Save | null {

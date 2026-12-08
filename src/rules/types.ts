@@ -208,6 +208,11 @@ export interface DigDef {
 
 export interface OrbitalDef {
   id: string;
+  /** Structure family (the level 1 id); `level` 1-3 within it. */
+  kind: string;
+  level: number;
+  /** The level this upgrades (built over it in the same slot). */
+  from?: string;
   name: string;
   short: string;
   cost: Partial<Record<Resource, number>>;
@@ -222,6 +227,18 @@ export interface OrbitalDef {
   anchor?: Effect;
   /** On build: surveys every block within this many steps of the anchor, plus one per layer up. */
   surveyRadius?: number;
+  /** Orbit storage it adds to the colony's depot. */
+  storage?: number;
+  /** A shipyard: ships it works on at once, and whether it can build cruisers. */
+  yard?: { jobs: number; cruisers?: boolean };
+  /** Guns: fights enemy warships over the planet like a ship that never moves. */
+  guns?: { hp: number; attack: number };
+  /** Launch capacity in elevators (LAUNCH.elevator units each). */
+  lift?: number;
+  /** Done when built: does its job (a survey) and comes down; never takes the slot. */
+  oneShot?: boolean;
+  /** Extra hull a month for your warships over this planet. */
+  repair?: number;
   desc: string;
   tech?: string;
 }

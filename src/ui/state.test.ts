@@ -43,3 +43,18 @@ test("a version 15 save groups its warships into fleets", () => {
   assert.ok(s.empire.warships!.every((w) => w.fleet === s.empire.navy![0].id));
   assert.equal(s.empire.rivals[0].navy![0].order.kind, "ai");
 });
+
+test("a version 16 save loads: survey satellites still up come down, the rest of orbit stays", () => {
+  let e = newEmpire(5);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const old = JSON.parse(JSON.stringify({ version: 16, empire: e, colony: a }));
+  const st = old.empire.colonies[0].state;
+  st.orbit[0] = ["depot", "satellite", "solar"];
+  const m = st.orbitStock.minerals;
+  const s = migrate(old)!;
+  assert.equal(s.version, SAVE_VERSION);
+  const o = s.empire.colonies[0].state;
+  assert.deepEqual(o.orbit[0], ["depot", null, "solar"]);
+  assert.equal(o.orbitStock.minerals, m + 50);
+});

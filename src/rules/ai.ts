@@ -1,7 +1,7 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
 import { DISTRICTS, FREIGHTER, MARKET, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
-import { apply, check, countOrbital, economy, launchCapacity, LIFTABLE, order, setLift, waitingFor } from "./engine.ts";
+import { apply, check, countOrbital, orbitals, economy, launchCapacity, LIFTABLE, order, setLift, waitingFor } from "./engine.ts";
 import type { GameState, Resource, Stock } from "./types.ts";
 import { demobilise } from "./ground.ts";
 import { sysOf, travelTime } from "./galaxy.ts";
@@ -87,6 +87,12 @@ export function aiMonth(s: GameState, armed = false): GameState {
 /** No shipyard yet (built or queued): order one in mid orbit over the first block that takes it. Goods missing in
  *  orbit are waited for, so this also tells the lifts what to bring up. */
 export function aiShipyard(s: GameState): GameState {
+  if (s.phase === "colony" && s.queue.length === 0 && s.orbitStock.alloys >= 250) {
+    // well stocked: make the shipyard a Drydock (cruisers)
+    const at = orbitals(s.orbit).find((o) => o.id === "shipyard");
+    const up = at && { kind: "orbital", id: "shipyard2", block: at.block, layer: at.layer } as const;
+    if (up && !check(s, up)) return order(s, up);
+  }
   if (s.phase !== "colony" || countOrbital(s, "shipyard") || s.queue.some((o) => o.action.kind === "orbital" && o.action.id === "shipyard")) return s;
   const lots = { ...s, orbitStock: { minerals: 1e9, energy: 1e9, food: 1e9, alloys: 1e9, research: 0 } };
   const k = s.blocks.findIndex((_, block) => !check(lots, { kind: "orbital", id: "shipyard", block, layer: 1 }));

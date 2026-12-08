@@ -14,12 +14,12 @@
 // - Stance: "hold" fights to the last ship; "withdraw" pulls back to the nearest safe colony system of its side when
 //   the enemy over its planet outguns it (FLEET.withdrawOdds) or its hull runs low (FLEET.withdrawHull), repairs
 //   there, and goes back to its orders at FLEET.repairedAt. Rivals' fleets withdraw too.
-import { FLEET, WAR, WARSHIP } from "./data.ts";
+import { FLEET, WAR } from "./data.ts";
 import { pathBetween, pid, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import type { Colony, Empire, Rival } from "./empire.ts";
 import type { Layer, LogEntry } from "./types.ts";
-import { anchorIn, fleetTime, flying, layerOf, over, overPlanet, platformsOf } from "./war.ts";
+import { anchorIn, fleetTime, flying, maxHp, layerOf, over, overPlanet, platformsOf } from "./war.ts";
 import type { Unit, Warship } from "./war.ts";
 
 export type Stance = "hold" | "withdraw";
@@ -59,16 +59,17 @@ export const members = (ws: readonly Warship[], id: number) => ws.filter((w) => 
 /** Where the fleet is: its first member. */
 export const leadOf = (ws: readonly Warship[], id: number): Warship | undefined => members(ws, id)[0] ?? shipsOf(ws, id)[0];
 /** Share of full hull, 0..1. */
-export const hullShare = (ws: readonly Warship[]) => (ws.length ? ws.reduce((t, w) => t + w.hp, 0) / (ws.length * WARSHIP.hp) : 0);
+export const hullShare = (ws: readonly Warship[]) => (ws.length ? ws.reduce((t, w) => t + w.hp, 0) / ws.reduce((t, w) => t + maxHp(w), 0) : 0);
 const isParked = (ws: readonly Warship[]) => ws.length > 0 && ws.every((w) => !flying(w));
 
 /** Send ships (all parked in one system) to another system, to park over `dest` in `layer`; inside a system it is instant. */
 export function sendShips(g: Galaxy, ws: Warship[], ids: Set<number>, to: number, month: number, dest?: number, layer: Layer = 2): Warship[] {
+  const group = ws.filter((w) => ids.has(w.id) && !flying(w));
   return ws.map((w) => {
     if (!ids.has(w.id) || flying(w)) return w;
     if (w.at === to) return { ...w, planet: dest ?? w.planet ?? anchorFallback(to), layer };
     const { planet: _p, layer: _l, ...rest } = w;
-    const out: Warship = { ...rest, to, depart: month, arrive: month + fleetTime(g, w.at, to), path: pathBetween(g, w.at, to), destLayer: layer };
+    const out: Warship = { ...rest, to, depart: month, arrive: month + fleetTime(g, w.at, to, group), path: pathBetween(g, w.at, to), destLayer: layer };
     if (dest !== undefined) out.dest = dest;
     return out;
   });

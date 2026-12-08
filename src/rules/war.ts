@@ -19,8 +19,9 @@
 //   (it repairs at home). A fleet blockading an enemy colony lives off the raid. Anything else loses hull to attrition.
 // - Wars are between you and one rival (rivals don't fight each other yet). Rivals arm when relations sour, declare
 //   when hostile and armed, defend their systems and strike your nearest one, and sue for peace when beaten.
-import { DEFENCE, DIPLOMACY, LAYERS, RIVALS, WAR, WARSHIP } from "./data.ts";
-import { LIFTABLE, orbitals } from "./engine.ts";
+import { DEFENCE, DIPLOMACY, LAYERS, RIVALS, SHIP_CLASSES, WAR, WARSHIP } from "./data.ts";
+import type { ShipClass } from "./data.ts";
+import { LIFTABLE, ORBITAL_BY_ID, orbitals } from "./engine.ts";
 import { laneNeighbours, pathBetween, pid, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import type { Colony, Empire, Flight, Rival } from "./empire.ts";
@@ -46,12 +47,20 @@ export interface Warship {
   /** The fleet it belongs to (navy.ts), and whether it is still on its way to join it. */
   fleet?: number;
   joining?: boolean;
+  /** Its class (default frigate). */
+  cls?: ShipClass;
 }
 /** What war needs from a side: you (an Empire) and every Rival have these. */
 export interface Side { colonies: Colony[]; fleet: Flight[]; hulls?: Hull[]; warships?: Warship[]; avoid?: number[] }
 
-export const newWarship = (id: number, at: number, planet?: number, layer: Layer = 2): Warship =>
-  planet === undefined ? { id, at, hp: WARSHIP.hp } : { id, at, hp: WARSHIP.hp, planet, layer };
+export const classOf = (w: { cls?: ShipClass }) => SHIP_CLASSES[w.cls ?? "frigate"];
+/** A warship's full hull. */
+export const maxHp = (w: { cls?: ShipClass }) => classOf(w).hp;
+export function newWarship(id: number, at: number, planet?: number, layer: Layer = 2, cls?: ShipClass): Warship {
+  const w: Warship = planet === undefined ? { id, at, hp: SHIP_CLASSES[cls ?? "frigate"].hp } : { id, at, hp: SHIP_CLASSES[cls ?? "frigate"].hp, planet, layer };
+  if (cls && cls !== "frigate") w.cls = cls;
+  return w;
+}
 export const flying = (w: Warship) => w.to !== undefined;
 export const layerOf = (w: Warship): Layer => w.layer ?? 2;
 /** The planet a parked ship sits over (a ship not yet placed counts as over the system's first planet). */
@@ -69,7 +78,9 @@ const nameOf = (g: Galaxy, s: number) => g.systems[s]?.name ?? "?";
 
 // ------------------------------------------------------------------ moving fleets
 /** Months for a fleet to fly between two systems (0 in place). */
-export const fleetTime = (g: Galaxy, a: number, b: number) => (a === b ? 0 : Math.max(1, WARSHIP.perHop * (pathBetween(g, a, b).length - 1)));
+/** Months for ships to fly between two systems (0 in place): they keep together, at the slowest one's pace. */
+export const fleetTime = (g: Galaxy, a: number, b: number, ships: readonly { cls?: ShipClass }[] = []) =>
+  (a === b ? 0 : Math.max(1, Math.max(SHIP_CLASSES.frigate.perHop, ...ships.map((w) => classOf(w).perHop)) * (pathBetween(g, a, b).length - 1)));
 
 /** Where a side's unplaced ships park in a system: over its own colony there, else an enemy colony, else the first planet. */
 export function anchorIn(s: number, own: readonly Colony[], enemy: readonly Colony[]): number {
@@ -109,11 +120,11 @@ export function moveFleet(e: Empire, from: number, to: number, planet?: number):
 }
 function sendStack(g: Galaxy, ws: Warship[], from: number, to: number, month: number, dest?: number, destLayer?: Layer): Warship[] {
   if (from === to) return ws.map((w) => (!flying(w) && w.at === from ? { ...w, planet: dest ?? w.planet, layer: destLayer ?? layerOf(w) } : w));
-  const path = pathBetween(g, from, to);
+  const path = pathBetween(g, from, to), months = fleetTime(g, from, to, ws.filter((w) => !flying(w) && w.at === from));
   return ws.map((w) => {
     if (flying(w) || w.at !== from) return w;
     const { planet: _p, layer: _l, ...rest } = w;
-    const out: Warship = { ...rest, to, depart: month, arrive: month + fleetTime(g, from, to), path };
+    const out: Warship = { ...rest, to, depart: month, arrive: month + months, path };
     if (dest !== undefined) out.dest = dest;
     if (destLayer !== undefined) out.destLayer = destLayer;
     return out;
@@ -124,6 +135,7 @@ function land(ws: Warship[], month: number): Warship[] {
   return ws.map((w) => {
     if (!flying(w) || (w.arrive ?? 0) > month) return w;
     const out: Warship = { id: w.id, at: w.to!, hp: w.hp, layer: w.destLayer ?? 2 };
+    if (w.cls) out.cls = w.cls;
     if (w.dest !== undefined) out.planet = w.dest;
     if (w.fleet !== undefined) out.fleet = w.fleet;
     if (w.joining) out.joining = true;
@@ -132,20 +144,28 @@ function land(ws: Warship[], month: number): Warship[] {
 }
 
 // ------------------------------------------------------------------ battles
-/** Something that fights over a planet: a warship, or a defence platform (`platform`: the colony and slot it is in). */
-export type Unit = Warship & { platform?: { colony: number; block: number } };
+/** One unit in a battle, for showing it: what it is (ship class or orbital id), its hull before, the damage it took
+ *  (dmg >= hp: destroyed) and what it dealt a month. Platforms carry the block they sit over. */
+export interface Fighter { id: number; what: string; layer: Layer; hp: number; max: number; dmg: number; attack: number; block?: number }
+/** A month's battle over one planet you fought at, for the orbit show (ui/battle.ts): your side and theirs. */
+export interface BattleRecord { planet: number; foe: string; mine: Fighter[]; theirs: Fighter[]; mineHome: boolean; theirHome: boolean }
+/** Something that fights over a planet: a warship, or a station with guns (`platform`: the colony, slot and station). */
+export type Unit = Warship & { platform?: { colony: number; block: number; id: string } };
+/** Full hull and damage a month of a unit. */
+export const unitHp = (u: Unit) => (u.platform ? ORBITAL_BY_ID[u.platform.id]?.guns?.hp ?? 0 : maxHp(u));
+export const unitAttack = (u: Unit) => (u.platform ? ORBITAL_BY_ID[u.platform.id]?.guns?.attack ?? 0 : classOf(u).attack);
 
-/** A side's defence platforms as units (negative ids), over each of its landed colonies. */
+/** A side's armed stations (Defence Station, Bastion) as units (negative ids), over each of its landed colonies. */
 export function platformsOf(cols: readonly Colony[]): Unit[] {
-  return landedIn(cols).flatMap((c) => orbitals(c.state.orbit).filter((o) => o.id === "defence").map((o) => ({
+  return landedIn(cols).flatMap((c) => orbitals(c.state.orbit).filter((o) => ORBITAL_BY_ID[o.id]?.guns).map((o) => ({
     id: -(c.planet * 1000 + o.block * 3 + o.layer + 1), at: sysOf(c.planet), planet: c.planet, layer: o.layer,
-    hp: DEFENCE.hp - (c.state.orbitDamage?.[`${o.block}-${o.layer}`] ?? 0), platform: { colony: c.planet, block: o.block } })));
+    hp: ORBITAL_BY_ID[o.id].guns!.hp - (c.state.orbitDamage?.[`${o.block}-${o.layer}`] ?? 0), platform: { colony: c.planet, block: o.block, id: o.id } })));
 }
 
 /** One month of battle over every planet where both sides have parked units. Each side's fire goes to the other's
  *  highest layer first, then its weakest unit. `aHome`/`bHome`: planets where that side has a colony (it hits harder). */
 export function battle<A extends Unit, B extends Unit>(a: A[], b: B[], aHome: Set<number>, bHome: Set<number>) {
-  const fights: { system: number; planet: number; lostA: number; lostB: number }[] = [];
+  const fights: { system: number; planet: number; lostA: number; lostB: number; a: Fighter[]; b: Fighter[] }[] = [];
   const spots = (ws: Unit[]) => new Set(ws.filter((w) => !flying(w)).map(overPlanet));
   const pb = spots(b);
   const hit = new Map<number, number>();
@@ -156,7 +176,7 @@ export function battle<A extends Unit, B extends Unit>(a: A[], b: B[], aHome: Se
       hit.set(t.id, d); dmg -= d;
     }
   };
-  const fire = (ws: Unit[]) => ws.reduce((t, w) => t + (w.platform ? DEFENCE.attack : WARSHIP.attack), 0);
+  const fire = (ws: Unit[]) => ws.reduce((t, w) => t + unitAttack(w), 0);
   const lost = (ws: Unit[]) => ws.filter((w) => !w.platform && (hit.get(w.id) ?? 0) >= w.hp).length;
   for (const p of spots(a)) {
     if (!pb.has(p)) continue;
@@ -164,7 +184,9 @@ export function battle<A extends Unit, B extends Unit>(a: A[], b: B[], aHome: Se
     if (!A.some((w) => !w.platform) && !B.some((w) => !w.platform)) continue; // platforms alone don't duel
     focus(B, fire(A) * (aHome.has(p) ? 1 + WAR.defence : 1));
     focus(A, fire(B) * (bHome.has(p) ? 1 + WAR.defence : 1));
-    fights.push({ system: sysOf(p), planet: p, lostA: lost(A), lostB: lost(B) });
+    const snap = (ws: Unit[]): Fighter[] => ws.map((w) => ({ id: w.id, what: w.platform ? w.platform.id : w.cls ?? "frigate", layer: layerOf(w),
+      hp: w.hp, max: unitHp(w), dmg: Math.min(w.hp, hit.get(w.id) ?? 0), attack: unitAttack(w), ...(w.platform ? { block: w.platform.block } : {}) }));
+    fights.push({ system: sysOf(p), planet: p, lostA: lost(A), lostB: lost(B), a: snap(A), b: snap(B) });
   }
   const after = <T extends Unit>(ws: T[]) => ws.map((w) => ({ ...w, hp: w.hp - (hit.get(w.id) ?? 0) })).filter((w) => w.hp > 0);
   return { a: after(a), b: after(b), fights, fought: new Set(fights.map((f) => f.planet)) };
@@ -208,7 +230,7 @@ function settlePlatforms(cols: Colony[], before: readonly Unit[], after: readonl
     for (const u of mine) {
       const key = `${u.platform!.block}-${layerOf(u)}`, now = alive.get(u.id);
       if (!now) { orbit[u.platform!.block][layerOf(u)] = null; lostN++; continue; }
-      const dmg = DEFENCE.hp - now.hp;
+      const dmg = unitHp(u) - now.hp;
       if (dmg > 0) orbitDamage[key] = dmg;
     }
     if (lostN) news.push({ tick: month, text: you ? `${lostN} defence platform${lostN > 1 ? "s" : ""} over ${planetOf(g, c.planet)?.name ?? "?"} destroyed` : `Your fleet destroyed ${lostN} enemy defence platform${lostN > 1 ? "s" : ""} over ${planetOf(g, c.planet)?.name ?? "?"}`, kind: you ? "bad" : "good" });
@@ -265,21 +287,24 @@ export function sideMonth<S extends Side>(g: Galaxy, side: S, held: Set<number>,
   // supply: upkeep from a depot of this side in the system or one lane away; repair at home; attrition otherwise
   const home = new Set(landedIn(colonies).filter((c) => !c.state.blockaded).map((c) => sysOf(c.planet)));
   const stocks = new Map(colonies.map((c) => [c.planet, { ...c.state.orbitStock }]));
-  const pay = (s: number) => {
+  const pay = (s: number, cost: Partial<Record<Resource, number>>) => {
     const depots = landedIn(colonies).filter((c) => sysOf(c.planet) === s && !c.state.blockaded).map((c) => stocks.get(c.planet)!);
-    const up = Object.entries(WARSHIP.upkeep) as [Resource, number][];
+    const up = Object.entries(cost) as [Resource, number][];
     const d = depots.find((st) => up.every(([k, v]) => st[k] >= v));
     if (!d) return false;
     for (const [k, v] of up) d[k] = Math.round((d[k] - v) * 100) / 100;
     return true;
   };
+  // a Starport over the planet speeds repairs
+  const docks = new Map(landedIn(colonies).filter((c) => !c.state.blockaded).map((c) => [c.planet, orbitals(c.state.orbit).reduce((t, o) => t + (ORBITAL_BY_ID[o.id]?.repair ?? 0), 0)]));
   let starved = 0;
   const warships = (side.warships ?? []).flatMap((w) => {
     if (flying(w)) return [w];
     if (layerOf(w) === 0 && foraging.has(overPlanet(w))) return [w];
-    if (home.has(w.at) && pay(w.at)) return [{ ...w, hp: Math.min(WARSHIP.hp, w.hp + WARSHIP.repair) }];
+    const c = classOf(w);
+    if (home.has(w.at) && pay(w.at, c.upkeep)) return [{ ...w, hp: Math.min(c.hp, w.hp + c.repair + (docks.get(overPlanet(w)) ?? 0)) }];
     const near = laneNeighbours(g, w.at).filter((s) => home.has(s));
-    if (near.some((s) => pay(s))) return [w];
+    if (near.some((s) => pay(s, c.upkeep))) return [w];
     const hp = w.hp - WARSHIP.attrition;
     if (hp <= 0) { starved++; return []; }
     return [{ ...w, hp }];
@@ -303,7 +328,7 @@ export function warMonth(e: Empire, news: LogEntry[]): Empire {
   if (!mine.length && !rivals.some((r) => r.warships.length || r.avoid?.length) && !(e.avoid ?? []).length
     && !e.colonies.some((c) => c.state.blockaded) && !rivals.some((r) => r.colonies.some((c) => c.state.blockaded))) {
     const none = new Set<number>();
-    return { ...e, colonies: mendPlatforms(e.colonies, none), rivals: e.rivals.map((r) => ({ ...r, colonies: mendPlatforms(r.colonies, none) })) };
+    return { ...e, battles: undefined, colonies: mendPlatforms(e.colonies, none), rivals: e.rivals.map((r) => ({ ...r, colonies: mendPlatforms(r.colonies, none) })) };
   }
   const enemyCols = rivals.filter(atWar).flatMap((r) => r.colonies);
   mine = placed(mine, e.colonies, enemyCols);
@@ -311,6 +336,7 @@ export function warMonth(e: Empire, news: LogEntry[]): Empire {
   const homeOf = (cols: readonly Colony[]) => new Set(landedIn(cols).map((c) => c.planet));
   let myCols = e.colonies;
   const fought = new Set<number>();
+  const battles: BattleRecord[] = [];
   // battles over each planet, then who holds which orbits
   const againstMe = new Set<number>(), mySiege = new Map<number, Layer>();
   const held = new Map<string, Set<number>>(), theirSiege = new Map<string, Map<number, Layer>>();
@@ -324,6 +350,7 @@ export function warMonth(e: Empire, news: LogEntry[]): Empire {
     myCols = settlePlatforms(myCols, myUnits, res.a, g, true, news, month);
     const theirs = res.b.filter(isShip).map(stripUnit);
     const cols = settlePlatforms(r.colonies, theirUnits, res.b, g, false, news, month);
+    for (const f of res.fights) battles.push({ planet: f.planet, foe: r.id, mine: f.a, theirs: f.b, mineHome: homeOf(myCols).has(f.planet), theirHome: homeOf(r.colonies).has(f.planet) });
     for (const f of res.fights) news.push({ tick: month, text: `Battle over ${planetOf(g, f.planet)?.name ?? nameOf(g, f.system)} with the ${name}: you lost ${f.lostA}, they lost ${f.lostB}`, kind: f.lostA > f.lostB ? "bad" : f.lostB > f.lostA ? "good" : "info" });
     for (const s of heldAgainst(mine, theirs)) againstMe.add(s);
     held.set(r.id, heldAgainst(theirs, mine));
@@ -340,7 +367,7 @@ export function warMonth(e: Empire, news: LogEntry[]): Empire {
     const forage = new Set(atWar(r) ? [...mySiege].filter(([p, l]) => l === 0 && over(r.warships, p, 0).length).map(([p]) => p) : []);
     return sideMonth(g, r, held.get(r.id) ?? new Set(), theirSiege.get(r.id) ?? new Map(), forage, month, false, news);
   });
-  return { ...me, rivals };
+  return { ...me, rivals, battles: battles.length ? battles : undefined };
 }
 
 // ------------------------------------------------------------------ declaring war and peace

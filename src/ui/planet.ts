@@ -7,7 +7,7 @@ import { layerOf } from "../rules/war.ts";
 import { sysOf } from "../rules/galaxy.ts";
 import { pixelRing } from "./pixel.ts";
 import { cityPops } from "../rules/pops.ts";
-import { activeSynergies, apply, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, isCliff, mateOf, ORBITAL_BY_ID, ringDist, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
+import { activeSynergies, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, isCliff, mateOf, ORBITAL_BY_ID, ringDist, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
 import type { ActiveSynergy, Economy } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
 import { actionFor, hoverBlock, ui } from "./state.ts";
@@ -181,7 +181,7 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
         + `<title>${q ? `Building ${ORBITAL_BY_ID[(q.action as { id: string }).id].name}: ${eta} months` : `Build in ${LAYERS[layer].name.toLowerCase()} here`}</title>`
         + (q || on ? `<text class="pip-lbl" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 20 ? 9 : 11}">${q ? `⚒${eta}` : "+"}</text>` : "") + `</g>`;
     }
-    if (shown.orbit[i][0] === "elevator") { // tether from the elevator down to the block
+    if (isOrbital(shown.orbit[i][0], "elevator")) { // tether from the elevator down to the block
       const top = bands(shown.blocks[i].height).building[1];
       out += `<path class="tether" d="M${pt(top, a)} L${pt(ORBIT_R0 - pr, a)}"/>`;
     }

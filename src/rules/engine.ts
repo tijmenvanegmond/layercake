@@ -5,7 +5,7 @@ import {
   TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, AUTO_LIFT, RUIN_FINDS, POP,
 } from "./data.ts";
 import { RESOURCES } from "./types.ts";
-import type { Action, Block, Effect, GameState, Layer, Lift, LogEntry, Match, Mult, Order, OrbitSynergyDef, Resource, Stock, SynergyDef, Vision, Yield } from "./types.ts";
+import type { Action, Block, Effect, GameState, Layer, Lift, LogEntry, Match, Mult, Order, OrbitalDef, OrbitSynergyDef, Resource, Stock, SynergyDef, Vision, Yield } from "./types.ts";
 
 const byId = <T extends { id: string }>(xs: T[]) => Object.fromEntries(xs.map((x) => [x.id, x])) as Record<string, T>;
 export const TERRAIN_BY_ID = byId(TERRAIN);
@@ -40,7 +40,19 @@ export function orbitalCost(s: GameState, id: string, i: number, layer: number =
 /** Every built structure with where it is. */
 export const orbitals = (orbit: (string | null)[][]) =>
   orbit.flatMap((o, block) => o.flatMap((id, layer) => (id ? [{ id, block, layer: layer as Layer }] : [])));
-export const countOrbital = (s: GameState, id: string) => orbitals(s.orbit).filter((o) => o.id === id).length;
+/** Built stations of this kind (or exact id), any level. */
+export const countOrbital = (s: GameState, id: string) => orbitals(s.orbit).filter((o) => o.id === id || ORBITAL_BY_ID[o.id]?.kind === id).length;
+/** A station's kind matches (by family or exact level id). */
+export const isOrbital = (id: string | null | undefined, kind: string) => !!id && (id === kind || ORBITAL_BY_ID[id]?.kind === kind);
+/** The upgrade over this station, if any. */
+export const upgradeOf = (id: string) => ORBITALS.find((o) => o.from === id);
+/** Everything paid for a station so far: each level's step over its slot. */
+export function orbitalSpent(s: GameState, id: string, block: number, layer: number): Partial<Record<Resource, number>> {
+  const out: Partial<Record<Resource, number>> = {};
+  for (let d: OrbitalDef | undefined = ORBITAL_BY_ID[id]; d; d = d.from ? ORBITAL_BY_ID[d.from] : undefined)
+    for (const [k, v] of Object.entries(orbitalCost(s, d.id, block, layer)) as [Resource, number][]) out[k] = (out[k] ?? 0) + v;
+  return out;
+}
 /** Old saves stacked orbitals with no cap: fit each stack into the three layers, each structure in its first free
  *  allowed layer (its home layer first), else any free allowed slot over this block. What doesn't fit is returned. */
 export function layerStacks(old: string[][]): { orbit: (string | null)[][]; dropped: string[] } {
@@ -262,7 +274,7 @@ export function orbitSynergies(orbit: (string | null)[][]): ActiveOrbitSynergy[]
     const id = (p: OrbitPos) => orbit[p.block][p.level];
     for (const a of all) for (const b of all) {
       if (a === b) continue;
-      for (const s of ORBIT_SYNERGIES) if (id(a) === s.a && id(b) === s.b) out.push({ synergy: s, a, b });
+      for (const s of ORBIT_SYNERGIES) if (isOrbital(id(a), s.a) && isOrbital(id(b), s.b)) out.push({ synergy: s, a, b });
     }
   }
   return out;
@@ -345,7 +357,7 @@ const zero = () => Object.fromEntries(RESOURCES.map((k) => [k, 0])) as Record<Re
  *  shuttles; `energyPerUnit` is what the first unit up costs, and `tiers` lists [units, energy each]. */
 export function launchCapacity(s: GameState) {
   const ports = s.blocks.filter((b) => b.building === "spaceport").length;
-  const elevators = s.orbit.filter((o) => o[0] === "elevator").length;
+  const elevators = s.orbit.reduce((t, o) => t + (o[0] ? ORBITAL_BY_ID[o[0]]?.lift ?? 0 : 0), 0);
   const tiers: [number, number][] = [[LAUNCH.elevator * elevators, LAUNCH.elevatorEnergy], [LAUNCH.spaceport * ports, LAUNCH.spaceportEnergy], [LAUNCH.base + techSum(s.techs, "launchUp"), LAUNCH.upEnergy]];
   const live = tiers.filter(([u]) => u > 0);
   const up = live.reduce((t, [u]) => t + u, 0);
@@ -644,7 +656,7 @@ export function waitingFor(s: GameState): Partial<Stock> {
 }
 /** The orbit here is a depot: how many units it holds at most (all goods together). */
 export function depotCapacity(s: GameState) {
-  return Math.round((DEPOT.base + DEPOT.perDepot * countOrbital(s, "depot")) * (1 + techSum(s.techs, "depotMult")));
+  return Math.round((DEPOT.base + orbitals(s.orbit).reduce((t, o) => t + (ORBITAL_BY_ID[o.id]?.storage ?? 0), 0)) * (1 + techSum(s.techs, "depotMult")));
 }
 export const depotUsed = (s: GameState) => LIFTABLE.reduce((t, k) => t + Math.max(0, s.orbitStock[k]), 0);
 
@@ -790,8 +802,11 @@ export function check(state: GameState, a: Action): string | null {
     // over your own block, or over the block opposite yours when nobody holds it
     if (!b.owned && (b.holder || !mate.owned)) return b.holder ? "Another faction holds the block below" : `Hold this block or block ${mateOf(n, a.block) + 1} opposite it`;
     if (!o.layers.includes(a.layer)) return `${o.name} goes in ${o.layers.map((l) => LAYERS[l].name.toLowerCase()).join(" or ")}`;
-    if (state.orbit[a.block][a.layer]) return `${name} over this block is taken`;
-    if (o.grounded) {
+    const here = state.orbit[a.block][a.layer];
+    if (o.from) {
+      if (here !== o.from) return `Upgrades a ${ORBITAL_BY_ID[o.from].name}`;
+    } else if (here) return `${name} over this block is taken`;
+    if (o.grounded && !o.from) {
       if (!b.owned) return `${o.name} stands on the block below: hold it`;
       if (b.building) return `${o.name} needs the building slot below free`;
       if (queuedOn(state, a.block)) return "Under construction below";
@@ -898,7 +913,7 @@ function effect(state: GameState, a: Action): GameState {
   if (a.kind === "orbital") {
     const o = ORBITAL_BY_ID[a.id];
     const orbit = state.orbit.map((e) => [...e]);
-    orbit[a.block][a.layer] = a.id;
+    if (!o.oneShot) orbit[a.block][a.layer] = a.id;
     const blocks = state.blocks.map((b) => ({ ...b }));
     const n = blocks.length;
     if (o.surveyRadius) blocks.forEach((_, i) => { if (ringDist(n, i, a.block) <= o.surveyRadius! + a.layer) see(blocks, i, 2); });
@@ -910,7 +925,7 @@ function effect(state: GameState, a: Action): GameState {
     const orbit = state.orbit.map((e) => [...e]);
     orbit[a.block][a.layer] = null;
     const orbitStock = { ...state.orbitStock };
-    for (const [k, v] of Object.entries(orbitalCost(state, id, a.block, a.layer)) as [Resource, number][]) orbitStock[k] += Math.floor(v * REFUND);
+    for (const [k, v] of Object.entries(orbitalSpent(state, id, a.block, a.layer)) as [Resource, number][]) orbitStock[k] += Math.floor(v * REFUND);
     const { [`${a.block}-${a.layer}`]: _gone, ...orbitDamage } = state.orbitDamage ?? {};
     return { ...state, stock, orbit, orbitStock, orbitDamage };
   }
