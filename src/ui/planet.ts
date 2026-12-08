@@ -136,7 +136,8 @@ export function renderPlanet(eco: Economy) {
   if (ui.colony !== null) out += groundSvg(ui.colony, shown);
   out += renderOrbit(shown, eco);
   svg.innerHTML = out;
-  pixelRing(shown.blocks, ui.state.phase === "colony", ui.colony !== null ? armyOnRing(ui.colony, ui.state) : []);
+  pixelRing(shown.blocks, ui.state.phase === "colony", ui.colony !== null ? armyOnRing(ui.colony, ui.state) : [],
+    shown.orbit.map((o, i) => (isOrbital(o[0], "elevator") ? i : -1)).filter((i) => i >= 0));
 }
 
 /** Radius of an orbit layer's ring. */
@@ -188,7 +189,7 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
         + `<title>${q ? `Building ${ORBITAL_BY_ID[(q.action as { id: string }).id].name}: ${eta} months` : `Build in ${LAYERS[layer].name.toLowerCase()} here`}</title>`
         + (q || on ? `<text class="pip-lbl" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 20 ? 9 : 11}">${q ? `⚒${eta}` : "+"}</text>` : "") + `</g>`;
     }
-    if (isOrbital(shown.orbit[i][0], "elevator")) { // tether from the elevator down to the block
+    if (!ui.art.pixel && isOrbital(shown.orbit[i][0], "elevator")) { // classic bands: a line down to the block (the pixel ring draws its own cable)
       const top = bands(shown.blocks[i].height).building[1];
       out += `<path class="tether" d="M${pt(top, a)} L${pt(ORBIT_R0 + 2 * scale, a)}"/>`;
     }

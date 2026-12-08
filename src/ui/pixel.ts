@@ -130,7 +130,8 @@ const MANTLE = ["#ffd070", "#ff8a32", "#d8482a", "#8a2430"];
 const LIGHT = Math.atan2(-0.75, -0.66);
 
 /** Draw the strip for these blocks, lit by a sun at angle `light`; `colony` dims land you don't hold. */
-export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean, army: Soldier[] = []): Uint8ClampedArray {
+/** `tethers`: blocks with a space elevator overhead (its foot stands in the building slot, its cable runs up out of the strip). */
+export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean, army: Soldier[] = [], tethers: number[] = []): Uint8ClampedArray {
   const n = blocks.length, W = n * TILE, buf = new Uint8ClampedArray(W * H * 4);
   let f = 1, dim = 1, x0 = 0;
   const put = (x: number, row: number, col: string, raw: boolean) => {
@@ -246,6 +247,16 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     }
     if (t === "crater" && !built) { for (let x = 3; x < 13; x++) { const d = Math.round(2 - Math.abs(x - 8) / 3); for (let r = 1; r <= d; r++) px(x, s - r, P.crater2); } px(2, s, P.crater); px(13, s, P.crater); }
 
+    // ---- a space elevator's cable: from the ground up out of the strip, through the block's middle (where the station
+    // hangs), with a climber riding up it; the district stands in front of its foot
+    if (tethers.includes(i)) {
+      const climb = s + ((frame * 2) % Math.max(1, H - s));
+      for (let r = s; r < H; r++) {
+        px(7, r, r % 2 ? P.steel : P.white); px(8, r, P.steel2);
+        if (r === climb || r === climb + 1) { glow(6, r, P.lit, true); glow(9, r, P.lit, true); }
+      }
+      for (let x = 8; x < 12; x++) px(x, s, P.steel2); // ground link to the anchor house
+    }
     // ---- district (cols 3-10, or centred without a building), building (cols 11-15)
     const d = b.district, dx = b.building ? 3 : 5;
     if (d === "city") city(b.level ?? 1, dx);
@@ -255,6 +266,13 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     } else if (d) rect(dx, s, 8, 3, DISTRICT_BY_ID[d]?.color ?? P.wall);
     if (b.building === "arcology") arcology();
     else if (b.building && BUILDING[b.building]) sprite(BUILDING[b.building], 11, s);
+    if (tethers.includes(i)) anchor();
+
+    /** The elevator's foot: an anchor house in the building slot (its cable is drawn behind the district). */
+    function anchor() {
+      const foot = ["..s..", ".sSs.", "wSsSw", "SSkSS", "SSSSS"];
+      foot.forEach((line, r) => { for (let c = 0; c < 5; c++) { const ch = line[c]; if (ch !== ".") px(11 + c, s + foot.length - 1 - r, ch === "s" ? P.steel : ch === "S" ? P.steel2 : ch === "w" ? P.lit : P.dark); } });
+    }
 
     function city(level: number, x: number) {
       const towers = 2 + Math.min(3, level), span = 8;
@@ -301,7 +319,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
 
 // ------------------------------------------------------------------ canvas
 let canvas: HTMLCanvasElement | null = null, warp: Warp | null = null;
-let current: { blocks: Block[]; colony: boolean; army: Soldier[]; key: string; ver: number } | null = null;
+let current: { blocks: Block[]; colony: boolean; army: Soldier[]; tethers: number[]; key: string; ver: number } | null = null;
 let ver = 0;
 let shown = "";
 /** Seconds of unpaused play: animations hold still while paused and never restart on a re-render. */
@@ -320,9 +338,9 @@ function ensureCanvas() {
 const active = () => ui.view === "planet" && ui.art.pixel;
 
 /** Called by renderPlanet with the blocks to show (the ghost preview included). Redraws only if they changed. */
-export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = []) {
-  const key = JSON.stringify(blocks) + colony + JSON.stringify(army);
-  if (current?.key !== key) current = { blocks, colony, army, key, ver: ++ver };
+export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = [], tethers: number[] = []) {
+  const key = JSON.stringify(blocks) + colony + JSON.stringify(army) + tethers.join(",");
+  if (current?.key !== key) current = { blocks, colony, army, tethers, key, ver: ++ver };
   draw();
 }
 
@@ -349,7 +367,7 @@ function draw() {
   shown = key;
   Object.assign(cv.style, { width: `${side}px`, height: `${side}px`, left: `${(box.w - side) / 2}px`, top: `${(box.h - side) / 2}px` });
   warp!.resize(size);
-  warp!.draw(drawStrip(current.blocks, frame, light, current.colony, current.army), current.blocks.length, H);
+  warp!.draw(drawStrip(current.blocks, frame, light, current.colony, current.army, current.tethers), current.blocks.length, H);
 }
 
 function loop() { draw(); requestAnimationFrame(loop); }
