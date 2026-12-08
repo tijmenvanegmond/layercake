@@ -1,12 +1,17 @@
 // Shared types for the rules. Pure data: no DOM, no randomness, no time.
 
-export const RESOURCES = ["minerals", "energy", "food", "alloys", "research"] as const;
+/** Goods: stockpiled on the surface and in orbit, carried by freighters, traded. Energy is not a good: see Yield.energy. */
+export const RESOURCES = ["minerals", "food", "alloys", "research"] as const;
 export type Resource = (typeof RESOURCES)[number];
+/** Goods plus power: what a block's yield can hold besides workers. */
+export type Output = Resource | "energy";
+export const OUTPUTS: readonly Output[] = [...RESOURCES, "energy"];
 
-/** Per-tick amounts. Positive = produced, negative = upkeep / input. `workers`: positive = provided, negative = jobs. */
-export type Yield = Partial<Record<Resource | "workers", number>>;
+/** Per-tick amounts. Positive = produced, negative = upkeep / input. `workers`: positive = provided, negative = jobs.
+ *  `energy` is power, not a good: positive = supply to the colony's grid, negative = load on it (see engine powerGrid). */
+export type Yield = Partial<Record<Output | "workers", number>>;
 /** Fractional bonus on a block's positive output, e.g. { food: 0.5 } = +50% food. */
-export type Mult = Partial<Record<Resource, number>>;
+export type Mult = Partial<Record<Output, number>>;
 export type Stock = Record<Resource, number>;
 
 export interface Effect {
@@ -68,6 +73,8 @@ export interface BuildingDef {
   garrison?: number;
   /** Trains one of this troop type every `every` months, up to `max` per building. */
   trains?: { troop: TroopId; every: number; max: number };
+  /** Power this building stores: it covers shortfalls and refills from spare power (POWER). */
+  battery?: number;
 }
 
 /** Ground troop types besides infantry (which cities raise, counted in GameState.units). */
@@ -171,7 +178,7 @@ export interface TerrainActionDef {
   from: string;
   to: string;
   tech?: string;
-  /** Paid in energy. */
+  /** Paid in minerals. */
   cost: number;
   /** One-off minerals gained. */
   minerals: number;
@@ -196,7 +203,7 @@ export interface DepositDef {
 
 /** Digging lowers a block by one level and digs up whatever deposit is under it. */
 export interface DigDef {
-  /** Energy per dig. */
+  /** Minerals per dig. */
   cost: number;
   /** Minerals from the rock itself. */
   minerals: number;
@@ -248,6 +255,8 @@ export interface EventDef {
   stock?: Partial<Stock>;
   /** Special effects on a random block you hold. */
   special?: "new_deposit" | "uplift";
+  /** Generators make half their power for this many months, and batteries are drained. */
+  flare?: number;
   text: string;
   good: boolean;
 }
@@ -362,6 +371,14 @@ export interface GameState {
   /** Population: one number for the colony (fractions grow into whole pops). Housing comes from blocks that give workers
    *  (cities), jobs from blocks that take them. Undefined (hand-built test states) means "exactly as many as housing". */
   pops?: number;
+  /** Power stored in the colony's Battery Banks (up to their capacity). */
+  charge?: number;
+  /** Blocks switched off by hand: they draw no power and do nothing (housing halved), so the rest stays lit. */
+  off?: number[];
+  /** Months left of a solar flare: generators at half. */
+  flare?: number;
+  /** Last month ended with blocks shed for want of power (so the log says so once, not every month). */
+  browned?: boolean;
   /** Levy: cities raise infantry faster and keep more, drafting pops for it. */
   levy?: boolean;
   push?: Record<string, number>;
@@ -372,7 +389,7 @@ export interface GameState {
   nextEvent: number;
 }
 
-/** A standing order to move goods between the surface and orbit every month (up costs energy; down is free). */
+/** A standing order to move goods between the surface and orbit every month (up draws power at the launch site; down is free). */
 export interface Lift { resource: Resource; amount: number; up: boolean }
 /** A paid build waiting for (or under) construction. */
 export interface Order {

@@ -5,7 +5,7 @@ import { nearbyFor } from "../rules/logistics.ts";
 import { groupLoose } from "../rules/navy.ts";
 import type { Empire } from "../rules/empire.ts";
 import { generateGalaxy, idxOf, sysOf } from "../rules/galaxy.ts";
-import { economy, goalReached, layerStacks, newGame, ORBITAL_BY_ID, refund } from "../rules/engine.ts";
+import { batteryCapacity, economy, goalReached, layerStacks, newGame, ORBITAL_BY_ID, refund } from "../rules/engine.ts";
 import { FREIGHT, FREIGHTER, MARKET, START_ORBIT } from "../rules/data.ts";
 import type { Action, GameState, Layer, StarSystem } from "../rules/types.ts";
 
@@ -19,7 +19,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 16;
+export const SAVE_VERSION = 18;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -137,7 +137,31 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   // v15 -> v16: fleets. Warships are grouped into fleets by where they are (yours hold, rivals' follow their war plans)
   15: (s) => ({ ...s, version: 16, empire: { ...groupLoose(s.empire.galaxy, s.empire, false),
     rivals: s.empire.rivals.map((r: any) => groupLoose(s.empire.galaxy, r, true)) } }),
+  // v16 -> v17: taken by the orbitals overhaul (a parallel branch); a no-op here until both are merged
+  16: (s) => ({ ...s, version: 17 }),
+  // v17 -> v18: power grid. Energy is no longer a good: stored energy charges the batteries (up to what they hold), and
+  // every other trace of it goes (stock keys, lifts, routes, waiting goods, cargo, deals)
+  17: (s) => ({ ...s, version: 18, empire: noEnergy(s.empire) }),
 };
+
+/** v17 -> v18: charge each colony's batteries from its old energy stock, then strip energy from everything. */
+function noEnergy(empire: any): any {
+  const charge = (c: any) => (c?.state?.stock && typeof c.state.stock.energy === "number"
+    ? { ...c, state: { ...c.state, charge: Math.min(batteryCapacity(c.state), Math.max(0, c.state.stock.energy)) } } : c);
+  const strip = (x: any): any => {
+    if (Array.isArray(x)) return x.filter((v) => !(v && typeof v === "object" && !Array.isArray(v) && v.resource === "energy")).map(strip);
+    if (!x || typeof x !== "object") return x;
+    const out: any = {};
+    for (const [k, v] of Object.entries(x)) {
+      if (k === "energy") continue;
+      // a flight carrying (or buying) energy flies on empty
+      if ((k === "cargo" || k === "deal") && (v as any)?.resource === "energy") continue;
+      out[k] = strip(v);
+    }
+    return out;
+  };
+  return strip({ ...empire, colonies: empire.colonies.map(charge), rivals: (empire.rivals ?? []).map((r: any) => ({ ...r, colonies: (r.colonies ?? []).map(charge) })) });
+}
 
 export function migrate(raw: unknown): Save | null {
   let s = raw as any;

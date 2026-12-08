@@ -33,7 +33,7 @@ export function richColony(seed = 1) {
   e = landFirst(fly(sendShip(e, a)), a);
   const s = colonyOn(e, a)!.state;
   const blocks = s.blocks.map((x) => (x.district === "city" ? { ...x, level: COLONY_SHIP.minCityLevel } : x));
-  const lots = { minerals: 1000, energy: 100, food: 200, alloys: 200, research: 500 };
+  const lots = { minerals: 1000, food: 200, alloys: 200, research: 500 };
   const grown = { ...s, blocks, stock: lots, orbitStock: { ...lots, research: 0 } };
   e = withColony(e, a, withShipyard({ ...grown, pops: economy(grown).housing })); // a full city: pops to spare for colonists and crews
   return { e, a, b };

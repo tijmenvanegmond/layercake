@@ -72,7 +72,7 @@ export function terrainMix(p: SystemPlanet) {
   return Object.entries(w).sort((a, b) => b[1] - a[1]).slice(0, 3)
     .map(([t, v]) => `<span class="sw" style="background:${TERRAIN_BY_ID[t].color}"></span>${TERRAIN_BY_ID[t].name} ${Math.round((v / total) * 100)}%`).join(" · ");
 }
-const RES_LIST = ["minerals", "energy", "food", "alloys", "research"] as const;
+const RES_LIST = ["minerals", "food", "alloys", "research"] as const;
 function stockLine(st: GameState) {
   return `<div title="On the surface">🏔 ${RES_LIST.map((k) => `${RES_SHORT[k]} ${fmt(st.stock[k])}`).join(" · ")}</div>`
     + `<div title="In orbit: ships, freight and orbitals use this">🛰 ${RES_LIST.filter((k) => k !== "research").map((k) => `${RES_SHORT[k]} ${fmt(st.orbitStock[k])}`).join(" · ")}</div>`;
@@ -118,7 +118,7 @@ function freightPanel(k: number) {
     ;
   html += routes.map((r) => routeRow(r, k)).join("");
   html += tradeForm(k);
-  if (!others.length) return html + `<div class="zero" style="font-size:12px" title="Fees ${FREIGHT.energyPerUnit * INTERSTELLAR_FREIGHT_MULT} energy a unit">Lane routes open once you settle another system.</div>`;
+  if (!others.length) return html + `<div class="zero" style="font-size:12px" title="Fees ${FREIGHT.creditsPerUnit * INTERSTELLAR_FREIGHT_MULT} credits a unit">Lane routes open once you settle another system.</div>`;
   return html + `<div class="row" style="margin-top:4px">Lane route: <select id="rt-res">${RES_LIST.filter((r) => r !== "research").map((r) => `<option value="${r}">${RES_SHORT[r]} ${r}</option>`).join("")}</select>
     to <select id="rt-to">${others.map((c) => `<option value="${c.planet}">${pname(c.planet)} (${travelTime(ui.empire.galaxy, k, c.planet)} mo)</option>`).join("")}</select></div>
     <div class="row"><select id="rt-rule">${FREIGHT.amounts.map((a) => `<option value="fixed:${a}">carry ${a} a trip</option>`).join("")}${FREIGHT.keepLevels.map((a) => `<option value="keep:${a}">keep ${a} stocked there</option>`).join("")}</select>

@@ -122,13 +122,13 @@ test("techs that were known before the tree stay known, even without the new req
 test("modifiers: depots, launches, survey ships, colony ships, bulk haulers", () => {
   let { e, a } = richColony();
   const s = colonyOn(e, a)!.state;
-  const plain = { depot: depotCapacity(s), up: launchCapacity(s).up, survey: surveyCost(e).energy!, months: shipMonths(e) };
+  const plain = { depot: depotCapacity(s), up: launchCapacity(s).up, survey: surveyCost(e).minerals!, months: shipMonths(e) };
   assert.match(checkBuildFreighter(e, a, "bulk")!, /Bulk Haulers/);
   e = setResearch(e, a, 500, ["orbital_logistics", "compressed_storage", "elevator_theory", "mass_drivers", "bulk_haulers", "stellar_cartography", "colony_pods"]);
   const t = colonyOn(e, a)!.state;
   assert.equal(depotCapacity(t), Math.round(plain.depot * 1.5));
   assert.equal(launchCapacity(t).up, plain.up + 20);
-  assert.equal(surveyCost(e).energy, Math.ceil(SURVEY_SHIP.cost.energy! / 2));
+  assert.equal(surveyCost(e).minerals, Math.ceil(SURVEY_SHIP.cost.minerals! / 2));
   assert.equal(shipMonths(e), plain.months - 2);
   assert.equal(checkBuildFreighter(e, a, "bulk"), null);
   e = build(buildFreighter(e, a, "bulk"));

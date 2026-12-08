@@ -129,21 +129,24 @@ const NIGHT = [16, 20, 44];
 const MANTLE = ["#ffd070", "#ff8a32", "#d8482a", "#8a2430"];
 const LIGHT = Math.atan2(-0.75, -0.66);
 
-/** Draw the strip for these blocks, lit by a sun at angle `light`; `colony` dims land you don't hold. */
-export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean, army: Soldier[] = []): Uint8ClampedArray {
+/** Draw the strip for these blocks, lit by a sun at angle `light`; `colony` dims land you don't hold. Blocks in `dark`
+ *  have no power: every light and window is out, nothing smokes or blinks, and the block sits a little darker. */
+export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean, army: Soldier[] = [], dark: number[] = []): Uint8ClampedArray {
   const n = blocks.length, W = n * TILE, buf = new Uint8ClampedArray(W * H * 4);
-  let f = 1, dim = 1, x0 = 0;
+  const unlit = new Set(dark);
+  let f = 1, dim = 1, x0 = 0, out = false;
   const put = (x: number, row: number, col: string, raw: boolean) => {
     if (row < 0 || row >= H || x < 0 || x >= TILE) return;
     const c = rgb(col), t = raw ? 1 : (0.3 + 0.7 * f) * dim, o = ((H - 1 - row) * W + x0 + x) * 4;
     buf[o] = raw ? c[0] : NIGHT[0] + (c[0] - NIGHT[0]) * t; buf[o + 1] = raw ? c[1] : NIGHT[1] + (c[1] - NIGHT[1]) * t; buf[o + 2] = raw ? c[2] : NIGHT[2] + (c[2] - NIGHT[2]) * t; buf[o + 3] = 255;
   };
   const px = (x: number, row: number, col: string) => put(x, row, col, false);
-  const glow = (x: number, row: number, col: string, on = true) => put(x, row, on ? col : P.off, on);
+  const glow = (x: number, row: number, col: string, on = true) => (out ? put(x, row, P.off, true) : put(x, row, on ? col : P.off, on));
   const rect = (x: number, row: number, w: number, h: number, col: string) => { for (let a = 0; a < w; a++) for (let b = 0; b < h; b++) px(x + a, row + b, col); };
   let night = false, seed = 0;
   /** A rising puff column: smoke, steam or ash drifting up from (x, row). */
   const puff = (x: number, row: number, kind: string, k0 = 0) => {
+    if (out) return;
     const col = kind === "steam" ? P.steam : kind === "ash" ? P.ash : P.smoke;
     for (let k = 0; k < 3; k++) { const p = (frame + k * 2 + k0) % 6; px(x + (p >> 1) * (k0 % 2 ? -1 : 1) * (p > 3 ? 1 : 0) + (p > 3 ? 1 : 0), row + p, col); }
   };
@@ -169,7 +172,8 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     const a = Math.PI + (2 * Math.PI * i) / n;
     f = Math.max(0, Math.cos(a - light)) * 0.55 + 0.45;
     night = f < 0.65;
-    dim = colony && !b.owned ? 0.72 : 1;
+    out = unlit.has(i);
+    dim = (colony && !b.owned ? 0.72 : 1) * (out ? 0.55 : 1);
     const seen = b.vision >= 1;
     const s = surfaceRow(seen ? b.height : 1);
     // ---- strata: molten mantle (rows 0-2), crust, deposit seam (rows 4-6), deep rock, rock bands, clay, soil, topsoil
@@ -270,7 +274,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
         if (k === towers - 1 && level >= 3) { px(tx, s + h, P.roof); px(tx + 1, s + h, P.roof); }
       }
       // a little shuttle hopping between the towers
-      if (level >= 2) { const p = frame % 8; glow(x + p, s + 3 + level * 2 + (p % 2), P.lit, true); }
+      if (level >= 2 && !out) { const p = frame % 8; glow(x + p, s + 3 + level * 2 + (p % 2), P.lit, true); }
     }
     function arcology() {
       const h = 18;
@@ -287,7 +291,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
   for (const u of army) {
     const b = blocks[u.block];
     if (!b) continue;
-    x0 = u.block * TILE; f = 1; dim = 1;
+    x0 = u.block * TILE; f = 1; dim = 1; out = false;
     const rows = SOLDIER[u.kind][(frame + u.slot + u.block) % 2], w = rows[0].length;
     const at = (u.kind === "armor" ? 1 : 2) + ((u.slot * 5 + (u.kind === "armor" ? 7 : u.kind === "engineer" ? 4 : u.kind === "commando" ? 10 : 0)) % (TILE - w - 1));
     const s0 = surfaceRow(b.vision >= 1 ? b.height : 1);
@@ -301,7 +305,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
 
 // ------------------------------------------------------------------ canvas
 let canvas: HTMLCanvasElement | null = null, warp: Warp | null = null;
-let current: { blocks: Block[]; colony: boolean; army: Soldier[]; key: string; ver: number } | null = null;
+let current: { blocks: Block[]; colony: boolean; army: Soldier[]; dark: number[]; key: string; ver: number } | null = null;
 let ver = 0;
 let shown = "";
 /** Seconds of unpaused play: animations hold still while paused and never restart on a re-render. */
@@ -320,9 +324,9 @@ function ensureCanvas() {
 const active = () => ui.view === "planet" && ui.art.pixel;
 
 /** Called by renderPlanet with the blocks to show (the ghost preview included). Redraws only if they changed. */
-export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = []) {
-  const key = JSON.stringify(blocks) + colony + JSON.stringify(army);
-  if (current?.key !== key) current = { blocks, colony, army, key, ver: ++ver };
+export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = [], dark: number[] = []) {
+  const key = JSON.stringify(blocks) + colony + JSON.stringify(army) + dark.join(",");
+  if (current?.key !== key) current = { blocks, colony, army, dark, key, ver: ++ver };
   draw();
 }
 
@@ -349,7 +353,7 @@ function draw() {
   shown = key;
   Object.assign(cv.style, { width: `${side}px`, height: `${side}px`, left: `${(box.w - side) / 2}px`, top: `${(box.h - side) / 2}px` });
   warp!.resize(size);
-  warp!.draw(drawStrip(current.blocks, frame, light, current.colony, current.army), current.blocks.length, H);
+  warp!.draw(drawStrip(current.blocks, frame, light, current.colony, current.army, current.dark), current.blocks.length, H);
 }
 
 function loop() { draw(); requestAnimationFrame(loop); }

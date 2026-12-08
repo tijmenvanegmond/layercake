@@ -33,7 +33,7 @@ export function warLine(k: number) {
   const yard = (ui.empire.yards ?? []).find((y) => y.planet === k && y.kind === "warship");
   const why = checkBuildWarship(ui.empire, k);
   return `<div class="hulls">⚔ ${mine.length} warship${mine.length === 1 ? "" : "s"} in ${sname(s)}${mine.length ? ` (hull ${hull(mine)})` : ""}`
-    + (yard ? ` · one more in ${yard.left} mo` : ` <button data-buildwarship="${k}" ${why ? "disabled" : ""} title="${why ?? `Build a warship: ${cost} from orbit, ${warshipMonths(ui.empire)} months. Upkeep ${WARSHIP.upkeep.energy}⚡ ${WARSHIP.upkeep.alloys}⚙ a month from a depot in its system or one lane away`}">+ Warship <small>${cost}🛰</small></button>`)
+    + (yard ? ` · one more in ${yard.left} mo` : ` <button data-buildwarship="${k}" ${why ? "disabled" : ""} title="${why ?? `Build a warship: ${cost} from orbit, ${warshipMonths(ui.empire)} months. Upkeep ${WARSHIP.upkeep.alloys}⚙ a month from a depot in its system or one lane away`}">+ Warship <small>${cost}🛰</small></button>`)
     + `</div>${yards.total ? `<div class="zero" style="font-size:12px">🛠 ${yards.total} Space Shipyard${yards.total > 1 ? "s" : ""} in orbit, ${yards.free} free</div>` : `<div class="zero" style="font-size:12px">🛠 No Space Shipyard yet (mid orbit)</div>`}`
     + `${orbitFleetLine(k)}${groundLine(k)}${blockadeLine(k)}`;
 }

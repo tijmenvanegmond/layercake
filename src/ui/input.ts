@@ -1,6 +1,6 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
 import { COLONY_SHIP, FREIGHTER, SCAN_RADIUS, TERRAIN_ACTIONS, WARSHIP } from "../rules/data.ts";
-import { actionName, cancelOrder, order, setLift, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { actionName, cancelOrder, order, setLift, setPower, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { checkMerge, checkOrder, checkSendFleet, checkSplit, leadOf, mergeFleets, orderFleet, renameFleet, sendFleet, setReinforce, setStance, splitFleet } from "../rules/navy.ts";
 import type { Order } from "../rules/navy.ts";
 import { buildWarship, warshipMonths, checkBuildWarship, checkDeclare, checkInvade, checkPeace, declareWar, invade, offerPeace } from "../rules/empire.ts";
@@ -9,7 +9,7 @@ import { openResearch } from "./research.ts";
 import { quote } from "../rules/trade.ts";
 import { idxOf, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import type { Route } from "../rules/logistics.ts";
-import { RESOURCES } from "../rules/types.ts";
+import { OUTPUTS } from "../rules/types.ts";
 import type { Action, Layer, Resource } from "../rules/types.ts";
 import { checkWin, feedback, orderFeedback, reject } from "./feedback.ts";
 import { closeMenu, menuAction, menuEl, openMenu } from "./menu.ts";
@@ -41,7 +41,7 @@ export function tipHtml(): string {
     if (why) return `<b class="neg">✗ ${toolName(ui.tool)}</b><div>${why}</div>`;
     if (a.kind === "scan" || a.kind === "survey" || a.kind === "deep") return `<b class="pos">✓ ${toolName(ui.tool)}</b><div>${revealText(a.kind, a.block)}</div><div class="zero">click to scan</div>`;
     const p = ui.state.phase === "colony" ? preview(ui.state, a) : null;
-    const delta = p ? RESOURCES.filter((k) => Math.abs(p[k]) >= 0.05).map((k) => `${signed(p[k])} ${RES_SHORT[k]}`).join(" ") : "";
+    const delta = p ? OUTPUTS.filter((k) => Math.abs(p[k]) >= 0.05).map((k) => `${signed(p[k])} ${RES_SHORT[k]}`).join(" ") : "";
     return `<b class="pos">✓ ${toolName(ui.tool)}</b>${delta ? `<div>${delta} /mo</div>` : ""}<div class="zero">click to do it</div>`;
   }
   if (ui.hover.level !== undefined) { const id = ui.state.orbit[ui.hover.block][ui.hover.level]; return id ? `<b>${ORBITAL_BY_ID[id].name}</b>` : ""; }
@@ -343,6 +343,10 @@ document.addEventListener("click", (e) => {
     const l = { resource: val("lf-res") as Resource, amount: Number(val("lf-amt")), up: val("lf-dir") === "up" };
     ui.state = setLift(ui.state, l); save(); sfx.orbit();
     toast(`${l.up ? "⬆ Launching" : "⬇ Landing"} ${l.amount} ${l.resource} a month`, "good");
+  }
+  else if (el.dataset.power) {
+    const block = Number(el.dataset.power), on = el.dataset.on === "1";
+    ui.state = setPower(ui.state, block, on); save(); on ? sfx.click() : sfx.demolish();
   }
   else if (el.dataset.unlift) { ui.state = { ...ui.state, lifts: ui.state.lifts.filter((_, k) => k !== Number(el.dataset.unlift)) }; save(); sfx.demolish(); }
   else if (el.id === "ng-go") {

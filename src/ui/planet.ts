@@ -50,7 +50,7 @@ export function renderPlanet(eco: Economy) {
     const a = actionFor(ui.tool, { block: i });
     const valid = a && ui.tool?.kind !== "scan" ? check(ui.state, a) === null : null; // scan is allowed everywhere: no outline noise
     const classes = ["wedge", valid === true ? "valid" : valid === false ? "invalid" : "", i === focus ? "hover" : "",
-      nb.includes(i) ? "nb" : "", i === mate && ui.state.phase === "colony" ? "mate" : "", scanWin(i) ? "scanwin" : "", scanNew(i) ? "scannew" : "", b.owned ? "owned" : "wild", b.owned && !real.owned ? "gain" : "", !b.owned && growingInto[i] ? "pending" : ""].join(" ");
+      nb.includes(i) ? "nb" : "", i === mate && ui.state.phase === "colony" ? "mate" : "", scanWin(i) ? "scanwin" : "", scanNew(i) ? "scannew" : "", b.owned ? "owned" : "wild", b.owned && !real.owned ? "gain" : "", !b.owned && growingInto[i] ? "pending" : "", eco.power.dark.includes(i) ? "dark" : ""].join(" ");
     const seen = b.vision >= 1;
     const bb = bands(seen ? b.height : 1);
     const a0 = ang(n, i);
@@ -134,7 +134,7 @@ export function renderPlanet(eco: Economy) {
   if (ui.colony !== null) out += groundSvg(ui.colony, shown);
   out += renderOrbit(shown, eco);
   svg.innerHTML = out;
-  pixelRing(shown.blocks, ui.state.phase === "colony", ui.colony !== null ? armyOnRing(ui.colony, ui.state) : []);
+  pixelRing(shown.blocks, ui.state.phase === "colony", ui.colony !== null ? armyOnRing(ui.colony, ui.state) : [], eco.power.dark);
 }
 
 /** Radius of an orbit layer's ring. */

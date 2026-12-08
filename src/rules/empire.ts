@@ -465,7 +465,9 @@ export function syncPlanets(e: Empire, only?: number): Empire {
 export function tickEmpire(e: Empire): Empire {
   const month = (e.month ?? 0) + 1;
   const news: LogEntry[] = [];
-  let next: Empire = { ...e, month, colonies: e.colonies.map((c) => (landed(c) ? { ...c, state: tick(c.state) } : c)) };
+  // spare power (batteries full) is sold for credits
+  const credits = r2(e.credits + powerSales(e.colonies));
+  let next: Empire = { ...e, month, credits, colonies: e.colonies.map((c) => (landed(c) ? { ...c, state: tick(c.state) } : c)) };
   next = landings(next, news);
   next = researchMonth(next, news, month);
   next = withNearby(shipyards(arrivals(dispatch(withNearby(next)), news), news));
@@ -503,7 +505,10 @@ export function asEmpire(e: Empire, r: Rival): Empire {
     fleet: r.fleet ?? [], yards: r.yards ?? [], hulls: r.hulls ?? [], nextId: r.nextId ?? 1, warships: r.warships ?? [], navy: r.navy ?? [], avoid: r.avoid ?? [], research: newResearch(),
     credits: r.credits ?? 0, embargo: r.embargo ?? [] };
 }
-const backToRival = (r: Rival, x: Empire): Rival => ({ ...r, known: x.known, colonies: x.colonies, ships: x.ships, fleet: x.fleet, yards: x.yards, hulls: x.hulls, nextId: x.nextId, warships: x.warships, navy: x.navy, routes: x.routes });
+const backToRival = (r: Rival, x: Empire): Rival => ({ ...r, known: x.known, colonies: x.colonies, ships: x.ships, fleet: x.fleet, yards: x.yards, hulls: x.hulls, nextId: x.nextId, warships: x.warships, navy: x.navy, routes: x.routes, credits: x.credits });
+/** Credits a side's colonies earn this month selling spare power (once their batteries are full). */
+export const powerSales = (colonies: Colony[]) => colonies.reduce((t, c) => t + (landed(c) ? economy(c.state).power.sold : 0), 0);
+const r2 = (x: number) => Math.round(x * 100) / 100;
 
 function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: LogEntry[]): Rival {
   // its ships fly and its yards build by the same rules as yours (its own news stays private)
@@ -532,7 +537,9 @@ function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: LogEntry
     const held = Math.min(keep, s.stock.minerals);
     return addStock(aiMonth(addStock(s, "minerals", -held), armed), "minerals", held);
   };
-  let colonies = r.colonies.map((c, k) => ({ ...c, state: tick(plan(c.state, k === 0)) }));
+  let colonies = r.colonies.map((c, k) => ({ ...c, state: plan(c.state, k === 0) }));
+  r = { ...r, credits: r2((r.credits ?? 0) + powerSales(colonies)) };
+  colonies = colonies.map((c) => ({ ...c, state: tick(c.state) }));
   if (r.pact) colonies = colonies.map((c) => (landed(c) ? { ...c, state: addStock(c.state, "research", DIPLOMACY.pactResearch) } : c));
   r = { ...r, colonies };
   // arming: any free shipyard with the goods builds a warship (same rules as yours)
