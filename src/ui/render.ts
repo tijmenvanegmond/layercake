@@ -13,17 +13,23 @@ import { isMuted } from "./fx.ts";
 import { alertButton, crumbs, renderFleetbar, renderHelp, renderTray } from "./hud.ts";
 import { queueEtas } from "../rules/research.ts";
 import { renderPlanet } from "./planet.ts";
+import { refreshTip } from "./tip.ts";
+import "./restip.ts"; // the bar's graphs
 import { renderMenu } from "./menu.ts";
 import { renderResearch, renderTechs } from "./research.ts";
 import { deliveriesTo } from "../rules/logistics.ts";
 import { actionFor, clockRuns, ui } from "./state.ts";
 import type { BlockTool, SideTab, Tool } from "./state.ts";
 import { deliveryLines, hullLine, renderSystem, renderSystemSide, shipButton, systemOrbitLine } from "./system.ts";
-import { $, fmt, RES_NAME, RES_SHORT, galaxySvg, setHtml, signed, svg, sysSvg } from "./util.ts";
+import { $, fmt, RES_SHORT, galaxySvg, setHtml, signed, svg, sysSvg } from "./util.ts";
 
 // ------------------------------------------------------------------ render
 let lastView = "";
 export function render() {
+  draw();
+  refreshTip();
+}
+function draw() {
   const eco = economy(ui.state);
   // on a rival's planet the bar keeps showing your own colony
   const own = (ui.foreign ? ui.empire.colonies.find((c) => c.state.phase === "colony")?.state : undefined) ?? ui.state;
@@ -69,16 +75,14 @@ export function render() {
 function chip(k: Resource, eco: Economy, landed: boolean, st: GameState) {
   const orbit = landed && k !== "research"
     ? `<span class="orb ${eco.orbitShortages.includes(k) ? "short" : ""}" data-orb="${k}">🛰${fmt(st.orbitStock[k])}${Math.abs(eco.orbitNet[k]) >= 0.05 ? ` ${signed(eco.orbitNet[k])}` : ""}</span>` : "";
-  return `<span class="res ${eco.shortages.includes(k) ? "short" : ""}" data-res="${k}" title="${RES_NAME[k]}${orbit ? ": surface, and in orbit below" : ""}">`
+  return `<span class="res ${eco.shortages.includes(k) ? "short" : ""}" data-res="${k}" data-tipk="${k}">`
     + `${RES_SHORT[k]}<span class="v"><span><b>${fmt(st.stock[k])}</b> <span class="d">${signed(eco.net[k])}</span></span>${orbit}</span></span>`;
 }
 
-/** Power in the top bar: made / used this month, and the batteries underneath (plus credits from spare power). */
+/** Power in the top bar: made / used this month, and the batteries underneath (the hover tip has the breakdown). */
 function powerChip(eco: Economy) {
   const p = eco.power, used = r1(p.load + p.launch), short = p.shed.length > 0;
-  const title = `Power: ${fmt(p.supply)} made, ${fmt(p.load)} used${p.launch ? `, ${fmt(p.launch)} by launches` : ""}${short ? ` · ${p.shed.length} dark` : ""}${p.flare ? " · solar flare" : ""}`
-    + ` · batteries ${fmt(p.charge)}/${p.capacity}${p.sold ? ` · selling spare for ${fmt(p.sold)} credits` : ""}`;
-  return `<span class="res ${short || p.flare ? "short" : ""}" data-power title="${title}">⚡<span class="v"><span><b>${fmt(p.supply)}/${fmt(used)}</b> <span class="d">${signed(p.net)}</span></span>`
+  return `<span class="res ${short || p.flare ? "short" : ""}" data-power data-tipk="power">⚡<span class="v"><span><b>${fmt(p.supply)}/${fmt(used)}</b> <span class="d">${signed(p.net)}</span></span>`
     + `<span class="orb ${p.net < 0 && p.charge < 1 ? "short" : ""}">🔋${fmt(p.charge)}/${p.capacity}</span></span></span>`;
 }
 const r1 = (x: number) => Math.round(x * 10) / 10;
@@ -89,7 +93,7 @@ export function renderBar(eco: Economy, st: GameState = ui.state) {
   if (landedHere) chips.splice(1, 0, powerChip(eco));
   const res = chips.join("");
   const g = popGrowth(st, eco);
-  const w = landedHere ? `<span class="res pops" title="Pops / housing · jobs staffed${g.why && g.why !== "growing" ? ` · ${g.why}` : ""}">👥<span class="v"><span><b>${Math.floor(eco.pops)}/${eco.housing}</b> <span class="d ${g.change > 0 ? "pos" : g.change < 0 ? "neg" : "zero"}">${g.change ? signed(g.change) : ""}</span></span>`
+  const w = landedHere ? `<span class="res pops" data-tipk="pops">👥<span class="v"><span><b>${Math.floor(eco.pops)}/${eco.housing}</b> <span class="d ${g.change > 0 ? "pos" : g.change < 0 ? "neg" : "zero"}">${g.change ? signed(g.change) : ""}</span></span>`
     + `<span class="orb ${eco.staffing < 1 ? "short" : ""}">⚒${Math.round(eco.staffing * 100)}%</span></span></span>` : "";
   const sp = [0, 1, 3].map((s) => `<button data-speed="${s}" class="ib ${ui.speed === s ? "on" : ""}" title="${s === 0 ? "Pause (Space)" : s === 1 ? "Play" : "Fast"}">${s === 0 ? "⏸" : s === 1 ? "▶" : "⏩"}</button>`).join("");
   const n = st.blocks.length;
@@ -110,7 +114,7 @@ export function renderBar(eco: Economy, st: GameState = ui.state) {
     setHtml("bar", `<span class="logo">LAYERCAKE</span><span class="goal">${msg}</span><span class="spacer"></span>${clockRuns() ? `<span class="speed">${sp}</span>` : ""}${nav}${research}${opts}`);
     return;
   }
-  const cr = `<span class="res" title="Credits">💰<span class="v"><span><b>${fmt(ui.empire.credits ?? 0)}</b></span></span></span>`;
+  const cr = `<span class="res" data-tipk="credits">💰<span class="v"><span><b>${fmt(ui.empire.credits ?? 0)}</b></span></span></span>`;
   setHtml("bar", `<span class="chips">${res}${w}${cr}</span><span class="spacer"></span>${goal}${time}${nav}${research}${opts}`);
 }
 
