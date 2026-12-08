@@ -1,6 +1,8 @@
 // Juice: particles and floating text on an overlay SVG (so re-rendering the planet never cuts an effect short),
 // toasts, screen shake and tiny synthesized sounds. Nothing here touches game state.
 
+import { pxText } from "./icons.ts";
+
 const NS = "http://www.w3.org/2000/svg";
 const MUTE_KEY = "radial-planets-muted";
 
@@ -70,7 +72,7 @@ export function flashPath(d: string, color: string) {
 export function banner(text: string, color: string) {
   if (!layer) return;
   const g = el("g", { class: "fx-banner" });
-  const bg = el("rect", { x: 140, y: 452, width: 720, height: 76, rx: 14, fill: "#070a14", "fill-opacity": 0.82, stroke: color, "stroke-width": 2 });
+  const bg = el("rect", { x: 140, y: 452, width: 720, height: 76, fill: "#070a14", "fill-opacity": 0.88, stroke: color, "stroke-width": 4, "shape-rendering": "crispEdges" });
   const t = el("text", { x: 500, y: 491, fill: color, "font-size": text.length > 56 ? 17 : text.length > 38 ? 21 : 28, class: "fx-banner-text" });
   t.textContent = text;
   g.append(bg, t);
@@ -105,7 +107,7 @@ export function toast(text: string, kind: "good" | "bad" | "info" | "syn" = "inf
   if (!toastBox) return;
   const d = document.createElement("div");
   d.className = `toast ${kind}`;
-  d.textContent = text;
+  d.innerHTML = pxText(text);
   toastBox.prepend(d);
   while (toastBox.children.length > 5) toastBox.lastElementChild!.remove();
   d.animate([{ opacity: 0, transform: "translateY(-10px) scale(.96)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "ease-out" });

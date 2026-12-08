@@ -81,14 +81,14 @@ export function renderResearch() {
   const status = Object.fromEntries(TECHS.map((t) => [t.id, techStatus(e, t.id)])) as Record<string, TechStatus>;
 
   // header
-  setHtml("rs-head", `<b>🔬 Research</b><span class="zero">+${fmt(rate)} a month from every colony together${bank >= 1 ? ` · ${fmt(bank)} banked` : ""}</span>`
-    + `<span class="spacer"></span><span class="zero hint">Click: queue (with what it needs) · Shift-click: research next · Click a queued tech: remove · Drag to pan, wheel to zoom</span>`
+  setHtml("rs-head", `<b>🔬 Research</b><span class="zero">+${fmt(rate)}/mo${bank >= 1 ? ` · ${fmt(bank)} banked` : ""}</span>`
+    + `<span class="spacer"></span><span class="zero hint" title="Click: queue (with what it needs) · Shift-click: research next · Click a queued tech: remove · Drag to pan, wheel to zoom">Click to queue · drag to pan</span>`
     + `<button data-rs-fit title="Fit the tree to the window">⤢ Fit</button><button data-rs-close title="Close (T or Esc)">✕</button>`);
 
   // graph
   let g = "";
   for (const b of bands) {
-    g += `<rect class="band" x="0" y="${b.y}" width="${WIDTH}" height="${b.h}" rx="10" fill="${b.color}" fill-opacity="${b.soon ? 0.05 : 0.09}" stroke="${b.color}" stroke-opacity=".3" ${b.soon ? `stroke-dasharray="6 5"` : ""}/>`
+    g += `<rect class="band" x="0" y="${b.y}" width="${WIDTH}" height="${b.h}" fill="${b.color}" fill-opacity="${b.soon ? 0.05 : 0.09}" stroke="${b.color}" stroke-opacity=".3" ${b.soon ? `stroke-dasharray="6 5"` : ""}/>`
       + `<text class="bname" x="14" y="${b.y + 24}" fill="${b.color}">${b.name}</text>`
       + `<text class="bdesc" x="14" y="${b.y + 40}">${b.soon ? `coming with ${b.soon}` : ""}</text>`;
   }
@@ -106,9 +106,9 @@ export function renderResearch() {
     const sub = st === "known" ? "✓ researched" : st === "soon" ? `coming with ${t.soon}` : st === "queued" ? `#${k + 1} · ${fmt(remaining(e, t.id))} 🔬 left · ${months(etaOf(t.id))}`
       : `${t.cost} 🔬 · ${rate > 0 ? `~${Math.ceil(remaining(e, t.id) / rate)} mo` : "no research yet"}`;
     g += `<g class="node ${st} ${hover === t.id ? "hover" : ""}" data-rt="${t.id}" transform="translate(${p.x} ${p.y})">`
-      + `<rect class="nb" width="${NODE_W}" height="${NODE_H}" rx="8"/>`
-      + (pct > 0 ? `<rect class="np" width="${(NODE_W * pct).toFixed(1)}" height="${NODE_H}" rx="8" fill="${col}"/>` : "")
-      + `<rect width="5" height="${NODE_H}" rx="2" fill="${col}"/>`
+      + `<rect class="nb" width="${NODE_W}" height="${NODE_H}"/>`
+      + (pct > 0 ? `<rect class="np" width="${(NODE_W * pct).toFixed(1)}" height="${NODE_H}" fill="${col}"/>` : "")
+      + `<rect width="5" height="${NODE_H}" fill="${col}"/>`
       + `<text class="nn" x="14" y="23">${st === "locked" ? "🔒 " : st === "soon" ? "⋯ " : ""}${esc(t.name)}</text>`
       + `<text class="ns" x="14" y="43">${sub}</text>`
       + (k >= 0 ? `<circle cx="${NODE_W - 4}" cy="4" r="11" class="qb"/><text class="qn" x="${NODE_W - 4}" y="8">${k + 1}</text>` : "")
@@ -126,7 +126,7 @@ export function renderResearch() {
     const t = TECH_BY_ID[id], pct = Math.round(Math.min(1, (e.research.progress[id] ?? 0) / t.cost) * 100);
     return `<div class="qrow ${i === 0 ? "active" : ""}" data-rhover="${id}"><span class="qfill" style="width:${pct}%"></span><span>${i + 1}. ${t.name}</span>`
       + `<span class="eta">${months(etas[i])}</span>${i ? `<button data-rs-front="${id}" title="Research this next">↑</button>` : ""}<button data-rs-drop="${id}" title="Remove (and what needs it)">✕</button></div>`;
-  }).join("") : `<div class="zero">Nothing queued. Research banks up in your colonies${bank >= 1 ? ` (${fmt(bank)} so far)` : ""} and is spent as soon as you queue a tech.</div>`;
+  }).join("") : `<div class="zero">Nothing queued${bank >= 1 ? ` · ${fmt(bank)} banked` : ""}.</div>`;
   const d = hover ? TECH_BY_ID[hover] : null;
   let det = "";
   if (d) {
@@ -136,7 +136,7 @@ export function renderResearch() {
       + (un.length ? `<ul>${un.map((u) => `<li>${esc(u)}</li>`).join("")}</ul>` : "")
       + (why && st !== "queued" ? `<div class="why">${why}</div>` : "");
   }
-  setHtml("rs-side", `<h3>Queue</h3>${qHtml}${det || `<div class="zero" style="margin-top:12px;font-size:12px">Hover a tech to see what it unlocks.</div>`}`);
+  setHtml("rs-side", `<h3>Queue</h3>${qHtml}${det}`);
 }
 
 // ------------------------------------------------------------------ input
@@ -210,7 +210,7 @@ export function renderTechs() {
     return `<div class="qrow ${i === 0 ? "active" : ""}"><span class="qfill" style="width:${pct}%"></span><span>${t.name}</span><span class="eta">${Number.isFinite(etas[i]) ? `${etas[i]} mo` : "…"}</span></div>`;
   }).join("");
   const more = queue.length > 3 ? `<div class="zero" style="font-size:12px">+${queue.length - 3} more queued</div>` : "";
-  const idle = queue.length ? "" : `<div class="zero" style="font-size:12px">Nothing queued${bank >= 1 ? `: ${fmt(bank)} 🔬 banked` : ""}. Open the tree to pick what to research.</div>`;
-  setHtml("techs", `<h3>Research <span class="zero" style="text-transform:none;letter-spacing:0">+${fmt(rate)} 🔬/month empire-wide</span></h3>${rows}${more}${idle}`
+  const idle = queue.length ? "" : `<div class="zero" style="font-size:12px">Nothing queued${bank >= 1 ? `: ${fmt(bank)} 🔬 banked` : ""}.</div>`;
+  setHtml("techs", `<h3>Research <span class="sub">+${fmt(rate)}🔬/mo</span></h3>${rows}${more}${idle}`
     + `<button data-openresearch class="big" style="margin-top:4px">🔬 Research tree <kbd>T</kbd></button>`);
 }

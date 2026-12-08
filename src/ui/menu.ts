@@ -7,12 +7,14 @@ import type { Action, GameState, Layer, Resource, Stock } from "../rules/types.t
 import { ui } from "./state.ts";
 import type { Target } from "./state.ts";
 import { $, fmt, RES_SHORT } from "./util.ts";
+import { px } from "./icons.ts";
 
 export const menuEl = $("menu");
 let items: Action[] = [];
+let lastMenu = "";
 
 export function openMenu(t: Target, x: number, y: number) { ui.menu = { target: t, x, y }; ui.pinned = t; }
-export function closeMenu() { ui.menu = null; ui.preview = null; menuEl.style.display = "none"; }
+export function closeMenu() { ui.menu = null; ui.preview = null; menuEl.style.display = "none"; lastMenu = ""; }
 export const menuAction = (k: number) => items[k] ?? null;
 
 const lots = Object.fromEntries(RESOURCES.map((k) => [k, 1e9])) as Stock;
@@ -48,14 +50,16 @@ function itemHtml(s: GameState, a: Action, k: number, why: string | null) {
   const time = buildTime(s, a), c = costText(costOf(s, a));
   const wait = time ? queueEta(s, s.queue.length - 1) : 0;
   const p = preview(why ? { ...s, stock: lots, orbitStock: lots, queue: [] } : s, a);
-  const delta = p ? RESOURCES.filter((r) => Math.abs(p[r]) >= 0.05).map((r) => `${p[r] > 0 ? "+" : ""}${fmt(p[r])}${RES_SHORT[r]}`).join(" ") : "";
+  const moved = p ? RESOURCES.filter((r) => Math.abs(p[r]) >= 0.05) : [];
+  const delta = moved.map((r) => `${p![r] > 0 ? "+" : ""}${fmt(p![r])}${RES_SHORT[r]}`).join(" ");
+  const deltaHtml = moved.map((r) => `<span class="${p![r] > 0 ? "pos" : "neg"}">${p![r] > 0 ? "+" : ""}${fmt(p![r])}${RES_SHORT[r]}</span>`).join(" ");
   const name = a.kind === "deorbit" ? `Scrap ${ORBITAL_BY_ID[s.orbit[a.block][a.layer]!].name} (half back)` : a.kind === "upgrade" ? `Grow city to level ${s.blocks[a.block].level + 1}` : a.kind === "demolish" ? (s.blocks[a.block].building ? "Demolish building" : "Demolish district")
     : a.kind === "district" && a.id === "city" && !s.blocks[a.block].owned ? "Found a new city" : actionName(a);
   const timeText = time ? `⏱ ${time} mo${wait ? ` (+${wait} queued)` : ""}` : "instant";
   const desc = a.kind === "orbital" ? ORBITAL_BY_ID[a.id].desc : a.kind === "terrain" ? TERRAIN_ACTIONS.find((x) => x.id === a.id)!.desc : "";
   const title = [delta && `When done: ${delta} per month`, desc].filter(Boolean).join(". ").replace(/"/g, "&quot;");
   return `<button class="mi ${why ? "off" : ""}" data-mi="${k}" title="${title}"><span class="mn">${name}</span>`
-    + `<small>${[c, timeText].filter(Boolean).join(" · ")}${delta ? ` · <span class="pos">${delta}/mo</span>` : ""}</small>`
+    + `<small>${[c, timeText].filter(Boolean).join(" · ")}</small>${deltaHtml ? `<small class="md">${deltaHtml} /mo</small>` : ""}`
     + `${why ? `<small class="why">✗ ${why}</small>` : ""}</button>`;
 }
 
@@ -98,7 +102,7 @@ export function renderMenu() {
     if (rows) { any = true; html += `<div class="mg">${group}</div>${rows}`; }
   }
   if (!any && !q) html += `<div class="mz">${t.level === undefined && s.blocks[t.block].vision === 0 ? "Unknown ground: ground-scan it from a block next to it that you hold." : "Nothing can be built here right now."}</div>`;
-  if (menuEl.innerHTML !== html) menuEl.innerHTML = html;
+  if (lastMenu !== html) { lastMenu = html; menuEl.innerHTML = px(html); }
   menuEl.style.display = "block";
   const w = menuEl.offsetWidth, h = menuEl.offsetHeight;
   menuEl.style.left = `${Math.max(8, Math.min(m.x + 14, innerWidth - w - 8))}px`;

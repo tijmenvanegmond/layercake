@@ -15,9 +15,10 @@ import { ring, sfx, shake, toast, toggleMute } from "./fx.ts";
 import { HOTKEYS, render, renderNewGame, TOOL_TEXT, toolKey } from "./render.ts";
 import { actionFor, clockRuns, resetEmpire, sameTarget, save, saveArt, ui } from "./state.ts";
 import { setLevy } from "../rules/ground.ts";
-import type { BlockTool, Target, Tool } from "./state.ts";
+import type { BlockTool, SideTab, Target, Tool } from "./state.ts";
 import { className, planetColor, planetPos, planetR, STAR_BY_ID } from "./system.ts";
 import { toggleNav } from "./nav.ts";
+import { px } from "./icons.ts";
 import { $, CX, CY, galaxySvg, RES_SHORT, signed, svg, sysSvg } from "./util.ts";
 
 // ------------------------------------------------------------------ tooltip
@@ -52,7 +53,7 @@ export function moveTip(e: MouseEvent) {
   const html = tipHtml();
   tip.style.display = html ? "block" : "none";
   if (!html) return;
-  if (tip.innerHTML !== html) tip.innerHTML = html;
+  if (tip.dataset.raw !== html) { tip.dataset.raw = html; tip.innerHTML = px(html); }
   const w = tip.offsetWidth;
   tip.style.left = `${Math.min(e.clientX + 16, innerWidth - w - 8)}px`;
   tip.style.top = `${e.clientY + 18}px`;
@@ -137,7 +138,7 @@ document.addEventListener("keydown", (e) => {
     else if (k === "M") { toast(toggleMute() ? "🔇 Sound off" : "🔊 Sound on"); render(); }
     return;
   }
-  if (e.key === "Escape") { if (ui.menu) closeMenu(); else goUp(); render(); return; }
+  if (e.key === "Escape") { if (ui.opts) ui.opts = false; else if (ui.menu) closeMenu(); else goUp(); render(); return; }
   if (e.key === " ") { e.preventDefault(); if (clockRuns()) { ui.speed = ui.speed ? 0 : 1; sfx.click(); render(); } return; }
   if (e.key === "Tab" && ui.empire.colonies.length) { e.preventDefault(); cycleView(); render(); return; }
   if (k === "M") { toast(toggleMute() ? "🔇 Sound off" : "🔊 Sound on"); render(); return; }
@@ -153,6 +154,8 @@ document.addEventListener("keydown", (e) => {
   render();
 });
 document.addEventListener("click", (e) => {
+  // a click anywhere outside the options popover closes it
+  if (ui.opts && !(e.target as Element).closest("#opts, [data-opts]")) { ui.opts = false; render(); }
   const el = (e.target as Element).closest("button");
   if (!el) return;
   if (el.dataset.tool) {
@@ -160,6 +163,8 @@ document.addEventListener("click", (e) => {
     const id = el.dataset.id;
     pickTool(k === "district" || k === "building" || k === "terrain" || k === "orbital" ? { kind: k, id: id! } : { kind: k as BlockTool });
   } else if (el.dataset.speed) { ui.speed = Number(el.dataset.speed); sfx.click(); }
+  else if (el.dataset.tab) { ui.tab = el.dataset.tab as SideTab; sfx.click(); }
+  else if (el.dataset.opts !== undefined) { ui.opts = !ui.opts; sfx.click(); }
   else if (el.dataset.mute !== undefined) toggleMute();
   else if (el.dataset.art) { const k = el.dataset.art as "pixel" | "night"; ui.art[k] = !ui.art[k]; saveArt(); sfx.click(); }
   else if (el.dataset.view === "system") { showSystem(ui.colony !== null ? sysOf(ui.colony) : ui.at); sfx.click(); }

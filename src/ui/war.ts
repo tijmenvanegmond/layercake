@@ -33,7 +33,7 @@ export function warLine(k: number) {
   const why = checkBuildWarship(ui.empire, k);
   return `<div class="hulls">⚔ ${mine.length} warship${mine.length === 1 ? "" : "s"} in ${sname(s)}${mine.length ? ` (hull ${hull(mine)})` : ""}`
     + (yard ? ` · one more in ${yard.left} mo` : ` <button data-buildwarship="${k}" ${why ? "disabled" : ""} title="${why ?? `Build a warship: ${cost} from orbit, ${warshipMonths(ui.empire)} months. Upkeep ${WARSHIP.upkeep.energy}⚡ ${WARSHIP.upkeep.alloys}⚙ a month from a depot in its system or one lane away`}">+ Warship <small>${cost}🛰</small></button>`)
-    + `</div>${yards.total ? `<div class="zero" style="font-size:12px">🛠 ${yards.total} Space Shipyard${yards.total > 1 ? "s" : ""} in orbit, ${yards.free} free</div>` : `<div class="zero" style="font-size:12px">🛠 No Space Shipyard yet: build one in mid orbit (click a mid-orbit slot) to build ships here.</div>`}`
+    + `</div>${yards.total ? `<div class="zero" style="font-size:12px">🛠 ${yards.total} Space Shipyard${yards.total > 1 ? "s" : ""} in orbit, ${yards.free} free</div>` : `<div class="zero" style="font-size:12px">🛠 No Space Shipyard yet (mid orbit)</div>`}`
     + `${orbitFleetLine(k)}${groundLine(k)}${blockadeLine(k)}`;
 }
 
@@ -148,7 +148,7 @@ export function orbitFleetLine(k: number) {
     const btns = [...groups.values()].map((g) => `<button data-station="${g.planet}" data-slayer="${g.layer}" data-to="${k}" data-tolayer="${l}" title="Move ${g.n} warship${g.n > 1 ? "s" : ""} from ${LAYERS[g.layer].name.toLowerCase()}${g.planet !== k ? ` over ${planetOf(ui.empire.galaxy, g.planet)?.name}` : ""} to ${LAYERS[l].name.toLowerCase()} here (at once)">⇢${g.n}${g.planet !== k ? ` from ${planetOf(ui.empire.galaxy, g.planet)?.name}` : ` from ${LAYERS[g.layer].short}`}</button>`).join("");
     return `<div class="orbit-row" title="${LAYERS[l].desc}"><b>${LAYERS[l].short}</b> ${bits.join(" · ") || `<span class="zero">no warships</span>`} ${btns}</div>`;
   }).join("");
-  return `<div class="orbit-fleets"><div class="zero" style="font-size:12px">Fleets in orbit: high screens the layers below in battle and holds the system against enemy freight; low blockades hardest.</div>${rows}</div>`;
+  return `<div class="orbit-fleets">${rows}</div>`;
 }
 
 // ------------------------------------------------------------------ graphics
@@ -290,7 +290,7 @@ export function fleetsOverview() {
   const parked = [...new Set(ws.filter((w) => w.to === undefined).map((w) => w.at))];
   const away = ws.filter((w) => w.to !== undefined);
   let html = `<h3 style="margin-top:10px">Warships</h3>`;
-  if (!ws.length) return html + `<div class="zero" style="font-size:12px">No warships. Build them at a colony's shipyard (${cost} from orbit). Pick a system on the map to send a fleet there.</div>`;
+  if (!ws.length) return html + `<div class="zero" style="font-size:12px">No warships.</div>`;
   html += parked.map((s) => { const l = stationed(ws, s); return `<div style="font-size:12px">⚔ ${l.length} at ${sname(s)} · hull ${hull(l)}</div>`; }).join("");
   html += [...new Set(away.map((w) => w.to!))].map((s) => { const l = away.filter((w) => w.to === s); return `<div style="font-size:12px">⚔ ${l.length} flying to ${sname(s)} · ${Math.max(0, Math.min(...l.map((w) => w.arrive!)) - ui.empire.month)} mo</div>`; }).join("");
   return html;

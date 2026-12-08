@@ -11,6 +11,9 @@ import { clockRuns, save, ui } from "./state.ts";
 import { $ } from "./util.ts";
 
 import "./input.ts"; // registers mouse, keyboard and button handlers
+import { initIcons } from "./icons.ts";
+
+initIcons();
 
 initFx($("fx") as unknown as SVGSVGElement, $("toasts"), $("stage"));
 
@@ -21,9 +24,10 @@ function starfield() {
   let dots = "";
   for (let k = 0; k < 220; k++) {
     const x = (rand() * 1600).toFixed(0), y = (rand() * 1000).toFixed(0), s = (rand() ** 3 * 1.6 + 0.3).toFixed(2), o = (0.25 + rand() * 0.65).toFixed(2);
-    dots += `<circle cx='${x}' cy='${y}' r='${s}' fill='%23${rand() < 0.15 ? "ffd9a8" : rand() < 0.3 ? "a8c4ff" : "ffffff"}' fill-opacity='${o}'/>`;
+    const d = Number(s) > 1.2 ? 4 : 2; // square pixel stars, a few big ones
+    dots += `<rect x='${x}' y='${y}' width='${d}' height='${d}' fill='%23${rand() < 0.15 ? "ffd9a8" : rand() < 0.3 ? "a8c4ff" : "ffffff"}' fill-opacity='${o}'/>`;
   }
-  $("planet-wrap").style.backgroundImage = `url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 1000' preserveAspectRatio='xMidYMid slice'>${dots}</svg>")`;
+  $("planet-wrap").style.backgroundImage = `url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 1000' preserveAspectRatio='xMidYMid slice' shape-rendering='crispEdges'>${dots}</svg>")`;
 }
 
 // ------------------------------------------------------------------ loop
@@ -63,6 +67,6 @@ function frame(now: number) {
 starfield();
 renderNewGame();
 render();
-if (ui.colony === null && !ui.empire.fleet.length) toast(`Your colony ship has reached the ${ui.sys.name} system. Pick a world to settle. (M mutes sound)`);
-else if (ui.state.phase === "orbit" && ui.state.scansLeft > 0) toast("Your colony ship is in orbit. Scan the surface, then pick a landing site. (M mutes sound)");
+if (ui.colony === null && !ui.empire.fleet.length) toast(`${ui.sys.name}: pick a world to settle.`);
+else if (ui.state.phase === "orbit" && ui.state.scansLeft > 0) toast("In orbit: scan, then land.");
 requestAnimationFrame(frame);

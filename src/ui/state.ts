@@ -197,7 +197,12 @@ export const ui = {
   /** How the ring is drawn: pixel art bent round the planet (or the classic solid bands), and whether the sun
    *  moves round it. Kept apart from the save, like the sound setting. */
   art: loadArt(),
+  /** Which side-panel tab the planet view shows. */
+  tab: "colony" as SideTab,
+  /** The options popover (sound, ring style, new game) is open. */
+  opts: false,
 };
+export type SideTab = "colony" | "logistics" | "research" | "synergies";
 
 function loadArt(): { pixel: boolean; night: boolean } {
   const fresh = { pixel: true, night: false };
