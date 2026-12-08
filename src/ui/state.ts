@@ -1,6 +1,7 @@
 // UI state: one mutable store shared by every UI module, plus versioned saves.
 // The rules in ../rules stay pure; everything here is what the browser remembers between clicks.
-import { colonyOn, newEmpire, rivalOn, spawnRivals, withColony } from "../rules/empire.ts";
+import { colonyOn, gameOver, newEmpire, rivalOn, spawnRivals, withColony } from "../rules/empire.ts";
+import type { Outcome } from "../rules/empire.ts";
 import { nearbyFor } from "../rules/logistics.ts";
 import { groupLoose } from "../rules/navy.ts";
 import type { Empire } from "../rules/empire.ts";
@@ -277,6 +278,8 @@ export const ui = {
   tray: false,
   /** The keys overlay is open. */
   help: false,
+  /** The game is over (you lost every colony, or every rival is gone): the end screen shows and the clock stops. */
+  over: null as Outcome | null,
 };
 export type GalaxyTab = "fleets" | "factions" | "trade" | "freight";
 export type SideTab = "colony" | "logistics" | "research" | "synergies";
@@ -294,19 +297,70 @@ ui.selected = ui.colony === null ? null : idxOf(ui.colony);
 ui.tool = ui.state.phase === "orbit" ? { kind: "scan" } : null;
 ui.won = goalReached(ui.state);
 
+ui.over = gameOver(ui.empire);
+
 /** Start over in a fresh system. */
 export function resetEmpire(seed: number) {
   ui.empire = newEmpire(seed); spare = null;
-  Object.assign(ui, { menu: null, preview: null, colony: null, at: 0, selected: null, gsel: null, view: "system", won: false, pinned: null, tool: null });
+  Object.assign(ui, { menu: null, preview: null, colony: null, at: 0, selected: null, gsel: null, view: "system", won: false, pinned: null, tool: null, over: null, drop: null, fleet: null });
+  try { localStorage.removeItem(CHECK_KEY); localStorage.removeItem(BACK_KEY); } catch { /* storage blocked */ }
+}
+
+// ------------------------------------------------------------------ checkpoints (the end screen's "rewind")
+/** Every year of play the save is copied aside, and the copy before that is kept too: a lost game can go back
+ *  one to two years, to before things went wrong. */
+const CHECK_KEY = `${SAVE_KEY}-check`, BACK_KEY = `${SAVE_KEY}-back`;
+const YEAR = 12;
+export function checkpoint(wasMonth: number) {
+  const m = ui.empire.month ?? 0;
+  if (Math.floor(m / YEAR) === Math.floor(wasMonth / YEAR) || gameOver(ui.empire)) return;
+  try {
+    const cur = localStorage.getItem(CHECK_KEY);
+    if (cur) localStorage.setItem(BACK_KEY, cur);
+    localStorage.setItem(CHECK_KEY, JSON.stringify({ version: SAVE_VERSION, empire: ui.empire, colony: ui.colony } satisfies Save));
+  } catch { /* storage blocked: no rewind */ }
+}
+/** The oldest kept checkpoint from before now that is still a game in play, if any. */
+export function rewindPoint(): Save | null {
+  for (const k of [BACK_KEY, CHECK_KEY]) {
+    try {
+      const s = migrate(JSON.parse(localStorage.getItem(k) ?? "null"));
+      if (s && (s.empire.month ?? 0) < (ui.empire.month ?? 0) && !gameOver(s.empire)) return s;
+    } catch { /* unreadable: try the next */ }
+  }
+  return null;
+}
+/** Go back to a checkpoint (it becomes the save; the checkpoint after it is dropped). */
+export function rewind(s: Save) {
+  ui.empire = s.empire; spare = null;
+  const c = s.colony !== null && colonyOn(s.empire, s.colony) ? s.colony : s.empire.colonies[0]?.planet ?? null;
+  Object.assign(ui, { colony: c, menu: null, preview: null, pinned: null, tool: null, over: null, drop: null, fleet: null, speed: 0,
+    view: c === null ? "system" : "planet", at: c === null ? 0 : sysOf(c), selected: c === null ? null : idxOf(c) });
+  try { localStorage.removeItem(CHECK_KEY); localStorage.setItem(CHECK_KEY, JSON.stringify(s)); localStorage.removeItem(BACK_KEY); } catch { /* storage blocked */ }
+  save();
 }
 
 /** The galaxy clock runs once anything is happening: a landed colony, a ship in flight, a ship on the slipway. */
 export const clockRuns = () => ui.empire.colonies.some((c) => c.state.phase === "colony") || (ui.empire.fleet ?? []).length > 0 || (ui.empire.yards ?? []).length > 0;
 
 export function save() {
+  lastSave = performance.now(); dirty = false;
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({ version: SAVE_VERSION, empire: ui.empire, colony: ui.colony } satisfies Save));
   } catch { /* storage blocked: play without saving */ }
+}
+/** How often the running clock writes the save (it used to write every month: the whole empire, three times a
+ *  second at full speed). Your own actions still save at once, and leaving the page writes what is left. */
+const AUTOSAVE_MS = 3000;
+let lastSave = 0, dirty = false;
+export function autosave() {
+  dirty = true;
+  if (performance.now() - lastSave >= AUTOSAVE_MS) save();
+}
+const flush = () => { if (dirty) save(); };
+if (typeof document !== "undefined") { // (not under node --test)
+  addEventListener("pagehide", flush);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
 }
 
 export function actionFor(t: Tool, target: Target | null): Action | null {

@@ -17,7 +17,7 @@ import { checkWin, feedback, orderFeedback, reject } from "./feedback.ts";
 import { closeMenu, menuAction, menuEl, openMenu } from "./menu.ts";
 import { ring, sfx, shake, toast, toggleMute } from "./fx.ts";
 import { HOTKEYS, render, renderNewGame, TOOL_TEXT, toolKey } from "./render.ts";
-import { actionFor, clockRuns, resetEmpire, sameTarget, save, saveArt, ui } from "./state.ts";
+import { actionFor, clockRuns, resetEmpire, rewind, rewindPoint, sameTarget, save, saveArt, ui } from "./state.ts";
 import { setLevy } from "../rules/ground.ts";
 import type { BlockTool, GalaxyTab, SideTab, Target, Tool } from "./state.ts";
 import { className, planetColor, planetPos, planetR, STAR_BY_ID } from "./system.ts";
@@ -432,14 +432,25 @@ document.addEventListener("click", (e) => {
     ui.state = setPower(ui.state, block, on); save(); on ? sfx.click() : sfx.demolish();
   }
   else if (el.dataset.unlift) { ui.state = { ...ui.state, lifts: ui.state.lifts.filter((_, k) => k !== Number(el.dataset.unlift)) }; save(); sfx.demolish(); }
-  else if (el.id === "ng-go") {
-    resetEmpire(Number(($("ng-seed") as HTMLInputElement).value) || 1);
+  else if (el.dataset.overNew !== undefined) { ui.over = null; newGame(Math.floor(Math.random() * 100000)); return; }
+  else if (el.dataset.overRewind !== undefined) {
+    const back = rewindPoint();
+    if (back) { rewind(back); sfx.orbit(); toast("Rewound. Paused: press ▶ when ready", "info", 6000); }
+  }
+  else if (el.dataset.overPlay !== undefined) { ui.empire = { ...ui.empire, playOn: true }; ui.over = null; save(); sfx.good(); }
+  else if (el.id === "ng-go") { newGame(Number(($("ng-seed") as HTMLInputElement).value) || 1); return; } else return;
+  render();
+});
+
+function newGame(seed: number) {
+  {
+    resetEmpire(seed);
     save(); renderNewGame();
     sfx.scan(); ring(CX, CY, STAR_BY_ID[ui.sys.star].color, 480, 4, 1200);
     toast(`New galaxy. Home system: ${ui.sys.name}, ${ui.sys.planets.length} planets around a ${STAR_BY_ID[ui.sys.star].name.toLowerCase()}.`);
-  } else return;
+  }
   render();
-});
+}
 
 export function colonize(k: number) {
   const id = pid(ui.at, k);
