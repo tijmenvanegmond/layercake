@@ -64,7 +64,7 @@ Needs Node 22.18 or newer (the tests run TypeScript directly).
 
 ## Rules in one paragraph
 
-Each colony has a surface stockpile (districts, buildings, cities) and an orbital stockpile (orbitals, ships, freight); launch orders move goods between them within the launch capacity. Every month each block yields its district + building + terrain bonus + synergies. Cities provide workers; other districts need them, and when there are too few, every job block runs at the staffing ratio. When a stockpile would drop below zero, blocks that consume that resource run at half. The colony itself yields a little (2 minerals, 1 energy, 1 food, 1 research) so a bad start can't softlock. Goal: hold every block and have a structure in every lane.
+Each colony has a surface stockpile (districts, buildings, cities) and an orbital stockpile (orbitals, ships, freight); launch orders move goods between them within the launch capacity. Every month each block yields its district + building + terrain bonus + synergies. Cities house pops; other districts give them jobs, and when there are too few pops, every job block runs at the staffing ratio. Every pop eats 0.4 food a month, and soldiers eat as the pops they were drafted from. When a stockpile would drop below zero, blocks that consume that resource run at half. The colony itself yields a little (2 minerals, 1 energy, 2 food, 1 research) so a bad start can't softlock. Goal: hold every block and have a structure in every lane.
 
 ## Layout
 

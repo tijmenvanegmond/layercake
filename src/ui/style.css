@@ -365,3 +365,7 @@ table.market button.on { background: #5a2a2a; }
 #arcade-hud button { margin-left: 8px; }
 .pop-badge { fill: #e9e4d6; text-anchor: middle; dominant-baseline: middle; pointer-events: auto; paint-order: stroke; stroke: #0b0d18; stroke-width: 3px; opacity: 0.85; }
 .res.pops .d { margin-left: 2px; }
+.food { font-size: 12px; display: grid; gap: 1px; max-width: 260px; }
+.food-row { display: flex; justify-content: space-between; }
+.food-warn { font-size: 12px; margin-top: 4px; color: #ffcf6b; }
+.food-warn.starving { color: #ff7a6b; font-weight: 600; }

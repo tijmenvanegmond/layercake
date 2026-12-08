@@ -47,7 +47,7 @@ export const DEPOSITS: DepositDef[] = [
 
 export const DISTRICTS: DistrictDef[] = [
   { id: "city", name: "City", short: "Ci", color: "#d9d4c7", terrain: ["plains", "fertile", "mountain", "water"], cost: 150,
-    yield: { workers: 4, food: -1, energy: -1 } },
+    yield: { workers: 4, energy: -1 } },
   { id: "industry", name: "Industrial", short: "In", color: "#c0563f", terrain: ["plains", "mountain", "ore", "water"], cost: 150,
     yield: { workers: -2, minerals: -2, energy: -1, alloys: 2 } },
   { id: "farm", name: "Agricultural", short: "Ag", color: "#79b84a", terrain: ["plains", "fertile", "water"], cost: 100,
@@ -385,6 +385,9 @@ export const TROOPS: TroopDef[] = [
  *  Each month, with room to house them and food in store: pops grow by base + rate * pops * (free housing share),
  *  each new pop eating `foodPerPop` from the stock. Out of food they starve; over housing they drift away. */
 export const POP = {
+  /** Food every pop eats a month, and every soldier (infantry eat what the pops they were drafted from ate: a fifth
+   *  of a pop each; specialists a whole pop's). Cities themselves eat nothing: their people do. */
+  food: 0.4,
   /** Pops a colony ship sets down (and a new colony ship takes from the colony that builds it). */
   landing: 3,
   colonists: 2,
@@ -513,7 +516,7 @@ export const CITY = {
   growMonths: 6,
   cliffSteps: 2,
   upgradeCost: [0, 0, 250, 450, 700],
-  perLevel: { workers: 2, energy: -1, food: -1 },
+  perLevel: { workers: 2, energy: -1 },
 };
 /** Surface scan of a block next to one you hold: reveals terrain and height, so borders can grow into it. */
 export const SURVEY_COST = 8; // energy
@@ -568,7 +571,7 @@ export const ORBIT_SYNERGIES: OrbitSynergyDef[] = [
 /** Defence platforms (war.ts): fixed guns in orbit. */
 export const DEFENCE = { hp: 60, attack: 10, repair: 10 };
 /** The colony itself: a small base yield so a bad start never softlocks. */
-export const BASE_YIELD = { minerals: 2, energy: 1, food: 1, research: 1 };
+export const BASE_YIELD = { minerals: 2, energy: 1, food: 2, research: 1 };
 /** Sizes are rounded to even numbers so the orbit lane's two ends both sit over a block. */
 export const MIN_BLOCKS = 6;
 export const MAX_BLOCKS = 30;

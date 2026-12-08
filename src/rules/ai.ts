@@ -1,6 +1,6 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
-import { DISTRICTS, FREIGHTER, MARKET, TECHS, TERRAIN_ACTIONS } from "./data.ts";
+import { DISTRICTS, FREIGHTER, MARKET, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
 import { apply, check, countOrbital, economy, launchCapacity, LIFTABLE, order, setLift, waitingFor } from "./engine.ts";
 import type { GameState, Resource, Stock } from "./types.ts";
 import { demobilise } from "./ground.ts";
@@ -39,7 +39,9 @@ export function aiMonth(s: GameState, armed = false): GameState {
   }
   const e = economy(s);
   // housing first (pops grow into it), then food (growth eats it), then what the economy lacks
-  const want = e.housing - e.workersDemand < 2 ? "city" : e.net.food < 1 ? "farm"
+  // pops eat per head: farm ahead for the pops still to come into free housing, not just for today's
+  const hungry = e.net.food < 1 + POP.food * Math.max(0, e.housing - e.pops) || e.shortages.includes("food");
+  const want = hungry ? "farm" : e.housing - e.workersDemand < 2 ? "city"
     : e.net.energy < 2 ? "energy" : e.net.alloys <= 0 && e.net.minerals >= 4 ? "industry" : e.net.minerals < 3 ? "mine" : "industry";
   for (const id of [want, "farm", "energy", "mine", "industry"]) {
     const i = s.blocks.findIndex((_, k) => !check(s, { kind: "district", id, block: k }));

@@ -233,6 +233,8 @@ export interface Economy {
   /** Room for pops: what blocks that give workers (cities) provide. */
   housing: number;
   pops: number;
+  /** Food eaten a month by the pops and by the garrison (already in net.food). */
+  upkeep: { pops: number; troops: number };
   shortages: Resource[];
   synergies: ActiveSynergy[];
 }
@@ -392,6 +394,7 @@ export function economy(state: GameState): Economy {
   let supply = 0, demand = 0;
   for (const r of raw) { const w = r.add.workers ?? 0; if (w > 0) supply += w; else demand -= w; }
   const housing = supply, pops = state.pops ?? housing;
+  const upkeep = foodUpkeep(state, pops);
   supply = pops;
   const staffing = demand > 0 ? Math.min(1, supply / demand) : 1;
   const hasJobs = (i: number) => (raw[i].add.workers ?? 0) < 0;
@@ -403,6 +406,7 @@ export function economy(state: GameState): Economy {
     const surf = zero(), orb = zero();
     ys.forEach((y, i) => { for (const k of RESOURCES) (i < n || k === "research" ? surf : orb)[k] += y[k] ?? 0; });
     for (const k of RESOURCES) surf[k] += (BASE_YIELD as Yield)[k] ?? 0;
+    surf.food -= upkeep.pops + upkeep.troops; // people eat: pops per head, soldiers as the pops they were drafted from
     return [surf, orb];
   };
   const [s1, o1] = split(finish(raw, staffed));
@@ -511,7 +515,7 @@ export function economy(state: GameState): Economy {
     blocks: all.slice(0, n),
     orbit: state.orbit.map((stack, block) => stack.map((id, level) => (id ? all[at({ block, level })] : null))),
     orbitSynergies: orbitSynergies(state.orbit),
-    net, orbitNet, orbitShortages, launch, workersSupply: r2(supply), workersDemand: demand, staffing, housing, pops, shortages, synergies: syn,
+    net, orbitNet, orbitShortages, launch, workersSupply: r2(supply), workersDemand: demand, staffing, housing, pops, upkeep, shortages, synergies: syn,
   };
 }
 
@@ -571,6 +575,13 @@ export function tick(state: GameState): GameState {
   let next = logged({ ...state, blocks, stock, orbitStock, tick: t, nextEvent, ...(pops !== undefined ? { pops } : {}) }, ...log);
   if (changed) next = settle(next);
   return build(next);
+}
+
+/** Food a colony's people eat a month: POP.food per pop, and per soldier as many pops as drafting them took. */
+export function foodUpkeep(s: GameState, pops = s.pops ?? 0): { pops: number; troops: number } {
+  if (s.phase !== "colony") return { pops: 0, troops: 0 };
+  const specialists = Object.values(s.troops ?? {}).reduce((t: number, v) => t + (v ?? 0), 0);
+  return { pops: r2(pops * POP.food), troops: r2(((s.units ?? 0) * POP.infantry + specialists * POP.specialist) * POP.food) };
 }
 
 /** This month's change in pops and the food it eats: growth with room and food, starvation, or overcrowding. */

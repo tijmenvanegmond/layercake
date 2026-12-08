@@ -4,7 +4,7 @@ import { planetOf, sysOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { shipsLeft } from "../rules/empire.ts";
-import { POP, BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN_RADIUS, SYNERGIES, TECHS, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { BASE_YIELD, POP, BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN_RADIUS, SYNERGIES, TECHS, TERRAIN_ACTIONS } from "../rules/data.ts";
 import { popGrowth, actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { RESOURCES } from "../rules/types.ts";
@@ -50,7 +50,7 @@ export function renderBar(eco: Economy) {
   const res = RESOURCES.map((k) => `<span class="res ${eco.shortages.includes(k) ? "short" : ""}" data-res="${k}" title="${k} on the surface">${RES_ICON[k]} <b>${fmt(ui.state.stock[k])}</b> <span class="d">${signed(eco.net[k])}</span>${orb(k)}</span>`).join("");
   const g = popGrowth(ui.state, eco);
   const popTip = `Pops ${eco.pops.toFixed(2)} of ${eco.housing} housing (cities house them), ${eco.workersDemand} jobs (districts). `
-    + `Each month pops grow into free housing, eating ${POP.foodPerPop} food per new pop; slower when jobless, without a food surplus or under blockade. `
+    + `Each pop eats ${POP.food} food a month. Pops grow into free housing, eating ${POP.foodPerPop} food per new pop; slower when jobless, without a food surplus or under blockade. `
     + `They starve when food runs out, leave when over housing, and are drafted for infantry (${POP.infantry} each) and specialists (${POP.specialist} each).`;
   const w = landedHere ? `<span class="res pops" title="${popTip}">👥 <b>${Math.floor(eco.pops)}/${eco.housing}</b> <span class="d ${g.change > 0 ? "pos" : g.change < 0 ? "neg" : "zero"}">${g.change ? signed(g.change) : "±0"}${g.why && g.why !== "growing" ? ` ${g.why}` : ""}</span>`
     + ` <span class="d staff ${eco.staffing < 1 ? "neg" : "zero"}" title="${Math.floor(eco.pops)} pops for ${eco.workersDemand} jobs">⚒${Math.round(eco.staffing * 100)}%</span></span>` : "";
@@ -110,7 +110,7 @@ export function renderTools() {
   const armed = ui.tool ? `<div class="armed">Placing: <b>${toolLabel(ui.tool)}</b> · click blocks to repeat · Esc to stop</div>` : "";
   setHtml("tools", `<h3>Build</h3>
     <div class="zero" style="font-size:12px">Click a block, or an orbit slot <b>＋</b>, to see what fits there. Shift-click a choice to keep placing it. Keys: 1-5 districts, G grow, S scan, V deep, D dig, X demolish.</div>${armed}
-    ${queuePanel()}${logisticsPanel(eco)}
+    ${foodPanel(eco)}${queuePanel()}${logisticsPanel(eco)}
     <h3 style="margin-top:8px">Empire <span class="zero" style="text-transform:none;letter-spacing:0">(${shipsLeft(ui.empire)} ship${shipsLeft(ui.empire) === 1 ? "" : "s"} ready · Tab for the system map)</span></h3>${ui.colony !== null ? shipButton(ui.colony) : ""}`);
 }
 
@@ -149,6 +149,26 @@ function depotLine(L: Economy["launch"]) {
   return `<div class="${full ? "neg" : "zero"}" style="font-size:12px">This depot: ${fmt(used)}/${cap}${full ? ` · nearly full (mostly ${hogs})` : ""}. Build an Orbital Depot for more.</div>`
     + (cleared ? `<div class="zero" style="font-size:12px">⬇ ${cleared} going down this month to keep room for what builds and launches need.</div>` : "")
     + `<div class="zero" style="font-size:12px">Orbital builds and ships can use goods anywhere in the system or on this surface: launches lift them and freighters bring them here. Goods nobody needs go down by themselves when the depot fills up.</div>`;
+}
+
+/** Where the colony's food comes from and where it goes, with a warning before (and while) pops starve. */
+function foodPanel(eco: Economy) {
+  const blocks = eco.blocks.reduce((t, b) => t + (b.yield.food ?? 0), 0);
+  const base = BASE_YIELD.food, g = popGrowth(ui.state, eco);
+  const stock = ui.state.stock.food, net = eco.net.food - g.food;
+  const row = (label: string, v: number, tip = "") => (v ? `<div class="food-row"${tip ? ` title="${tip}"` : ""}><span>${label}</span><b class="${v > 0 ? "pos" : "neg"}">${signed(Math.round(v * 100) / 100)}</b></div>` : "");
+  let warn = "";
+  if (eco.shortages.includes("food")) warn = `<div class="food-warn starving">⚠ Starving: the store is empty. Pops die each month and everything that eats food runs at half. Build farms, or stand the garrison down.</div>`;
+  else if (net < 0) {
+    const months = Math.floor(stock / -net);
+    warn = `<div class="food-warn ${months < 12 ? "starving" : ""}">⚠ Eating more than you grow: the store runs out in ${months} month${months === 1 ? "" : "s"}, then pops starve.</div>`;
+  } else if (g.why === "no food in store") warn = `<div class="food-warn">Growth waits for food: each new pop eats ${POP.foodPerPop} 🌾 from the store.</div>`;
+  return `<h3 style="margin-top:8px">Food <span class="zero" style="text-transform:none;letter-spacing:0">(🌾 ${Math.floor(stock)} in store · ${signed(Math.round(net * 100) / 100)} a month)</span></h3>`
+    + `<div class="food">${row("Farms and land", blocks)}${row("Colony base", base)}`
+    + row(`${Math.floor(eco.pops)} pops eat`, -eco.upkeep.pops, `${POP.food} food a month per pop`)
+    + row("Garrison eats", -eco.upkeep.troops, `Soldiers eat what the pops they were drafted from ate: ${POP.food * POP.infantry} per infantry, ${POP.food * POP.specialist} per specialist`)
+    + row("New pops", -g.food, `Each new pop eats ${POP.foodPerPop} food from the store as it grows`)
+    + `</div>${warn}`;
 }
 
 function logisticsPanel(eco: Economy) {
@@ -192,7 +212,7 @@ export function yieldList(y: Partial<Record<string, number>>) {
 export const TOOL_TEXT: Record<BlockTool, [string, string]> = {
   scan: ["Scan", `Reveals terrain and height of the block you click and ${SCAN_RADIUS} either side.`],
   land: ["Land", "Pick the landing site. It becomes your first City and the game clock starts."],
-  upgrade: ["Grow city", `Raise a city one level (max ${CITY.maxLevel}). A city's border grows outward over the months, up to level + ${CITY.baseReach} steps, but only into scanned blocks; crossing a cliff costs ${CITY.cliffSteps} steps. Each level houses 2 more pops and eats 1 energy and 1 food.`],
+  upgrade: ["Grow city", `Raise a city one level (max ${CITY.maxLevel}). A city's border grows outward over the months, up to level + ${CITY.baseReach} steps, but only into scanned blocks; crossing a cliff costs ${CITY.cliffSteps} steps. Each level houses 2 more pops (who eat food) and costs 1 energy.`],
   survey: ["Ground scan", "Scan a block next to your land: reveals its terrain and height. Borders only grow into scanned blocks."],
   deep: ["Deep survey", "Probe a scanned block's underground: reveals its deposit (minerals, crystals, oil). Works at any range."],
   dig: ["Dig", `Lower an empty block one level for ${DIG.minerals} minerals. Digs out its deposit for a one-off payout (minerals +200, crystals +60 research, oil +250 energy). Mountains and ore veins become plains.`],
