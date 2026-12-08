@@ -29,3 +29,17 @@ test("a version 13 save loads, and preview saves lose their small structures", (
   assert.equal(s.version, SAVE_VERSION);
   assert.ok(s.empire.colonies.every((c) => c.state.blocks.every((b) => !("small" in b))));
 });
+
+test("a version 15 save groups its warships into fleets", () => {
+  let e = newEmpire(5);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const s0 = Math.floor(a / 100);
+  const warships = [{ id: 1, at: s0, hp: 30, planet: a, layer: 2 }, { id: 2, at: s0, hp: 20, planet: a, layer: 2 }];
+  const rivals = e.rivals.map((r, i) => (i === 0 ? { ...r, warships: [{ id: 9, at: 3, hp: 30 }] } : r));
+  const s = migrate(JSON.parse(JSON.stringify({ version: 15, empire: { ...e, warships, rivals }, colony: a })))!;
+  assert.equal(s.version, SAVE_VERSION);
+  assert.equal(s.empire.navy!.length, 1);
+  assert.ok(s.empire.warships!.every((w) => w.fleet === s.empire.navy![0].id));
+  assert.equal(s.empire.rivals[0].navy![0].order.kind, "ai");
+});

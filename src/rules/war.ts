@@ -43,6 +43,9 @@ export interface Warship {
   path?: number[];
   dest?: number;
   destLayer?: Layer;
+  /** The fleet it belongs to (navy.ts), and whether it is still on its way to join it. */
+  fleet?: number;
+  joining?: boolean;
 }
 /** What war needs from a side: you (an Empire) and every Rival have these. */
 export interface Side { colonies: Colony[]; fleet: Flight[]; hulls?: Hull[]; warships?: Warship[]; avoid?: number[] }
@@ -122,6 +125,8 @@ function land(ws: Warship[], month: number): Warship[] {
     if (!flying(w) || (w.arrive ?? 0) > month) return w;
     const out: Warship = { id: w.id, at: w.to!, hp: w.hp, layer: w.destLayer ?? 2 };
     if (w.dest !== undefined) out.planet = w.dest;
+    if (w.fleet !== undefined) out.fleet = w.fleet;
+    if (w.joining) out.joining = true;
     return out;
   });
 }

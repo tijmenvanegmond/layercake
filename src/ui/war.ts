@@ -4,18 +4,19 @@ import { GROUND, LAYERS, POP, SHARED, WARSHIP } from "../rules/data.ts";
 import { draftable, flakLosses, flakShare, fronts, garrisonCap, strength } from "../rules/ground.ts";
 import { neighbours } from "../rules/engine.ts";
 import type { Troops } from "../rules/types.ts";
-import { checkBuildWarship, warshipMonths, checkInvade, checkMove, colonyOn, fleetTime, landed, othersOn, over, RIVAL_BY_ID, rivalOn, shipyardsAt, stationed, travelTime } from "../rules/empire.ts";
+import { checkBuildWarship, warshipMonths, checkInvade, colonyOn, landed, othersOn, over, RIVAL_BY_ID, rivalOn, shipyardsAt, stationed, travelTime } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { layerOf, overPlanet } from "../rules/war.ts";
 import type { Warship } from "../rules/war.ts";
-import type { Layer, Resource } from "../rules/types.ts";
+import type { Resource } from "../rules/types.ts";
 import { systemXY } from "./galaxy.ts";
 import { planetPos } from "./system.ts";
 import { ang, bands, CX, CY, T0, wedge, xy } from "./util.ts";
 import { nextTarget } from "../rules/ground.ts";
 import type { GameState } from "../rules/types.ts";
 import { ui } from "./state.ts";
+import { blockadeOrders, layerOrders } from "./navy.ts";
 import { RES_SHORT } from "./util.ts";
 
 const YOU = "#ffd36b";
@@ -107,6 +108,7 @@ export function invadePanel(planet: number) {
   const coming = (ui.empire.fleet ?? []).filter((f) => f.kind === "troops" && f.to === planet);
   for (const f of coming) html += `<div style="font-size:12px">🪖 Troop ship (${f.units}) lands in ${Math.max(0, f.arrive - ui.empire.month)} mo</div>`;
   const from = ui.empire.colonies.filter(landed).filter((x) => x.planet !== planet).sort((a, b) => travelTime(ui.empire.galaxy, a.planet, planet) - travelTime(ui.empire.galaxy, b.planet, planet));
+  html += blockadeOrders(planet);
   if (!from.length) return html;
   const site = from.find((x) => !checkInvade(ui.empire, x.planet, planet)) ?? from[0];
   const why = checkInvade(ui.empire, site.planet, planet);
@@ -132,23 +134,14 @@ export function blockadeLine(k: number) {
 
 /** The orbit over this colony's planet: who has warships in which layer, and buttons to move yours in the system here. */
 export function orbitFleetLine(k: number) {
-  const s = sysOf(k), mine = ui.empire.warships ?? [];
+  const mine = ui.empire.warships ?? [];
   const rows = ([2, 1, 0] as const).map((l) => {
     const yours = over(mine, k, l).length;
     const theirs = ui.empire.rivals.map((r) => [r, over(r.warships ?? [], k, l).length] as const).filter(([, x]) => x);
     const bits = [yours ? `<span style="color:${YOU}">⚔${yours} yours</span>` : "", ...theirs.map(([r, x]) => `<span style="color:${RIVAL_BY_ID[r.id].color}">⚔${x} ${RIVAL_BY_ID[r.id].name}</span>`)].filter(Boolean);
-    // your ships parked elsewhere in this system (or in another layer here) can come to this layer at once
-    const groups = new Map<string, { planet: number; layer: Layer; n: number }>();
-    for (const w of stationed(mine, s)) {
-      const p = overPlanet(w), wl = layerOf(w);
-      if (p === k && wl === l) continue;
-      const key = `${p}-${wl}`;
-      groups.set(key, { planet: p, layer: wl, n: (groups.get(key)?.n ?? 0) + 1 });
-    }
-    const btns = [...groups.values()].map((g) => `<button data-station="${g.planet}" data-slayer="${g.layer}" data-to="${k}" data-tolayer="${l}" title="Move ${g.n} warship${g.n > 1 ? "s" : ""} from ${LAYERS[g.layer].name.toLowerCase()}${g.planet !== k ? ` over ${planetOf(ui.empire.galaxy, g.planet)?.name}` : ""} to ${LAYERS[l].name.toLowerCase()} here (at once)">⇢${g.n}${g.planet !== k ? ` from ${planetOf(ui.empire.galaxy, g.planet)?.name}` : ` from ${LAYERS[g.layer].short}`}</button>`).join("");
-    return `<div class="orbit-row" title="${LAYERS[l].desc}"><b>${LAYERS[l].short}</b> ${bits.join(" · ") || `<span class="zero">no warships</span>`} ${btns}</div>`;
+    return `<div class="orbit-row" title="${LAYERS[l].desc}"><b>${LAYERS[l].short}</b> ${bits.join(" · ") || `<span class="zero">no warships</span>`}</div>`;
   }).join("");
-  return `<div class="orbit-fleets"><div class="zero" style="font-size:12px">Fleets in orbit: high screens the layers below in battle and holds the system against enemy freight; low blockades hardest.</div>${rows}</div>`;
+  return `<div class="orbit-fleets"><div class="zero" style="font-size:12px">Fleets in orbit: high screens the layers below in battle and holds the system against enemy freight; low blockades hardest.</div>${rows}${layerOrders(k)}</div>`;
 }
 
 // ------------------------------------------------------------------ graphics
@@ -161,6 +154,13 @@ export function fleetGlyph(x: number, y: number, deg: number, n: number, color: 
   return `<g class="fleet"><title>${title}</title><g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${deg.toFixed(0)}) scale(${scale})">${ships}</g>`
     + (n > 1 ? `<text class="fleet-n" x="${(x + 15 * scale).toFixed(1)}" y="${(y - 13 * scale).toFixed(1)}" fill="${color}">${n}</text>` : "") + `</g>`;
 }
+/** " (1st Fleet, Home Guard)": the names of your fleets among these ships. */
+const names = (sd: { id: string }, list: Warship[]) => {
+  if (sd.id !== "player") return "";
+  const ids = new Set(list.map((w) => w.fleet));
+  const n = (ui.empire.navy ?? []).filter((f) => ids.has(f.id)).map((f) => f.name);
+  return n.length ? ` (${n.join(", ")})` : "";
+};
 const toward = (p: [number, number], q: [number, number]) => (Math.atan2(q[1] - p[1], q[0] - p[0]) * 180) / Math.PI;
 type Side = { id: string; color: string; name: string; ws: Warship[] };
 const sidesSeen = (): Side[] => [{ id: "player", color: YOU, name: "You", ws: ui.empire.warships ?? [] },
@@ -194,7 +194,7 @@ export function galaxyFleets() {
     for (const [s, list] of at) {
       if (!canSee(sd, s)) continue;
       const [x, y] = systemXY(s), a = -2.3 + k * 1.6;
-      out += fleetGlyph(x + Math.cos(a) * 30, y + Math.sin(a) * 30, -90, list.length, sd.color, `${sd.name}: ${list.length} warship${list.length === 1 ? "" : "s"} at ${sname(s)}, hull ${hull(list)}`, 0.8);
+      out += fleetGlyph(x + Math.cos(a) * 30, y + Math.sin(a) * 30, -90, list.length, sd.color, `${sd.name}${names(sd, list)}: ${list.length} warship${list.length === 1 ? "" : "s"} at ${sname(s)}, hull ${hull(list)}`, 0.8);
     }
     const flying = new Map<string, Warship[]>();
     for (const w of sd.ws) if (w.to !== undefined) { const key = `${w.at}-${w.to}-${w.arrive}`; flying.set(key, [...(flying.get(key) ?? []), w]); }
@@ -204,7 +204,7 @@ export function galaxyFleets() {
       const p = systemXY(w.at), q = systemXY(w.to!);
       const t = Math.min(1, Math.max(0, (ui.empire.month - w.depart!) / Math.max(1, w.arrive! - w.depart!)));
       out += `<path class="flight-line war" d="M${p[0].toFixed(1)} ${p[1].toFixed(1)} L${q[0].toFixed(1)} ${q[1].toFixed(1)}" stroke="${sd.color}"/>`
-        + fleetGlyph(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, toward(p, q), list.length, sd.color, `${sd.name}: ${list.length} warship${list.length === 1 ? "" : "s"} → ${sname(w.to!)}, ${Math.max(0, w.arrive! - ui.empire.month)} months`, 0.8);
+        + fleetGlyph(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, toward(p, q), list.length, sd.color, `${sd.name}${names(sd, list)}: ${list.length} warship${list.length === 1 ? "" : "s"} → ${sname(w.to!)}, ${Math.max(0, w.arrive! - ui.empire.month)} months`, 0.8);
     }
   });
   return out;
@@ -284,18 +284,6 @@ export function groundSvg(planet: number, s: GameState) {
   return out;
 }
 
-/** The galaxy panel's fleet section: your stacks with where they are and their hull. */
-export function fleetsOverview() {
-  const ws = ui.empire.warships ?? [];
-  const parked = [...new Set(ws.filter((w) => w.to === undefined).map((w) => w.at))];
-  const away = ws.filter((w) => w.to !== undefined);
-  let html = `<h3 style="margin-top:10px">Warships</h3>`;
-  if (!ws.length) return html + `<div class="zero" style="font-size:12px">No warships. Build them at a colony's shipyard (${cost} from orbit). Pick a system on the map to send a fleet there.</div>`;
-  html += parked.map((s) => { const l = stationed(ws, s); return `<div style="font-size:12px">⚔ ${l.length} at ${sname(s)} · hull ${hull(l)}</div>`; }).join("");
-  html += [...new Set(away.map((w) => w.to!))].map((s) => { const l = away.filter((w) => w.to === s); return `<div style="font-size:12px">⚔ ${l.length} flying to ${sname(s)} · ${Math.max(0, Math.min(...l.map((w) => w.arrive!)) - ui.empire.month)} mo</div>`; }).join("");
-  return html;
-}
-
 /** On a picked system: who has warships there, and buttons to send your parked stacks. */
 export function systemWarPanel(s: number) {
   const ws = ui.empire.warships ?? [];
@@ -311,11 +299,6 @@ export function systemWarPanel(s: number) {
   for (const r of enemiesAt(s)) {
     const l = stationed(r.warships ?? [], s);
     html += `<div style="font-size:12px;margin-top:4px;color:${RIVAL_BY_ID[r.id].color}">⚔ ${r.met ? RIVAL_BY_ID[r.id].name : "Unknown"} fleet: ${l.length} warship${l.length === 1 ? "" : "s"} · ${where(l)}${r.war ? " · at war with you" : ""}</div>`;
-  }
-  const from = [...new Set(ws.filter((w) => w.to === undefined && w.at !== s).map((w) => w.at))];
-  for (const a of from) {
-    const why = checkMove(ui.empire, a, s), n = stationed(ws, a).length;
-    html += `<button data-movefleet="${a}" data-to="${s}" ${why ? `disabled title="${why}"` : ""}>⚔ Send ${n} from ${sname(a)} <small>${fleetTime(ui.empire.galaxy, a, s)} mo</small></button>`;
   }
   return html;
 }

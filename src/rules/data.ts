@@ -349,6 +349,21 @@ export const WARSHIP = {
   /** Hull points lost per month out of supply. */
   attrition: 3,
 };
+/** Fleets: named groups of warships with standing orders (src/rules/navy.ts). */
+export const FLEET = {
+  /** A fleet set to withdraw pulls back to repair when its hull falls below this share... */
+  withdrawHull: 0.35,
+  /** ...and when the enemy over its planet outguns everything of its side there by this factor. */
+  withdrawOdds: 1.2,
+  /** A repairing fleet goes back to its orders at this share of its hull. */
+  repairedAt: 0.9,
+  /** Months a patrol stays at each stop. */
+  patrolStay: 2,
+  /** A guarding fleet answers an enemy fleet at a colony system of yours this many lanes from its post. */
+  guardRange: 2,
+  /** Longest fleet name. */
+  nameMax: 24,
+};
 export const WAR = {
   /** Extra damage for a fleet fighting in a system where its side has a colony. */
   defence: 0.5,
