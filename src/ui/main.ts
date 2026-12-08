@@ -7,7 +7,8 @@ import { checkWin, tickFeedback } from "./feedback.ts";
 import { warFeedback } from "./warfx.ts";
 import { initFx, setClock, sfx, toast } from "./fx.ts";
 import { render, renderNewGame } from "./render.ts";
-import { clockRuns, save, ui } from "./state.ts";
+import { clockRuns, save, SAVE_KEY, ui } from "./state.ts";
+import { loadHistory, recordHistory } from "./history.ts";
 import { $ } from "./util.ts";
 
 import "./input.ts"; // registers mouse, keyboard and button handlers
@@ -47,7 +48,7 @@ function frame(now: number) {
   last = now;
   if (acc >= 1) {
     const before = ui.state, was = ui.empire;
-    while (acc >= 1) { ui.empire = tickEmpire(ui.empire); acc -= 1; }
+    while (acc >= 1) { ui.empire = tickEmpire(ui.empire); recordHistory(ui.empire); acc -= 1; }
     if (ui.view === "planet") tickFeedback(before, ui.state);
     newsFromElsewhere(was);
     warFeedback(was, ui.empire);
@@ -66,6 +67,8 @@ function frame(now: number) {
   requestAnimationFrame(frame);
 }
 starfield();
+loadHistory(SAVE_KEY);
+recordHistory(ui.empire);
 renderNewGame();
 render();
 if (ui.colony === null && !ui.empire.fleet.length) toast(`${ui.sys.name}: pick a world to settle.`);
