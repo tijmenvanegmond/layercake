@@ -113,7 +113,7 @@ export function playBattle(rec: BattleRecord, n: number, mineColor: string, thei
   hud!.style.display = "";
   canvas!.style.display = "";
   sfx.horn();
-  requestAnimationFrame(frame);
+  startLoop();
 }
 
 function burst(s: Show, x: number, y: number, k: number, speed: number, color?: string) {
@@ -123,9 +123,13 @@ function burst(s: Show, x: number, y: number, k: number, speed: number, color?: 
   }
 }
 
+/** One animation loop at a time: a show started while another runs reuses the loop (two loops ran it twice as fast). */
+let looping = false;
+function startLoop() { if (!looping) { looping = true; requestAnimationFrame(frame); } }
+
 function frame(now: number) {
   const s = show;
-  if (!s) return;
+  if (!s) { looping = false; return; }
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   s.t += dt;
   let zap = false, boom = false;
@@ -140,7 +144,7 @@ function frame(now: number) {
     burst(s, u.x, u.y, 10, 30, u.color);
   }
   if (boom) sfx.boom(); else if (zap && Math.random() < 0.5) sfx.zap();
-  if (s.t >= s.end) { finish(); return; }
+  if (s.t >= s.end) { looping = false; finish(); return; }
   draw(s);
   requestAnimationFrame(frame);
 }

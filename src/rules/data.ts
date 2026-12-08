@@ -430,6 +430,9 @@ export const POP = {
   blockade: 0.5,
   /** Share of pops lost a month while the food store is empty and food runs short. */
   starve: 0.05,
+  /** While a colony starves, this share of its infantry (at least `desertMin`) goes home each month and works again. */
+  desert: 0.15,
+  desertMin: 1,
   /** Share of the pops over housing that leave each month. */
   overcrowd: 0.1,
   /** Recruitment: pops one infantry unit takes, pops one specialist takes, and pops a colony never drafts below. */

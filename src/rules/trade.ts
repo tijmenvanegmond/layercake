@@ -114,7 +114,7 @@ interface Book { id: Party; credits: number; colonies: Colony[]; fleet: Flight[]
 export function settleTrades(e: Empire, news: LogEntry[]): Empire {
   const due = (fl: Flight[] | undefined) => (fl ?? []).some((f) => f.kind === "trade" && f.arrive <= e.month);
   if (!due(e.fleet) && !e.rivals.some((r) => due(r.fleet))) return e;
-  const copy = (cs: Colony[]) => cs.map((c) => ({ ...c, state: { ...c.state, orbitStock: { ...c.state.orbitStock } } }));
+  const copy = (cs: Colony[]) => cs.map((c) => ({ ...c })); // a trade swaps in a new state (never changed in place)
   const books: Book[] = [{ id: PLAYER, credits: e.credits ?? 0, colonies: copy(e.colonies), fleet: [...(e.fleet ?? [])] },
     ...e.rivals.map((r) => ({ id: r.id, credits: r.credits ?? 0, colonies: copy(r.colonies), fleet: [...(r.fleet ?? [])] }))];
   const rel = new Map(e.rivals.map((r) => [r.id, r.relation]));
@@ -142,7 +142,7 @@ export function settleTrades(e: Empire, news: LogEntry[]): Empire {
         if (d.side === "sell") {
           const unit = r2(p * (1 - t)), sold = Math.floor(Math.min(d.amount, unit > 0 ? host!.credits / unit : 0));
           if (sold >= 1) {
-            hc.state.orbitStock[d.resource] = r2(hc.state.orbitStock[d.resource] + sold);
+            hc.state = { ...hc.state, orbitStock: { ...hc.state.orbitStock, [d.resource]: r2(hc.state.orbitStock[d.resource] + sold) } };
             host!.credits = r2(host!.credits - sold * unit); v.credits = r2(v.credits + sold * unit);
             deals.push({ month: e.month, buyer: host!.id, seller: v.id, planet: f.to, resource: d.resource, amount: sold, price: unit });
           }
@@ -151,7 +151,7 @@ export function settleTrades(e: Empire, news: LogEntry[]): Empire {
           const unit = r2(p * (1 + t));
           const got = Math.floor(Math.min(d.amount, spare(hc.state, d.resource, isAi(host!.id)), v.credits / unit));
           if (got >= 1) {
-            hc.state.orbitStock[d.resource] = r2(hc.state.orbitStock[d.resource] - got);
+            hc.state = { ...hc.state, orbitStock: { ...hc.state.orbitStock, [d.resource]: r2(hc.state.orbitStock[d.resource] - got) } };
             host!.credits = r2(host!.credits + got * unit); v.credits = r2(v.credits - got * unit);
             deals.push({ month: e.month, buyer: v.id, seller: host!.id, planet: f.to, resource: d.resource, amount: got, price: unit });
           }

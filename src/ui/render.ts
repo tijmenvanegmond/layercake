@@ -13,6 +13,7 @@ import { isMuted } from "./fx.ts";
 import { alertButton, crumbs, renderFleetbar, renderHelp, renderTray } from "./hud.ts";
 import { queueEtas } from "../rules/research.ts";
 import { renderPlanet } from "./planet.ts";
+import { renderOver } from "./over.ts";
 import { refreshTip } from "./tip.ts";
 import "./restip.ts"; // the bar's graphs
 import { renderMenu } from "./menu.ts";
@@ -47,6 +48,7 @@ function draw() {
   renderOpts();
   renderTray();
   renderHelp();
+  renderOver();
   renderFleetbar();
   renderNav();
   if (ui.view !== "planet") renderMenu();

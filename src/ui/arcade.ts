@@ -118,7 +118,7 @@ export function playDrop(opts: { target: number; pods: { kind: PodKind; hit: boo
   hud!.innerHTML = `<b>${opts.mine ? "Your drop pods are going in" : "Enemy drop pods incoming"}</b>: ${what}${def ? `. ${def} firing` : ". No defences"} <button>Skip ⏭</button>`;
   hud!.style.display = "";
   canvas!.style.display = "";
-  requestAnimationFrame(frame);
+  startLoop();
 }
 
 /** A month of ground fighting on the ring in view: flak traded across each front, a few hits. Doesn't hold the clock. */
@@ -136,7 +136,7 @@ export function playSkirmish(fronts: [number, number][], colorA: string, colorB:
   }
   show = s; last = performance.now();
   canvas!.style.display = "";
-  requestAnimationFrame(frame);
+  startLoop();
 }
 
 function shade(hex: string) { const v = [1, 3, 5].map((k) => Math.round(parseInt(hex.slice(k, k + 2), 16) * 0.55)); return `#${v.map((x) => x.toString(16).padStart(2, "0")).join("")}`; }
@@ -157,9 +157,13 @@ function burst(s: Show, x: number, y: number, k: number, speed: number, dust = f
   for (let j = 0; j < k; j++) { const a = Math.random() * Math.PI * 2, v = speed * (0.3 + Math.random() * 0.7); s.sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.8 + (dust ? 4 : 0), t0: s.t, life: 0.4 + Math.random() * 0.5, dust }); }
 }
 
+/** One animation loop at a time: a show started while another runs reuses the loop (two loops ran it twice as fast). */
+let looping = false;
+function startLoop() { if (!looping) { looping = true; requestAnimationFrame(frame); } }
+
 function frame(now: number) {
   const s = show;
-  if (!s) return;
+  if (!s) { looping = false; return; }
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   s.t += dt;
   if (!s.skirmish) {
@@ -173,7 +177,7 @@ function frame(now: number) {
   }
   // heavy flak bursts in the air where it ends, hit or miss
   if (!s.skirmish) for (const sh of s.shots) if (sh.heavy && !sh.hit && s.t >= sh.t1 && s.t - dt < sh.t1) burst(s, sh.x1, sh.y1, 5, 10);
-  if (s.t >= s.end) { finish(); return; }
+  if (s.t >= s.end) { looping = false; finish(); return; }
   draw(s);
   requestAnimationFrame(frame);
 }

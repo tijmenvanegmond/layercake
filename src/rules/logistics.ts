@@ -141,19 +141,21 @@ export function requestsOf(e: Empire, c: Colony): Partial<Stock> {
   return out;
 }
 /** The rest of the system's depots, less what their own requests need: what a colony here can count on getting. */
-export function nearbyFor(e: Empire, planet: number): Stock {
+export function nearbyFor(e: Empire, planet: number, asks?: Map<number, Partial<Stock>>): Stock {
   const out = zero();
   if (e.colonies.find((c) => c.planet === planet)?.state.blockaded) return out; // cut off from the rest of the system
   for (const c of landedIn(e, sysOf(planet))) {
     if (c.planet === planet || c.state.blockaded) continue;
-    const own = requestsOf(e, c);
+    const own = asks?.get(c.planet) ?? requestsOf(e, c);
     for (const k of LIFTABLE) out[k] += Math.max(0, c.state.orbitStock[k] - (own[k] ?? 0));
   }
   return out;
 }
 /** Refresh every colony's view of the other depots in its system (engine checks count on them). */
 export function withNearby(e: Empire): Empire {
-  return { ...e, colonies: e.colonies.map((c) => (c.state.phase === "colony" ? { ...c, state: { ...c.state, nearby: nearbyFor(e, c.planet), wants: requestsOf(e, c) } } : c)) };
+  // each depot's requests once (not once per neighbour: that grew with the square of the colonies in a system)
+  const asks = new Map(e.colonies.filter((c) => c.state.phase === "colony").map((c) => [c.planet, requestsOf(e, c)]));
+  return { ...e, colonies: e.colonies.map((c) => (c.state.phase === "colony" ? { ...c, state: { ...c.state, nearby: nearbyFor(e, c.planet, asks), wants: asks.get(c.planet)! } } : c)) };
 }
 /** Goods a colony can count on: its own depot plus the spare in the rest of its system. */
 export function available(e: Empire, planet: number): Stock {
