@@ -167,7 +167,7 @@ test("supply: warships pay upkeep and repair at home, and wither far away", () =
   const home = sysOf(a), far = farFrom(e, home);
   // two fleets that fight to the last (no pulling back home)
   e = { ...e, warships: [{ ...newWarship(1, home), hp: 10, fleet: 1 }, { ...newWarship(2, far), fleet: 2 }],
-    navy: [1, 2].map((id) => ({ id, name: `${id}`, order: { kind: "hold" as const }, stance: "hold" as const })) };
+    navy: [1, 2].map((id) => ({ id, name: `${id}`, order: { kind: "hold" as const }, stance: "aggressive" as const })) };
   const alloys = colonyOn(e, a)!.state.orbitStock.alloys;
   e = tickEmpire(e);
   const [h, f] = e.warships!;

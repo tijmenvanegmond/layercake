@@ -81,3 +81,15 @@ test("a version 16 save loses energy as a good: its stock charges the batteries,
   assert.equal(s.empire.fleet[0].cargo, undefined, "the freighter flies on empty");
   assert.equal(JSON.stringify(s.empire).includes('"energy":'), false);
 });
+
+test("a version 18 save loads: fleet stances become aggressive (was hold) and evasive (was withdraw)", () => {
+  let e = newEmpire(5);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const navy = [{ id: 1, name: "1st Fleet", order: { kind: "hold" }, stance: "hold" }, { id: 2, name: "2nd Fleet", order: { kind: "hold" }, stance: "withdraw" }];
+  const rivals = e.rivals.map((r, i) => (i === 0 ? { ...r, navy: [{ id: 1, name: "1st Fleet", order: { kind: "ai" }, stance: "withdraw" }] } : r));
+  const s = migrate(JSON.parse(JSON.stringify({ version: 18, empire: { ...e, navy, rivals }, colony: a })))!;
+  assert.equal(s.version, SAVE_VERSION);
+  assert.deepEqual(s.empire.navy!.map((f) => f.stance), ["aggressive", "evasive"]);
+  assert.equal(s.empire.rivals[0].navy![0].stance, "evasive");
+});

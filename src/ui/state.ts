@@ -19,7 +19,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 18;
+export const SAVE_VERSION = 19;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -156,6 +156,11 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   // v17 -> v18: power grid. Energy is no longer a good: stored energy charges the batteries (up to what they hold), and
   // every other trace of it goes (stock keys, lifts, routes, waiting goods, cargo, deals)
   17: (s) => ({ ...s, version: 18, empire: noEnergy(s.empire) }),
+  // v18 -> v19: fleet stances are aggressive / evasive / passive ("hold" was aggressive, "withdraw" evasive)
+  18: (s) => {
+    const navy = (n: any[] | undefined) => n?.map((f: any) => ({ ...f, stance: f.stance === "hold" ? "aggressive" : f.stance === "withdraw" ? "evasive" : f.stance ?? "evasive" }));
+    return { ...s, version: 19, empire: { ...s.empire, navy: navy(s.empire.navy), rivals: s.empire.rivals.map((r: any) => ({ ...r, navy: navy(r.navy) })) } };
+  },
 };
 
 /** v17 -> v18: charge each colony's batteries from its old energy stock, then strip energy from everything. */
