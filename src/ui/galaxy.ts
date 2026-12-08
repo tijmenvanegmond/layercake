@@ -10,7 +10,8 @@ import { ui } from "./state.ts";
 import { routeRow, STAR_BY_ID } from "./system.ts";
 import { renderTechs } from "./research.ts";
 import { logisticsReport } from "../rules/logistics.ts";
-import { atWarSince, fleetsOverview, galaxyFleets, systemWarPanel, warButtons } from "./war.ts";
+import { atWarSince, galaxyFleets, systemWarPanel, warButtons } from "./war.ts";
+import { fleetsPanel, systemOrders } from "./navy.ts";
 import { CX, CY, fmt, galaxySvg, RES_SHORT, setHtml } from "./util.ts";
 import { market, PLAYER, tariff, tradeRoutesOf } from "../rules/trade.ts";
 import { LIFTABLE } from "../rules/engine.ts";
@@ -58,7 +59,7 @@ export function renderGalaxySide() {
   const g = ui.empire.galaxy, known = ui.empire.known;
   setHtml("tools", `<h3>Galaxy</h3><div class="zero" style="font-size:12px">${known.length} of ${g.systems.length} systems surveyed · ${plural(ui.empire.colonies.filter(landed).length, "colony", "colonies")}</div>`
     + `<h3 style="margin-top:10px">Factions</h3>${ui.empire.rivals.map(factionRow).join("")}`
-    + fleetsOverview()
+    + fleetsPanel()
     + tradeOverview()
     + logisticsOverview()
     + `<h3 style="margin-top:10px">In flight</h3>${fleetList(flights(), "Nothing in flight.")}`);
@@ -72,7 +73,7 @@ export function renderGalaxySide() {
     const cols = coloniesIn(s);
     if (cols.length) html += `<div class="zero" style="font-size:12px;margin-top:4px">Your colonies: ${cols.map((c) => planetOf(g, c.planet)!.name).join(", ")}</div>`;
     for (const r of rivalsIn(s)) html += `<div style="font-size:12px;margin-top:4px;color:${rcolor(r)}">⚑ ${rname(r)}: ${r.colonies.filter((c) => sysOf(c.planet) === s).map((c) => planetOf(g, c.planet)!.name).join(", ")}</div>`;
-    html += systemWarPanel(s);
+    html += systemWarPanel(s) + systemOrders(s);
     html += `<button data-opensys="${s}" class="big">Open the system map</button>`;
   } else {
     html = `<h3>Unsurveyed system</h3>`;

@@ -337,7 +337,7 @@ button.share.on { border-image-source: var(--f-good); }
 .oship { stroke: #0b0e1c; stroke-width: 1; filter: drop-shadow(0 0 3px #000); }
 .orbit-fleets { margin-top: 4px; }
 .orbit-row { font-size: 12px; margin: 1px 0; }
-.orbit-row b { display: inline-block; width: 34px; color: #9db4ff; }
+.orbit-row b { display: inline-block; min-width: 34px; color: #9db4ff; }
 .orbit-row button { font-size: 11px; padding: 0 5px; margin-left: 3px; }
 
 /* war graphics */
@@ -426,3 +426,19 @@ table.market button.on { background: #5a2a2a; }
 #arcade-hud { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); border-image-source: var(--f-bad); padding: 2px 8px; font-size: 14px; z-index: 5; white-space: nowrap; }
 #arcade-hud button { margin-left: 8px; }
 .pop-badge { fill: #e9e4d6; text-anchor: middle; dominant-baseline: middle; pointer-events: auto; paint-order: stroke; stroke: #0b0d18; stroke-width: 3px; opacity: 0.85; }
+
+/* Fleets (src/ui/navy.ts): blocky, like the pixel ring */
+.fleet-row { font-size: 12px; padding: 5px 6px; margin: 4px 0; border: 1px solid #ffffff14; border-left: 3px solid #ffd36b; background: #ffffff06; }
+.fleet-row.sel { border-color: #ffd36b88; background: #ffd36b10; }
+.fleet-row .fname { flex: 1; min-width: 0; background: transparent; border: 1px solid transparent; color: #ffd36b; font: inherit; font-weight: 600; padding: 1px 3px; }
+.fleet-row .fname:hover, .fleet-row .fname:focus { border-color: var(--line); background: #0006; outline: none; }
+.fleet-row .fdoing { color: var(--dim); margin: 2px 0 4px; }
+.fleet-row .fbtns button, .fleet-row .fbtns select { font-size: 11px; padding: 1px 5px; border-radius: 0; }
+.fleet-orders { font-size: 12px; margin: 4px 0; }
+.fleet-orders button { font-size: 11px; padding: 2px 6px; border-radius: 0; }
+.pips { display: inline-flex; gap: 1px; image-rendering: pixelated; }
+.pips i { width: 4px; height: 7px; background: #ffffff1a; }
+.pips i.on { background: #7ee08a; }
+.pips.mid i.on { background: #ffd36b; }
+.pips.low i.on { background: #ff6b6b; }
+.fleet-row .fhint { color: #ffd36b; opacity: .8; font-size: 11px; margin-bottom: 4px; }

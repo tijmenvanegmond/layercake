@@ -87,8 +87,10 @@ test("defence platforms fight for their planet and keep it from being blockaded 
   assert.ok(!colonyOn(e, a)!.state.blockaded, "the platform contests the orbit");
   assert.equal(e.rivals[0].warships![0].hp, WARSHIP.hp - DEFENCE.attack * (1 + WAR.defence) - WARSHIP.attrition, "hit by the platform (it defends its home), and out of supply");
   assert.equal(colonyOn(e, a)!.state.orbitDamage![`${k}-2`], WARSHIP.attack);
+  const raider = e.rivals[0].warships![0];
+  assert.ok(raider.to !== undefined && raider.to !== sysOf(a), "outgunned by the platform, the lone raider pulls back to repair");
+  assert.equal(e.rivals[0].navy![0].repairing, true);
   e = months(e, 3);
-  assert.equal(e.rivals[0].warships!.length, 0, "a lone raider dies to the platform");
   e = months(e, 2);
   assert.equal(colonyOn(e, a)!.state.orbitDamage![`${k}-2`] ?? 0, 0, "and the platform repairs");
   // five ships take it down, then hold the orbit
@@ -160,7 +162,9 @@ test("freighters flying through an enemy-held system are destroyed", () => {
 test("supply: warships pay upkeep and repair at home, and wither far away", () => {
   let { e, a } = richColony();
   const home = sysOf(a), far = farFrom(e, home);
-  e = { ...e, warships: [{ ...newWarship(1, home), hp: 10 }, newWarship(2, far)] };
+  // two fleets that fight to the last (no pulling back home)
+  e = { ...e, warships: [{ ...newWarship(1, home), hp: 10, fleet: 1 }, { ...newWarship(2, far), fleet: 2 }],
+    navy: [1, 2].map((id) => ({ id, name: `${id}`, order: { kind: "hold" as const }, stance: "hold" as const })) };
   const energy = colonyOn(e, a)!.state.orbitStock.energy;
   e = tickEmpire(e);
   const [h, f] = e.warships!;
