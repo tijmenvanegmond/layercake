@@ -13,7 +13,7 @@
 //   Cities taken raise units for the taker.
 // - A colony with no city and no strength left falls: its blocks go to the side that beat it.
 import { BUILDINGS, CITY, CLIFF, DISTRICTS, GROUND, POP, TROOPS } from "./data.ts";
-import { neighbours, ringDist, settle } from "./engine.ts";
+import { economy, neighbours, ringDist, settle } from "./engine.ts";
 import type { Block, BuildingDef, GameState, TroopId, Troops } from "./types.ts";
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -71,7 +71,9 @@ export const dropShare = (defender: GameState, passing: number, coverAttack: num
 export function raise(s: GameState): GameState {
   if (s.phase !== "colony") return s;
   const units = s.units ?? 0, cap = garrisonCap(s);
-  if (units < cap) {
+  // no recruits while the colony's food runs out within half a year: drafting its last farmers deepens the famine
+  const food = economy(s).net.food;
+  if (units < cap && !(food < 0 && s.stock.food + food * 6 < 0)) {
     const want = Math.min(cap - units, GROUND.raise * cityLevels(s) * (s.levy ? POP.levy.raise : 1));
     const n = r2(Math.min(want, draftable(s) / POP.infantry));
     if (n > 0) s = draft({ ...s, units: r2(units + n) }, n * POP.infantry);

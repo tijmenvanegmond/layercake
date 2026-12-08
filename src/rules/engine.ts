@@ -426,7 +426,16 @@ export interface Launch {
  * Shortage: when a stockpile would go below zero, everything in that pool that consumes the resource runs at half.
  * Launch orders then move goods between the pools, within capacity and what is there.
  */
+// States are never changed in place (every rule returns a new one), so a state's economy can be kept with it.
+// The month's rules ask for the same colony's economy many times (markets, depots, power sales, the AI): this made it
+// the bulk of a late game's tick. Nothing may change a state or an Economy in place after this.
+const economyMemo = new WeakMap<GameState, Economy>();
 export function economy(state: GameState): Economy {
+  let eco = economyMemo.get(state);
+  if (!eco) { eco = economyOf(state); economyMemo.set(state, eco); }
+  return eco;
+}
+function economyOf(state: GameState): Economy {
   // blocks enemy troops hold produce nothing for you (and their cities house none of your workers)
   const mine = state.blocks.some((b) => b.holder) ? state.blocks.map((b) => (b.holder ? { ...b, district: null, building: null } : b)) : state.blocks;
   const syn = activeSynergies(mine);
@@ -659,6 +668,14 @@ export function tick(state: GameState): GameState {
     if (Math.floor(pops) > Math.floor(state.pops!)) log.push({ tick: t, text: `Your colony grew to ${Math.floor(pops)} pops`, kind: "good" });
     else if (Math.floor(pops) < Math.floor(state.pops!) && g.why !== "levy") log.push({ tick: t, text: `Pops: ${g.why} (${Math.floor(pops)} left)`, kind: "bad" });
   }
+  // a starving garrison goes home to work the fields: without this, soldiers kept eating a colony with no one left to farm
+  let units = state.units;
+  if (pops !== undefined && eco.shortages.includes("food") && (units ?? 0) > 0) {
+    const home = r2(Math.min(units!, Math.max(POP.desertMin, units! * POP.desert)));
+    units = r2(units! - home);
+    pops = r2(pops + home * POP.infantry);
+    if (Math.floor(units) < Math.floor(state.units!)) log.push({ tick: t, text: `Hungry soldiers went home to farm (${Math.round(home * 10) / 10} infantry)`, kind: "bad" });
+  }
   // borders grow outward month by month, up to each city's reach
   let changed = false;
   let blocks = state.blocks.map((b, i) => {
@@ -695,7 +712,7 @@ export function tick(state: GameState): GameState {
   const browned = eco.power.shed.length > 0;
   if (browned && !state.browned) log.push({ tick: t, text: "Power short: blocks went dark", kind: "bad" });
   if (!browned && state.browned) log.push({ tick: t, text: "Power restored", kind: "good" });
-  let next = logged({ ...state, blocks, stock, orbitStock, tick: t, nextEvent, charge, flare: flare || undefined, browned: browned || undefined, ...(pops !== undefined ? { pops } : {}) }, ...log);
+  let next = logged({ ...state, blocks, stock, orbitStock, tick: t, nextEvent, charge, flare: flare || undefined, browned: browned || undefined, ...(pops !== undefined ? { pops } : {}), ...(units !== state.units ? { units } : {}) }, ...log);
   if (changed) next = settle(next);
   return build(next);
 }

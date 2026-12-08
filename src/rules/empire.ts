@@ -3,7 +3,7 @@
 // and runs freight routes. Pure, like the engine.
 import { CITY, COLONY_SHIP, DIPLOMACY, FREIGHT, FREIGHTER, GROUND, HULLS, MARKET, POP, SHARED, INTERSTELLAR_FREIGHT_MULT, RIVALS, SHIP_CLASSES, SURVEY_SHIP, WARSHIP } from "./data.ts";
 import type { ShipClass } from "./data.ts";
-import { beachhead, beaten, coverOf, draft, draftable, dropShare, dropSites, fight, flakLosses, flakShare, landingSite, raise, strength, takeLosses } from "./ground.ts";
+import { beachhead, beaten, cities, coverOf, draft, draftable, dropShare, dropSites, fight, flakLosses, flakShare, landingSite, raise, strength, takeLosses } from "./ground.ts";
 import { migrate } from "./pops.ts";
 import { borders, freeLand, syncRing } from "./shared.ts";
 import type { View } from "./shared.ts";
@@ -66,6 +66,10 @@ export interface Empire {
   colonies: Colony[];
   /** Colony ships ever owned (each colony used one). */
   ships: number;
+  /** Your best so far (for the end screen): most colonies and pops held at once. Missing in older saves. */
+  best?: { colonies: number; pops: number };
+  /** You won and chose to keep playing: the end screen doesn't come back. */
+  playOn?: boolean;
   routes: Route[];
   /** AI factions playing the same rules. */
   rivals: Rival[];
@@ -479,18 +483,23 @@ export function tickEmpire(e: Empire): Empire {
   next = landings(next, news);
   next = researchMonth(next, news, month);
   next = withNearby(shipyards(arrivals(dispatch(withNearby(next)), news), news));
-  const rivals = (next.rivals ?? []).map((r, i) => rivalTurn(next, r, i, month, news));
+  // a faction that is gone (no colony, no colony ship) stays gone: it plays no more turns
+  const rivals = (next.rivals ?? []).map((r, i) => (gone(r) ? r : rivalTurn(next, r, i, month, news)));
   next = { ...next, rivals };
   next = withNearby(settleTrades(next, news));
   next = diplomacy(next, news);
-  next = { ...next, rivals: next.rivals.map((r) => besidesRepairs(r, (x) => rivalWar(next, x, news))) };
+  next = { ...next, rivals: next.rivals.map((r) => (gone(r) ? r : besidesRepairs(r, (x) => rivalWar(next, x, news)))) };
   next = warMonth(next, news);
   next = navyMonth(next, news);
   next = bombardment(next);
   next = syncPlanets(next);
   next = groundWar(next, news);
   next = migration(next, news);
+  next = abandonment(next, news);
   next = borderLife(next);
+  const held = next.colonies.filter(landed), pops = Math.round(held.reduce((t, c) => t + (c.state.pops ?? 0), 0));
+  if (held.length > (next.best?.colonies ?? 0) || pops > (next.best?.pops ?? 0)) next = { ...next, best: { colonies: Math.max(held.length, next.best?.colonies ?? 0), pops: Math.max(pops, next.best?.pops ?? 0) } };
+  for (const r of next.rivals) if (gone(r) && !gone(e.rivals.find((x) => x.id === r.id) ?? r) && r.met) news.push({ tick: month, text: `The ${rivalName(r)} are gone: their last colony is lost`, kind: "good" });
   return news.length ? { ...next, news: [...(next.news ?? []), ...news].slice(-30) } : next;
 }
 
@@ -684,6 +693,36 @@ function dropColony(e: Empire, owner: string, planet: number): Empire {
     hulls: (x.hulls ?? []).filter((h) => h.home !== planet), yards: (x.yards ?? []).filter((y) => y.planet !== planet) });
   if (owner === "player") return { ...drop(e), routes: e.routes.filter((r) => r.from !== planet && r.to !== planet) };
   return { ...e, rivals: e.rivals.map((r) => (r.id === owner ? drop(r) : r)) };
+}
+
+// ------------------------------------------------------------------ empty colonies, and the end of the game
+/** Nobody is left: no pops, no troops, no city to grow new ones in (and none on order). Such a colony is abandoned:
+ *  it is dropped, and its land goes free (on a shared ring the neighbours' borders can grow into it). A colony at 0 pops
+ *  that still has a city stays, as an empty outpost: settlers trickle back into free homes (POP.base) once there is food. */
+export function deserted(s: GameState): boolean {
+  if (s.phase !== "colony" || s.pops === undefined) return false;
+  const cityOrdered = (s.queue ?? []).some((o) => o.action.kind === "district" && o.action.id === "city");
+  return s.pops < 0.05 && strength(s) < 1 && cities(s) === 0 && !cityOrdered;
+}
+function abandonment(e: Empire, news: LogEntry[]): Empire {
+  let next = e;
+  for (const id of sides(e)) for (const c of sideOf(e, id)) {
+    if (!deserted(c.state)) continue;
+    next = syncPlanets(dropColony(next, id, c.planet), c.planet);
+    const name = planetOf(e.galaxy, c.planet)!.name;
+    if (id === "player") news.push({ tick: e.month, text: `${name} is abandoned: nobody is left there`, kind: "bad" });
+    else if (e.known.includes(sysOf(c.planet))) news.push({ tick: e.month, text: `The ${RIVAL_BY_ID[id]?.name ?? id} abandoned ${name}`, kind: "info" });
+  }
+  return next;
+}
+/** A side is gone when it holds no colony (landed, in orbit or a foothold) and has no colony ship in flight. */
+export const gone = (x: { colonies: Colony[]; fleet?: Flight[] }) => !x.colonies.length && !(x.fleet ?? []).some((f) => f.kind === "colony");
+export interface Outcome { kind: "lost" | "won"; month: number }
+/** The game is over: lost when you are gone (once the clock has started), won when every rival is. */
+export function gameOver(e: Empire): Outcome | null {
+  if ((e.month ?? 0) > 0 && gone(e)) return { kind: "lost", month: e.month };
+  if (!e.playOn && (e.rivals ?? []).length && e.rivals.every(gone) && e.colonies.some(landed)) return { kind: "won", month: e.month };
+  return null;
 }
 
 /** A troop landing: `units` came down on `block`, `lost` of them were shot down by `owner`'s cities. */

@@ -1,14 +1,14 @@
 // Browser entry: wires up effects, then runs the game clock.
 import { afterShow, flushLater, showing } from "./arcade.ts";
 import { onBattleEnd } from "./battle.ts";
-import { colonyOn, landed, tickEmpire } from "../rules/empire.ts";
+import { colonyOn, gameOver, landed, tickEmpire } from "../rules/empire.ts";
 import type { Empire } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { checkWin, tickFeedback } from "./feedback.ts";
 import { warFeedback } from "./warfx.ts";
 import { initFx, setClock, sfx, toast } from "./fx.ts";
 import { render, renderNewGame } from "./render.ts";
-import { clockRuns, save, SAVE_KEY, ui } from "./state.ts";
+import { autosave, checkpoint, clockRuns, SAVE_KEY, ui } from "./state.ts";
 import { loadHistory, recordHistory } from "./history.ts";
 import { $ } from "./util.ts";
 
@@ -44,9 +44,12 @@ function newsFromElsewhere(was: Empire) {
   }
 }
 
+/** The longest stretch of real time one frame may count. A hidden tab gets no frames at all: without this, coming
+ *  back after twenty minutes ran thousands of months in a single frame (the page froze, then the game had raced on). */
+const MAX_STEP = 0.25;
 let last = performance.now(), acc = 0;
 function frame(now: number) {
-  acc += ui.speed && clockRuns() && !showing() ? ((now - last) / 1000) * ui.speed : 0;
+  acc += ui.speed && clockRuns() && !showing() && !ui.over ? Math.min(MAX_STEP, (now - last) / 1000) * ui.speed : 0;
   last = now;
   if (acc >= 1) {
     const before = ui.state, was = ui.empire;
@@ -63,7 +66,10 @@ function frame(now: number) {
     const seen = new Set(was.news ?? []); // news made by your own clicks was toasted already
     for (const n of ui.empire.news ?? []) if (!seen.has(n)) afterShow(() => { toast(n.text.startsWith("Researched") ? `🔬 ${n.text}` : n.text, n.kind, 6000); if (n.kind === "bad") sfx.bad(); else if (n.text.startsWith("Researched")) sfx.research(); else sfx.good(); });
     checkWin();
-    save();
+    checkpoint(was.month ?? 0);
+    const end = gameOver(ui.empire);
+    if (end && !ui.over) { ui.over = end; ui.menu = null; ui.drop = null; if (end.kind === "won") sfx.win(); else sfx.bad(); }
+    autosave();
     render();
   }
   requestAnimationFrame(frame);

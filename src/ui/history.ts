@@ -40,9 +40,20 @@ export function recordHistory(e: Empire) {
     changed = true;
   }
   for (const p of [...hist.keys()]) if (!e.colonies.some((c) => c.planet === p)) { hist.delete(p); changed = true; }
-  if (changed && key) {
-    try { localStorage.setItem(key, JSON.stringify(Object.fromEntries([...hist].map(([p, rows]) => [p, rows.map(pack)])))); } catch { /* storage blocked */ }
-  }
+  if (changed) { dirty = true; if (performance.now() - written >= WRITE_MS) writeHistory(); }
+}
+/** The graphs are written now and then (not every month), and when the page is left. */
+const WRITE_MS = 5000;
+let written = 0, dirty = false;
+function writeHistory() {
+  written = performance.now(); dirty = false;
+  if (!key) return;
+  try { localStorage.setItem(key, JSON.stringify(Object.fromEntries([...hist].map(([p, rows]) => [p, rows.map(pack)])))); } catch { /* storage blocked */ }
+}
+const flush = () => { if (dirty) writeHistory(); };
+if (typeof document !== "undefined") { // (not under node --test)
+  addEventListener("pagehide", flush);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
 }
 
 export const historyOf = (planet: number | null): Sample[] => (planet === null ? [] : hist.get(planet) ?? []);
