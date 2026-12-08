@@ -349,6 +349,19 @@ export const WARSHIP = {
   /** Hull points lost per month out of supply. */
   attrition: 3,
 };
+/** Warship classes. Frigates are the WARSHIP numbers above: cheap, quick between systems. Cruisers are the line:
+ *  three times the hull, hit harder, slow, and need a Drydock (shipyard level 2). A fleet flies at its slowest ship. */
+export type ShipClass = "frigate" | "cruiser";
+export interface ShipClassDef {
+  id: ShipClass; name: string; cost: Partial<Stock>; buildMonths: number; hp: number; attack: number; perHop: number;
+  upkeep: Partial<Stock>; repair: number; desc: string; cruisers?: boolean;
+}
+export const SHIP_CLASSES: Record<ShipClass, ShipClassDef> = {
+  frigate: { id: "frigate", name: "Frigate", cost: WARSHIP.cost, buildMonths: WARSHIP.buildMonths, hp: WARSHIP.hp, attack: WARSHIP.attack, perHop: 2,
+    upkeep: WARSHIP.upkeep, repair: WARSHIP.repair, desc: "Cheap and fast: raids, pickets and blockades" },
+  cruiser: { id: "cruiser", name: "Cruiser", cost: { alloys: 130, minerals: 70, energy: 40 }, buildMonths: 7, hp: 90, attack: 25, perHop: 4,
+    upkeep: { energy: 2, alloys: 1.5 }, repair: 8, desc: "Line ship: heavy hull and guns, slow. Needs a Drydock", cruisers: true },
+};
 /** Fleets: named groups of warships with standing orders (src/rules/navy.ts). */
 export const FLEET = {
   /** A fleet set to withdraw pulls back to repair when its hull falls below this share... */
@@ -561,30 +574,56 @@ export const LAYERS = [
   { id: 1, name: "Mid orbit", short: "Mid", desc: "Shipyards and stations." },
   { id: 2, name: "High orbit", short: "High", desc: "Defence platforms and fleet anchorage: fleets arrive here, and it is hit first in battle." },
 ] as const;
+/** The eight orbital structures. Most upgrade in place: an upgrade is its own entry (`from` the level below, `cost` is
+ *  the step's price), so a slot holds one id and the rest of the rules read that entry. `kind` is the family id.
+ *  Survey satellites are one-shot: they survey when done and come down (they never take a slot). */
 export const ORBITALS: OrbitalDef[] = [
-  { id: "depot", name: "Orbital Depot", short: "Dep", cost: { minerals: 60, alloys: 20 }, effect: {}, layers: [0, 1],
-    desc: "Stores 600 more goods in orbit here (each colony starts with a 400-unit depot)" },
-  { id: "shipyard", name: "Space Shipyard", short: "Yrd", cost: { minerals: 80, alloys: 10 }, effect: {}, layers: [1],
-    desc: "Builds warships, freighters, troop, survey and colony ships from the goods in the depot. Each shipyard works one ship at a time" },
-  { id: "satellite", name: "Survey Satellite", short: "Sat", cost: { minerals: 100 }, surveyRadius: 2, layers: [2, 1, 0],
-    effect: { add: { energy: -1 } }, desc: "Surveys every block within 2 of the block below, +1 for each layer up" },
-  { id: "solar", name: "Solar Array", short: "Sol", cost: { alloys: 30 }, effect: { add: { energy: 4 } }, layers: [2, 1, 0], desc: "+4 energy" },
-  { id: "habitat", name: "Orbital Habitat", short: "Hab", cost: { alloys: 60 }, effect: { add: { workers: 4, food: -2 } }, layers: [1, 0], desc: "+4 workers, eats 2 food" },
-  { id: "zero_g", name: "Zero-G Foundry", short: "ZeG", cost: { alloys: 50 }, tech: "orbital_logistics", layers: [0, 1],
+  { id: "depot", kind: "depot", level: 1, name: "Orbital Depot", short: "Dep", cost: { minerals: 60, alloys: 20 }, effect: {}, layers: [0, 1], storage: 600,
+    desc: "Stores 600 more goods in orbit (each colony starts with 400)" },
+  { id: "depot2", kind: "depot", level: 2, from: "depot", name: "Freight Depot", short: "Dep", cost: { minerals: 60, alloys: 40 }, effect: {}, layers: [0, 1], storage: 1400,
+    desc: "Stores 1400 goods" },
+  { id: "depot3", kind: "depot", level: 3, from: "depot2", name: "Starport", short: "Dep", cost: { minerals: 80, alloys: 80 }, effect: { add: { energy: -1 } }, layers: [0, 1], storage: 2400, repair: 5, tech: "orbital_logistics",
+    desc: "Stores 2400 goods; your warships over this planet repair 5 more hull a month" },
+  { id: "shipyard", kind: "shipyard", level: 1, name: "Space Shipyard", short: "Yrd", cost: { minerals: 80, alloys: 10 }, effect: {}, layers: [1], yard: { jobs: 1 },
+    desc: "Builds frigates, freighters, troop, survey and colony ships, one at a time" },
+  { id: "shipyard2", kind: "shipyard", level: 2, from: "shipyard", name: "Drydock", short: "Yrd", cost: { minerals: 60, alloys: 60 }, effect: { add: { energy: -1 } }, layers: [1], yard: { jobs: 1, cruisers: true },
+    desc: "Also builds cruisers" },
+  { id: "shipyard3", kind: "shipyard", level: 3, from: "shipyard2", name: "Fleet Yard", short: "Yrd", cost: { minerals: 100, alloys: 100 }, effect: { add: { energy: -2 } }, layers: [1], yard: { jobs: 2, cruisers: true }, tech: "war_siege",
+    desc: "Works on two ships at once" },
+  { id: "satellite", kind: "satellite", level: 1, name: "Survey Satellite", short: "Sat", cost: { minerals: 100 }, surveyRadius: 2, layers: [2, 1, 0], oneShot: true,
+    effect: {}, desc: "Surveys every block within 2 of the block below, +1 for each layer up, then deorbits" },
+  { id: "solar", kind: "solar", level: 1, name: "Solar Array", short: "Sol", cost: { alloys: 30 }, effect: { add: { energy: 4 } }, layers: [2, 1, 0], desc: "+4 energy" },
+  { id: "solar2", kind: "solar", level: 2, from: "solar", name: "Solar Wing", short: "Sol", cost: { alloys: 40 }, effect: { add: { energy: 9 } }, layers: [2, 1, 0], desc: "+9 energy" },
+  { id: "solar3", kind: "solar", level: 3, from: "solar2", name: "Solar Crown", short: "Sol", cost: { alloys: 60 }, effect: { add: { energy: 15 } }, layers: [2, 1, 0], tech: "orbital_logistics", desc: "+15 energy" },
+  { id: "habitat", kind: "habitat", level: 1, name: "Orbital Habitat", short: "Hab", cost: { alloys: 60 }, effect: { add: { workers: 4, food: -2 } }, layers: [1, 0], desc: "+4 workers, eats 2 food" },
+  { id: "habitat2", kind: "habitat", level: 2, from: "habitat", name: "Habitat Ring", short: "Hab", cost: { alloys: 70 }, effect: { add: { workers: 9, food: -4 } }, layers: [1, 0], desc: "+9 workers, eats 4 food" },
+  { id: "habitat3", kind: "habitat", level: 3, from: "habitat2", name: "Habitat Torus", short: "Hab", cost: { alloys: 100 }, effect: { add: { workers: 15, food: -6 } }, layers: [1, 0], tech: "orbital_logistics", desc: "+15 workers, eats 6 food" },
+  { id: "zero_g", kind: "zero_g", level: 1, name: "Zero-G Foundry", short: "ZeG", cost: { alloys: 50 }, tech: "orbital_logistics", layers: [0, 1],
     effect: { add: { workers: -2, minerals: -2, energy: -1, alloys: 4 } }, desc: "+4 alloys from 2 minerals" },
-  { id: "elevator", name: "Space Elevator", short: "Elv", cost: { alloys: 50 }, groundCost: { minerals: 200 }, layers: [0], grounded: true, tech: "elevator_theory",
+  { id: "zero_g2", kind: "zero_g", level: 2, from: "zero_g", name: "Zero-G Works", short: "ZeG", cost: { alloys: 60 }, tech: "orbital_logistics", layers: [0, 1],
+    effect: { add: { workers: -3, minerals: -4, energy: -2, alloys: 9 } }, desc: "+9 alloys from 4 minerals" },
+  { id: "zero_g3", kind: "zero_g", level: 3, from: "zero_g2", name: "Zero-G Forge", short: "ZeG", cost: { alloys: 90 }, tech: "mass_drivers", layers: [0, 1],
+    effect: { add: { workers: -4, minerals: -6, energy: -3, alloys: 15 } }, desc: "+15 alloys from 6 minerals" },
+  { id: "elevator", kind: "elevator", level: 1, name: "Space Elevator", short: "Elv", cost: { alloys: 50 }, groundCost: { minerals: 200 }, layers: [0], grounded: true, tech: "elevator_theory", lift: 1,
     effect: { add: { energy: -2 } }, anchor: { mult: { minerals: 0.5, energy: 0.5, food: 0.5, alloys: 0.5, research: 0.5 } },
     desc: "Low orbit only, tethered to the block below (it takes that block's building slot). Lifts 60 goods a month at 0.05 energy each, and the block below gets +50% output" },
-  { id: "defence", name: "Defence Platform", short: "Def", cost: { alloys: 60, minerals: 40 }, tech: "war_orbital_defence", effect: { add: { energy: -1 } }, layers: [2, 1],
-    desc: "Fights enemy warships over this planet (hits like a warship, 60 hull, repairs 10 a month out of battle). A planet with a platform can't be blockaded until it falls" },
+  { id: "elevator2", kind: "elevator", level: 2, from: "elevator", name: "Twin Tether", short: "Elv", cost: { alloys: 80 }, groundCost: { minerals: 150 }, layers: [0], grounded: true, tech: "mass_drivers", lift: 2,
+    effect: { add: { energy: -3 } }, anchor: { mult: { minerals: 0.75, energy: 0.75, food: 0.75, alloys: 0.75, research: 0.75 } },
+    desc: "Lifts 120 goods a month, and the block below gets +75% output" },
+  { id: "defence", kind: "defence", level: 1, name: "Defence Platform", short: "Def", cost: { alloys: 60, minerals: 40 }, tech: "war_orbital_defence", effect: { add: { energy: -1 } }, layers: [2, 1],
+    guns: { hp: 60, attack: 10 }, desc: "Fights enemy warships over this planet (60 hull, hits like a frigate, repairs 10 a month out of battle). A planet with guns can't be blockaded until they fall" },
+  { id: "defence2", kind: "defence", level: 2, from: "defence", name: "Defence Station", short: "Def", cost: { alloys: 80, minerals: 40 }, tech: "war_orbital_defence", effect: { add: { energy: -2 } }, layers: [2, 1],
+    guns: { hp: 110, attack: 18 }, desc: "110 hull, hits almost like two frigates" },
+  { id: "defence3", kind: "defence", level: 3, from: "defence2", name: "Bastion", short: "Def", cost: { alloys: 120, minerals: 60 }, tech: "war_siege", effect: { add: { energy: -3 } }, layers: [2, 1],
+    guns: { hp: 180, attack: 28 }, desc: "180 hull, hits like a cruiser" },
 ];
 export const ORBIT_SYNERGIES: OrbitSynergyDef[] = [
   { id: "freight", name: "Freight line", a: "elevator", b: "zero_g", onB: { add: { alloys: 2 } }, desc: "Zero-G Foundry in the same lane as an Elevator: +2 alloys" },
   { id: "dock", name: "Docking ring", a: "habitat", b: "solar", onA: { add: { workers: 1 } }, desc: "Habitat in the same lane as a Solar Array: +1 worker" },
   { id: "power_beam", name: "Power beam", a: "solar", b: "zero_g", onB: { add: { energy: 1 } }, desc: "Solar Array in the same lane as a Zero-G Foundry: foundry +1 energy" },
 ];
-/** Defence platforms (war.ts): fixed guns in orbit. */
-export const DEFENCE = { hp: 60, attack: 10, repair: 10 };
+/** Defence platforms repair this much a month out of battle. */
+export const DEFENCE = { repair: 10 };
 /** The colony itself: a small base yield so a bad start never softlocks. */
 export const BASE_YIELD = { minerals: 2, energy: 1, food: 2, research: 1 };
 /** Sizes are rounded to even numbers so the orbit lane's two ends both sit over a block. */

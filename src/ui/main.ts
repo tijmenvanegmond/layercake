@@ -1,5 +1,6 @@
 // Browser entry: wires up effects, then runs the game clock.
-import { afterShow, showing } from "./arcade.ts";
+import { afterShow, flushLater, showing } from "./arcade.ts";
+import { onBattleEnd } from "./battle.ts";
 import { colonyOn, landed, tickEmpire } from "../rules/empire.ts";
 import type { Empire } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
@@ -14,6 +15,7 @@ import "./input.ts"; // registers mouse, keyboard and button handlers
 import { initIcons } from "./icons.ts";
 
 initIcons();
+onBattleEnd(() => { render(); flushLater(); });
 setClock(() => ui.empire.month);
 
 initFx($("fx") as unknown as SVGSVGElement, $("toasts"), $("stage"));

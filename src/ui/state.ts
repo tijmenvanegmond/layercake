@@ -1,6 +1,6 @@
 // UI state: one mutable store shared by every UI module, plus versioned saves.
 // The rules in ../rules stay pure; everything here is what the browser remembers between clicks.
-import { colonyOn, newEmpire, spawnRivals, withColony } from "../rules/empire.ts";
+import { colonyOn, newEmpire, rivalOn, spawnRivals, withColony } from "../rules/empire.ts";
 import { nearbyFor } from "../rules/logistics.ts";
 import { groupLoose } from "../rules/navy.ts";
 import type { Empire } from "../rules/empire.ts";
@@ -19,7 +19,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 16;
+export const SAVE_VERSION = 17;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -137,6 +137,22 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   // v15 -> v16: fleets. Warships are grouped into fleets by where they are (yours hold, rivals' follow their war plans)
   15: (s) => ({ ...s, version: 16, empire: { ...groupLoose(s.empire.galaxy, s.empire, false),
     rivals: s.empire.rivals.map((r: any) => groupLoose(s.empire.galaxy, r, true)) } }),
+  // v16 -> v17: orbitals level up (new ids for levels 2-3; existing ones are level 1) and warships have classes (existing
+  // ones are frigates). Survey satellites deorbit once their survey is done: those still up come down (half refunded).
+  16: (s) => {
+    const colony = (c: any) => {
+      if (!c.state?.orbit) return c;
+      const orbitStock = { ...c.state.orbitStock };
+      const orbit = c.state.orbit.map((st: (string | null)[]) => st.map((id) => {
+        if (id !== "satellite") return id;
+        orbitStock.minerals = (orbitStock.minerals ?? 0) + 50;
+        return null;
+      }));
+      return { ...c, state: { ...c.state, orbit, orbitStock } };
+    };
+    return { ...s, version: 17, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
+      rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
+  },
 };
 
 export function migrate(raw: unknown): Save | null {
@@ -172,8 +188,18 @@ export const ui = {
   at: 0,
   get sys(): StarSystem { return this.empire.galaxy.systems[this.at]; },
   /** The viewed colony's planet game. */
+  /** The rival whose planet is being viewed (you have no colony there): look, don't touch. */
+  get foreign(): string | null {
+    if (this.colony === null || colonyOn(this.empire, this.colony)) return null;
+    return rivalOn(this.empire, this.colony)?.id ?? null;
+  },
   get state(): GameState {
     const c = this.colony !== null ? colonyOn(this.empire, this.colony) : null;
+    // a rival's planet: its ring as seen from outside, every block it holds marked as theirs
+    if (!c && this.colony !== null) {
+      const r = rivalOn(this.empire, this.colony), rc = r?.colonies.find((x) => x.planet === this.colony);
+      if (r && rc) return { ...rc.state, blocks: rc.state.blocks.map((b) => (b.owned ? { ...b, owned: false, holder: r.id } : b)), queue: [] };
+    }
     // the viewed colony sees the spare goods in the rest of its system's depots (orbital builds can count on them)
     return c ? (c.state.phase === "colony" ? { ...c.state, nearby: nearbyFor(this.empire, c.planet) } : c.state) : (spare ??= placeholder(this.empire.galaxy.systems[0]));
   },

@@ -1,7 +1,8 @@
 // Pixel-art ring: every block is a 16-pixel-wide column of a flat strip (x = around the ring, y = outward),
 // drawn with little palette sprites, then bent round the planet with nearest-neighbour sampling, so each art
 // pixel becomes a crisp curved tile. The canvas sits under the SVG ring, which keeps the hit areas, outlines,
-// synergy arcs and orbit. Animation frames tick ~3 times a second of unpaused play.
+// synergy arcs and orbit. Animation frames tick 6 times a second of unpaused play; each block animates in its own short
+// bursts (blockFrame), so the ring never moves all at once.
 import { DISTRICT_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { Block } from "../rules/types.ts";
 import { ui } from "./state.ts";
@@ -130,7 +131,8 @@ const MANTLE = ["#ffd070", "#ff8a32", "#d8482a", "#8a2430"];
 const LIGHT = Math.atan2(-0.75, -0.66);
 
 /** Draw the strip for these blocks, lit by a sun at angle `light`; `colony` dims land you don't hold. */
-export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean, army: Soldier[] = []): Uint8ClampedArray {
+/** `tethers`: blocks with a space elevator overhead (its foot stands in the building slot, its cable runs up out of the strip). */
+export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean, army: Soldier[] = [], tethers: number[] = []): Uint8ClampedArray {
   const n = blocks.length, W = n * TILE, buf = new Uint8ClampedArray(W * H * 4);
   let f = 1, dim = 1, x0 = 0;
   const put = (x: number, row: number, col: string, raw: boolean) => {
@@ -142,10 +144,20 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
   const glow = (x: number, row: number, col: string, on = true) => put(x, row, on ? col : P.off, on);
   const rect = (x: number, row: number, w: number, h: number, col: string) => { for (let a = 0; a < w; a++) for (let b = 0; b < h; b++) px(x + a, row + b, col); };
   let night = false, seed = 0;
+  /** Each block's own animation clock. Blocks move in short bursts at their own pace (a few seconds apart, out of step
+   *  with each other) and rest in between; wild land you don't hold only stirs if it is water or lava. */
+  let bf = frame;
+  const blockFrame = (i: number, b: Block) => {
+    const per = 22 + Math.floor(hash(i * 5.31 + 1) * 26), ph = Math.floor(hash(i * 2.17 + 3) * per), t = (frame + ph) % per;
+    const burst = t < 6 + Math.floor(hash(i * 7.7) * 6);
+    if (b.terrain === "water" || b.terrain === "volcano") return frame + ph; // the sea and lava never rest, just out of step
+    if (colony && !b.owned) return ph;
+    return burst ? frame + ph : frame + ph - t; // at rest: frozen on the burst's first frame
+  };
   /** A rising puff column: smoke, steam or ash drifting up from (x, row). */
   const puff = (x: number, row: number, kind: string, k0 = 0) => {
     const col = kind === "steam" ? P.steam : kind === "ash" ? P.ash : P.smoke;
-    for (let k = 0; k < 3; k++) { const p = (frame + k * 2 + k0) % 6; px(x + (p >> 1) * (k0 % 2 ? -1 : 1) * (p > 3 ? 1 : 0) + (p > 3 ? 1 : 0), row + p, col); }
+    for (let k = 0; k < 3; k++) { const p = (bf + k * 2 + k0) % 6; px(x + (p >> 1) * (k0 % 2 ? -1 : 1) * (p > 3 ? 1 : 0) + (p > 3 ? 1 : 0), row + p, col); }
   };
   const sprite = (sp: Sprite, x: number, row: number) => {
     const h = sp.rows.length;
@@ -157,7 +169,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
         if (ch === "W") { const on = night && hash(seed * 9 + c * 5 + r) > 0.25; glow(x + c, y, on ? P.lit : P.win, on); continue; }
         if (GLOW[ch]) { glow(x + c, y, GLOW[ch]); continue; }
         const alt = ALT[ch];
-        if (alt) { const col = alt[(frame + c) % 2]; if (col === P.off) glow(x + c, y, col, false); else if (ch === "a" || ch === "K" || ch === "J") px(x + c, y, col); else glow(x + c, y, col); continue; }
+        if (alt) { const col = alt[(bf + c) % 2]; if (col === P.off) glow(x + c, y, col, false); else if (ch === "a" || ch === "K" || ch === "J") px(x + c, y, col); else glow(x + c, y, col); continue; }
         px(x + c, y, PAL[ch] ?? "#ff00ff");
       }
     });
@@ -165,7 +177,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
   };
 
   blocks.forEach((b, i) => {
-    x0 = i * TILE; seed = i;
+    x0 = i * TILE; seed = i; bf = blockFrame(i, b);
     const a = Math.PI + (2 * Math.PI * i) / n;
     f = Math.max(0, Math.cos(a - light)) * 0.55 + 0.45;
     night = f < 0.65;
@@ -201,22 +213,22 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       if (b.deposit === "minerals") for (let x = 0; x < TILE; x++) {
         const v = 5 + Math.round(Math.sin(X(x) * 0.55) * 1.2), v2 = 4 + Math.round(Math.sin(X(x) * 0.9 + 2));
         px(x, v, P.ore); if (x % 3) px(x, v2, P.ore2d);
-        if ((X(x) * 7 + frame) % 23 === 0) glow(x, v, "#ffffff"); else if (x % 4 === 1) glow(x, v, P.oreHi);
+        if ((X(x) * 7 + bf) % 23 === 0) glow(x, v, "#ffffff"); else if (x % 4 === 1) glow(x, v, P.oreHi);
       }
       if (b.deposit === "crystals") for (const c of [2, 7, 12]) {
-        const tw = (frame + c + i) % 9 === 0;
+        const tw = (bf + c + i) % 9 === 0;
         for (const [dx, dr] of [[0, 4], [0, 6], [-1, 5], [1, 5]]) glow(c + dx, dr, P.cry);
         glow(c, 5, tw ? "#ffffff" : P.cryHi); glow(c + 2, 4 + (c % 2), P.cry);
       }
       if (b.deposit === "oil") for (let x = 2; x < 14; x++) for (const r of [4, 5, 6]) {
         if (r !== 5 && (x < 4 || x > 11)) continue;
-        px(x, r, (x + frame) % 10 === 0 && r === 6 ? P.sheen : P.oil);
+        px(x, r, (x + bf) % 10 === 0 && r === 6 ? P.sheen : P.oil);
       }
     }
     if (!seen) return;
     // ---- terrain features
     const t = b.terrain, built = !!b.district;
-    if (t === "water") for (let x = 0; x < TILE; x++) { px(x, s - 1, (x + frame) % 6 === 0 ? P.foam : P.water); if ((x + frame) % 5 === 0) px(x, s - 2, P.water); }
+    if (t === "water") for (let x = 0; x < TILE; x++) { px(x, s - 1, (x + bf) % 6 === 0 ? P.foam : P.water); if ((x + bf) % 5 === 0) px(x, s - 2, P.water); }
     if (t === "geothermal" && !built) for (const x of [4, 11]) { px(x, s - 1, P.dark); puff(x, s, "steam", x); }
     if (t === "geothermal" && built) puff(1, s, "steam", 1);
     if (t === "mountain" && !built) for (let x = 3; x < 13; x++) for (let r = 0; r < 5 - Math.abs(x - 8) / 1.2; r++) px(x, s + r, r > 2 ? "#e8e8f0" : x < 8 ? P.mountain : P.mountain2);
@@ -224,37 +236,54 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     if (t === "ore" && !built) for (const [x, h] of [[4, 2], [5, 3], [6, 2], [10, 1], [11, 2]]) for (let r = 0; r < h; r++) px(x, s + r, r === h - 1 ? P.ore : P.ore2);
     if (t === "jungle") for (const [cx, h] of [[2, 5], [6, 7], [10, 6], [13, 4]]) {
       px(cx, s, P.trunk); px(cx, s + 1, P.trunk);
-      const sw = (frame + cx) % 4 === 0 ? 1 : 0;
+      const sw = (bf + cx) % 4 === 0 ? 1 : 0;
       for (let dx = -2; dx <= 2; dx++) for (let r = 0; r < h - Math.abs(dx); r++) px(cx + dx + (r > 2 ? sw : 0), s + 2 + r, r > h - 3 ? P.leaf2 : dx < 0 ? P.leaf : dx > 0 ? P.leaf3 : P.leaf);
     }
     if (t === "volcano") {
       for (let r = 0; r < 12; r++) { const hw = 7 - r * 0.45; for (let x = Math.round(8 - hw); x <= Math.round(7 + hw); x++) px(x, s + r, x < 8 ? P.cone2 : P.cone); }
-      for (const [x, r] of [[7, 11], [8, 11], [7, 9], [6, 7], [9, 8], [10, 5], [5, 4]]) glow(x, s + r, (frame + x + r) % 3 ? P.lava : P.lava2);
+      for (const [x, r] of [[7, 11], [8, 11], [7, 9], [6, 7], [9, 8], [10, 5], [5, 4]]) glow(x, s + r, (bf + x + r) % 3 ? P.lava : P.lava2);
       puff(7, s + 12, "ash", 0); puff(8, s + 13, "ash", 3);
     }
     if (t === "ice") for (const [x, h] of [[3, 4], [7, 7], [11, 5], [14, 3]]) for (let r = 0; r < h; r++) for (let dx = -1; dx <= 1; dx++) if (Math.abs(dx) <= (h - r) / 2) px(x + dx, s + r, dx < 0 ? P.ice : P.ice2);
-    if (t === "ice") { const g = (frame * 3) % 16; glow(g, s + 2, "#ffffff", (frame % 4) === 0); }
+    if (t === "ice") { const g = (bf * 3) % 16; glow(g, s + 2, "#ffffff", (bf % 4) === 0); }
     if (t === "swamp") {
       for (let x = 1; x < 15; x++) if (hash(i + x) > 0.45) px(x, s - 1, P.swamp2);
-      for (const x of [3, 6, 10, 13]) for (let r = 0; r < 2 + (x % 3); r++) px(x + (r > 1 && (frame + x) % 2 ? 1 : 0), s + r, "#8a9a50");
-      const bub = (frame + i) % 5; if (bub < 3) px(8, s + bub, "#7a9a6a");
+      for (const x of [3, 6, 10, 13]) for (let r = 0; r < 2 + (x % 3); r++) px(x + (r > 1 && (bf + x) % 2 ? 1 : 0), s + r, "#8a9a50");
+      const bub = (bf + i) % 5; if (bub < 3) px(8, s + bub, "#7a9a6a");
     }
     if (t === "ruins") {
       for (const [x, h] of [[3, 6], [7, 3], [12, 8]]) { rect(x, s, 1, h, P.ruins); px(x - 1, s + h, P.ruins); px(x + 1, s + h, P.ruins2); }
       rect(3, s + 6, 4, 1, P.ruins); px(9, s, P.ruins2); px(10, s, P.ruins2); px(10, s + 1, P.ruins2);
-      glow(12, s + 9, P.glass, frame % 3 === 0);
+      glow(12, s + 9, P.glass, bf % 3 === 0);
     }
     if (t === "crater" && !built) { for (let x = 3; x < 13; x++) { const d = Math.round(2 - Math.abs(x - 8) / 3); for (let r = 1; r <= d; r++) px(x, s - r, P.crater2); } px(2, s, P.crater); px(13, s, P.crater); }
 
+    // ---- a space elevator's cable: from the ground up out of the strip, through the block's middle (where the station
+    // hangs), with a climber riding up it; the district stands in front of its foot
+    if (tethers.includes(i)) {
+      const climb = s + ((bf * 2) % Math.max(1, H - s));
+      for (let r = s; r < H; r++) {
+        px(7, r, r % 2 ? P.steel : P.white); px(8, r, P.steel2);
+        if (r === climb || r === climb + 1) { glow(6, r, P.lit, true); glow(9, r, P.lit, true); }
+      }
+      for (let x = 8; x < 12; x++) px(x, s, P.steel2); // ground link to the anchor house
+    }
     // ---- district (cols 3-10, or centred without a building), building (cols 11-15)
     const d = b.district, dx = b.building ? 3 : 5;
     if (d === "city") city(b.level ?? 1, dx);
     else if (d && DISTRICT[d]) {
-      if (d === "farm") for (let x = 0; x < TILE; x++) px(x, s, (x + frame) % 3 ? P.crop : P.crop2);
+      if (d === "farm") for (let x = 0; x < TILE; x++) px(x, s, (x + bf) % 3 ? P.crop : P.crop2);
       sprite(DISTRICT[d], dx, s);
     } else if (d) rect(dx, s, 8, 3, DISTRICT_BY_ID[d]?.color ?? P.wall);
     if (b.building === "arcology") arcology();
     else if (b.building && BUILDING[b.building]) sprite(BUILDING[b.building], 11, s);
+    if (tethers.includes(i)) anchor();
+
+    /** The elevator's foot: an anchor house in the building slot (its cable is drawn behind the district). */
+    function anchor() {
+      const foot = ["..s..", ".sSs.", "wSsSw", "SSkSS", "SSSSS"];
+      foot.forEach((line, r) => { for (let c = 0; c < 5; c++) { const ch = line[c]; if (ch !== ".") px(11 + c, s + foot.length - 1 - r, ch === "s" ? P.steel : ch === "S" ? P.steel2 : ch === "w" ? P.lit : P.dark); } });
+    }
 
     function city(level: number, x: number) {
       const towers = 2 + Math.min(3, level), span = 8;
@@ -266,11 +295,11 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
           if (r % 2 === 1 && r < h - 1 && c === w - 2) { const on = night && hash(i * 9 + k * 5 + r) > 0.25; glow(tx + c, s + r, on ? P.lit : P.win, on); }
           else px(tx + c, s + r, c === w - 1 ? P.wall2 : wall);
         }
-        if (k === 1 && level >= 2) { px(tx + 1, s + h, P.steel); px(tx + 1, s + h + 1, P.steel); glow(tx + 1, s + h + 2, P.red, frame % 2 === 0); }
+        if (k === 1 && level >= 2) { px(tx + 1, s + h, P.steel); px(tx + 1, s + h + 1, P.steel); glow(tx + 1, s + h + 2, P.red, bf % 2 === 0); }
         if (k === towers - 1 && level >= 3) { px(tx, s + h, P.roof); px(tx + 1, s + h, P.roof); }
       }
       // a little shuttle hopping between the towers
-      if (level >= 2) { const p = frame % 8; glow(x + p, s + 3 + level * 2 + (p % 2), P.lit, true); }
+      if (level >= 2) { const p = bf % 8; glow(x + p, s + 3 + level * 2 + (p % 2), P.lit, true); }
     }
     function arcology() {
       const h = 18;
@@ -280,7 +309,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
         if (c === 1 && r % 3 === 1) glow(12 + c, s + r, P.glass, true);
         else px(12 + c, s + r, c === 2 ? "#7890c8" : "#a8c0ff");
       }
-      px(13, s + h, P.steel); glow(13, s + h + 1, P.glass, frame % 2 === 0);
+      px(13, s + h, P.steel); glow(13, s + h + 1, P.glass, bf % 2 === 0);
     }
   });
   // troops stand on the ground in front of everything, a few per block, marching on the spot
@@ -288,7 +317,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     const b = blocks[u.block];
     if (!b) continue;
     x0 = u.block * TILE; f = 1; dim = 1;
-    const rows = SOLDIER[u.kind][(frame + u.slot + u.block) % 2], w = rows[0].length;
+    const rows = SOLDIER[u.kind][(Math.floor((frame + u.slot * 3 + u.block * 5) / 4) + u.slot) % 2], w = rows[0].length;
     const at = (u.kind === "armor" ? 1 : 2) + ((u.slot * 5 + (u.kind === "armor" ? 7 : u.kind === "engineer" ? 4 : u.kind === "commando" ? 10 : 0)) % (TILE - w - 1));
     const s0 = surfaceRow(b.vision >= 1 ? b.height : 1);
     rows.forEach((line, r) => { for (let c = 0; c < w; c++) {
@@ -301,7 +330,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
 
 // ------------------------------------------------------------------ canvas
 let canvas: HTMLCanvasElement | null = null, warp: Warp | null = null;
-let current: { blocks: Block[]; colony: boolean; army: Soldier[]; key: string; ver: number } | null = null;
+let current: { blocks: Block[]; colony: boolean; army: Soldier[]; tethers: number[]; key: string; ver: number } | null = null;
 let ver = 0;
 let shown = "";
 /** Seconds of unpaused play: animations hold still while paused and never restart on a re-render. */
@@ -320,9 +349,9 @@ function ensureCanvas() {
 const active = () => ui.view === "planet" && ui.art.pixel;
 
 /** Called by renderPlanet with the blocks to show (the ghost preview included). Redraws only if they changed. */
-export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = []) {
-  const key = JSON.stringify(blocks) + colony + JSON.stringify(army);
-  if (current?.key !== key) current = { blocks, colony, army, key, ver: ++ver };
+export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = [], tethers: number[] = []) {
+  const key = JSON.stringify(blocks) + colony + JSON.stringify(army) + tethers.join(",");
+  if (current?.key !== key) current = { blocks, colony, army, tethers, key, ver: ++ver };
   draw();
 }
 
@@ -349,7 +378,7 @@ function draw() {
   shown = key;
   Object.assign(cv.style, { width: `${side}px`, height: `${side}px`, left: `${(box.w - side) / 2}px`, top: `${(box.h - side) / 2}px` });
   warp!.resize(size);
-  warp!.draw(drawStrip(current.blocks, frame, light, current.colony, current.army), current.blocks.length, H);
+  warp!.draw(drawStrip(current.blocks, frame, light, current.colony, current.army, current.tethers), current.blocks.length, H);
 }
 
 function loop() { draw(); requestAnimationFrame(loop); }

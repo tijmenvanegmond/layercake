@@ -47,8 +47,8 @@ export const T_STEP = 16;
 export const D_W = 50;
 export const B_W = 46;
 export const GAP = 4;
-export const ORBIT_R0 = 390;
-export const ORBIT_STEP = 27;
+export const ORBIT_R0 = 402;
+export const ORBIT_STEP = 46;
 export const ORBIT_SHOWN = 4;
 export type Layer = "terrain" | "district" | "building";
 export function bands(height: number): Record<Layer, [number, number]> {

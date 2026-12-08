@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFENCE, DIPLOMACY, TECHS, WAR, WARSHIP } from "./data.ts";
+import { ORBITALS, DIPLOMACY, TECHS, WAR, WARSHIP } from "./data.ts";
 import { apply, check, economy, setLift } from "./engine.ts";
 import { buildWarship, warshipMonths, checkBuildWarship, checkMove, checkPeace, checkStation, colonyOn, declareWar, moveFleet, offerPeace, station, tickEmpire, withColony } from "./empire.ts";
 import type { Empire, Rival } from "./empire.ts";
@@ -34,7 +34,10 @@ test("battles over a planet: focused fire, the bigger fleet wins, defenders hit 
   assert.equal(r.b.length, 1, "30 damage kills one 30-hull ship");
   assert.equal(r.a.length, 3);
   assert.equal(r.a.reduce((t, w) => t + w.hp, 0), 3 * WARSHIP.hp - 2 * WARSHIP.attack);
-  assert.deepEqual(r.fights, [{ system: 5, planet: pid(5, 0), lostA: 0, lostB: 1 }]);
+  assert.deepEqual(r.fights.map(({ system, planet, lostA, lostB }) => ({ system, planet, lostA, lostB })), [{ system: 5, planet: pid(5, 0), lostA: 0, lostB: 1 }]);
+  // the record for the orbit show: every unit's hull before and the damage it took, matching the outcome
+  assert.deepEqual(r.fights[0].b.map((f) => f.dmg >= f.hp), [true, false]);
+  assert.equal(r.fights[0].a.reduce((t, f) => t + f.dmg, 0), 2 * WARSHIP.attack);
   r = battle(r.a, r.b, new Set(), new Set());
   assert.equal(r.b.length, 0);
   // two against two: the side defending a planet it has a colony on kills one, the attacker kills none
@@ -85,7 +88,7 @@ test("defence platforms fight for their planet and keep it from being blockaded 
   e = withRival(e, { war: { since: 0 }, relation: -80, warships: [newWarship(500, sysOf(a), a, 0)] });
   e = tickEmpire(e);
   assert.ok(!colonyOn(e, a)!.state.blockaded, "the platform contests the orbit");
-  assert.equal(e.rivals[0].warships![0].hp, WARSHIP.hp - DEFENCE.attack * (1 + WAR.defence) - WARSHIP.attrition, "hit by the platform (it defends its home), and out of supply");
+  assert.equal(e.rivals[0].warships![0].hp, WARSHIP.hp - ORBITALS[ORBITALS.findIndex((o) => o.id === "defence")].guns!.attack * (1 + WAR.defence) - WARSHIP.attrition, "hit by the platform (it defends its home), and out of supply");
   assert.equal(colonyOn(e, a)!.state.orbitDamage![`${k}-2`], WARSHIP.attack);
   const raider = e.rivals[0].warships![0];
   assert.ok(raider.to !== undefined && raider.to !== sysOf(a), "outgunned by the platform, the lone raider pulls back to repair");

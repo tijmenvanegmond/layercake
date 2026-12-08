@@ -1,7 +1,7 @@
 // The context build menu: click a block or an orbit slot and see only what can go there.
 // Options that almost fit (short of goods, a missing tech, a busy builder) are greyed with the reason; the rest are hidden.
 import { BUILDINGS, DISTRICTS, LAYERS, ORBITALS, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { actionName, buildTime, check, costOf, ruinFind, DEPOSIT_BY_ID, DISTRICT_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, preview, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { actionName, buildTime, check, costOf, ruinFind, DEPOSIT_BY_ID, DISTRICT_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { RESOURCES } from "../rules/types.ts";
 import type { Action, GameState, Layer, Resource, Stock } from "../rules/types.ts";
 import { ui } from "./state.ts";
@@ -21,14 +21,18 @@ const lots = Object.fromEntries(RESOURCES.map((k) => [k, 1e9])) as Stock;
 /** Shown greyed when the only problem is something you can fix: goods, tech, a busy builder. */
 const fixable = (why: string) => /^Needs |Under construction|queue full|Already building|building slot below free|^Deep-survey/.test(why);
 
+/** A built structure's slot: its next level (if any), then scrapping it. */
+const upgradeAndScrap = (id: string, block: number, layer: Layer): Action[] => {
+  const up = upgradeOf(id);
+  return [...(up ? [{ kind: "orbital", id: up.id, block, layer } as Action] : []), { kind: "deorbit", block, layer }];
+};
 function candidates(s: GameState, t: Target): [string, Action[]][] {
   const block = t.block;
   if (t.level !== undefined) {
-    // the clicked slot first, then the other two layers over this block: each lists what fits there
-    const order = [t.level, ...[2, 1, 0].filter((l) => l !== t.level)] as Layer[];
-    return order.map((layer) => [LAYERS[layer].name + (layer === t.level ? "" : " over this block"),
-      s.orbit[block][layer] ? (layer === t.level ? [{ kind: "deorbit", block, layer }] : [])
-        : ORBITALS.filter((o) => o.layers.includes(layer)).map((o) => ({ kind: "orbital", id: o.id, block, layer }))] as [string, Action[]]);
+    // only the clicked slot: what fits there, or its upgrade and scrapping
+    const layer = t.level as Layer, here = s.orbit[block][layer];
+    return [[LAYERS[layer].name, here ? upgradeAndScrap(here, block, layer)
+      : ORBITALS.filter((o) => !o.from && o.layers.includes(layer)).map((o) => ({ kind: "orbital", id: o.id, block, layer }) as Action)]];
   }
   const b = s.blocks[block];
   return [
@@ -54,7 +58,8 @@ function itemHtml(s: GameState, a: Action, k: number, why: string | null) {
   const delta = moved.map((r) => `${p![r] > 0 ? "+" : ""}${fmt(p![r])}${RES_SHORT[r]}`).join(" ");
   const deltaHtml = moved.map((r) => `<span class="${p![r] > 0 ? "pos" : "neg"}">${p![r] > 0 ? "+" : ""}${fmt(p![r])}${RES_SHORT[r]}</span>`).join(" ");
   const name = a.kind === "deorbit" ? `Scrap ${ORBITAL_BY_ID[s.orbit[a.block][a.layer]!].name} (half back)` : a.kind === "upgrade" ? `Grow city to level ${s.blocks[a.block].level + 1}` : a.kind === "demolish" ? (s.blocks[a.block].building ? "Demolish building" : "Demolish district")
-    : a.kind === "district" && a.id === "city" && !s.blocks[a.block].owned ? "Found a new city" : actionName(a);
+    : a.kind === "district" && a.id === "city" && !s.blocks[a.block].owned ? "Found a new city"
+    : a.kind === "orbital" && ORBITAL_BY_ID[a.id].from ? `Upgrade to ${ORBITAL_BY_ID[a.id].name} <small>L${ORBITAL_BY_ID[a.id].level}</small>` : actionName(a);
   const timeText = time ? `⏱ ${time} mo${wait ? ` (+${wait} queued)` : ""}` : "instant";
   const desc = a.kind === "orbital" ? ORBITAL_BY_ID[a.id].desc : a.kind === "terrain" ? TERRAIN_ACTIONS.find((x) => x.id === a.id)!.desc : "";
   const title = [delta && `When done: ${delta} per month`, desc].filter(Boolean).join(". ").replace(/"/g, "&quot;");
@@ -67,7 +72,7 @@ function headerHtml(s: GameState, t: Target) {
   const n = s.blocks.length, b = s.blocks[t.block];
   if (t.level !== undefined) {
     const o = s.orbit[t.block], cap = launchCapacity(s);
-    const slots = ([2, 1, 0] as const).map((l) => `${l === t.level ? "<b>" : ""}${LAYERS[l].short}: ${o[l] ? ORBITAL_BY_ID[o[l]!].name : "free"}${l === t.level ? "</b>" : ""}`).join(" · ");
+    const slots = ([2, 1, 0] as const).map((l) => `${l === t.level ? "<b>" : ""}${LAYERS[l].short}: ${o[l] ? `${ORBITAL_BY_ID[o[l]!].name}${ORBITAL_BY_ID[o[l]!].level > 1 ? ` L${ORBITAL_BY_ID[o[l]!].level}` : ""}` : "free"}${l === t.level ? "</b>" : ""}`).join(" · ");
     return `<h4>${LAYERS[t.level].name} over block ${t.block + 1} <small>lane with block ${mateOf(n, t.block) + 1}</small></h4>`
       + `<div class="mz">${slots}</div><div class="mz">Paid from orbit 🛰 (launch ⬆${cap.up}/mo) · ${LAYERS[t.level].desc}</div>`;
   }

@@ -1,5 +1,5 @@
 // Renders the header bar and side panels, and dispatches to the planet or system view.
-import { warLine } from "./war.ts";
+import { foreignPanel, warLine } from "./war.ts";
 import { planetOf, sysOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
@@ -8,7 +8,7 @@ import { BASE_YIELD, POP, BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYN
 import { popGrowth, actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { RESOURCES } from "../rules/types.ts";
-import type { Resource } from "../rules/types.ts";
+import type { GameState, Resource } from "../rules/types.ts";
 import { isMuted } from "./fx.ts";
 import { alertButton, crumbs, renderFleetbar, renderHelp, renderTray } from "./hud.ts";
 import { queueEtas } from "../rules/research.ts";
@@ -25,6 +25,9 @@ import { $, fmt, RES_NAME, RES_SHORT, galaxySvg, setHtml, signed, svg, sysSvg } 
 let lastView = "";
 export function render() {
   const eco = economy(ui.state);
+  // on a rival's planet the bar keeps showing your own colony
+  const own = (ui.foreign ? ui.empire.colonies.find((c) => c.state.phase === "colony")?.state : undefined) ?? ui.state;
+  const barEco = own === ui.state ? eco : economy(own);
   const sysView = ui.view === "system";
   const viewKey = `${ui.view}:${ui.colony}`;
   if (viewKey !== lastView) { lastView = viewKey; $("fx").innerHTML = ""; } // effects belong to the view they started in
@@ -34,7 +37,7 @@ export function render() {
   side.dataset.view = ui.view;
   side.dataset.tab = ui.view === "planet" && ui.state.phase === "colony" ? ui.tab : "colony";
   if (ui.view === "system") setHtml("tabs", "");
-  renderBar(eco);
+  renderBar(barEco, own);
   renderOpts();
   renderTray();
   renderHelp();
@@ -46,6 +49,13 @@ export function render() {
   if (sysView) { renderSystem(); renderSystemSide(); renderResearch(); return; }
   renderPlanet(eco);
   renderMenu();
+  if (ui.foreign) {
+    side.dataset.tab = "colony";
+    for (const id of ["tabs", "tools", "logistics", "techs", "synergies"]) setHtml(id, "");
+    setHtml("info", foreignPanel(ui.colony!));
+    renderResearch();
+    return;
+  }
   renderTabs(eco);
   renderTools();
   renderLogistics(eco);
@@ -56,26 +66,26 @@ export function render() {
 }
 
 /** One resource in the top bar: surface stock and its monthly change, with what's in orbit stacked underneath. */
-function chip(k: Resource, eco: Economy, landed: boolean) {
+function chip(k: Resource, eco: Economy, landed: boolean, st: GameState) {
   const orbit = landed && k !== "research"
-    ? `<span class="orb ${eco.orbitShortages.includes(k) ? "short" : ""}" data-orb="${k}">🛰${fmt(ui.state.orbitStock[k])}${Math.abs(eco.orbitNet[k]) >= 0.05 ? ` ${signed(eco.orbitNet[k])}` : ""}</span>` : "";
+    ? `<span class="orb ${eco.orbitShortages.includes(k) ? "short" : ""}" data-orb="${k}">🛰${fmt(st.orbitStock[k])}${Math.abs(eco.orbitNet[k]) >= 0.05 ? ` ${signed(eco.orbitNet[k])}` : ""}</span>` : "";
   return `<span class="res ${eco.shortages.includes(k) ? "short" : ""}" data-res="${k}" title="${RES_NAME[k]}${orbit ? ": surface, and in orbit below" : ""}">`
-    + `${RES_SHORT[k]}<span class="v"><span><b>${fmt(ui.state.stock[k])}</b> <span class="d">${signed(eco.net[k])}</span></span>${orbit}</span></span>`;
+    + `${RES_SHORT[k]}<span class="v"><span><b>${fmt(st.stock[k])}</b> <span class="d">${signed(eco.net[k])}</span></span>${orbit}</span></span>`;
 }
 
-export function renderBar(eco: Economy) {
-  const landedHere = ui.state.phase === "colony";
-  const res = RESOURCES.map((k) => chip(k, eco, landedHere)).join("");
-  const g = popGrowth(ui.state, eco);
+export function renderBar(eco: Economy, st: GameState = ui.state) {
+  const landedHere = st.phase === "colony";
+  const res = RESOURCES.map((k) => chip(k, eco, landedHere, st)).join("");
+  const g = popGrowth(st, eco);
   const w = landedHere ? `<span class="res pops" title="Pops / housing · jobs staffed${g.why && g.why !== "growing" ? ` · ${g.why}` : ""}">👥<span class="v"><span><b>${Math.floor(eco.pops)}/${eco.housing}</b> <span class="d ${g.change > 0 ? "pos" : g.change < 0 ? "neg" : "zero"}">${g.change ? signed(g.change) : ""}</span></span>`
     + `<span class="orb ${eco.staffing < 1 ? "short" : ""}">⚒${Math.round(eco.staffing * 100)}%</span></span></span>` : "";
   const sp = [0, 1, 3].map((s) => `<button data-speed="${s}" class="ib ${ui.speed === s ? "on" : ""}" title="${s === 0 ? "Pause (Space)" : s === 1 ? "Play" : "Fast"}">${s === 0 ? "⏸" : s === 1 ? "▶" : "⏩"}</button>`).join("");
-  const n = ui.state.blocks.length;
-  const held = ui.state.blocks.filter((b) => b.owned).length;
-  const lanes = ui.state.orbit.slice(0, n / 2).filter((o, i) => [...o, ...ui.state.orbit[mateOf(n, i)]].some(Boolean)).length;
+  const n = st.blocks.length;
+  const held = st.blocks.filter((b) => b.owned).length;
+  const lanes = st.orbit.slice(0, n / 2).filter((o, i) => [...o, ...st.orbit[mateOf(n, i)]].some(Boolean)).length;
   const goal = ui.won ? `<span class="win">Goal reached!</span>`
     : `<span class="goal" title="${GOAL}">${held}/${n} held · ${lanes}/${n / 2} lanes</span>`;
-  const time = ui.state.phase === "orbit" ? `<span class="goal">In orbit</span>` : `<span class="month">M${ui.state.tick}</span><span class="speed">${sp}</span>`;
+  const time = st.phase === "orbit" ? `<span class="goal">In orbit</span>` : `<span class="month">M${st.tick}</span><span class="speed">${sp}</span>`;
   const rs = ui.empire.research?.queue[0];
   const eta = rs ? queueEtas(ui.empire)[0] : 0;
   const research = `<button data-openresearch class="rs-btn ${ui.research ? "on" : ""} ${rs ? "" : "idle"}" title="Research tree (T)">🔬 ${rs ? `${TECH_BY_ID[rs].name} <small>${Number.isFinite(eta) ? `${eta} mo` : "stalled"}</small>` : "Pick research"}</button>`;

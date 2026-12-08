@@ -12,7 +12,7 @@
 // - War hooks: flights carry their path (galaxy.ts laneOpen decides which lanes can be flown), cargo sits in the flight
 //   until it lands (so it can be intercepted), and deliver() drops cargo whose destination is gone. A depot is a colony
 //   orbit, so blockading or taking an orbit cuts it out.
-import { FREIGHT, FREIGHTER, HULLS, INTERSTELLAR_FREIGHT_MULT, WARSHIP } from "./data.ts";
+import { FREIGHT, FREIGHTER, HULLS, INTERSTELLAR_FREIGHT_MULT, SHIP_CLASSES } from "./data.ts";
 import { depotCapacity, depotUsed, economy, freeSurface, launchesBlocked, LIFTABLE, waitingFor } from "./engine.ts";
 import { pathBetween, planetOf, sysOf, travelTime } from "./galaxy.ts";
 import { RESOURCES } from "./types.ts";
@@ -129,8 +129,8 @@ export function requestsOf(e: Empire, c: Colony): Partial<Stock> {
     if (burn > 0) out[k] = (out[k] ?? 0) + burn * UPKEEP_MONTHS;
   }
   // warships parked over this planet draw upkeep from its depot
-  const ships = (e.warships ?? []).filter((w) => w.to === undefined && w.planet === c.planet).length;
-  if (ships) for (const [k, v] of Object.entries(WARSHIP.upkeep) as [Resource, number][]) out[k] = (out[k] ?? 0) + ships * v * UPKEEP_MONTHS;
+  for (const w of (e.warships ?? []).filter((w) => w.to === undefined && w.planet === c.planet))
+    for (const [k, v] of Object.entries(SHIP_CLASSES[w.cls ?? "frigate"].upkeep) as [Resource, number][]) out[k] = (out[k] ?? 0) + v * UPKEEP_MONTHS;
   // outbound lane routes (and trade routes that sell) want a trip's worth ready in orbit
   for (const r of e.routes ?? []) {
     if (r.from !== c.planet) continue;

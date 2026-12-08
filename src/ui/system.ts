@@ -165,7 +165,7 @@ export function shipButton(k: number) {
   const yard = (ui.empire.yards ?? []).find((y) => y.planet === k);
   if (yard && yard.waiting && Object.values(yard.waiting).some((v) => (v ?? 0) > 0)) return `<div class="qrow active"><span>⏳ Shipyard (${yard.kind ?? "colony"} ${yard.kind === "freighter" ? "" : "ship"}) waiting for ${Object.entries(yard.waiting).filter(([, v]) => (v ?? 0) > 0).map(([r, v]) => `${fmt(v!)}${RES_SHORT[r as Resource]}`).join(" ")}</span></div>${deliveryLines(k)}`;
   if (yard && yard.kind === "troops") return `<div class="qrow active"><span class="qfill" style="width:${Math.round(((GROUND.troopShip.buildMonths - yard.left) / GROUND.troopShip.buildMonths) * 100)}%"></span><span>🪖 Troop ship on the slipway</span><span class="eta">${yard.left} mo</span></div>`;
-  if (yard && yard.kind === "warship") return `<div class="qrow active"><span class="qfill" style="width:${Math.round(((warshipMonths(ui.empire) - Math.min(yard.left, warshipMonths(ui.empire))) / warshipMonths(ui.empire)) * 100)}%"></span><span>⚔ Warship on the slipway</span><span class="eta">${yard.left} mo</span></div>`;
+  if (yard && yard.kind === "warship") { const m = warshipMonths(ui.empire, yard.cls); return `<div class="qrow active"><span class="qfill" style="width:${Math.round(((m - Math.min(yard.left, m)) / m) * 100)}%"></span><span>⚔ ${yard.cls === "cruiser" ? "Cruiser" : "Frigate"} on the slipway</span><span class="eta">${yard.left} mo</span></div>`; }
   if (yard && yard.kind !== "freighter") return `<div class="qrow active"><span class="qfill" style="width:${Math.round(((shipMonths(ui.empire) - Math.min(yard.left, shipMonths(ui.empire))) / shipMonths(ui.empire)) * 100)}%"></span><span>🚀 Colony ship on the slipway</span><span class="eta">${yard.left} mo</span></div>`;
   const why = checkBuildShip(ui.empire, k);
   const cost = Object.entries(COLONY_SHIP.cost).map(([r, v]) => `${v} ${RES_SHORT[r as Resource]}`).join(" ");
@@ -203,8 +203,9 @@ export function renderSystemSide() {
     html = `<h3>${p.name}</h3><div><b>${className(p)}</b> · ${ZONE_TEXT[p.zone]} · ${p.orbit} AU${p.kind === "rocky" ? ` · ${p.size} blocks` : ""}</div>`;
     if (p.kind === "gas") html += `<div class="zero" style="margin-top:4px">No surface to land on. Gas giants can't be colonised yet.</div>`;
     else {
-      const here = colonyOn(ui.empire, id);
+      const here = colonyOn(ui.empire, id), theirs = rivalOn(ui.empire, id);
       html += sharedLine(id);
+      if (!here && theirs) html += `<button data-goto class="big">Look at this planet${(theirs.warships ?? []).some((w) => w.to === undefined && w.planet === id) || (ui.empire.warships ?? []).some((w) => w.to === undefined && w.planet === id) ? " <small>⚔ fleets in orbit</small>" : ""}</button>`;
       if (here && landed(here)) {
         html += `<div style="margin-top:4px">${stockLine(here.state)}</div>`;
         html += `<button data-goto class="big">Go to this colony (month ${here.state.tick})</button>`;
