@@ -177,10 +177,12 @@ function draw(s: Show) {
     if (u.dead) continue;
     const [x, y] = at(u), img = spriteCanvas(u.art, u.color, u.flip), sc = u.f.block === undefined ? 2.5 : 3, w = img.width * sc, h = img.height * sc;
     const flash = s.shots.some((sh) => sh.hit && sh.to === u && t >= sh.t1 && t < sh.t1 + 0.08);
+    // parallel to the surface below: the sprite's top faces outward
+    g.save(); g.translate(x, y); g.rotate(Math.atan2(y - CY, x - CX) + Math.PI / 2);
     g.globalAlpha = u.f.block === undefined ? Math.min(1, 0.3 + ease) : 1;
-    g.drawImage(img, Math.round(x - w / 2), Math.round(y - h / 2), w, h);
-    if (flash) { g.globalAlpha = 0.7; g.drawImage(spriteCanvas(u.art, u.color, u.flip, "#ffffff"), Math.round(x - w / 2), Math.round(y - h / 2), w, h); }
-    g.globalAlpha = 1;
+    g.drawImage(img, -w / 2, -h / 2, w, h);
+    if (flash) { g.globalAlpha = 0.7; g.drawImage(spriteCanvas(u.art, u.color, u.flip, "#ffffff"), -w / 2, -h / 2, w, h); }
+    g.restore(); g.globalAlpha = 1;
     const bw = Math.max(16, Math.round(w * 0.8)), share = Math.max(0, u.hp / u.f.max);
     g.fillStyle = "#161826"; g.fillRect(Math.round(x - bw / 2) - 1, Math.round(y - h / 2) - 7, bw + 2, 4);
     g.fillStyle = share > 0.5 ? "#7dffa8" : share > 0.25 ? "#ffd060" : "#ff6b6b";

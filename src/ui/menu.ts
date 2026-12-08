@@ -29,11 +29,10 @@ const upgradeAndScrap = (id: string, block: number, layer: Layer): Action[] => {
 function candidates(s: GameState, t: Target): [string, Action[]][] {
   const block = t.block;
   if (t.level !== undefined) {
-    // the clicked slot first, then the other two layers over this block: each lists what fits there
-    const order = [t.level, ...[2, 1, 0].filter((l) => l !== t.level)] as Layer[];
-    return order.map((layer) => [LAYERS[layer].name + (layer === t.level ? "" : " over this block"),
-      s.orbit[block][layer] ? (layer === t.level ? upgradeAndScrap(s.orbit[block][layer]!, block, layer) : [])
-        : ORBITALS.filter((o) => !o.from && o.layers.includes(layer)).map((o) => ({ kind: "orbital", id: o.id, block, layer }))] as [string, Action[]]);
+    // only the clicked slot: what fits there, or its upgrade and scrapping
+    const layer = t.level as Layer, here = s.orbit[block][layer];
+    return [[LAYERS[layer].name, here ? upgradeAndScrap(here, block, layer)
+      : ORBITALS.filter((o) => !o.from && o.layers.includes(layer)).map((o) => ({ kind: "orbital", id: o.id, block, layer }) as Action)]];
   }
   const b = s.blocks[block];
   return [
