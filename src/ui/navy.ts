@@ -47,7 +47,6 @@ export function fleetsPanel() {
       + `<div class="row"><input id="fn-${f.id}" class="fname" data-fleetname="${f.id}" value="${esc(f.name)}" maxlength="${FLEET.nameMax}" title="Rename">`
       + `<span>⚔${ships.length}</span>${hullPips(hullShare(ships))}</div>`
       + `<div class="fdoing">${doing(f)}</div>`
-      + (ui.fleet === f.id ? `<div class="fhint">Right-click a system to send it there. Pick a system for guard and patrol orders, or an enemy colony on a system map to blockade it.</div>` : "")
       + `<div class="row fbtns">`
       + `<button data-fleetpick="${f.id}" class="${ui.fleet === f.id ? "on" : ""}" title="Pick this fleet, then a system on the map (or an enemy colony on a system map) to give it orders">◎ Orders</button>`
       + `<button data-fleetstance="${f.id}" class="${f.stance === "withdraw" ? "on" : ""}" title="${f.stance === "withdraw" ? `Withdraw: pulls back to repair when outgunned or below ${Math.round(FLEET.withdrawHull * 100)}% hull, then goes back to its orders. Click to fight to the last ship instead` : "Fights to the last ship. Click to let it withdraw when outgunned or badly damaged"}">${f.stance === "withdraw" ? "↩ Withdraw" : "⚔ Fight on"}</button>`

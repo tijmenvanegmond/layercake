@@ -207,7 +207,14 @@ export const ui = {
   tab: "colony" as SideTab,
   /** The options popover (sound, ring style, new game) is open. */
   opts: false,
+  /** Which side-panel tab the galaxy view shows. */
+  gtab: "fleets" as GalaxyTab,
+  /** The alerts tray is open. */
+  tray: false,
+  /** The keys overlay is open. */
+  help: false,
 };
+export type GalaxyTab = "fleets" | "factions" | "trade" | "freight";
 export type SideTab = "colony" | "logistics" | "research" | "synergies";
 
 function loadArt(): { pixel: boolean; night: boolean } {

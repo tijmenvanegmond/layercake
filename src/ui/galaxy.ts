@@ -1,4 +1,5 @@
 // The galaxy map: star systems on the galaxy ring, FTL lanes, and the side panel for surveying.
+import type { GalaxyTab } from "./state.ts";
 import { SURVEY_SHIP } from "../rules/data.ts";
 import { checkDeclare, checkPeace, checkPact, checkSurvey, surveyCost, HOME, landed, mood, RIVAL_BY_ID, surveyable, travelTime } from "../rules/empire.ts";
 import { fleetList, flights, galaxyShips } from "./fleet.ts";
@@ -57,15 +58,19 @@ export function renderGalaxy() {
 
 export function renderGalaxySide() {
   const g = ui.empire.galaxy, known = ui.empire.known;
-  setHtml("tools", `<h3>Galaxy</h3><div class="zero" style="font-size:12px">${known.length} of ${g.systems.length} systems surveyed · ${plural(ui.empire.colonies.filter(landed).length, "colony", "colonies")}</div>`
-    + `<h3 style="margin-top:10px">Factions</h3>${ui.empire.rivals.map(factionRow).join("")}`
-    + fleetsPanel()
-    + tradeOverview()
-    + logisticsOverview()
-    + `<h3 style="margin-top:10px">In flight</h3>${fleetList(flights(), "Nothing in flight.")}`);
+  // tabs, like the planet view's: one panel at a time
+  const fleets = (ui.empire.navy ?? []).filter((f) => (ui.empire.warships ?? []).some((w) => w.fleet === f.id)).length;
+  const atWar = ui.empire.rivals.some((r) => r.war);
+  const tabs: [GalaxyTab, string, string][] = [["fleets", "⚔ Fleets", fleets ? `${fleets}` : ""], ["factions", "⚑ Factions", atWar ? "!" : ""], ["trade", "💰 Trade", ""], ["freight", "📦 Freight", ""]];
+  setHtml("tabs", tabs.map(([id, label, b]) => `<button data-gtab="${id}" class="${ui.gtab === id ? "on" : ""}">${label}${b ? `<span class="badge ${b === "!" ? "warn" : ""}">${b}</span>` : ""}</button>`).join(""));
+  const body = ui.gtab === "fleets" ? fleetsPanel() + `<h3 style="margin-top:10px">In flight</h3>${fleetList(flights(), "Nothing in flight.")}`
+    : ui.gtab === "factions" ? `<h3>Factions <span class="sub">${known.length}/${g.systems.length} systems known · ${plural(ui.empire.colonies.filter(landed).length, "colony", "colonies")}</span></h3>${ui.empire.rivals.map(factionRow).join("")}`
+    : ui.gtab === "trade" ? tradeOverview()
+    : logisticsOverview();
+  setHtml("tools", body);
   const s = ui.gsel;
   let html = "";
-  if (s === null) html = `<h3>Pick a system</h3><div>Bright stars are surveyed. Dashed lanes lead to systems you can survey next.</div>`;
+  if (s === null) html = "";
   else if (known.includes(s)) {
     const sys = g.systems[s];
     const rocky = sys.planets.filter((p) => p.kind === "rocky").length;

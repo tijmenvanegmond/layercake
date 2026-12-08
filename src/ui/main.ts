@@ -5,7 +5,7 @@ import type { Empire } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { checkWin, tickFeedback } from "./feedback.ts";
 import { warFeedback } from "./warfx.ts";
-import { initFx, sfx, toast } from "./fx.ts";
+import { initFx, setClock, sfx, toast } from "./fx.ts";
 import { render, renderNewGame } from "./render.ts";
 import { clockRuns, save, ui } from "./state.ts";
 import { $ } from "./util.ts";
@@ -14,6 +14,7 @@ import "./input.ts"; // registers mouse, keyboard and button handlers
 import { initIcons } from "./icons.ts";
 
 initIcons();
+setClock(() => ui.empire.month);
 
 initFx($("fx") as unknown as SVGSVGElement, $("toasts"), $("stage"));
 

@@ -10,6 +10,8 @@ import type { Economy } from "../rules/engine.ts";
 import { RESOURCES } from "../rules/types.ts";
 import type { Resource } from "../rules/types.ts";
 import { isMuted } from "./fx.ts";
+import { alertButton, crumbs, renderFleetbar, renderHelp, renderTray } from "./hud.ts";
+import { queueEtas } from "../rules/research.ts";
 import { renderPlanet } from "./planet.ts";
 import { renderMenu } from "./menu.ts";
 import { renderResearch, renderTechs } from "./research.ts";
@@ -31,8 +33,12 @@ export function render() {
   const side = $("side");
   side.dataset.view = ui.view;
   side.dataset.tab = ui.view === "planet" && ui.state.phase === "colony" ? ui.tab : "colony";
+  if (ui.view === "system") setHtml("tabs", "");
   renderBar(eco);
   renderOpts();
+  renderTray();
+  renderHelp();
+  renderFleetbar();
   renderNav();
   if (ui.view !== "planet") renderMenu();
   galaxySvg.style.display = ui.view === "galaxy" ? "" : "none";
@@ -61,7 +67,7 @@ export function renderBar(eco: Economy) {
   const landedHere = ui.state.phase === "colony";
   const res = RESOURCES.map((k) => chip(k, eco, landedHere)).join("");
   const g = popGrowth(ui.state, eco);
-  const w = landedHere ? `<span class="res pops" title="Pops / housing · jobs staffed">👥<span class="v"><span><b>${Math.floor(eco.pops)}/${eco.housing}</b> <span class="d ${g.change > 0 ? "pos" : g.change < 0 ? "neg" : "zero"}">${g.change ? signed(g.change) : ""}${g.why && g.why !== "growing" ? ` ${g.why}` : ""}</span></span>`
+  const w = landedHere ? `<span class="res pops" title="Pops / housing · jobs staffed${g.why && g.why !== "growing" ? ` · ${g.why}` : ""}">👥<span class="v"><span><b>${Math.floor(eco.pops)}/${eco.housing}</b> <span class="d ${g.change > 0 ? "pos" : g.change < 0 ? "neg" : "zero"}">${g.change ? signed(g.change) : ""}</span></span>`
     + `<span class="orb ${eco.staffing < 1 ? "short" : ""}">⚒${Math.round(eco.staffing * 100)}%</span></span></span>` : "";
   const sp = [0, 1, 3].map((s) => `<button data-speed="${s}" class="ib ${ui.speed === s ? "on" : ""}" title="${s === 0 ? "Pause (Space)" : s === 1 ? "Play" : "Fast"}">${s === 0 ? "⏸" : s === 1 ? "▶" : "⏩"}</button>`).join("");
   const n = ui.state.blocks.length;
@@ -71,13 +77,11 @@ export function renderBar(eco: Economy) {
     : `<span class="goal" title="${GOAL}">${held}/${n} held · ${lanes}/${n / 2} lanes</span>`;
   const time = ui.state.phase === "orbit" ? `<span class="goal">In orbit</span>` : `<span class="month">M${ui.state.tick}</span><span class="speed">${sp}</span>`;
   const rs = ui.empire.research?.queue[0];
-  const research = `<button data-openresearch class="${ui.research ? "on" : ""}" title="Research tree (T)">🔬 ${rs ? TECH_BY_ID[rs].name : "Research"}</button>`;
+  const eta = rs ? queueEtas(ui.empire)[0] : 0;
+  const research = `<button data-openresearch class="rs-btn ${ui.research ? "on" : ""} ${rs ? "" : "idle"}" title="Research tree (T)">🔬 ${rs ? `${TECH_BY_ID[rs].name} <small>${Number.isFinite(eta) ? `${eta} mo` : "stalled"}</small>` : "Pick research"}</button>`;
   const opts = `<button data-opts class="ib ${ui.opts ? "on" : ""}" title="Options">${isMuted() ? "🔇" : "☰"}</button>`;
-  const here = ui.colony !== null ? planetOf(ui.empire.galaxy, ui.colony)! : null;
-  const views = (here ? `<button data-view="planet" class="${ui.view === "planet" ? "on" : ""}" title="${here.name} (Tab)">🪐 ${here.name}</button>` : "")
-    + `<button data-view="system" class="${ui.view === "system" ? "on" : ""}" title="System map (Tab)">☀ ${ui.empire.galaxy.systems[ui.colony !== null ? sysOf(ui.colony) : ui.at].name}</button>`
-    + `<button data-view="galaxy" class="ib ${ui.view === "galaxy" ? "on" : ""}" title="Galaxy map (Tab)">🌌</button>`;
-  const nav = `<span class="seg">${views}</span>`;
+  setHtml("crumbs", crumbs());
+  const nav = alertButton() + `<button data-help class="ib" title="Keys (?)">?</button>`;
   if (ui.colony === null) {
     const f = ui.empire.fleet.find((x) => x.kind === "colony");
     const msg = f ? `🚀 To ${planetOf(ui.empire.galaxy, f.to)!.name}: ${Math.max(0, f.arrive - ui.empire.month)} mo` : `☀ ${ui.sys.name}: pick a world to settle`;
@@ -186,10 +190,12 @@ function foodPanel(eco: Economy) {
   const row = (label: string, v: number, tip = "") => (v ? `<div class="food-row"${tip ? ` title="${tip}"` : ""}><span>${label}</span><b class="${v > 0 ? "pos" : "neg"}">${signed(Math.round(v * 100) / 100)}</b></div>` : "");
   let warn = "";
   if (eco.shortages.includes("food")) warn = `<div class="food-warn starving">⚠ Starving: pops die and food users run at half</div>`;
-  else if (net < 0) {
+  else if (net < 0 && stock / -net < 36) {
     const months = Math.floor(stock / -net);
     warn = `<div class="food-warn ${months < 12 ? "starving" : ""}">⚠ Food runs out in ${months} mo</div>`;
   } else if (g.why === "no food in store") warn = `<div class="food-warn">Growth waits for food</div>`;
+  // the breakdown only when food is going the wrong way; otherwise one line
+  if (net >= 0 && !warn) return "";
   return `<h3>Food <span class="sub">🌾${Math.floor(stock)} · ${signed(Math.round(net * 100) / 100)}/mo</span></h3>`
     + `<div class="food">${row("Farms and land", blocks)}${row("Colony base", base)}`
     + row(`${Math.floor(eco.pops)} pops eat`, -eco.upkeep.pops, `${POP.food} food a month per pop`)

@@ -103,7 +103,14 @@ export function shake(strength = 6) {
     { duration: 320, easing: "ease-out" });
 }
 
+/** Every toast, newest last, with the game month it came in: the alerts tray shows them as a log. */
+export const toastLog: { text: string; kind: string; month: number }[] = [];
+let clock = () => 0;
+export function setClock(f: () => number) { clock = f; }
+
 export function toast(text: string, kind: "good" | "bad" | "info" | "syn" = "info", ms = 4200) {
+  toastLog.push({ text, kind, month: clock() });
+  if (toastLog.length > 40) toastLog.shift();
   if (!toastBox) return;
   const d = document.createElement("div");
   d.className = `toast ${kind}`;
