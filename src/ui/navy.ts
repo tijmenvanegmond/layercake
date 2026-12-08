@@ -2,7 +2,9 @@
 // colony, and layer moves on a colony panel. The rules live in ../rules/navy.ts; buttons are handled in input.ts.
 import { FLEET, LAYERS } from "../rules/data.ts";
 import { pathBetween, planetOf, sysOf } from "../rules/galaxy.ts";
-import { checkMerge, checkOrder, checkSendFleet, checkSplit, hullShare, leadOf, members, shipsOf } from "../rules/navy.ts";
+import { checkMerge, checkOrder, checkSendFleet, checkSplit, etaTo, hullShare, leadOf, members, shipsOf, stanceOf } from "../rules/navy.ts";
+import { RIVAL_BY_ID } from "../rules/empire.ts";
+import { STANCE_TEXT } from "./command.ts";
 import type { Fleet, Order } from "../rules/navy.ts";
 import { fleetTime, layerOf, overPlanet } from "../rules/war.ts";
 import type { Layer } from "../rules/types.ts";
@@ -30,6 +32,8 @@ export function doing(f: Fleet) {
     : o.kind === "patrol" ? `patrol ${o.systems.map(sname).join(" ↔ ")}`
     : o.kind === "guard" ? `guarding ${sname(o.system)}`
     : o.kind === "blockade" ? `blockading ${pname(o.planet)}`
+    : o.kind === "attack" ? `hunting a ${RIVAL_BY_ID[o.side]?.name ?? "enemy"} fleet`
+    : (f.route ?? []).length || lead.to !== undefined ? `moving${(f.route ?? []).length ? ` (${f.route!.length} more stop${f.route!.length > 1 ? "s" : ""})` : ""}`
     : "holding";
   const joining = shipsOf(ws(), f.id).length - ms.length;
   return `${what} · ${away}${joining ? ` · ${joining} joining` : ""}`;
@@ -49,7 +53,7 @@ export function fleetsPanel() {
       + `<div class="fdoing">${doing(f)}</div>`
       + `<div class="row fbtns">`
       + `<button data-fleetpick="${f.id}" class="${ui.fleet === f.id ? "on" : ""}" title="Pick this fleet, then a system on the map (or an enemy colony on a system map) to give it orders">◎ Orders</button>`
-      + `<button data-fleetstance="${f.id}" class="${f.stance === "withdraw" ? "on" : ""}" title="${f.stance === "withdraw" ? `Withdraw: pulls back to repair when outgunned or below ${Math.round(FLEET.withdrawHull * 100)}% hull, then goes back to its orders. Click to fight to the last ship instead` : "Fights to the last ship. Click to let it withdraw when outgunned or badly damaged"}">${f.stance === "withdraw" ? "↩ Withdraw" : "⚔ Fight on"}</button>`
+      + `<button data-fleetstance="${f.id}" title="${STANCE_TEXT[stanceOf(f)].tip}. Click for the next stance">${STANCE_TEXT[stanceOf(f)].icon} ${STANCE_TEXT[stanceOf(f)].name}</button>`
       + `<button data-fleetreinforce="${f.id}" class="${f.reinforce ? "on" : ""}" title="${f.reinforce ? "New warships join this fleet (the nearest such fleet). Click to stop" : "Click to have new warships join this fleet"}">＋ Reinforce</button>`
       + `<button data-fleetsplit="${f.id}" ${split ? `disabled title="${split}"` : `title="Split off the most damaged half as a new fleet"`}>✂ Split</button>`
       + (f.order.kind !== "hold" ? `<button data-fleethold="${f.id}" title="Cancel the standing order: hold where it is">■ Hold</button>` : "")
@@ -67,12 +71,12 @@ export function systemOrders(s: number) {
   for (const f of list) {
     const lead = leadOf(ws(), f.id)!, from = lead.to ?? lead.at;
     const send = checkSendFleet(ui.empire, f.id, s);
-    const months = s === lead.at ? 0 : fleetTime(ui.empire.galaxy, lead.at, s);
+    const months = etaTo(ui.empire, f.id, s);
     const btn = (attr: string, label: string, why: string | null, tip: string) => `<button ${attr} ${why ? `disabled title="${why}"` : `title="${tip}"`}>${label}</button>`;
     const order = (o: Order) => checkOrder(ui.empire, f.id, o);
     const patrol: Order = { kind: "patrol", systems: [from, s], leg: 1 };
     html += `<div class="fleet-orders"><b>${esc(f.name)}</b> <small class="zero">${doing(f)}</small><div class="row">`
-      + (lead.at !== s || lead.to !== undefined ? btn(`data-fleetsend="${f.id}" data-fto="${s}"`, `➤ Move <small>${months} mo</small>`, send, `Fly here and hold`) : "")
+      + (from !== s ? btn(`data-fleetsend="${f.id}" data-fto="${s}"`, `➤ Move <small>${months} mo</small>`, send, `Fly here and hold`) : "")
       + btn(`data-fleetorder="${f.id}" data-kind="guard" data-fsys="${s}"`, "🛡 Guard", order({ kind: "guard", system: s }), `Post it here: it answers any enemy fleet at a colony system of yours within ${FLEET.guardRange} lanes, then comes back`)
       + (from !== s && pathBetween(ui.empire.galaxy, from, s).length ? btn(`data-fleetorder="${f.id}" data-kind="patrol" data-fsys="${s}"`, `⟲ Patrol ${sname(from)} ↔ here`, order(patrol), `Fly back and forth, ${FLEET.patrolStay} months at each end, in high orbit (catching enemy freight)`) : "")
       + `</div></div>`;

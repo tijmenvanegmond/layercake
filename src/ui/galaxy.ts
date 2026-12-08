@@ -13,6 +13,7 @@ import { renderTechs } from "./research.ts";
 import { logisticsReport } from "../rules/logistics.ts";
 import { atWarSince, galaxyFleets, systemWarPanel, warButtons } from "./war.ts";
 import { fleetsPanel, systemOrders } from "./navy.ts";
+import { galaxyPlan } from "./command.ts";
 import { CX, CY, fmt, galaxySvg, RES_SHORT, setHtml } from "./util.ts";
 import { market, PLAYER, tariff, tradeRoutesOf } from "../rules/trade.ts";
 import { LIFTABLE } from "../rules/engine.ts";
@@ -52,7 +53,7 @@ export function renderGalaxy() {
       + `<text class="gname" x="${x.toFixed(1)}" y="${(y + 30).toFixed(1)}">${k ? sys.name : "?"}${s === HOME ? " ⌂" : ""}${cols ? ` 🏠${cols > 1 ? cols : ""}` : ""}</text>`
       + `<title>${k ? `${sys.name}: ${STAR_BY_ID[sys.star].name}, ${sys.planets.length} planets${theirs.length ? `; held by ${theirs.map(rname).join(", ")}` : ""}` : "Unsurveyed system"}</title></g>`;
   });
-  out += galaxyShips() + galaxyFleets();
+  out += galaxyShips() + galaxyFleets() + `<g id="gplan" class="plan">${galaxyPlan()}</g>`;
   galaxySvg.innerHTML = out;
 }
 

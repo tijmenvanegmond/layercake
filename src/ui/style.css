@@ -471,7 +471,60 @@ table.market button.on { background: #5a2a2a; }
 .crumbs button { border-image-source: var(--f-tab); color: var(--dim); }
 .crumbs button.on { border-image-source: var(--f-on); color: var(--text); }
 .crumbs .sep { color: #4a5280; font-size: 14px; padding: 0 1px; }
-#fleetbar { position: absolute; top: 8px; right: 8px; z-index: 6; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; max-width: 60%; }
+#fleetbar { position: absolute; top: 8px; right: 8px; z-index: 6; display: flex; flex-direction: column; align-items: stretch; gap: 4px; width: 270px; max-height: calc(100% - 16px); overflow-y: auto; }
+/* the outliner (src/ui/command.ts): every fleet and army, and the picked one's panel */
+.outliner, .opanel { border: 4px solid transparent; border-image: var(--f-panel) 4 fill / 4px; padding: 2px 4px; font-size: 13px; }
+.ohead { display: flex; align-items: center; gap: 6px; }
+.ohead b { font: 11px var(--label); color: var(--gold); letter-spacing: 1px; }
+.ohead .zero { flex: 1; font-size: 12px; }
+.ohead .ib { padding: 0 4px; }
+.osec { font: 9px var(--label); color: var(--dim); margin: 4px 0 1px; letter-spacing: 1px; text-transform: uppercase; }
+.orow { display: grid; grid-template-columns: 1fr auto; gap: 0 6px; width: 100%; text-align: left; padding: 1px 4px; margin: 1px 0; font-size: 13px; border-image-source: var(--f-tab); }
+.orow.on { border-image-source: var(--f-gold); }
+.orow.hurt { border-image-source: var(--f-bad); }
+.orow.ro { border: 4px solid transparent; border-image: var(--f-tab) 4 fill / 4px; opacity: .85; }
+.orow .on { color: var(--gold); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.orow.army .on { color: #c9e3a0; }
+.orow .os { justify-self: end; white-space: nowrap; font-size: 12px; }
+.orow .ol { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.orow .pips { justify-self: end; align-self: center; }
+.st { font-weight: 700; }
+.st.bad { color: var(--bad); } .st.warn { color: var(--gold); } .st.good { color: var(--good); } .st.dim { color: var(--dim); font-weight: 400; }
+.where { color: var(--dim); }
+.opanel { border-image-source: var(--f-gold); display: flex; flex-direction: column; gap: 3px; }
+.opanel .ptitle { display: flex; gap: 2px; align-items: center; }
+.opanel .ptitle b { flex: 1; color: #c9e3a0; }
+.opanel .fname { flex: 1; min-width: 0; background: transparent; border: 1px solid transparent; color: var(--gold); font: inherit; font-weight: 700; padding: 1px 3px; }
+.opanel .fname:hover, .opanel .fname:focus { border-color: var(--line); background: #0006; outline: none; }
+.opanel .ib { padding: 0 4px; }
+.fmix { font-size: 12px; }
+.fstats { display: flex; gap: 10px; align-items: center; font-size: 12px; }
+.fwhere, .froute, .fcargo { font-size: 12px; }
+.froute { color: var(--gold); display: flex; flex-wrap: wrap; gap: 0 6px; }
+.froute small { color: var(--dim); }
+.fcargo { color: #c9e3a0; }
+.opanel .row { display: flex; flex-wrap: wrap; gap: 2px; }
+.opanel .row button { font-size: 12px; padding: 0 5px; }
+.opanel .stances button { flex: 1; font-size: 11px; padding: 0 3px; white-space: nowrap; }
+.opanel .escort { font-size: 12px; align-items: center; gap: 6px; }
+.opanel .escort select { flex: 1; font: inherit; }
+.opanel .fhint { color: var(--dim); font-size: 11px; }
+.opanel .big { font-size: 12px; }
+/* command layer on the maps: picked fleet, its path with ETAs, the move under the mouse */
+.plan { pointer-events: none; }
+.plan-line { fill: none; stroke: var(--gold); stroke-width: 2.5; stroke-dasharray: 6 4; animation: march 1s steps(5) infinite; }
+.plan-ghost { fill: none; stroke: #ffffffaa; stroke-width: 2; stroke-dasharray: 3 4; }
+.plan-ghost.bad { stroke: var(--bad); }
+.plan-stop { fill: #0b0c18; stroke: var(--gold); stroke-width: 2; }
+.plan-tag rect { fill: #0b0c18e6; stroke: var(--gold); stroke-width: 1; }
+.plan-tag text { fill: var(--gold); font-size: 12px; text-anchor: middle; }
+.plan-tag.ghost rect { stroke: #ffffffaa; } .plan-tag.ghost text { fill: #fff; }
+.plan-tag.bad rect { stroke: var(--bad); } .plan-tag.bad text { fill: var(--bad); }
+.sel-ring { fill: none; stroke: var(--gold); stroke-width: 2; stroke-dasharray: 4 3; animation: march 2s steps(7) infinite; }
+.sel-ring.army { stroke: #c9e3a0; }
+.fleet.enemy { cursor: crosshair; }
+@keyframes march { to { stroke-dashoffset: -20; } }
+@media (prefers-reduced-motion: reduce) { .plan-line, .sel-ring { animation: none; } }
 #fleetbar:empty { display: none; }
 .fcards { display: flex; gap: 2px; flex-wrap: wrap; justify-content: flex-end; }
 .fcard { display: grid; grid-template-columns: auto auto; gap: 0 8px; text-align: left; padding: 0 6px; min-width: 120px; }

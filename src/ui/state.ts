@@ -239,8 +239,17 @@ export const ui = {
   selected: null as number | null,
   /** System picked on the galaxy map. */
   gsel: null as number | null,
-  /** The fleet picked in the fleet list: order buttons on the maps are for it. */
+  /** The fleet picked in the outliner: right-clicks on the maps give it orders. */
   fleet: null as number | null,
+  /** The army picked in the outliner (the planet it waits over): right-clicks send it there. */
+  army: null as number | null,
+  /** The army's escort: a fleet id, -1 for none, null to take the strongest fleet beside it. */
+  escort: null as number | null,
+  /** The outliner is folded away. */
+  outlinerShut: false,
+  /** The system under the mouse on the galaxy map (for the move preview), and whether Shift is down (queue). */
+  hoverSys: null as number | null,
+  shift: false,
   tool: null as Tool,
   /** The open context menu: what it is for and where it was clicked (screen px). */
   menu: null as { target: Target; x: number; y: number } | null,

@@ -4,6 +4,7 @@ import { deliveriesTo, docked, hullsAt, routeStatus } from "../rules/logistics.t
 import type { Route } from "../rules/logistics.ts";
 import { hostOf, quote } from "../rules/trade.ts";
 import { fleetList, flights, systemShips } from "./fleet.ts";
+import { systemPlan } from "./command.ts";
 import { COLONY_SHIP, FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT, STARS, SYSTEM, WARSHIP, GROUND } from "../rules/data.ts";
 import { blockadeLine, invadePanel, sharedLine, systemFleets, warLine } from "./war.ts";
 import { pid, planetOf, sysOf } from "../rules/galaxy.ts";
@@ -62,7 +63,7 @@ export function renderSystem() {
   });
   out += `<text class="core-text" x="${CX}" y="${CY + sr + 26}" font-size="20" font-weight="700">${ui.sys.name}</text>`;
   out += `<text class="core-text" x="${CX}" y="${CY + sr + 46}" font-size="13" fill-opacity=".7">${star.name}</text>`;
-  out += systemShips(ui.at) + systemFleets(ui.at);
+  out += systemShips(ui.at) + systemFleets(ui.at) + `<g class="plan">${systemPlan(ui.at)}</g>`;
   sysSvg.innerHTML = out;
 }
 
