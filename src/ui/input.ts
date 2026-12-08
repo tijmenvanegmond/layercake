@@ -1,6 +1,6 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
 import { COLONY_SHIP, FREIGHTER, SCAN_RADIUS, TERRAIN_ACTIONS, WARSHIP } from "../rules/data.ts";
-import { actionName, cancelOrder, order, setLift, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { actionName, cancelOrder, order, setLift, setPower, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { checkMerge, checkOrder, checkSendFleet, checkSplit, leadOf, mergeFleets, orderFleet, renameFleet, sendFleet, setReinforce, setStance, splitFleet } from "../rules/navy.ts";
 import type { Order } from "../rules/navy.ts";
 import { buildWarship, warshipMonths, checkBuildWarship, checkDeclare, checkInvade, checkPeace, declareWar, invade, offerPeace } from "../rules/empire.ts";
@@ -9,7 +9,7 @@ import { openResearch } from "./research.ts";
 import { quote } from "../rules/trade.ts";
 import { idxOf, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import type { Route } from "../rules/logistics.ts";
-import { RESOURCES } from "../rules/types.ts";
+import { OUTPUTS } from "../rules/types.ts";
 import type { Action, Layer, Resource } from "../rules/types.ts";
 import { checkWin, feedback, orderFeedback, reject } from "./feedback.ts";
 import { closeMenu, menuAction, menuEl, openMenu } from "./menu.ts";
@@ -22,10 +22,13 @@ import { className, planetColor, planetPos, planetR, STAR_BY_ID } from "./system
 import { toggleNav } from "./nav.ts";
 import { px } from "./icons.ts";
 import { alerts } from "./alerts.ts";
+import { tipProvider } from "./tip.ts";
+import { holderName } from "./war.ts";
+import { economy } from "../rules/engine.ts";
+import type { Economy } from "../rules/engine.ts";
 import { $, CX, CY, galaxySvg, RES_SHORT, signed, svg, sysSvg } from "./util.ts";
 
 // ------------------------------------------------------------------ tooltip
-export const tip = $("tip");
 export function toolName(t: NonNullable<Tool>) {
   if (t.kind === "district") return DISTRICT_BY_ID[t.id].name;
   if (t.kind === "building") return BUILDING_BY_ID[t.id].name;
@@ -41,7 +44,7 @@ export function tipHtml(): string {
     if (why) return `<b class="neg">✗ ${toolName(ui.tool)}</b><div>${why}</div>`;
     if (a.kind === "scan" || a.kind === "survey" || a.kind === "deep") return `<b class="pos">✓ ${toolName(ui.tool)}</b><div>${revealText(a.kind, a.block)}</div><div class="zero">click to scan</div>`;
     const p = ui.state.phase === "colony" ? preview(ui.state, a) : null;
-    const delta = p ? RESOURCES.filter((k) => Math.abs(p[k]) >= 0.05).map((k) => `${signed(p[k])} ${RES_SHORT[k]}`).join(" ") : "";
+    const delta = p ? OUTPUTS.filter((k) => Math.abs(p[k]) >= 0.05).map((k) => `${signed(p[k])} ${RES_SHORT[k]}`).join(" ") : "";
     return `<b class="pos">✓ ${toolName(ui.tool)}</b>${delta ? `<div>${delta} /mo</div>` : ""}<div class="zero">click to do it</div>`;
   }
   if (ui.hover.level !== undefined) { const id = ui.state.orbit[ui.hover.block][ui.hover.level]; return id ? `<b>${ORBITAL_BY_ID[id].name}</b>` : ""; }
@@ -52,15 +55,29 @@ export function tipHtml(): string {
   const keep = b.owned && !b.district ? (TERRAIN_BY_ID[b.terrain].keep ?? []).filter((k) => !k.tech || ui.state.techs.includes(k.tech)).map((k) => k.desc).join(", ") : "";
   return `<b>Block ${ui.hover.block + 1}${b.owned ? "" : " · wild"}</b><div>${parts.join(" · ")}</div>${keep ? `<div class="pos">${keep}</div>` : ""}`;
 }
-export function moveTip(e: MouseEvent) {
-  const html = tipHtml();
-  tip.style.display = html ? "block" : "none";
-  if (!html) return;
-  if (tip.dataset.raw !== html) { tip.dataset.raw = html; tip.innerHTML = px(html); }
-  const w = tip.offsetWidth;
-  tip.style.left = `${Math.min(e.clientX + 16, innerWidth - w - 8)}px`;
-  tip.style.top = `${e.clientY + 18}px`;
+const ecoMemo = new WeakMap<object, Economy>();
+const ecoOf = (st: typeof ui.state) => { let e = ecoMemo.get(st.blocks); if (!e) ecoMemo.set(st.blocks, (e = economy(st))); return e; };
+/** A block's or orbital's own monthly yield, numbers first. */
+function yieldLine(y: Partial<Record<string, number>> | undefined) {
+  return y ? OUTPUTS.filter((k) => Math.abs(y[k] ?? 0) >= 0.05).map((k) => `${signed(y[k]!)}${RES_SHORT[k]}`).join(" ") : "";
 }
+// the ring: what the cursor is over, or what the armed tool would do there (no delay)
+tipProvider({
+  match: (el) => (ui.hover && el.closest("#planet") ? svg : null),
+  html: () => {
+    let html = tipHtml();
+    const h = ui.hover;
+    if (!html || !h || ui.tool || ui.state.phase !== "colony") return html;
+    const eco = ecoOf(ui.state);
+    if (h.level !== undefined) { const y = yieldLine(eco.orbit[h.block]?.[h.level]?.yield); return html + (y ? `<div>${y}</div>` : ""); }
+    const b = ui.state.blocks[h.block], t = TERRAIN_BY_ID[b.terrain], y = b.vision ? yieldLine(eco.blocks[h.block]?.yield) : "";
+    if (y) html += `<div>${y}</div>`;
+    if (b.vision && t.blocker && !b.district) html += `<div class="zero">${t.blocker}</div>`;
+    if (b.holder) html += `<div class="neg">Held by ${holderName(b.holder)}</div>`;
+    return html;
+  },
+  delay: 0,
+});
 
 // ------------------------------------------------------------------ fleet names and merges (inputs, not buttons)
 document.addEventListener("change", (ev) => {
@@ -95,9 +112,8 @@ export function doAction(a: Action) {
 svg.addEventListener("mousemove", (e) => {
   const t = targetOf(e);
   if (!sameTarget(t, ui.hover)) { ui.hover = t; render(); }
-  moveTip(e);
 });
-svg.addEventListener("mouseleave", () => { ui.hover = null; tip.style.display = "none"; render(); });
+svg.addEventListener("mouseleave", () => { ui.hover = null; render(); });
 svg.addEventListener("click", (e) => {
   const t = targetOf(e);
   if (!t) { ui.pinned = null; closeMenu(); render(); return; }
@@ -113,7 +129,6 @@ svg.addEventListener("click", (e) => {
   if (a && !why) doAction(a);
   else { if (a && why) reject(t, why); ui.pinned = t; }
   render();
-  moveTip(e);
 });
 svg.addEventListener("contextmenu", (e) => { e.preventDefault(); closeMenu(); ui.tool = ui.state.phase === "orbit" ? ui.tool : null; render(); });
 
@@ -344,6 +359,10 @@ document.addEventListener("click", (e) => {
     const l = { resource: val("lf-res") as Resource, amount: Number(val("lf-amt")), up: val("lf-dir") === "up" };
     ui.state = setLift(ui.state, l); save(); sfx.orbit();
     toast(`${l.up ? "⬆ Launching" : "⬇ Landing"} ${l.amount} ${l.resource} a month`, "good");
+  }
+  else if (el.dataset.power) {
+    const block = Number(el.dataset.power), on = el.dataset.on === "1";
+    ui.state = setPower(ui.state, block, on); save(); on ? sfx.click() : sfx.demolish();
   }
   else if (el.dataset.unlift) { ui.state = { ...ui.state, lifts: ui.state.lifts.filter((_, k) => k !== Number(el.dataset.unlift)) }; save(); sfx.demolish(); }
   else if (el.id === "ng-go") {

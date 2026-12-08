@@ -75,7 +75,7 @@ test("cruisers need a Drydock, are tougher, and slow their fleet down", () => {
   assert.match(checkBuildWarship(e, a, "cruiser")!, /Drydock/);
   const s = colony(e, a);
   const yard = s.orbit.findIndex((o) => o[1] === "shipyard");
-  e = withColony(e, a, apply({ ...s, orbitStock: { ...s.orbitStock, alloys: 1000, minerals: 1000, energy: 500 } }, { kind: "orbital", id: "shipyard2", block: yard, layer: 1 }));
+  e = withColony(e, a, apply({ ...s, orbitStock: { ...s.orbitStock, alloys: 1000, minerals: 1000 } }, { kind: "orbital", id: "shipyard2", block: yard, layer: 1 }));
   assert.equal(checkBuildWarship(e, a, "cruiser"), null);
   e = build(buildWarship(e, a, "cruiser"));
   const c = e.warships!.find((w) => w.cls === "cruiser")!;

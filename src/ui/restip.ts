@@ -1,0 +1,135 @@
+// Tooltips for the top bar: each resource chip shows its last two years as a pixel graph and where this month's
+// change comes from; pops and credits get the same treatment. Numbers first, one line per source.
+import { BASE_YIELD } from "../rules/data.ts";
+import { DISTRICT_BY_ID, BUILDING_BY_ID, economy, ORBITAL_BY_ID, popGrowth, TERRAIN_BY_ID } from "../rules/engine.ts";
+import type { Economy } from "../rules/engine.ts";
+import type { GameState, Resource } from "../rules/types.ts";
+import { historyOf, HISTORY_MONTHS } from "./history.ts";
+import { ui } from "./state.ts";
+import { tipProvider } from "./tip.ts";
+import { fmt, RES_COLOR, RES_NAME, RES_SHORT, signed } from "./util.ts";
+
+const BAR = 4, GAP = 1, H = 28;
+/** A pixel bar graph of `vals` (oldest first), with an optional second series drawn as a stepped line on the same scale. */
+export function spark(vals: number[], color: string, line?: number[], lineColor = "#9aa3c7"): string {
+  if (vals.length < 2) return `<div class="spark-empty">graph fills in as months pass</div>`;
+  const max = Math.max(1, ...vals, ...(line ?? []));
+  const w = HISTORY_MONTHS + 1, W = w * (BAR + GAP);
+  const y = (v: number) => H - Math.max(v > 0 ? 1 : 0, Math.round((Math.max(0, v) / max) * H));
+  const x0 = (w - vals.length) * (BAR + GAP);
+  let out = "";
+  vals.forEach((v, i) => {
+    const x = x0 + i * (BAR + GAP), top = y(v);
+    out += v <= 0 ? `<rect x="${x}" y="${H - 1}" width="${BAR}" height="1" fill="#ff6b6b"/>` : `<rect x="${x}" y="${top}" width="${BAR}" height="${H - top}" fill="${color}" fill-opacity="${i === vals.length - 1 ? 1 : 0.7}"/>`;
+  });
+  line?.forEach((v, i) => { out += `<rect x="${x0 + i * (BAR + GAP)}" y="${Math.min(H - 2, y(v))}" width="${BAR + GAP}" height="2" fill="${lineColor}"/>`; });
+  return `<div class="spark"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" shape-rendering="crispEdges">${out}</svg>`
+    + `<span class="ax"><span>${fmt(max)}</span><span>${vals.length - 1} mo</span></span></div>`;
+}
+
+/** The colony the bar shows: the viewed one, or your own while you look at a rival's planet. */
+function barColony(): { planet: number | null; state: GameState } {
+  if (!ui.foreign) return { planet: ui.colony, state: ui.state };
+  const c = ui.empire.colonies.find((x) => x.state.phase === "colony");
+  return c ? { planet: c.planet, state: c.state } : { planet: ui.colony, state: ui.state };
+}
+
+type Row = { name: string; v: number; n: number };
+function rows(list: Row[], top = 6): string {
+  const shown = list.filter((r) => Math.abs(r.v) >= 0.05).sort((a, b) => b.v - a.v);
+  const keep = shown.length > top + 1 ? shown.slice(0, top) : shown;
+  const rest = shown.slice(keep.length).reduce((t, r) => t + r.v, 0);
+  const all = rest ? [...keep, { name: "Other", v: rest, n: 1 }] : keep;
+  return all.map((r) => `<div class="tr"><span>${r.name}${r.n > 1 ? ` <span class="zero">×${r.n}</span>` : ""}</span>${signed(r.v)}</div>`).join("");
+}
+function add(m: Map<string, Row>, name: string, v: number) {
+  if (Math.abs(v) < 0.005) return;
+  const r = m.get(name) ?? { name, v: 0, n: 0 };
+  r.v += v; r.n += 1; m.set(name, r);
+}
+
+/** Where a resource's monthly change comes from: [surface rows, orbit rows]. Launches are what's left over. */
+function sources(k: Resource, eco: Economy, s: GameState): [Row[], Row[]] {
+  const surf = new Map<string, Row>(), orb = new Map<string, Row>();
+  s.blocks.forEach((b, i) => {
+    const v = eco.blocks[i]?.yield[k] ?? 0;
+    const name = b.district ? DISTRICT_BY_ID[b.district].name : b.building ? BUILDING_BY_ID[b.building].name : TERRAIN_BY_ID[b.terrain].name;
+    add(surf, name, v);
+  });
+  eco.orbit.forEach((stack, block) => stack.forEach((e, level) => {
+    const id = s.orbit[block][level];
+    if (e && id) add(k === "research" ? surf : orb, ORBITAL_BY_ID[id].name, e.yield[k] ?? 0);
+  }));
+  add(surf, "Colony", (BASE_YIELD as Partial<Record<Resource, number>>)[k] ?? 0);
+  if (k === "food") { add(surf, "Pops eat", -eco.upkeep.pops); add(surf, "Troops eat", -eco.upkeep.troops); }
+  const sum = (m: Map<string, Row>) => [...m.values()].reduce((t, r) => t + r.v, 0);
+  const ls = eco.net[k] - sum(surf), lo = eco.orbitNet[k] - sum(orb);
+  if (Math.abs(ls) >= 0.05) surf.set("Launches", { name: ls < 0 ? "Launched up" : "Landed", v: ls, n: 1 });
+  if (Math.abs(lo) >= 0.05) orb.set("Launches", { name: lo > 0 ? "Launched up" : "Sent down", v: lo, n: 1 });
+  return [[...surf.values()], [...orb.values()]];
+}
+
+function resTip(k: Resource): string {
+  const { planet, state: s } = barColony(), eco = economy(s), h = historyOf(planet);
+  const landed = s.phase === "colony", orbit = landed && k !== "research";
+  const head = `<div class="th"><span>${RES_SHORT[k]} ${RES_NAME[k]}</span><span><b>${fmt(s.stock[k])}</b> ${signed(eco.net[k])}/mo</span></div>`;
+  const graph = spark(h.map((x) => x.stock[k]), RES_COLOR[k], orbit ? h.map((x) => x.orbit[k]) : undefined);
+  const [surf, orb] = sources(k, eco, s);
+  const short = eco.shortages.includes(k) ? `<div class="neg">Running out: users work at half</div>` : "";
+  const orbitPart = orbit ? `<div class="th sub"><span>🛰 Orbit <span class="sw"></span></span><span><b>${fmt(s.orbitStock[k])}</b> ${signed(eco.orbitNet[k])}/mo</span></div>${rows(orb)}`
+    + (eco.orbitShortages.includes(k) ? `<div class="neg">Orbit is short</div>` : "") : "";
+  return head + graph + rows(surf) + short + orbitPart;
+}
+
+function popsTip(): string {
+  const { planet, state: s } = barColony(), eco = economy(s), g = popGrowth(s, eco), h = historyOf(planet);
+  return `<div class="th"><span>👥 Pops</span><span><b>${fmt(eco.pops)}</b>${g.change ? ` ${signed(g.change)}/mo` : ""}</span></div>`
+    + spark(h.map((x) => x.pops), "#ffd36b")
+    + `<div class="tr"><span>Housing</span><span>${eco.housing}</span></div>`
+    + `<div class="tr"><span>Jobs</span><span>${fmt(eco.workersDemand)}</span></div>`
+    + `<div class="tr"><span>Staffed</span><span class="${eco.staffing < 1 ? "neg" : ""}">${Math.round(eco.staffing * 100)}%</span></div>`
+    + `<div class="tr"><span>Eat</span><span>${fmt(eco.upkeep.pops)} 🌾</span></div>`
+    + (g.why && g.why !== "growing" ? `<div class="zero">${g.why}</div>` : "");
+}
+
+function creditsTip(): string {
+  const h = historyOf(barColony().planet), c = ui.empire.credits ?? 0;
+  const d = h.length >= 2 ? h[h.length - 1].credits - h[h.length - 2].credits : 0;
+  return `<div class="th"><span>💰 Credits</span><span><b>${fmt(c)}</b>${d ? ` ${signed(d)} last mo` : ""}</span></div>` + spark(h.map((x) => x.credits), "#ffd36b");
+}
+
+/** The grid: what makes and draws power, the batteries' last two years, and what went dark. */
+function powerTip(): string {
+  const { planet, state: s } = barColony(), eco = economy(s), p = eco.power, h = historyOf(planet);
+  const list = new Map<string, Row>();
+  s.blocks.forEach((b, i) => {
+    const v = eco.blocks[i]?.yield.energy ?? 0;
+    add(list, b.district ? DISTRICT_BY_ID[b.district].name : b.building ? BUILDING_BY_ID[b.building].name : TERRAIN_BY_ID[b.terrain].name, v);
+  });
+  eco.orbit.forEach((stack, block) => stack.forEach((e, level) => {
+    const id = s.orbit[block][level];
+    if (e && id) add(list, ORBITAL_BY_ID[id].name, e.yield.energy ?? 0);
+  }));
+  const counted = [...list.values()].reduce((t, r) => t + r.v, 0), base = p.supply - p.load - counted;
+  if (Math.abs(base) >= 0.05) list.set("Colony", { name: "Colony", v: base, n: 1 });
+  if (p.launch) list.set("Launches", { name: "Launches", v: -p.launch, n: 1 });
+  return `<div class="th"><span>⚡ Power</span><span><b>${fmt(p.supply)}</b> made · <b>${fmt(p.load + p.launch)}</b> used</span></div>`
+    + `<div class="th sub"><span>🔋 Batteries</span><span><b>${fmt(p.charge)}</b>/${p.capacity} ${signed(p.net)}/mo</span></div>`
+    + spark(h.map((x) => x.charge), "#ffe066")
+    + rows([...list.values()], 7)
+    + (p.shed.length ? `<div class="neg">${p.shed.length} block${p.shed.length > 1 ? "s" : ""} dark: not enough power</div>` : "")
+    + (p.flare ? `<div class="neg">Solar flare: generators at half</div>` : "")
+    + (p.sold ? `<div class="pos">Selling spare power: +${fmt(p.sold)} 💰/mo</div>` : "");
+}
+
+tipProvider({
+  match: (el) => el.closest("[data-tipk]"),
+  html: (a) => {
+    const k = a.getAttribute("data-tipk")!;
+    if (k === "pops") return barColony().state.phase === "colony" ? popsTip() : "";
+    if (k === "power") return barColony().state.phase === "colony" ? powerTip() : "";
+    if (k === "credits") return creditsTip();
+    return k in RES_NAME ? resTip(k as Resource) : "";
+  },
+  delay: 120,
+});

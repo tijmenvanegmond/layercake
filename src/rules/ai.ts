@@ -41,8 +41,10 @@ export function aiMonth(s: GameState, armed = false): GameState {
   // housing first (pops grow into it), then food (growth eats it), then what the economy lacks
   // pops eat per head: farm ahead for the pops still to come into free housing, not just for today's
   const hungry = e.net.food < 1 + POP.food * Math.max(0, e.housing - e.pops) || e.shortages.includes("food");
-  const want = hungry ? "farm" : e.housing - e.workersDemand < 2 ? "city"
-    : e.net.energy < 2 ? "energy" : e.net.alloys <= 0 && e.net.minerals >= 4 ? "industry" : e.net.minerals < 3 ? "mine" : "industry";
+  // power first when the grid is (or is about to be) short: everything else draws on it
+  const spare = e.power.supply - e.power.demand;
+  const want = hungry ? "farm" : spare < 1 ? "energy" : e.housing - e.workersDemand < 2 ? "city"
+    : spare < 2 ? "energy" : e.net.alloys <= 0 && e.net.minerals >= 4 ? "industry" : e.net.minerals < 3 ? "mine" : "industry";
   for (const id of [want, "farm", "energy", "mine", "industry"]) {
     const i = s.blocks.findIndex((_, k) => !check(s, { kind: "district", id, block: k }));
     if (i >= 0) { s = order(s, { kind: "district", id, block: i }); break; }
@@ -56,7 +58,7 @@ export function aiMonth(s: GameState, armed = false): GameState {
   // a full ring with no alloys: rebuild a surplus generator or farm as industry (the one bit of replanning it does)
   if (e.net.alloys <= 0 && !s.blocks.some((b) => b.district === "industry") && s.stock.minerals >= DISTRICTS.find((d) => d.id === "industry")!.cost
     && !s.blocks.some((_, k) => !check(s, { kind: "district", id: "industry", block: k }))) {
-    const spare = (d: string) => (d === "energy" ? e.net.energy >= 6 : d === "farm" ? e.net.food >= 6 : false);
+    const spare = (d: string) => (d === "energy" ? e.power.supply - e.power.demand >= 6 : d === "farm" ? e.net.food >= 6 : false);
     const k = s.blocks.findIndex((b, k) => b.district && !b.building && spare(b.district) && !s.queue.length
       && !check(apply(s, { kind: "demolish", block: k }), { kind: "district", id: "industry", block: k }));
     if (k >= 0) s = order(apply(s, { kind: "demolish", block: k }), { kind: "district", id: "industry", block: k });

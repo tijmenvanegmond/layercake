@@ -8,7 +8,7 @@
 //   1. lane routes between systems (from, to, resource, rule: fixed cargo or keep-stocked, priority) take their freighters;
 //   2. in each system, idle freighters haul from the depot with the most to spare to whoever requests goods;
 //   3. overflow (a depot over capacity) goes to the depot with most room.
-//   A hull flies home -> source (empty), source -> destination (loaded), and back home. Fees are energy at the source.
+//   A hull flies home -> source (empty), source -> destination (loaded), and back home. Trips between systems cost credits.
 // - War hooks: flights carry their path (galaxy.ts laneOpen decides which lanes can be flown), cargo sits in the flight
 //   until it lands (so it can be intercepted), and deliver() drops cargo whose destination is gone. A depot is a colony
 //   orbit, so blockading or taking an orbit cuts it out.
@@ -48,8 +48,8 @@ export const newHull = (id: number, home: number, kind?: string): Hull => {
   return h && h.id !== "freighter" ? { id, home, hold: h.hold, busyUntil: 0, kind: h.id } : { id, home, hold: FREIGHTER.hold, busyUntil: 0 };
 };
 const landedAt = (e: Empire, p: number): Colony | null => e.colonies.find((c) => c.planet === p && c.state.phase === "colony") ?? null;
-/** Orbital energy per unit carried (more between systems). */
-export const freightRate = (from: number, to: number) => FREIGHT.energyPerUnit * (sysOf(from) === sysOf(to) ? 1 : INTERSTELLAR_FREIGHT_MULT);
+/** Credits per unit carried: free inside a system, a fee per unit between systems. */
+export const freightRate = (from: number, to: number) => (sysOf(from) === sysOf(to) ? 0 : FREIGHT.creditsPerUnit * INTERSTELLAR_FREIGHT_MULT);
 export const hullsAt = (e: Empire, p: number) => (e.hulls ?? []).filter((h) => h.home === p);
 /** Freighters based anywhere in a system. */
 export const hullsIn = (e: Empire, system: number) => (e.hulls ?? []).filter((h) => sysOf(h.home) === system);
@@ -134,10 +134,9 @@ export function requestsOf(e: Empire, c: Colony): Partial<Stock> {
   // outbound lane routes (and trade routes that sell) want a trip's worth ready in orbit
   for (const r of e.routes ?? []) {
     if (r.from !== c.planet) continue;
-    // a trip's worth of goods (selling or carrying), and the energy for its freight fee (buying flies out empty)
+    // a trip's worth of goods (selling or carrying; buying flies out empty). Its fee is paid in credits.
     const trip = r.rule.kind === "fixed" ? r.rule.amount : FREIGHTER.hold;
     if (r.trade?.side !== "buy") out[r.resource] = (out[r.resource] ?? 0) + trip;
-    out.energy = (out.energy ?? 0) + Math.ceil(trip * freightRate(r.from, r.to));
   }
   return out;
 }
@@ -192,6 +191,7 @@ export function dispatch(e: Empire): Empire {
   const stocks = new Map([...cols].map(([p, c]) => [p, { ...c.state.orbitStock }]));
   const fleet = [...(e.fleet ?? [])];
   const hulls = e.hulls.map((h) => ({ ...h }));
+  let credits = e.credits ?? 0;
   const inFlight = (to: number, k: Resource) => fleet.reduce((t, f) => t + (f.cargo && f.to === to && f.cargo.resource === k ? f.cargo.amount : 0), 0);
   const idle = (system: number) => hulls.filter((h) => h.busyUntil <= e.month && sysOf(h.home) === system && cols.has(h.home));
 
@@ -200,10 +200,10 @@ export function dispatch(e: Empire): Empire {
     const src = stocks.get(from)!, loads = side !== "buy";
     n = Math.floor(Math.min(n, h.hold, loads ? src[k] : Infinity));
     const fee = (x: number) => x * freightRate(from, to);
-    while (n > 0 && src.energy < fee(n) + (k === "energy" && loads ? n : 0)) n -= 1;
+    if (fee(n) > credits + 1e-9) n = Math.floor(credits / freightRate(from, to) + 1e-9);
     if (n < 1) return 0;
     if (loads) src[k] -= n;
-    src.energy -= fee(n);
+    credits = r2(credits - fee(n));
     const out = legs(e, h.home, from), there = travelTime(e.galaxy, from, to, avoid), back = legs(e, to, h.home);
     const f: Flight = { kind: side ? "trade" : "freight", from, to, depart: e.month + out, arrive: e.month + out + there, hull: h.id, path: pathBetween(e.galaxy, sysOf(from), sysOf(to), avoid) };
     if (loads) f.cargo = { resource: k, amount: n };
@@ -264,7 +264,7 @@ export function dispatch(e: Empire): Empire {
     }
   }
   return {
-    ...e, fleet, hulls,
+    ...e, fleet, hulls, credits,
     colonies: e.colonies.map((c) => {
       const st = stocks.get(c.planet);
       if (!st) return c;

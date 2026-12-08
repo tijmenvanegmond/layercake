@@ -159,7 +159,7 @@ test("you can invade an enemy colony whose orbit you hold: a beachhead, then the
 
 test("a rival holding your orbit sends troops by the same rules", () => {
   let { e, a } = richColony();
-  const lots = { minerals: 2000, energy: 2000, food: 2000, alloys: 2000, research: 0 };
+  const lots = { minerals: 2000, food: 2000, alloys: 2000, research: 0 };
   e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, met: true, relation: -90, war: { since: 0 }, warships: [0, 1, 2].map((k) => newWarship(500 + k, sysOf(a), a, 0)),
     colonies: r.colonies.map((c) => ({ ...c, state: withShipyard({ ...c.state, orbitStock: lots, pops: 10 }) })) } : r)) };
   for (let m = 0; m < 8 && !e.rivals[0].yards.some((y) => y.kind === "troops"); m++) e = tickEmpire(e);
@@ -242,7 +242,7 @@ test("regression: a beachhead wiped out says so, not that a colony fell", () => 
 
 test("rivals wait after a failed landing before sending troops again", () => {
   let { e, a } = richColony();
-  const lots = { minerals: 2000, energy: 2000, food: 2000, alloys: 2000, research: 0 };
+  const lots = { minerals: 2000, food: 2000, alloys: 2000, research: 0 };
   e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, met: true, relation: -90, war: { since: 0 }, invadeAfter: e.month + 12, warships: [0, 1, 2].map((k) => newWarship(500 + k, sysOf(a), a, 0)),
     colonies: r.colonies.map((c) => ({ ...c, state: withShipyard({ ...c.state, orbitStock: lots }) })) } : r)) };
   for (let m = 0; m < 8; m++) { e = tickEmpire(e); assert.ok(!e.rivals[0].yards.some((y) => y.kind === "troops"), `month ${m}: still waiting`); }
