@@ -129,6 +129,19 @@ export function invadePanel(planet: number) {
   return html + `<button data-invade="${planet}" data-from="${site.planet}" class="big" ${why ? `disabled title="${why}"` : ""}>🪖 Send ${GROUND.troopShip.units} troops from ${planetOf(ui.empire.galaxy, site.planet)!.name} <small>${cost}🛰 · ${GROUND.troopShip.buildMonths} mo + ${travelTime(ui.empire.galaxy, site.planet, planet)} mo flight${why ? ` · ${why}` : ""}</small></button>`;
 }
 
+/** The side panel on a rival's planet (looking only): who holds it, its orbit and the fleets over it, and with a war
+ *  on, the invasion controls. */
+export function foreignPanel(planet: number) {
+  const r = rivalOn(ui.empire, planet);
+  if (!r) return "";
+  const s = r.colonies.find((c) => c.planet === planet)!.state, def = RIVAL_BY_ID[r.id];
+  const held = s.blocks.filter((b) => b.owned).length, built = s.orbit.flat().filter(Boolean).length;
+  let html = `<h3 style="color:${def.color}">${planetOf(ui.empire.galaxy, planet)!.name}</h3>`
+    + `<div style="font-size:12px">${def.name} colony${r.war ? ` <span class="neg">(at war)</span>` : ""} · holds ${held} of ${s.blocks.length} blocks · ${built} orbital${built === 1 ? "" : "s"}${s.blockaded ? ` · <span class="pos">blockaded from ${LAYERS[s.siege ?? 0].name.toLowerCase()}</span>` : ""}</div>`;
+  html += orbitFleetLine(planet);
+  return html + invadePanel(planet);
+}
+
 /** A red banner when an enemy fleet holds this colony's orbit, saying how deep. */
 export function blockadeLine(k: number) {
   const c = colonyOn(ui.empire, k);

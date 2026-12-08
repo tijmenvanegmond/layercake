@@ -4,7 +4,7 @@ import { actionName, cancelOrder, order, setLift, BUILDING_BY_ID, check, goalRea
 import { checkMerge, checkOrder, checkSendFleet, checkSplit, leadOf, mergeFleets, orderFleet, renameFleet, sendFleet, setReinforce, setStance, splitFleet } from "../rules/navy.ts";
 import type { Order } from "../rules/navy.ts";
 import { buildWarship, warshipMonths, checkBuildWarship, checkDeclare, checkInvade, checkPeace, declareWar, invade, offerPeace } from "../rules/empire.ts";
-import { addRoute, buildShip, colonyOn, landed, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID, shipMonths } from "../rules/empire.ts";
+import { addRoute, buildShip, colonyOn, rivalOn, landed, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID, shipMonths } from "../rules/empire.ts";
 import { openResearch } from "./research.ts";
 import { quote } from "../rules/trade.ts";
 import { idxOf, pid, planetOf, sysOf } from "../rules/galaxy.ts";
@@ -101,6 +101,7 @@ svg.addEventListener("mouseleave", () => { ui.hover = null; tip.style.display = 
 svg.addEventListener("click", (e) => {
   const t = targetOf(e);
   if (!t) { ui.pinned = null; closeMenu(); render(); return; }
+  if (ui.foreign) { ui.pinned = t; render(); return; } // a rival's planet: look only
   if (!ui.tool && ui.state.phase === "colony") {
     // no tool armed: open the context menu for this block or orbit slot (a second click on the same spot closes it)
     if (ui.menu && sameTarget(ui.menu.target, t)) closeMenu(); else { openMenu(t, e.clientX, e.clientY); sfx.click(); }
@@ -437,8 +438,8 @@ function cycleFleet() {
 function viewColony(k: number) {
   closeMenu();
   ui.colony = k; ui.at = sysOf(k); ui.selected = idxOf(k); ui.view = "planet"; ui.pinned = null; ui.hover = null;
-  ui.tool = ui.state.phase === "orbit" ? { kind: "scan" } : null;
-  ui.won = goalReached(ui.state);
+  ui.tool = ui.state.phase === "orbit" && !ui.foreign ? { kind: "scan" } : null;
+  ui.won = !ui.foreign && goalReached(ui.state);
 }
 /** Tab: each colony in turn → its system map → the galaxy → the first colony again. */
 function cycleView() {
@@ -460,7 +461,7 @@ function showSystem(s: number) {
 /** Double-click a planet: go to your colony there, or to the ship you sent; otherwise just select it. */
 export function openPlanet(k: number) {
   const id = pid(ui.at, k);
-  if (colonyOn(ui.empire, id)) { viewColony(id); sfx.click(); }
+  if (colonyOn(ui.empire, id) || (rivalOn(ui.empire, id) && ui.empire.known.includes(ui.at))) { viewColony(id); sfx.click(); }
   else { ui.selected = k; }
 }
 

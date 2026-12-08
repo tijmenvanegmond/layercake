@@ -203,8 +203,9 @@ export function renderSystemSide() {
     html = `<h3>${p.name}</h3><div><b>${className(p)}</b> · ${ZONE_TEXT[p.zone]} · ${p.orbit} AU${p.kind === "rocky" ? ` · ${p.size} blocks` : ""}</div>`;
     if (p.kind === "gas") html += `<div class="zero" style="margin-top:4px">No surface to land on. Gas giants can't be colonised yet.</div>`;
     else {
-      const here = colonyOn(ui.empire, id);
+      const here = colonyOn(ui.empire, id), theirs = rivalOn(ui.empire, id);
       html += sharedLine(id);
+      if (!here && theirs) html += `<button data-goto class="big">Look at this planet${(theirs.warships ?? []).some((w) => w.to === undefined && w.planet === id) || (ui.empire.warships ?? []).some((w) => w.to === undefined && w.planet === id) ? " <small>⚔ fleets in orbit</small>" : ""}</button>`;
       if (here && landed(here)) {
         html += `<div style="margin-top:4px">${stockLine(here.state)}</div>`;
         html += `<button data-goto class="big">Go to this colony (month ${here.state.tick})</button>`;

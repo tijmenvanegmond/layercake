@@ -1,6 +1,6 @@
 // UI state: one mutable store shared by every UI module, plus versioned saves.
 // The rules in ../rules stay pure; everything here is what the browser remembers between clicks.
-import { colonyOn, newEmpire, spawnRivals, withColony } from "../rules/empire.ts";
+import { colonyOn, newEmpire, rivalOn, spawnRivals, withColony } from "../rules/empire.ts";
 import { nearbyFor } from "../rules/logistics.ts";
 import { groupLoose } from "../rules/navy.ts";
 import type { Empire } from "../rules/empire.ts";
@@ -188,8 +188,18 @@ export const ui = {
   at: 0,
   get sys(): StarSystem { return this.empire.galaxy.systems[this.at]; },
   /** The viewed colony's planet game. */
+  /** The rival whose planet is being viewed (you have no colony there): look, don't touch. */
+  get foreign(): string | null {
+    if (this.colony === null || colonyOn(this.empire, this.colony)) return null;
+    return rivalOn(this.empire, this.colony)?.id ?? null;
+  },
   get state(): GameState {
     const c = this.colony !== null ? colonyOn(this.empire, this.colony) : null;
+    // a rival's planet: its ring as seen from outside, every block it holds marked as theirs
+    if (!c && this.colony !== null) {
+      const r = rivalOn(this.empire, this.colony), rc = r?.colonies.find((x) => x.planet === this.colony);
+      if (r && rc) return { ...rc.state, blocks: rc.state.blocks.map((b) => (b.owned ? { ...b, owned: false, holder: r.id } : b)), queue: [] };
+    }
     // the viewed colony sees the spare goods in the rest of its system's depots (orbital builds can count on them)
     return c ? (c.state.phase === "colony" ? { ...c.state, nearby: nearbyFor(this.empire, c.planet) } : c.state) : (spare ??= placeholder(this.empire.galaxy.systems[0]));
   },
