@@ -30,7 +30,7 @@ export const shipMix = (ws: readonly Warship[]) => (["frigate", "cruiser"] as co
 function buildButton(k: number, c: ShipClass) {
   const d = SHIP_CLASSES[c], why = checkBuildWarship(ui.empire, k, c);
   if (c === "cruiser" && why && /Drydock/.test(why)) return "";
-  return ` <button data-buildwarship="${k}" data-cls="${c}" ${why ? "disabled" : ""} title="${why ?? `${d.name}: ${d.desc}. Hull ${d.hp}, hits ${d.attack}, ${d.perHop} mo a lane. ${costOf(c)} from orbit, ${warshipMonths(ui.empire, c)} months. Upkeep ${d.upkeep.energy}⚡ ${d.upkeep.alloys}⚙ a month`}">+ ${d.name} <small>${costOf(c)}🛰</small></button>`;
+  return ` <button data-buildwarship="${k}" data-cls="${c}" ${why ? "disabled" : ""} title="${why ?? `${d.name}: ${d.desc}. Hull ${d.hp}, hits ${d.attack}, ${d.perHop} mo a lane. ${costOf(c)} from orbit, ${warshipMonths(ui.empire, c)} months. Upkeep ${d.upkeep.alloys}⚙ a month`}">+ ${d.name} <small>${costOf(c)}🛰</small></button>`;
 }
 /** Enemy (at-war) rivals you can see at a system: you see fleets in systems you know. */
 const enemiesAt = (s: number) => (ui.empire.known.includes(s) ? ui.empire.rivals.filter((r) => stationed(r.warships ?? [], s).length) : []);

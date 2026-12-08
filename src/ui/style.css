@@ -111,6 +111,8 @@ aside#side > * { flex-shrink: 0; }
 .wedge path { stroke: #0d1020; stroke-width: 2; }
 .wedge.valid path.hit { stroke: var(--good); stroke-width: 2.5; }
 .wedge.invalid { opacity: .4; }
+.wedge.dark { filter: brightness(.55) saturate(.6); }
+#planet.px .wedge.dark { filter: none; }
 .wedge.hover path.hit { stroke: #fff; stroke-width: 3; }
 .wedge.nb path.hit { stroke: #fff8; stroke-width: 2; }
 .lbl { fill: #0d1020; font-weight: 700; font-size: 15px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }

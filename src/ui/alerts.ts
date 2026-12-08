@@ -29,6 +29,9 @@ export function alerts(e: Empire): Alert[] {
     if (eco.shortages.includes("food")) list.push({ kind: "bad", text: `${at} is starving`, go: { colony: c.planet, tab: "colony" } });
     else if (eco.net.food < 0 && s.stock.food / -eco.net.food < 12)
       list.push({ kind: "warn", text: `${at}: 🌾 food runs out in ${Math.floor(s.stock.food / -eco.net.food)} mo`, go: { colony: c.planet, tab: "colony" } });
+    const p = eco.power;
+    if (p.shed.length) list.push({ kind: "bad", text: `${at}: ⚡ power short, ${p.shed.length} dark`, go: { colony: c.planet, tab: "colony" } });
+    else if (p.supply < p.load && p.charge / (p.load - p.supply) < 6) list.push({ kind: "warn", text: `${at}: ⚡ batteries run flat in ${Math.floor(p.charge / (p.load - p.supply))} mo`, go: { colony: c.planet, tab: "colony" } });
     for (const r of eco.shortages) if (r !== "food") list.push({ kind: "bad", text: `${at}: out of ${r}`, go: { colony: c.planet, tab: "colony" } });
     const cap = Object.keys(eco.launch.short.capacity);
     if (cap.length) list.push({ kind: "warn", text: `${at}: launches can't keep up`, go: { colony: c.planet, tab: "logistics" } });

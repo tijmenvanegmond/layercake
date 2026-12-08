@@ -1,8 +1,8 @@
 // The context build menu: click a block or an orbit slot and see only what can go there.
 // Options that almost fit (short of goods, a missing tech, a busy builder) are greyed with the reason; the rest are hidden.
 import { BUILDINGS, DISTRICTS, LAYERS, ORBITALS, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { actionName, buildTime, check, costOf, ruinFind, DEPOSIT_BY_ID, DISTRICT_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
-import { RESOURCES } from "../rules/types.ts";
+import { actionName, buildTime, check, checkPower, costOf, economy, ruinFind, DEPOSIT_BY_ID, DISTRICT_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { Action, GameState, Layer, Resource, Stock } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import type { Target } from "./state.ts";
@@ -54,7 +54,7 @@ function itemHtml(s: GameState, a: Action, k: number, why: string | null) {
   const time = buildTime(s, a), c = costText(costOf(s, a));
   const wait = time ? queueEta(s, s.queue.length - 1) : 0;
   const p = preview(why ? { ...s, stock: lots, orbitStock: lots, queue: [] } : s, a);
-  const moved = p ? RESOURCES.filter((r) => Math.abs(p[r]) >= 0.05) : [];
+  const moved = p ? OUTPUTS.filter((r) => Math.abs(p[r]) >= 0.05) : [];
   const delta = moved.map((r) => `${p![r] > 0 ? "+" : ""}${fmt(p![r])}${RES_SHORT[r]}`).join(" ");
   const deltaHtml = moved.map((r) => `<span class="${p![r] > 0 ? "pos" : "neg"}">${p![r] > 0 ? "+" : ""}${fmt(p![r])}${RES_SHORT[r]}</span>`).join(" ");
   const name = a.kind === "deorbit" ? `Scrap ${ORBITAL_BY_ID[s.orbit[a.block][a.layer]!].name} (half back)` : a.kind === "upgrade" ? `Grow city to level ${s.blocks[a.block].level + 1}` : a.kind === "demolish" ? (s.blocks[a.block].building ? "Demolish building" : "Demolish district")
@@ -95,6 +95,11 @@ export function renderMenu() {
   if (q) {
     const k = s.queue.indexOf(q);
     html += `<div class="mq">⚒ ${actionName(q.action)}: done in ${queueEta(s, k)} mo <button data-cancel="${k}">Cancel (refund)</button></div>`;
+  }
+  // a block's switch: off keeps the rest of the grid lit (it does nothing meanwhile)
+  if (t.level === undefined && !checkPower(s, t.block)) {
+    const off = (s.off ?? []).includes(t.block), dark = economy(s).power.shed.includes(t.block);
+    html += `<div class="mq">🔌 ${off ? "Switched off" : dark ? "No power: the grid is short" : "Powered"} <button data-power="${t.block}" data-on="${off ? 1 : 0}" title="${off ? "Back on the grid" : "Off: draws no power and does nothing, so the rest stays lit"}">${off ? "Switch on" : "Switch off"}</button></div>`;
   }
   let any = false;
   for (const [group, acts] of candidates(s, t)) {

@@ -23,7 +23,7 @@ function twoSystems() {
   const rocky = e.galaxy.systems[target].planets.findIndex((p) => p.kind === "rocky");
   const far = pid(target, rocky);
   e = landFirst(fly(sendShip(e, far)), far);
-  e = setOrbit(e, a, { food: 200, energy: 200, minerals: 300 });
+  e = setOrbit(e, a, { food: 200, minerals: 300 });
   return { e, a, b: far };
 }
 /** Two landed colonies in the home system, a rich and a fresh one. */
@@ -57,18 +57,18 @@ test("depots: each colony's orbit has a capacity; Orbital Depots add to it; laun
   const s = colonyOn(e, a)!.state;
   assert.equal(depotCapacity(s), DEPOT.base);
   assert.ok(ORBITALS.some((o) => o.id === "depot"));
-  const full = { ...s, orbitStock: { minerals: DEPOT.base, energy: 0, food: 0, alloys: 0, research: 0 }, lifts: [{ resource: "minerals" as const, amount: 10, up: true }] };
+  const full = { ...s, orbitStock: { minerals: DEPOT.base, food: 0, alloys: 0, research: 0 }, lifts: [{ resource: "minerals" as const, amount: 10, up: true }] };
   assert.equal(economy(full).launch.moved[0], 0, "no room: nothing goes up");
 });
 
 test("a depot full of one good doesn't jam: goods nobody asked for go down to make room for what is lifted", () => {
   const { e, a } = pair();
   const s = colonyOn(e, a)!.state;
-  // the jam Tijmen hit: the depot is full of energy, and the minerals a build needs can't come up
-  const jammed = { ...s, orbitStock: { minerals: 0, energy: DEPOT.base, food: 0, alloys: 0, research: 0 }, lifts: [{ resource: "minerals" as const, amount: 10, up: true }] };
+  // the jam Tijmen hit: the depot is full of one good (food here), and the minerals a build needs can't come up
+  const jammed = { ...s, orbitStock: { minerals: 0, food: DEPOT.base, alloys: 0, research: 0 }, lifts: [{ resource: "minerals" as const, amount: 10, up: true }] };
   const eco = economy(jammed);
   assert.ok(eco.launch.moved[0] > 0, "minerals still go up");
-  assert.ok((eco.launch.cleared.energy ?? 0) >= eco.launch.moved[0], "energy went down to make room");
+  assert.ok((eco.launch.cleared.food ?? 0) >= eco.launch.moved[0], "food went down to make room");
   const t = tick(jammed);
   assert.ok(t.orbitStock.minerals > 0);
   assert.ok(depotUsed(t) <= depotCapacity(t), "never over capacity");
@@ -77,11 +77,11 @@ test("a depot full of one good doesn't jam: goods nobody asked for go down to ma
 test("a depot over capacity sends goods nobody asked for down, but keeps what builds wait for", () => {
   const { e, a } = pair();
   const s = colonyOn(e, a)!.state;
-  const over = { ...s, lifts: [], orbitStock: { minerals: 300, energy: 300, food: 0, alloys: 0, research: 0 },
+  const over = { ...s, lifts: [], orbitStock: { minerals: 300, food: 300, alloys: 0, research: 0 },
     queue: [{ action: { kind: "orbital" as const, id: "solar", block: 0, layer: 0 as const }, left: 4, total: 4, paid: { surface: {}, orbit: {} }, waiting: { minerals: 300 } }] };
   const eco = economy(over);
   assert.equal(eco.launch.cleared.minerals ?? 0, 0, "minerals are waited for: they stay");
-  assert.ok((eco.launch.cleared.energy ?? 0) > 0, "energy goes down");
+  assert.ok((eco.launch.cleared.food ?? 0) > 0, "food goes down");
 });
 
 test("the system's goods are one inventory: an orbital ordered where the goods aren't waits for freighters", () => {
@@ -117,8 +117,8 @@ test("a shipyard job waits for goods hauled in from the rest of the system", () 
 
 test("a depot over capacity sends its overflow to the depot with most room", () => {
   let { e, a, b } = pair();
-  e = setOrbit(e, a, { minerals: DEPOT.base + 100, energy: 50, food: 0, alloys: 0 });
-  e = setOrbit(e, b, { minerals: 0, energy: 0, food: 0, alloys: 0 });
+  e = setOrbit(e, a, { minerals: DEPOT.base + 100, food: 0, alloys: 0 });
+  e = setOrbit(e, b, { minerals: 0, food: 0, alloys: 0 });
   e = dispatch({ ...e, month: e.month + 1 });
   const f = freights(e).find((x) => x.from === a && x.to === b);
   assert.ok(f && f.cargo!.resource === "minerals", "overflow goes to b");
@@ -148,7 +148,8 @@ test("lane routes are checked: real cargo, known rules, no duplicates, a cap per
   assert.match(checkRoute(e, { from: a, to: b, resource: "food", rule: { kind: "fixed", amount: 7 } })!, /rule/);
   e = addRoute(e, { from: a, to: b, resource: "food", rule: { kind: "fixed", amount: 5 } });
   assert.match(checkRoute(e, { from: a, to: b, resource: "food", rule: { kind: "keep", level: 50 } })!, /already/);
-  for (const k of ["minerals", "energy", "alloys"] as const) e = addRoute(e, { from: a, to: b, resource: k, rule: { kind: "fixed", amount: 5 } });
+  for (const k of ["minerals", "alloys"] as const) e = addRoute(e, { from: a, to: b, resource: k, rule: { kind: "fixed", amount: 5 } });
+  e = addRoute(e, { from: b, to: a, resource: "food", rule: { kind: "fixed", amount: 5 } });
   assert.match(checkRoute(e, { from: a, to: b, resource: "food", rule: { kind: "keep", level: 100 } })!, /At most|already/);
   e = removeRoute(e, e.routes[0].id);
   assert.equal(e.routes.length, 3);
@@ -157,13 +158,14 @@ test("lane routes are checked: real cargo, known rules, no duplicates, a cap per
 test("a lane route flies one cargo per trip along its path, pays more, and delivers on arrival", () => {
   let { e, a, b } = twoSystems();
   e = addRoute(e, { from: a, to: b, resource: "minerals", rule: { kind: "fixed", amount: 10 } });
-  const m0 = orb(e, a).minerals, en0 = orb(e, a).energy, all = total(e, "minerals");
+  const m0 = orb(e, a).minerals, cr0 = e.credits, all = total(e, "minerals");
   e = dispatch({ ...e, month: e.month + 1 });
   const f = freights(e).find((x) => x.route === e.routes[0].id)!;
   assert.equal(f.cargo!.amount, 10);
   assert.equal(orb(e, a).minerals, m0 - 10);
-  assert.ok(Math.abs(en0 - orb(e, a).energy - 10 * freightRate(a, b)) < 1e-9);
-  assert.equal(freightRate(a, b), FREIGHT.energyPerUnit * INTERSTELLAR_FREIGHT_MULT);
+  assert.ok(Math.abs(cr0 - e.credits - 10 * freightRate(a, b)) < 1e-9, "the fee is paid in credits");
+  assert.equal(freightRate(a, b), FREIGHT.creditsPerUnit * INTERSTELLAR_FREIGHT_MULT);
+  assert.equal(freightRate(a, a), 0, "hauls inside a system are free");
   assert.deepEqual(f.path, pathBetween(e.galaxy, sysOf(a), sysOf(b)));
   assert.equal(total(e, "minerals"), all, "nothing appears or vanishes");
   assert.match(routeStatus(e, e.routes[0]).text, /in flight/);
@@ -202,12 +204,12 @@ test("lane routes take freighters by priority; stalled routes say why", () => {
 
 test("fees that can't be paid shrink the trip, and never go negative", () => {
   let { e, a, b } = twoSystems();
-  e = setOrbit(e, a, { energy: 1 });
+  e = { ...e, credits: 1 };
   e = addRoute(e, { from: a, to: b, resource: "minerals", rule: { kind: "fixed", amount: 25 } });
   e = dispatch({ ...e, month: e.month + 1 });
   const f = freights(e).find((x) => x.route)!;
   assert.equal(f.cargo!.amount, Math.floor(1 / freightRate(a, b)));
-  assert.ok(orb(e, a).energy >= 0);
+  assert.ok(e.credits >= 0);
 });
 
 test("the system inventory adds up every depot plus cargo flying between them", () => {

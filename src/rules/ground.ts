@@ -181,6 +181,6 @@ export function beachhead(fresh: GameState, enemyView: GameState, enemyBy: strin
     if (i === block) return { ...seen, district: e.district, building: e.building, level: e.level, taken: true };
     return own(e) ? { ...seen, district: e.district, building: e.building, level: e.level, holder: enemyBy, owned: false } : seen;
   });
-  const zero = { minerals: 0, energy: 0, food: 0, alloys: 0, research: 0 };
+  const zero = { minerals: 0, food: 0, alloys: 0, research: 0 };
   return settle({ ...fresh, phase: "colony", scansLeft: 0, blocks, units, troops, beachhead: true, techs, stock: { ...zero }, orbitStock: { ...zero } });
 }

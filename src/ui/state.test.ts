@@ -58,3 +58,26 @@ test("a version 16 save loads: survey satellites still up come down, the rest of
   assert.deepEqual(o.orbit[0], ["depot", null, "solar"]);
   assert.equal(o.orbitStock.minerals, m + 50);
 });
+
+test("a version 16 save loses energy as a good: its stock charges the batteries, routes and lifts of it go", () => {
+  let e = newEmpire(6);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const old = JSON.parse(JSON.stringify({ version: 16, empire: e, colony: a }));
+  const st = old.empire.colonies[0].state;
+  st.stock.energy = 500; st.orbitStock.energy = 30;
+  st.lifts = [{ resource: "energy", amount: 5, up: true }, { resource: "minerals", amount: 5, up: true }];
+  st.wants = { energy: 10, minerals: 4 };
+  old.empire.routes = [{ id: 1, from: a, to: a + 1, resource: "energy", rule: { kind: "fixed", amount: 5 }, priority: 0 }];
+  old.empire.fleet = [{ kind: "freight", from: a, to: a + 1, depart: 0, arrive: 3, hull: 1, path: [], cargo: { resource: "energy", amount: 10 } }];
+  const s = migrate(old)!;
+  assert.equal(s.version, SAVE_VERSION);
+  const c = s.empire.colonies[0].state;
+  assert.ok(!("energy" in c.stock) && !("energy" in c.orbitStock));
+  assert.equal(c.charge, 20, "500 stored energy fills the landing craft's cells (20)");
+  assert.deepEqual(c.lifts.map((l) => l.resource), ["minerals"]);
+  assert.deepEqual(c.wants, { minerals: 4 });
+  assert.deepEqual(s.empire.routes, []);
+  assert.equal(s.empire.fleet[0].cargo, undefined, "the freighter flies on empty");
+  assert.equal(JSON.stringify(s.empire).includes('"energy":'), false);
+});

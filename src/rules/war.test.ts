@@ -61,7 +61,7 @@ test("high orbit screens the layers below it", () => {
 test("the blockade goes as deep as the enemy fleet sits: high cuts freight, mid stops the yards, low stops launches and raids", () => {
   let { e, a } = richColony();
   const home = sysOf(a);
-  e = withColony(e, a, setLift({ ...colonyOn(e, a)!.state, orbitStock: { minerals: 50, energy: 100, food: 0, alloys: 100, research: 0 } }, { resource: "minerals", amount: 10, up: true }));
+  e = withColony(e, a, setLift({ ...colonyOn(e, a)!.state, orbitStock: { minerals: 50, food: 0, alloys: 100, research: 0 } }, { resource: "minerals", amount: 10, up: true }));
   const at = (layer: 0 | 1 | 2) => {
     const x = tickEmpire(withRival(e, { war: { since: 0 }, relation: -80, warships: [newWarship(500, home, a, layer)] }));
     return { x, s: colonyOn(x, a)!.state };
@@ -168,12 +168,12 @@ test("supply: warships pay upkeep and repair at home, and wither far away", () =
   // two fleets that fight to the last (no pulling back home)
   e = { ...e, warships: [{ ...newWarship(1, home), hp: 10, fleet: 1 }, { ...newWarship(2, far), fleet: 2 }],
     navy: [1, 2].map((id) => ({ id, name: `${id}`, order: { kind: "hold" as const }, stance: "hold" as const })) };
-  const energy = colonyOn(e, a)!.state.orbitStock.energy;
+  const alloys = colonyOn(e, a)!.state.orbitStock.alloys;
   e = tickEmpire(e);
   const [h, f] = e.warships!;
   assert.equal(h.hp, 10 + WARSHIP.repair);
   assert.equal(f.hp, WARSHIP.hp - WARSHIP.attrition);
-  assert.ok(colonyOn(e, a)!.state.orbitStock.energy < energy, "upkeep paid from the depot");
+  assert.ok(colonyOn(e, a)!.state.orbitStock.alloys < alloys, "upkeep paid from the depot");
   e = months(e, Math.ceil(WARSHIP.hp / WARSHIP.attrition));
   assert.equal(e.warships!.length, 1, "the stranded ship is lost");
 });
@@ -198,7 +198,7 @@ test("war and peace: declaring, and peace only after a while", () => {
 
 test("a hostile rival arms itself by the same shipyard rules", () => {
   let { e } = richColony();
-  const lots = { minerals: 2000, energy: 2000, food: 500, alloys: 2000, research: 0 };
+  const lots = { minerals: 2000, food: 500, alloys: 2000, research: 0 };
   e = withRival(e, { relation: WAR.aiArmBelow - 5 });
   e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, colonies: r.colonies.map((c) => ({ ...c, state: withShipyard({ ...c.state, orbitStock: lots }) })) } : r)) };
   e = months(e, 2);

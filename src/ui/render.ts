@@ -7,7 +7,7 @@ import { shipsLeft } from "../rules/empire.ts";
 import { BASE_YIELD, POP, BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN_RADIUS, SYNERGIES, TECHS, TERRAIN_ACTIONS } from "../rules/data.ts";
 import { popGrowth, actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
-import { RESOURCES } from "../rules/types.ts";
+import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { GameState, Resource } from "../rules/types.ts";
 import { isMuted } from "./fx.ts";
 import { alertButton, crumbs, renderFleetbar, renderHelp, renderTray } from "./hud.ts";
@@ -73,9 +73,21 @@ function chip(k: Resource, eco: Economy, landed: boolean, st: GameState) {
     + `${RES_SHORT[k]}<span class="v"><span><b>${fmt(st.stock[k])}</b> <span class="d">${signed(eco.net[k])}</span></span>${orbit}</span></span>`;
 }
 
+/** Power in the top bar: made / used this month, and the batteries underneath (plus credits from spare power). */
+function powerChip(eco: Economy) {
+  const p = eco.power, used = r1(p.load + p.launch), short = p.shed.length > 0;
+  const title = `Power: ${fmt(p.supply)} made, ${fmt(p.load)} used${p.launch ? `, ${fmt(p.launch)} by launches` : ""}${short ? ` · ${p.shed.length} dark` : ""}${p.flare ? " · solar flare" : ""}`
+    + ` · batteries ${fmt(p.charge)}/${p.capacity}${p.sold ? ` · selling spare for ${fmt(p.sold)} credits` : ""}`;
+  return `<span class="res ${short || p.flare ? "short" : ""}" data-power title="${title}">⚡<span class="v"><span><b>${fmt(p.supply)}/${fmt(used)}</b> <span class="d">${signed(p.net)}</span></span>`
+    + `<span class="orb ${p.net < 0 && p.charge < 1 ? "short" : ""}">🔋${fmt(p.charge)}/${p.capacity}</span></span></span>`;
+}
+const r1 = (x: number) => Math.round(x * 10) / 10;
+
 export function renderBar(eco: Economy, st: GameState = ui.state) {
   const landedHere = st.phase === "colony";
-  const res = RESOURCES.map((k) => chip(k, eco, landedHere, st)).join("");
+  const chips = RESOURCES.map((k) => chip(k, eco, landedHere, st));
+  if (landedHere) chips.splice(1, 0, powerChip(eco));
+  const res = chips.join("");
   const g = popGrowth(st, eco);
   const w = landedHere ? `<span class="res pops" title="Pops / housing · jobs staffed${g.why && g.why !== "growing" ? ` · ${g.why}` : ""}">👥<span class="v"><span><b>${Math.floor(eco.pops)}/${eco.housing}</b> <span class="d ${g.change > 0 ? "pos" : g.change < 0 ? "neg" : "zero"}">${g.change ? signed(g.change) : ""}</span></span>`
     + `<span class="orb ${eco.staffing < 1 ? "short" : ""}">⚒${Math.round(eco.staffing * 100)}%</span></span></span>` : "";
@@ -234,7 +246,7 @@ function renderLogistics(eco: Economy) {
     + (waitCap ? `<div class="neg hint" title="A Spaceport or Space Elevator lifts more">⏳ ${waitCap} waiting on launch capacity</div>` : "")
     + (waitSurf ? `<div class="neg hint">⏳ ${waitSurf} short on the surface too</div>` : "");
   setHtml("logistics", `<h3>Surface ⇄ orbit</h3>${table}
-    <div class="caps"><span title="${src}">⬆ ${L.usedUp}/${L.capUp}</span><span>⬇ ${L.usedDown}/${L.capDown}</span><span title="Energy per unit lifted">⚡${L.energyPerUnit}/unit</span></div>
+    <div class="caps"><span title="${src}">⬆ ${L.usedUp}/${L.capUp}</span><span>⬇ ${L.usedDown}/${L.capDown}</span><span title="Power per unit lifted">⚡${L.energyPerUnit}/unit</span></div>
     ${auto}${ui.colony !== null ? depotLine(L) + deliveryLines(ui.colony) : ""}
     <details id="lf-manual" class="manual"><summary>Manual launches${ui.state.lifts.length ? ` (${ui.state.lifts.length})` : ""}</summary>
     ${orders}
@@ -246,7 +258,7 @@ function renderLogistics(eco: Economy) {
 }
 
 export function yieldList(y: Partial<Record<string, number>>) {
-  const keys = (["workers", ...RESOURCES] as const).filter((k) => (y[k] ?? 0) !== 0);
+  const keys = (["workers", ...OUTPUTS] as const).filter((k) => (y[k] ?? 0) !== 0);
   return keys.length ? keys.map((k) => `${k === "workers" ? "👥" : RES_SHORT[k]}${signed(y[k]!)}`).join(" ") : `<span class="zero">nothing</span>`;
 }
 
@@ -278,7 +290,7 @@ export function renderInfo(eco: Economy) {
     if (id) {
       const oe = eco.orbit[block][level]!;
       html += `<h3>${ORBITAL_BY_ID[id].name} <span class="sub">${LAYERS[level].short} · block ${block + 1}</span></h3>`;
-      html += `<div>${yieldList(oe.yield)}</div><ul>${oe.sources.map((s) => `<li>${s}</li>`).join("")}</ul>`;
+      html += `<div>${oe.dark ? `<span class="neg">🔌 No power</span>` : yieldList(oe.yield)}</div><ul>${oe.sources.map((s) => `<li>${s}</li>`).join("")}</ul>`;
     } else html += `<h3>${LAYERS[level].name} · block ${block + 1}</h3><div class="zero">free</div>`;
   } else if (target) {
     const i = target.block, b = ui.state.blocks[i], be = eco.blocks[i];
@@ -290,7 +302,8 @@ export function renderInfo(eco: Economy) {
       html += `<div>${TERRAIN_BY_ID[b.terrain].name} h${b.height} · ${b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "?"}${b.district ? ` · ${DISTRICT_BY_ID[b.district].name}${b.district === "city" ? ` L${b.level}` : ""}` : ""}${b.building ? ` · ${BUILDING_BY_ID[b.building].name}` : ""}</div>`;
       if (b.district === "city") html += `<div class="zero">Border ${Math.min(b.border, reachOf(b))}/${reachOf(b)}${b.border < reachOf(b) ? ` · grows in ${growthNeeded(b) - b.growth} mo` : ""}</div>`;
       if (b.district) {
-        html += `<div>${yieldList(be.yield)}${be.efficiency < 1 ? ` <span class="neg">(${Math.round(be.efficiency * 100)}% efficiency)</span>` : ""}</div>`;
+        if (be.dark) html += `<div class="neg">🔌 ${(ui.state.off ?? []).includes(i) ? "Switched off" : "No power"}</div>`;
+        else html += `<div>${yieldList(be.yield)}${be.efficiency < 1 ? ` <span class="neg">(${Math.round(be.efficiency * 100)}% efficiency)</span>` : ""}</div>`;
         if (be.sources.length) html += `<ul>${be.sources.map((s) => `<li>${s}</li>`).join("")}</ul>`;
       }
     }

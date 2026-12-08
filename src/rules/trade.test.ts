@@ -2,10 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FREIGHTER, MARKET } from "./data.ts";
-import { addRoute, asEmpire, checkRoute, colonyOn, newEmpire, setPact, tickEmpire, withColony } from "./empire.ts";
+import { addRoute, asEmpire, checkRoute, colonyOn, newEmpire, powerSales, setPact, tickEmpire, withColony } from "./empire.ts";
 import type { Colony, Empire } from "./empire.ts";
 import { sysOf, travelTime } from "./galaxy.ts";
-import { routeStatus } from "./logistics.ts";
+import { freightRate, routeStatus } from "./logistics.ts";
 import type { Route } from "./logistics.ts";
 import { market, quote, reserve, settleTrades, spare, tariff } from "./trade.ts";
 import { aiTrade } from "./ai.ts";
@@ -25,8 +25,8 @@ function partners(relation = 20) {
   const them = theirs(e).planet;
   e = { ...e, known: [...e.known, sysOf(them)], rivals: e.rivals.map((r, i) => (i ? r : { ...r, met: true, relation })) };
   e = setPact(e, e.rivals[0].id, true);
-  e = setOrbit(e, a, { minerals: 100, alloys: 100, food: 60, energy: 120 }); // within the depot (400): a full depot sends goods down by itself
-  e = setTheirs(e, { minerals: 600, alloys: 30, food: 300, energy: 200 }, 1000);
+  e = setOrbit(e, a, { minerals: 100, alloys: 100, food: 60 }); // within the depot (400): a full depot sends goods down by itself
+  e = setTheirs(e, { minerals: 600, alloys: 30, food: 300 }, 1000);
   return { e, a, them };
 }
 const route = (from: number, to: number, resource: Resource, side: "sell" | "buy", amount = 25): Omit<Route, "id" | "priority"> =>
@@ -85,13 +85,14 @@ test("buying: the freighter flies out empty, pays on loading, and brings the goo
   let { e, a, them } = partners();
   e = addRoute(e, route(a, them, "food", "buy"));
   const credits = e.credits, food = orb(e, a).food;
+  let sold = powerSales(e.colonies); // spare power earns credits every month too
   e = tickEmpire(e);
   const out = e.fleet.find((f) => f.kind === "trade")!;
   assert.ok(!out.cargo && out.deal?.side === "buy" && out.deal.amount === 25);
-  for (let k = 0; k < 40 && !(e.deals ?? []).length; k++) e = tickEmpire(e);
+  for (let k = 0; k < 40 && !(e.deals ?? []).length; k++) { sold += powerSales(e.colonies); e = tickEmpire(e); }
   const d = e.deals![0];
   assert.equal(d.buyer, "player"); assert.equal(d.amount, 25);
-  assert.ok(Math.abs(e.credits - (credits - 25 * d.price)) < 0.05, "paid at their price plus tariff");
+  assert.ok(Math.abs(e.credits - (credits - 25 * d.price - 25 * freightRate(a, them) + sold)) < 0.05, "paid at their price plus tariff, and the lane fee");
   const back = e.fleet.find((f) => f.kind === "freight" && f.cargo?.resource === "food" && f.to === a)!;
   assert.equal(back.cargo!.amount, 25);
   assert.deepEqual(back.path, [...out.path!].reverse(), "same lanes home: war can intercept either leg");

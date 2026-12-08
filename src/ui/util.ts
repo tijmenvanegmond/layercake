@@ -1,11 +1,12 @@
 // Shared UI helpers: DOM access, number formatting, resource labels and the ring geometry.
 import type { ActiveSynergy } from "../rules/engine.ts";
-import type { Block, Match, Resource } from "../rules/types.ts";
+import type { Block, Match, Output } from "../rules/types.ts";
 import { px } from "./icons.ts";
 
-export const RES_SHORT: Record<Resource, string> = { minerals: "⛏", energy: "⚡", food: "🌾", alloys: "⚙", research: "🔬" };
-export const RES_COLOR: Record<Resource, string> = { minerals: "#e0b070", energy: "#ffe066", food: "#8fe07a", alloys: "#c0c8e0", research: "#9fc4ff" };
-export const RES_NAME: Record<Resource, string> = { minerals: "Minerals", energy: "Energy", food: "Food", alloys: "Alloys", research: "Research" };
+/** Labels for goods and for power (energy is a flow, not a good, but yields and previews still show it). */
+export const RES_SHORT: Record<Output, string> = { minerals: "⛏", energy: "⚡", food: "🌾", alloys: "⚙", research: "🔬" };
+export const RES_COLOR: Record<Output, string> = { minerals: "#e0b070", energy: "#ffe066", food: "#8fe07a", alloys: "#c0c8e0", research: "#9fc4ff" };
+export const RES_NAME: Record<Output, string> = { minerals: "Minerals", energy: "Power", food: "Food", alloys: "Alloys", research: "Research" };
 
 
 export const $ = (id: string) => document.getElementById(id)!;

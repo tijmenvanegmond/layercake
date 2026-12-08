@@ -44,8 +44,20 @@ _Draft 2, 2026-12-06. Direction chosen by Tijmen: **B. Radial 4X**, a full galax
 
 - Tijmen kept the eight orbital types and asked for levels; survey satellites now deorbit after their survey (old ones in saves come down, half refunded).
 - Levels: Depot (Freight Depot 1400, Starport 2400 + faster repairs), Shipyard (Drydock: cruisers, Fleet Yard: two jobs), Solar (+9, +15), Habitat (+9, +15 workers), Zero-G (+9, +15 alloys), Elevator (Twin Tether: twice the lift, +75%), Defence (Station 110/18, Bastion 180/28). Satellites have one level. Higher levels need Orbital Logistics, Mass Drivers or Siege Doctrine.
-- Two ship classes: frigates (old warships; 2 months a lane instead of 3) and cruisers (90 hull, 25 damage, 4 months a lane, need a Drydock). Rivals build every third ship as a cruiser once they have a Drydock, and upgrade their shipyard when well stocked.
+- Two ship classes: frigates (old warships; 2 months a lane instead of 3) and cruisers (90 hull, 25 damage, 4 months a lane, need a Drydock; 140 alloys + 80 minerals, upkeep 2 alloys after the power grid merge). Rivals build every third ship as a cruiser once they have a Drydock, and upgrade their shipyard when well stocked.
 - Battles over the planet you are viewing play out in orbit (frigate beams, heavy bolts from cruisers and platforms, hull bars), with exactly the damage the rules dealt; Esc/Space/Skip ends it. Elsewhere they stay a toast and the map explosions.
+
+## Design calls made (2026-12-08, power grid; all reversible)
+
+Tijmen asked for energy to work as a grid instead of a stockpiled resource, and picked one pool per colony (not power flowing along the ring).
+
+- **Energy left the goods.** RESOURCES is minerals, food, alloys, research; `Yield.energy` stays and means power: positive is supply, negative is load. Nothing stores or carries energy, so it can't be lifted, hauled, traded or stolen.
+- **The grid** (engine `economy().power`): supply = generators etc. + the colony base (2); load = everything else lit. Batteries (POWER.baseBattery 20 per colony, +40 per Battery Bank, which no longer makes power) cover a shortfall and refill from spare power. When they are flat, consumers go dark in POWER.shed order (orbitals, industry, mines, farms, cities last; biggest draw first, then whatever still fits is switched back on). Dark = no yield, no jobs, no draw; a dark city houses half. Manual switch-off per block (`setPower`, state.off). One log line when blocks go dark, one when power is back; no monthly popups.
+- **Spare power sells**: once the batteries are full, every unit of spare power earns 0.5 credits a month (empire.credits, rivals too). Credits now have an income without trade partners.
+- **Where stockpiled energy was a currency**: launches draw power per unit (0.2 shuttles / 0.1 spaceport / 0.02 elevator) from spare power and the top half of the batteries; dark spaceports and elevators lift nothing. Freight inside a system is free, lane trips pay credits (0.4 a unit). Surveys, deep surveys, terrain jobs and digs cost minerals (10 / 30 / as before / 20). Survey ships 20 alloys + 40 minerals; warships 50 alloys + 50 minerals, upkeep 0.75 alloys. Digging out oil pays 60 alloys. Solar flares drain the batteries and halve generators for 2 months.
+- **Rivals** build a generator first whenever their grid is (about to be) short.
+- **Save v18** (17 is the orbitals overhaul's): each colony's old energy stock charges its batteries; every other trace of energy (stock keys, lifts, routes, waiting goods, cargo, deals) is stripped.
+- Ideas not built: power along the ring (Tijmen picked one pool), a priority list you can reorder, power beamed between colonies, raids that black out an enemy grid.
 
 ## Design calls made (2026-12-08, food per head; all reversible)
 

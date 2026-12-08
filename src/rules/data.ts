@@ -74,21 +74,21 @@ export const BUILDINGS: BuildingDef[] = [
   { id: "recycler", name: "Recycler", short: "Rcy", districts: ["industry"], cost: 150,
     effect: { add: { minerals: 2 } }, desc: "+2 minerals" },
   { id: "purifier", name: "Water Purifier", short: "Pur", districts: ["farm"], cost: 100,
-    effect: { add: { food: 2, energy: -1 } }, desc: "+2 food for 1 energy" },
+    effect: { add: { food: 2, energy: -1 } }, desc: "+2 food for 1 power" },
   { id: "smelter", name: "Smelter", short: "Sme", districts: ["mine"], cost: 200,
     effect: { add: { minerals: -2, energy: -1, alloys: 2 } }, desc: "Turns 2 minerals into 2 alloys on site" },
-  { id: "battery", name: "Battery Bank", short: "Bat", districts: ["energy"], cost: 100,
-    effect: { add: { energy: 2 } }, desc: "+2 energy" },
+  { id: "battery", name: "Battery Bank", short: "Bat", districts: ["energy"], cost: 100, battery: 40,
+    effect: {}, desc: "Stores 40 power: covers shortfalls and launches, refills from spare power" },
   { id: "hydroponics", name: "Hydroponics Bay", short: "Hyd", districts: ["farm"], cost: 150,
     effect: { mult: { food: 0.5 } }, desc: "+50% food here" },
   { id: "refinery", name: "Ore Refinery", short: "Ref", districts: ["mine"], cost: 150,
     effect: { mult: { minerals: 0.5 } }, desc: "+50% minerals here" },
   { id: "power_plant", name: "Power Plant", short: "Pwr", districts: ["energy"], cost: 150,
-    effect: { mult: { energy: 0.5 } }, desc: "+50% energy here" },
+    effect: { mult: { energy: 0.5 } }, desc: "+50% power here" },
   { id: "vertical_farm", name: "Vertical Farm", short: "VFm", districts: ["city"], cost: 150, tech: "vertical_farms",
     effect: { add: { food: 3, energy: -1 } }, desc: "+3 food in the city" },
   { id: "core_tap", name: "Core Tap", short: "Tap", districts: ["mine"], cost: 300, tech: "core_tap",
-    effect: { add: { energy: 6, minerals: 2 } }, desc: "+6 energy, +2 minerals from the mantle" },
+    effect: { add: { energy: 6, minerals: 2 } }, desc: "+6 power, +2 minerals from the mantle" },
   // defences and barracks (ground war, ground.ts)
   { id: "flak_battery", name: "Flak Battery", short: "Flk", districts: ["city", "energy", "industry"], cost: 120, flak: 0.08,
     effect: { add: { energy: -1 } }, desc: "Shoots down 8% more of every landing on this planet" },
@@ -257,7 +257,7 @@ export const TERRAIN_ACTIONS: TerrainActionDef[] = [
 export const DIG: DigDef = {
   cost: 20,
   minerals: 30,
-  payout: { minerals: { minerals: 200 }, crystals: { research: 60 }, oil: { energy: 250 } },
+  payout: { minerals: { minerals: 200 }, crystals: { research: 60 }, oil: { alloys: 60 } },
   highTech: { height: 3, tech: "deep_excavation" },
 };
 
@@ -292,8 +292,8 @@ export const TRAVEL = { base: 1, perAU: 0.6, perHop: 4 };
 /** The galaxy: systems spaced around a ring, joined to their ring neighbours plus a few long FTL lanes across. */
 export const GALAXY = { systems: 12, chords: 3, minChordGap: 3 };
 /** A survey ship reveals one unknown system on an FTL lane from a system you know. */
-export const SURVEY_SHIP = { cost: { alloys: 20, energy: 40 } as Partial<Stock>, prepMonths: 1 };
-/** Freight between systems costs this much more per unit. */
+export const SURVEY_SHIP = { cost: { alloys: 20, minerals: 40 } as Partial<Stock>, prepMonths: 1 };
+/** Freight between systems costs this much more per unit (hauls inside a system are free). */
 export const INTERSTELLAR_FREIGHT_MULT = 2;
 
 /** Rival factions: AI empires on the same rules. Relations run -100..100. */
@@ -319,9 +319,10 @@ export const DIPLOMACY = {
 };
 
 /** Freight: freighters (hulls you build and own) carry one cargo per trip from orbit to orbit and fly back empty.
- *  Each colony's idle freighters serve its routes by priority, then balance its system if it shares. Fees are orbital energy at the source. */
+ *  Each colony's idle freighters serve its routes by priority, then balance its system if it shares. Hauls inside a
+ *  system are free; trips between systems cost credits (creditsPerUnit x INTERSTELLAR_FREIGHT_MULT a unit). */
 export const FREIGHT = {
-  energyPerUnit: 0.2,
+  creditsPerUnit: 0.2,
   /** Cargo per trip for a "fixed" route (capped by the hold). */
   amounts: [5, 10, 25, 50],
   /** Stock levels for a "keep" route: top the destination up to this. */
@@ -335,7 +336,7 @@ export const FREIGHT = {
 /** Warships: built at a colony's shipyard from orbital goods, they fly in stacks along FTL lanes (warships ignore
  *  blockades) and draw upkeep from their side's depots. See war.ts. */
 export const WARSHIP = {
-  cost: { alloys: 50, minerals: 30, energy: 20 } as Partial<Stock>,
+  cost: { alloys: 50, minerals: 50 } as Partial<Stock>,
   buildMonths: 4,
   hp: 30,
   /** Damage each ship deals per month of battle (focused on the weakest enemy ship). */
@@ -343,7 +344,7 @@ export const WARSHIP = {
   /** Months per FTL lane hop (moving inside a system is free). */
   perHop: 3,
   /** Per ship per month, from a depot in the system or one lane away. */
-  upkeep: { energy: 1, alloys: 0.5 } as Partial<Stock>,
+  upkeep: { alloys: 0.75 } as Partial<Stock>,
   /** Hull points back per month at a system with one of your (unblockaded) colonies, when upkeep is paid. */
   repair: 5,
   /** Hull points lost per month out of supply. */
@@ -359,8 +360,8 @@ export interface ShipClassDef {
 export const SHIP_CLASSES: Record<ShipClass, ShipClassDef> = {
   frigate: { id: "frigate", name: "Frigate", cost: WARSHIP.cost, buildMonths: WARSHIP.buildMonths, hp: WARSHIP.hp, attack: WARSHIP.attack, perHop: 2,
     upkeep: WARSHIP.upkeep, repair: WARSHIP.repair, desc: "Cheap and fast: raids, pickets and blockades" },
-  cruiser: { id: "cruiser", name: "Cruiser", cost: { alloys: 130, minerals: 70, energy: 40 }, buildMonths: 7, hp: 90, attack: 25, perHop: 4,
-    upkeep: { energy: 2, alloys: 1.5 }, repair: 8, desc: "Line ship: heavy hull and guns, slow. Needs a Drydock", cruisers: true },
+  cruiser: { id: "cruiser", name: "Cruiser", cost: { alloys: 140, minerals: 80 }, buildMonths: 7, hp: 90, attack: 25, perHop: 4,
+    upkeep: { alloys: 2 }, repair: 8, desc: "Line ship: heavy hull and guns, slow. Needs a Drydock", cruisers: true },
 };
 /** Fleets: named groups of warships with standing orders (src/rules/navy.ts). */
 export const FLEET = {
@@ -487,22 +488,38 @@ export const SYSTEM = {
 };
 
 
-export const START_STOCK: Stock = { minerals: 400, energy: 60, food: 40, alloys: 0, research: 0 };
+export const START_STOCK: Stock = { minerals: 400, food: 40, alloys: 0, research: 0 };
 /** What the colony ship leaves parked in orbit when it lands: enough for a first orbital or two. */
-export const START_ORBIT: Stock = { minerals: 120, energy: 30, food: 10, alloys: 40, research: 0 };
+export const START_ORBIT: Stock = { minerals: 120, food: 10, alloys: 40, research: 0 };
+
+/** Power: energy is not stored like goods. Each colony is one grid: generators (positive energy) give supply, everything
+ *  else (negative energy) draws load. Batteries cover a shortfall while they hold charge; when load is still over supply,
+ *  blocks go dark in `shed` order (lowest first): a dark block does nothing and draws nothing, and a dark city houses
+ *  half. Launches draw spare power too (and the batteries down to half). Spare power, once the batteries are full, is
+ *  sold for credits. */
+export const POWER = {
+  /** The landing craft's own cells: every colony stores this much without Battery Banks (and lands full). */
+  baseBattery: 20,
+  /** Credits per unit of spare power a month. */
+  creditsPerSpare: 0.5,
+  /** Which blocks go dark first when power runs short (lower first); orbital structures under "orbit". */
+  shed: { orbit: 0, industry: 1, mine: 2, energy: 2, farm: 3, city: 4 } as Record<string, number>,
+  /** A solar flare: generators make this share of their power. */
+  flare: 0.5,
+};
 
 /** Surface <-> orbit launches. Capacity is units per month; going down is free and twice as fast as going up.
- *  Going up costs surface energy per unit, cheapest capacity first: elevators, then spaceports, then shuttles. */
+ *  Going up draws power per unit at the launch site, cheapest capacity first: elevators, then spaceports, then shuttles. */
 export const LAUNCH = {
   /** Shuttles from the colony itself: slow and dear. */
   base: 10,
-  upEnergy: 0.4,
+  upEnergy: 0.2,
   /** Per Spaceport building. */
   spaceport: 20,
-  spaceportEnergy: 0.2,
+  spaceportEnergy: 0.1,
   /** Per Space Elevator: the fast, cheap way up. */
   elevator: 60,
-  elevatorEnergy: 0.05,
+  elevatorEnergy: 0.02,
   downMult: 2,
   amounts: [1, 2, 5, 10, 20, 50],
 };
@@ -514,7 +531,7 @@ export const DEPOT = { base: 400, perDepot: 600 };
 /** Automatic launches: every month launch capacity lifts what orbit waits for (builds, shipyards, upkeep, outbound
  *  routes), then manual launch orders, then tops up a small buffer from what the surface has beyond `keepSurface`. */
 export const AUTO_LIFT = {
-  buffer: { minerals: 40, alloys: 20, energy: 10 } as Partial<Stock>,
+  buffer: { minerals: 40, alloys: 20 } as Partial<Stock>,
   keepSurface: 50,
 };
 
@@ -547,9 +564,9 @@ export const CITY = {
   perLevel: { workers: 2, energy: -1 },
 };
 /** Surface scan of a block next to one you hold: reveals terrain and height, so borders can grow into it. */
-export const SURVEY_COST = 8; // energy
+export const SURVEY_COST = 10; // minerals
 /** Deep survey of any block you've seen: reveals the deposit underneath. Needed before founding a city outside your borders. */
-export const DEEP_COST = 25; // energy (half with Deep Core Sensors)
+export const DEEP_COST = 30; // minerals (half with Deep Core Sensors)
 
 // ------------------------------------------------------------------ events
 export const EVENTS_EVERY = { min: 20, max: 35 }; // months between events
@@ -557,7 +574,7 @@ export const EVENTS: EventDef[] = [
   { id: "meteors", weight: 3, stock: { minerals: 120 }, text: "Meteor shower! +120 minerals scooped up", good: true },
   { id: "harvest", weight: 3, stock: { food: 80 }, text: "Bumper harvest: +80 food", good: true },
   { id: "eureka", weight: 2, stock: { research: 40 }, text: "Eureka moment: +40 research", good: true },
-  { id: "flare", weight: 2, stock: { energy: -50 }, text: "Solar flare fried the grid: -50 energy", good: false },
+  { id: "flare", weight: 2, flare: 2, text: "Solar flare: batteries drained, generators at half power for 2 months", good: false },
   { id: "blight", weight: 2, stock: { food: -40 }, text: "Crop blight: -40 food", good: false },
   { id: "vein", weight: 2, special: "new_deposit", text: "Geologists found a new mineral deposit", good: true },
   { id: "uplift", weight: 1, special: "uplift", text: "A tremor pushed the ground up one level", good: false },
@@ -592,9 +609,9 @@ export const ORBITALS: OrbitalDef[] = [
     desc: "Works on two ships at once" },
   { id: "satellite", kind: "satellite", level: 1, name: "Survey Satellite", short: "Sat", cost: { minerals: 100 }, surveyRadius: 2, layers: [2, 1, 0], oneShot: true,
     effect: {}, desc: "Surveys every block within 2 of the block below, +1 for each layer up, then deorbits" },
-  { id: "solar", kind: "solar", level: 1, name: "Solar Array", short: "Sol", cost: { alloys: 30 }, effect: { add: { energy: 4 } }, layers: [2, 1, 0], desc: "+4 energy" },
-  { id: "solar2", kind: "solar", level: 2, from: "solar", name: "Solar Wing", short: "Sol", cost: { alloys: 40 }, effect: { add: { energy: 9 } }, layers: [2, 1, 0], desc: "+9 energy" },
-  { id: "solar3", kind: "solar", level: 3, from: "solar2", name: "Solar Crown", short: "Sol", cost: { alloys: 60 }, effect: { add: { energy: 15 } }, layers: [2, 1, 0], tech: "orbital_logistics", desc: "+15 energy" },
+  { id: "solar", kind: "solar", level: 1, name: "Solar Array", short: "Sol", cost: { alloys: 30 }, effect: { add: { energy: 4 } }, layers: [2, 1, 0], desc: "+4 power to the colony below" },
+  { id: "solar2", kind: "solar", level: 2, from: "solar", name: "Solar Wing", short: "Sol", cost: { alloys: 40 }, effect: { add: { energy: 9 } }, layers: [2, 1, 0], desc: "+9 power" },
+  { id: "solar3", kind: "solar", level: 3, from: "solar2", name: "Solar Crown", short: "Sol", cost: { alloys: 60 }, effect: { add: { energy: 15 } }, layers: [2, 1, 0], tech: "orbital_logistics", desc: "+15 power" },
   { id: "habitat", kind: "habitat", level: 1, name: "Orbital Habitat", short: "Hab", cost: { alloys: 60 }, effect: { add: { workers: 4, food: -2 } }, layers: [1, 0], desc: "+4 workers, eats 2 food" },
   { id: "habitat2", kind: "habitat", level: 2, from: "habitat", name: "Habitat Ring", short: "Hab", cost: { alloys: 70 }, effect: { add: { workers: 9, food: -4 } }, layers: [1, 0], desc: "+9 workers, eats 4 food" },
   { id: "habitat3", kind: "habitat", level: 3, from: "habitat2", name: "Habitat Torus", short: "Hab", cost: { alloys: 100 }, effect: { add: { workers: 15, food: -6 } }, layers: [1, 0], tech: "orbital_logistics", desc: "+15 workers, eats 6 food" },
@@ -606,7 +623,7 @@ export const ORBITALS: OrbitalDef[] = [
     effect: { add: { workers: -4, minerals: -6, energy: -3, alloys: 15 } }, desc: "+15 alloys from 6 minerals" },
   { id: "elevator", kind: "elevator", level: 1, name: "Space Elevator", short: "Elv", cost: { alloys: 50 }, groundCost: { minerals: 200 }, layers: [0], grounded: true, tech: "elevator_theory", lift: 1,
     effect: { add: { energy: -2 } }, anchor: { mult: { minerals: 0.5, energy: 0.5, food: 0.5, alloys: 0.5, research: 0.5 } },
-    desc: "Low orbit only, tethered to the block below (it takes that block's building slot). Lifts 60 goods a month at 0.05 energy each, and the block below gets +50% output" },
+    desc: "Low orbit only, tethered to the block below (it takes that block's building slot). Lifts 60 goods a month at 0.02 power each, and the block below gets +50% output" },
   { id: "elevator2", kind: "elevator", level: 2, from: "elevator", name: "Twin Tether", short: "Elv", cost: { alloys: 80 }, groundCost: { minerals: 150 }, layers: [0], grounded: true, tech: "mass_drivers", lift: 2,
     effect: { add: { energy: -3 } }, anchor: { mult: { minerals: 0.75, energy: 0.75, food: 0.75, alloys: 0.75, research: 0.75 } },
     desc: "Lifts 120 goods a month, and the block below gets +75% output" },
@@ -620,12 +637,12 @@ export const ORBITALS: OrbitalDef[] = [
 export const ORBIT_SYNERGIES: OrbitSynergyDef[] = [
   { id: "freight", name: "Freight line", a: "elevator", b: "zero_g", onB: { add: { alloys: 2 } }, desc: "Zero-G Foundry in the same lane as an Elevator: +2 alloys" },
   { id: "dock", name: "Docking ring", a: "habitat", b: "solar", onA: { add: { workers: 1 } }, desc: "Habitat in the same lane as a Solar Array: +1 worker" },
-  { id: "power_beam", name: "Power beam", a: "solar", b: "zero_g", onB: { add: { energy: 1 } }, desc: "Solar Array in the same lane as a Zero-G Foundry: foundry +1 energy" },
+  { id: "power_beam", name: "Power beam", a: "solar", b: "zero_g", onB: { add: { energy: 1 } }, desc: "Solar Array in the same lane as a Zero-G Foundry: foundry +1 power" },
 ];
 /** Defence platforms repair this much a month out of battle. */
 export const DEFENCE = { repair: 10 };
 /** The colony itself: a small base yield so a bad start never softlocks. */
-export const BASE_YIELD = { minerals: 2, energy: 1, food: 2, research: 1 };
+export const BASE_YIELD = { minerals: 2, energy: 2, food: 2, research: 1 };
 /** Sizes are rounded to even numbers so the orbit lane's two ends both sit over a block. */
 export const MIN_BLOCKS = 6;
 export const MAX_BLOCKS = 30;
@@ -640,7 +657,7 @@ export const MARKET = {
   /** Credits every faction starts with. */
   startCredits: 200,
   /** Price in credits of one unit when supply meets demand. */
-  base: { minerals: 1, energy: 1.2, food: 1.5, alloys: 4 } as Partial<Record<Resource, number>>,
+  base: { minerals: 1, food: 1.5, alloys: 4 } as Partial<Record<Resource, number>>,
   /** Price = base * ((want + depth) / (have + depth)) ^ elasticity, kept within [min, max] times base. */
   depth: 100,
   elasticity: 0.8,
@@ -649,7 +666,7 @@ export const MARKET = {
   /** Units of each good every depot keeps back before it sells (on top of what its builds wait for and its upkeep). */
   floor: 40,
   /** Rivals keep more back: they save up for colony and survey ships in orbit. */
-  aiFloor: { minerals: 200, energy: 60, food: 60, alloys: 80 } as Partial<Record<Resource, number>>,
+  aiFloor: { minerals: 200, food: 60, alloys: 80 } as Partial<Record<Resource, number>>,
   /** Tariff the host charges a visitor, by how the host feels about them: buyers pay more, sellers get less. */
   tariff: { friendly: 0.05, neutral: 0.1, wary: 0.2 },
   /** How rivals feel about each other (they don't keep relations with each other yet). */
