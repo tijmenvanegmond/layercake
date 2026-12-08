@@ -25,7 +25,7 @@ svg text { font-family: var(--font); }
 small .ic, .d .ic, .hint .ic { width: 12px; height: 12px; background-size: 12px 12px; vertical-align: -2px; }
 
 /* frames */
-.frame, aside#side, aside#nav, #menu, #tip, .toast, #opts, #rs-side, #arcade-hud { border: 4px solid transparent; border-image: var(--f-panel) 4 fill / 4px; background: none; }
+.frame, aside#side, aside#nav, #menu, #tip, .toast, #opts, #rs-side, #arcade-hud, #battle-hud { border: 4px solid transparent; border-image: var(--f-panel) 4 fill / 4px; background: none; }
 button, select, input { font: inherit; color: var(--text); border: 4px solid transparent; border-image: var(--f-btn) 4 fill / 4px; background: none; padding: 0 6px; min-height: 26px; cursor: pointer; line-height: 18px; }
 button:hover:not(:disabled) { border-image-source: var(--f-hover); }
 button.on { border-image-source: var(--f-on); }
@@ -74,6 +74,7 @@ main { flex: 1; display: flex; min-height: 0; }
 #planet-wrap { flex: 1; position: relative; min-width: 0; padding: 0 4px; background-color: #07080f; background-size: cover; background-position: center; overflow: hidden; image-rendering: pixelated; }
 #stage { position: absolute; inset: 4px; }
 #stage > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+#planet { overflow: visible; }
 #fx { pointer-events: none; overflow: visible; }
 aside#side { width: 340px; overflow-y: auto; padding: 6px 8px; display: flex; flex-direction: column; gap: 8px; }
 aside#side > * { flex-shrink: 0; }
@@ -330,11 +331,14 @@ button.share.on { border-image-source: var(--f-good); }
 .layer-ring.l1 { stroke-opacity: .05; }
 .layer-ring.l2 { stroke-opacity: .09; }
 .layer-lbl { fill: #9db4ff; fill-opacity: .55; font-size: 9px; font-weight: 700; letter-spacing: 1px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
-.pip.o-shipyard circle { fill: #2f5a4e; }
-.pip.o-defence circle { fill: #5a2f45; stroke: #ff9db8; }
-.pip.o-elevator circle { fill: #4a4a80; }
-.pip.hurt circle { stroke: var(--bad); stroke-dasharray: 3 2; }
-.oship { stroke: #0b0e1c; stroke-width: 1; filter: drop-shadow(0 0 3px #000); }
+.osprite { image-rendering: pixelated; pointer-events: none; }
+.pip circle.hit { fill: #000; fill-opacity: 0; stroke: none; }
+.pip.hover circle.hit { stroke: #e6ebff; stroke-opacity: .6; stroke-width: 1.5; stroke-dasharray: 3 3; }
+.pip.syn .osprite { filter: drop-shadow(0 0 2px var(--good)); }
+.pip.hurt .osprite { filter: drop-shadow(0 0 2px var(--bad)); }
+.pip.ghost .osprite { opacity: .6; }
+.pip-lbl.up { fill: #ffd36b; }
+.oship .osprite { filter: drop-shadow(0 0 2px #000); }
 .orbit-fleets { margin-top: 4px; }
 .orbit-row { font-size: 12px; margin: 1px 0; }
 .orbit-row b { display: inline-block; min-width: 34px; color: #9db4ff; }
@@ -422,9 +426,9 @@ table.market button.on { background: #5a2a2a; }
 #planet.px .wedge.scannew path.hit { fill: #b9d4ff; fill-opacity: .2; animation: none; }
 #menu .mz.feat { color: #d9c79a; font-size: 12px; }
 /* invasions, arcade style (src/ui/arcade.ts): a canvas over the ring while pods come down */
-#arcade { position: absolute; pointer-events: none; image-rendering: pixelated; }
-#arcade-hud { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); border-image-source: var(--f-bad); padding: 2px 8px; font-size: 14px; z-index: 5; white-space: nowrap; }
-#arcade-hud button { margin-left: 8px; }
+#arcade, #battle { position: absolute; pointer-events: none; image-rendering: pixelated; }
+#arcade-hud, #battle-hud { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); border-image-source: var(--f-bad); padding: 2px 8px; font-size: 14px; z-index: 5; white-space: nowrap; }
+#arcade-hud button, #battle-hud button { margin-left: 8px; }
 .pop-badge { fill: #e9e4d6; text-anchor: middle; dominant-baseline: middle; pointer-events: auto; paint-order: stroke; stroke: #0b0d18; stroke-width: 3px; opacity: 0.85; }
 
 /* Fleets (src/ui/navy.ts): blocky, like the pixel ring */

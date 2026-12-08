@@ -276,9 +276,9 @@ document.addEventListener("click", (e) => {
     if (r) { ui.empire = setPriority(ui.empire, r.id, Math.max(0, r.priority + Number(el.dataset.d))); save(); sfx.click(); }
   }
   else if (el.dataset.buildwarship) {
-    const k = Number(el.dataset.buildwarship), why = checkBuildWarship(ui.empire, k);
+    const k = Number(el.dataset.buildwarship), cls = el.dataset.cls === "cruiser" ? "cruiser" : "frigate", why = checkBuildWarship(ui.empire, k, cls);
     if (why) { sfx.error(); toast(why, "bad"); }
-    else { ui.empire = buildWarship(ui.empire, k); save(); sfx.build(); toast(`⚔ Warship on the slipway: ready in ${warshipMonths(ui.empire)} months`, "good"); }
+    else { ui.empire = buildWarship(ui.empire, k, cls); save(); sfx.build(); toast(`⚔ ${cls === "cruiser" ? "Cruiser" : "Frigate"} on the slipway: ready in ${warshipMonths(ui.empire, cls)} months`, "good"); }
   }
   else if (el.dataset.fleetpick) { const id = Number(el.dataset.fleetpick); ui.fleet = ui.fleet === id ? null : id; sfx.click(); }
   else if (el.dataset.fleetstance) {

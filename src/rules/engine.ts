@@ -804,7 +804,7 @@ export function check(state: GameState, a: Action): string | null {
     if (!o.layers.includes(a.layer)) return `${o.name} goes in ${o.layers.map((l) => LAYERS[l].name.toLowerCase()).join(" or ")}`;
     const here = state.orbit[a.block][a.layer];
     if (o.from) {
-      if (here !== o.from) return `Upgrades a ${ORBITAL_BY_ID[o.from].name}`;
+      if (here !== o.from) return `Upgrades a built ${ORBITAL_BY_ID[o.from].name}`;
     } else if (here) return `${name} over this block is taken`;
     if (o.grounded && !o.from) {
       if (!b.owned) return `${o.name} stands on the block below: hold it`;

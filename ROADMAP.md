@@ -40,6 +40,13 @@ _Draft 2, 2026-12-06. Direction chosen by Tijmen: **B. Radial 4X**, a full galax
 - **Diplomacy is peaceful for now.** You make first contact when you know a system they hold (or they know yours). Relations run from -100 to 100. They drop 0.25 a month for each pair of your and their colonies in the same or neighbouring systems, and drop 30 when you settle a system they hold. A trade pact (needs relation of at least -10) gives every colony on both sides +1 research a month and warms relations. Below -50 they are hostile, which is where war will hook in.
 - **Planets have galaxy-wide ids** (system × 100 + index), so colonies and freight work across systems without special cases.
 
+## Design calls made (2026-12-08, orbitals and space battles; all reversible)
+
+- Tijmen kept the eight orbital types and asked for levels; survey satellites now deorbit after their survey (old ones in saves come down, half refunded).
+- Levels: Depot (Freight Depot 1400, Starport 2400 + faster repairs), Shipyard (Drydock: cruisers, Fleet Yard: two jobs), Solar (+9, +15), Habitat (+9, +15 workers), Zero-G (+9, +15 alloys), Elevator (Twin Tether: twice the lift, +75%), Defence (Station 110/18, Bastion 180/28). Satellites have one level. Higher levels need Orbital Logistics, Mass Drivers or Siege Doctrine.
+- Two ship classes: frigates (old warships; 2 months a lane instead of 3) and cruisers (90 hull, 25 damage, 4 months a lane, need a Drydock). Rivals build every third ship as a cruiser once they have a Drydock, and upgrade their shipyard when well stocked.
+- Battles over the planet you are viewing play out in orbit (frigate beams, heavy bolts from cruisers and platforms, hull bars), with exactly the damage the rules dealt; Esc/Space/Skip ends it. Elsewhere they stay a toast and the map explosions.
+
 ## Design calls made (2026-12-08, food per head; all reversible)
 
 Tijmen said yes to pops eating food per head.

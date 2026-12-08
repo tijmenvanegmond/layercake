@@ -14,6 +14,7 @@ import { planetPos } from "./system.ts";
 import { ang, fmt, ORBIT_R0, xy } from "./util.ts";
 import { fleetAnchor, holderColor } from "./war.ts";
 import { afterShow, playDrop, playSkirmish } from "./arcade.ts";
+import { playBattle } from "./battle.ts";
 import type { PodKind } from "./arcade.ts";
 import type { Drop } from "../rules/empire.ts";
 import type { Warship } from "../rules/war.ts";
@@ -89,7 +90,14 @@ export function warFeedback(was: Empire, now: Empire) {
   if (ui.view === "planet" && ui.colony !== null) {
     const a = was.colonies.find((c) => c.planet === ui.colony)?.state, b = now.colonies.find((c) => c.planet === ui.colony)?.state;
     const drops = (now.drops ?? []).filter((d) => d.planet === ui.colony);
-    if (b && b.phase === "colony" && (!a || a.phase === "colony")) ringFeedback(a ?? b, b, drops, !a);
+    const ground = () => { if (b && b.phase === "colony" && (!a || a.phase === "colony")) ringFeedback(a ?? b, b, drops, !a); };
+    // a space battle over this planet plays out first, then the landings and the ring
+    const fight = (now.battles ?? []).find((x) => x.planet === ui.colony);
+    if (fight && b) {
+      const lost = (l: typeof fight.mine) => l.filter((f) => f.dmg >= f.hp).length, foe = RIVAL_BY_ID[fight.foe];
+      const title = `<b>Battle in orbit</b> with the ${foe?.name ?? "enemy"}: you lose ${lost(fight.mine)}, they lose ${lost(fight.theirs)}`;
+      playBattle(fight, b.blocks.length, YOU, holderColor(fight.foe), title, ground);
+    } else ground();
   }
   // turning points get a banner
   const seen = new Set(was.news ?? []);

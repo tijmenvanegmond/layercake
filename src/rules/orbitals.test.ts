@@ -33,7 +33,7 @@ test("orbitals upgrade in place: the slot keeps one id, the upgrade costs its st
   let s = { ...colony(e, a), techs: ["orbital_logistics"] };
   const at = slotFor(s, "depot");
   const cap0 = depotCapacity(s);
-  assert.match(check(s, { kind: "orbital", id: "depot2", ...at })!, /Upgrades a Orbital Depot/);
+  assert.match(check(s, { kind: "orbital", id: "depot2", ...at })!, /Upgrades a built Orbital Depot/);
   s = apply(s, { kind: "orbital", id: "depot", ...at });
   assert.equal(depotCapacity(s), cap0 + 600);
   assert.equal(upgradeOf("depot")!.id, "depot2");

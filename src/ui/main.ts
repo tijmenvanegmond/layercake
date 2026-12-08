@@ -1,5 +1,6 @@
 // Browser entry: wires up effects, then runs the game clock.
 import { afterShow, showing } from "./arcade.ts";
+import { battleShowing, onBattleEnd } from "./battle.ts";
 import { colonyOn, landed, tickEmpire } from "../rules/empire.ts";
 import type { Empire } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
@@ -14,6 +15,7 @@ import "./input.ts"; // registers mouse, keyboard and button handlers
 import { initIcons } from "./icons.ts";
 
 initIcons();
+onBattleEnd(() => render());
 setClock(() => ui.empire.month);
 
 initFx($("fx") as unknown as SVGSVGElement, $("toasts"), $("stage"));
@@ -43,7 +45,7 @@ function newsFromElsewhere(was: Empire) {
 
 let last = performance.now(), acc = 0;
 function frame(now: number) {
-  acc += ui.speed && clockRuns() && !showing() ? ((now - last) / 1000) * ui.speed : 0;
+  acc += ui.speed && clockRuns() && !showing() && !battleShowing() ? ((now - last) / 1000) * ui.speed : 0;
   last = now;
   if (acc >= 1) {
     const before = ui.state, was = ui.empire;

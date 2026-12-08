@@ -1,13 +1,14 @@
 // War in the UI: warship lines on colony panels, fleets on the galaxy map, and the fleet orders on the galaxy panel.
 // The rules live in ../rules/war.ts; this only draws them and offers the buttons (handled in input.ts).
-import { GROUND, LAYERS, POP, SHARED, WARSHIP } from "../rules/data.ts";
+import { GROUND, LAYERS, POP, SHARED, SHIP_CLASSES } from "../rules/data.ts";
+import type { ShipClass } from "../rules/data.ts";
 import { draftable, flakLosses, flakShare, fronts, garrisonCap, strength } from "../rules/ground.ts";
 import { neighbours } from "../rules/engine.ts";
 import type { Troops } from "../rules/types.ts";
 import { checkBuildWarship, warshipMonths, checkInvade, colonyOn, landed, othersOn, over, RIVAL_BY_ID, rivalOn, shipyardsAt, stationed, travelTime } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
-import { layerOf, overPlanet } from "../rules/war.ts";
+import { layerOf, maxHp, overPlanet } from "../rules/war.ts";
 import type { Warship } from "../rules/war.ts";
 import type { Resource } from "../rules/types.ts";
 import { systemXY } from "./galaxy.ts";
@@ -21,8 +22,16 @@ import { RES_SHORT } from "./util.ts";
 
 const YOU = "#ffd36b";
 const sname = (s: number) => ui.empire.galaxy.systems[s]?.name ?? "?";
-const cost = Object.entries(WARSHIP.cost).map(([r, v]) => `${v}${RES_SHORT[r as Resource]}`).join(" ");
-const hull = (ws: Warship[]) => `${Math.round((ws.reduce((t, w) => t + w.hp, 0) / (ws.length * WARSHIP.hp)) * 100)}%`;
+const costOf = (c: ShipClass) => Object.entries(SHIP_CLASSES[c].cost).map(([r, v]) => `${v}${RES_SHORT[r as Resource]}`).join(" ");
+const hull = (ws: Warship[]) => `${Math.round((ws.reduce((t, w) => t + w.hp, 0) / ws.reduce((t, w) => t + maxHp(w), 0)) * 100)}%`;
+/** "3 frigates, 1 cruiser". */
+export const shipMix = (ws: readonly Warship[]) => (["frigate", "cruiser"] as const).map((c) => [c, ws.filter((w) => (w.cls ?? "frigate") === c).length] as const)
+  .filter(([, n]) => n).map(([c, n]) => `${n} ${SHIP_CLASSES[c].name.toLowerCase()}${n > 1 ? "s" : ""}`).join(", ");
+function buildButton(k: number, c: ShipClass) {
+  const d = SHIP_CLASSES[c], why = checkBuildWarship(ui.empire, k, c);
+  if (c === "cruiser" && why && /Drydock/.test(why)) return "";
+  return ` <button data-buildwarship="${k}" data-cls="${c}" ${why ? "disabled" : ""} title="${why ?? `${d.name}: ${d.desc}. Hull ${d.hp}, hits ${d.attack}, ${d.perHop} mo a lane. ${costOf(c)} from orbit, ${warshipMonths(ui.empire, c)} months. Upkeep ${d.upkeep.energy}⚡ ${d.upkeep.alloys}⚙ a month`}">+ ${d.name} <small>${costOf(c)}🛰</small></button>`;
+}
 /** Enemy (at-war) rivals you can see at a system: you see fleets in systems you know. */
 const enemiesAt = (s: number) => (ui.empire.known.includes(s) ? ui.empire.rivals.filter((r) => stationed(r.warships ?? [], s).length) : []);
 
@@ -31,10 +40,9 @@ export function warLine(k: number) {
   const s = sysOf(k), mine = stationed(ui.empire.warships ?? [], s);
   const yards = shipyardsAt(ui.empire, k);
   const yard = (ui.empire.yards ?? []).find((y) => y.planet === k && y.kind === "warship");
-  const why = checkBuildWarship(ui.empire, k);
-  return `<div class="hulls">⚔ ${mine.length} warship${mine.length === 1 ? "" : "s"} in ${sname(s)}${mine.length ? ` (hull ${hull(mine)})` : ""}`
-    + (yard ? ` · one more in ${yard.left} mo` : ` <button data-buildwarship="${k}" ${why ? "disabled" : ""} title="${why ?? `Build a warship: ${cost} from orbit, ${warshipMonths(ui.empire)} months. Upkeep ${WARSHIP.upkeep.energy}⚡ ${WARSHIP.upkeep.alloys}⚙ a month from a depot in its system or one lane away`}">+ Warship <small>${cost}🛰</small></button>`)
-    + `</div>${yards.total ? `<div class="zero" style="font-size:12px">🛠 ${yards.total} Space Shipyard${yards.total > 1 ? "s" : ""} in orbit, ${yards.free} free</div>` : `<div class="zero" style="font-size:12px">🛠 No Space Shipyard yet (mid orbit)</div>`}`
+  return `<div class="hulls">⚔ ${mine.length ? shipMix(mine) : "no warships"} in ${sname(s)}${mine.length ? ` (hull ${hull(mine)})` : ""}`
+    + (yard ? ` · ${SHIP_CLASSES[yard.cls ?? "frigate"].name.toLowerCase()} in ${yard.left} mo` : "") + (yards.free ? buildButton(k, "frigate") + buildButton(k, "cruiser") : "")
+    + `</div>${yards.total ? `<div class="zero" style="font-size:12px">🛠 ${yards.total} slipway${yards.total > 1 ? "s" : ""} in orbit, ${yards.free} free${yards.cruisers ? "" : " · upgrade to a Drydock for cruisers"}</div>` : `<div class="zero" style="font-size:12px">🛠 No Space Shipyard yet (mid orbit)</div>`}`
     + `${orbitFleetLine(k)}${groundLine(k)}${blockadeLine(k)}`;
 }
 
