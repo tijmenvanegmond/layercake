@@ -148,7 +148,10 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
   let night = false, seed = 0;
   /** Each block's own animation clock. Blocks move in short bursts at their own pace (a few seconds apart, out of step
    *  with each other) and rest in between; wild land you don't hold only stirs if it is water or lava. */
-  let bf = frame;
+  let bf = frame, cf = frame;
+  /** Each block's ambient clock: smoke, beacons and blinkers never rest, but every block runs at its own pace and
+   *  phase so nothing pulses in step. Dark blocks show none of it (puff and glow check `out`). */
+  const ambient = (i: number) => Math.floor(frame * (0.7 + hash(i * 3.31 + 5) * 0.6)) + Math.floor(hash(i * 1.93 + 7) * 48);
   const blockFrame = (i: number, b: Block) => {
     const per = 22 + Math.floor(hash(i * 5.31 + 1) * 26), ph = Math.floor(hash(i * 2.17 + 3) * per), t = (frame + ph) % per;
     const burst = t < 6 + Math.floor(hash(i * 7.7) * 6);
@@ -160,7 +163,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
   const puff = (x: number, row: number, kind: string, k0 = 0) => {
     if (out) return;
     const col = kind === "steam" ? P.steam : kind === "ash" ? P.ash : P.smoke;
-    for (let k = 0; k < 3; k++) { const p = (bf + k * 2 + k0) % 6; px(x + (p >> 1) * (k0 % 2 ? -1 : 1) * (p > 3 ? 1 : 0) + (p > 3 ? 1 : 0), row + p, col); }
+    for (let k = 0; k < 3; k++) { const p = (cf + k * 2 + k0) % 6; px(x + (p >> 1) * (k0 % 2 ? -1 : 1) * (p > 3 ? 1 : 0) + (p > 3 ? 1 : 0), row + p, col); }
   };
   const sprite = (sp: Sprite, x: number, row: number) => {
     const h = sp.rows.length;
@@ -172,7 +175,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
         if (ch === "W") { const on = night && hash(seed * 9 + c * 5 + r) > 0.25; glow(x + c, y, on ? P.lit : P.win, on); continue; }
         if (GLOW[ch]) { glow(x + c, y, GLOW[ch]); continue; }
         const alt = ALT[ch];
-        if (alt) { const col = alt[(bf + c) % 2]; if (col === P.off) glow(x + c, y, col, false); else if (ch === "a" || ch === "K" || ch === "J") px(x + c, y, col); else glow(x + c, y, col); continue; }
+        if (alt) { const col = alt[(cf + c) % 2]; if (col === P.off) glow(x + c, y, col, false); else if (ch === "a" || ch === "K" || ch === "J") px(x + c, y, col); else glow(x + c, y, col); continue; }
         px(x + c, y, PAL[ch] ?? "#ff00ff");
       }
     });
@@ -180,7 +183,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
   };
 
   blocks.forEach((b, i) => {
-    x0 = i * TILE; seed = i; bf = blockFrame(i, b);
+    x0 = i * TILE; seed = i; bf = blockFrame(i, b); cf = colony && !b.owned ? 0 : ambient(i);
     const a = Math.PI + (2 * Math.PI * i) / n;
     f = Math.max(0, Math.cos(a - light)) * 0.55 + 0.45;
     night = f < 0.65;
@@ -258,7 +261,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     if (t === "ruins") {
       for (const [x, h] of [[3, 6], [7, 3], [12, 8]]) { rect(x, s, 1, h, P.ruins); px(x - 1, s + h, P.ruins); px(x + 1, s + h, P.ruins2); }
       rect(3, s + 6, 4, 1, P.ruins); px(9, s, P.ruins2); px(10, s, P.ruins2); px(10, s + 1, P.ruins2);
-      glow(12, s + 9, P.glass, bf % 3 === 0);
+      glow(12, s + 9, P.glass, cf % 3 === 0);
     }
     if (t === "crater" && !built) { for (let x = 3; x < 13; x++) { const d = Math.round(2 - Math.abs(x - 8) / 3); for (let r = 1; r <= d; r++) px(x, s - r, P.crater2); } px(2, s, P.crater); px(13, s, P.crater); }
 
@@ -299,7 +302,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
           if (r % 2 === 1 && r < h - 1 && c === w - 2) { const on = night && hash(i * 9 + k * 5 + r) > 0.25; glow(tx + c, s + r, on ? P.lit : P.win, on); }
           else px(tx + c, s + r, c === w - 1 ? P.wall2 : wall);
         }
-        if (k === 1 && level >= 2) { px(tx + 1, s + h, P.steel); px(tx + 1, s + h + 1, P.steel); glow(tx + 1, s + h + 2, P.red, bf % 2 === 0); }
+        if (k === 1 && level >= 2) { px(tx + 1, s + h, P.steel); px(tx + 1, s + h + 1, P.steel); glow(tx + 1, s + h + 2, P.red, cf % 2 === 0); }
         if (k === towers - 1 && level >= 3) { px(tx, s + h, P.roof); px(tx + 1, s + h, P.roof); }
       }
       // a little shuttle hopping between the towers
@@ -313,7 +316,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
         if (c === 1 && r % 3 === 1) glow(12 + c, s + r, P.glass, true);
         else px(12 + c, s + r, c === 2 ? "#7890c8" : "#a8c0ff");
       }
-      px(13, s + h, P.steel); glow(13, s + h + 1, P.glass, bf % 2 === 0);
+      px(13, s + h, P.steel); glow(13, s + h + 1, P.glass, cf % 2 === 0);
     }
   });
   // troops stand on the ground in front of everything, a few per block, marching on the spot

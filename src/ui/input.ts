@@ -3,7 +3,7 @@ import { COLONY_SHIP, FREIGHTER, SCAN_RADIUS, TERRAIN_ACTIONS, WARSHIP } from ".
 import { actionName, cancelOrder, order, setLift, setPower, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { checkMerge, checkOrder, checkSendFleet, checkSplit, leadOf, mergeFleets, orderFleet, renameFleet, sendFleet, setReinforce, setStance, splitFleet } from "../rules/navy.ts";
 import type { Order } from "../rules/navy.ts";
-import { buildWarship, warshipMonths, checkBuildWarship, checkDeclare, checkInvade, checkPeace, declareWar, invade, offerPeace } from "../rules/empire.ts";
+import { buildWarship, warshipMonths, checkBuildWarship, checkDeclare, checkDrop, checkInvade, checkPeace, declareWar, dropOdds, invade, offerPeace, orderDrop } from "../rules/empire.ts";
 import { addRoute, buildShip, colonyOn, rivalOn, landed, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID, shipMonths } from "../rules/empire.ts";
 import { openResearch } from "./research.ts";
 import { quote } from "../rules/trade.ts";
@@ -67,6 +67,10 @@ tipProvider({
   html: () => {
     let html = tipHtml();
     const h = ui.hover;
+    if (h && ui.drop !== null && ui.drop === ui.colony && h.level === undefined) {
+      const why = checkDrop(ui.empire, ui.drop, h.block);
+      return `<b>Block ${h.block + 1}</b>` + (why ? `<div class="neg">${why}</div>` : `<div class="pos">⬇ Drop here: about ${Math.round(dropOdds(ui.empire, ui.drop).share * 100)}% of the pods shot down</div>`);
+    }
     if (!html || !h || ui.tool || ui.state.phase !== "colony") return html;
     const eco = ecoOf(ui.state);
     if (h.level !== undefined) { const y = yieldLine(eco.orbit[h.block]?.[h.level]?.yield); return html + (y ? `<div>${y}</div>` : ""); }
@@ -117,6 +121,13 @@ svg.addEventListener("mouseleave", () => { ui.hover = null; render(); });
 svg.addEventListener("click", (e) => {
   const t = targetOf(e);
   if (!t) { ui.pinned = null; closeMenu(); render(); return; }
+  if (ui.drop !== null && ui.drop === ui.colony && t.level === undefined) {
+    // picking where waiting troops come down
+    const why = checkDrop(ui.empire, ui.drop, t.block);
+    if (why) { reject(t, why); sfx.error(); }
+    else { ui.empire = orderDrop(ui.empire, ui.drop, t.block); ui.drop = null; save(); sfx.build(); toast(`⬇ Troops drop on block ${t.block + 1} next month`, "good"); }
+    render(); return;
+  }
   if (ui.foreign) { ui.pinned = t; render(); return; } // a rival's planet: look only
   if (!ui.tool && ui.state.phase === "colony") {
     // no tool armed: open the context menu for this block or orbit slot (a second click on the same spot closes it)
@@ -130,7 +141,7 @@ svg.addEventListener("click", (e) => {
   else { if (a && why) reject(t, why); ui.pinned = t; }
   render();
 });
-svg.addEventListener("contextmenu", (e) => { e.preventDefault(); closeMenu(); ui.tool = ui.state.phase === "orbit" ? ui.tool : null; render(); });
+svg.addEventListener("contextmenu", (e) => { e.preventDefault(); closeMenu(); ui.drop = null; ui.tool = ui.state.phase === "orbit" ? ui.tool : null; render(); });
 
 // the context menu: hovering a choice previews it on the planet; clicking orders it (shift keeps it as the tool)
 menuEl.addEventListener("mouseover", (e) => {
@@ -170,7 +181,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "Escape") {
-    if (ui.help) ui.help = false; else if (ui.opts) ui.opts = false; else if (ui.tray) ui.tray = false;
+    if (ui.help) ui.help = false; else if (ui.opts) ui.opts = false; else if (ui.tray) ui.tray = false; else if (ui.drop !== null) ui.drop = null;
     else if (ui.menu) closeMenu(); else if (ui.fleet !== null) ui.fleet = null; else goUp();
     render(); return;
   }
@@ -330,10 +341,17 @@ document.addEventListener("click", (e) => {
     ui.state = setLevy(ui.state, on); save(); sfx.click();
     toast(on ? "📯 Levy called: your cities draft more infantry" : "📯 Levy stood down: the extra infantry go back to work", "info");
   }
+  else if (el.dataset.droppick) {
+    const p = Number(el.dataset.droppick);
+    ui.drop = ui.drop === p ? null : p;
+    if (ui.drop !== null && ui.colony !== p) viewColony(p);
+    sfx.click();
+  }
+  else if (el.dataset.dropcancel) { ui.empire = orderDrop(ui.empire, Number(el.dataset.dropcancel), null); save(); sfx.click(); toast("Drop called off: the troops wait in high orbit", "info"); }
   else if (el.dataset.invade) {
     const to = Number(el.dataset.invade), from = Number(el.dataset.from), why = checkInvade(ui.empire, from, to);
     if (why) { sfx.error(); toast(why, "bad"); }
-    else { ui.empire = invade(ui.empire, from, to); save(); sfx.build(); toast(`🪖 Troop ship on the slipway: it flies as soon as it's built`, "good"); }
+    else { ui.empire = invade(ui.empire, from, to); save(); sfx.build(); toast(`🪖 Troop ship on the slipway: it waits in high orbit over the target until you pick a block`, "good"); }
   }
   else if (el.dataset.war) {
     const why = checkDeclare(ui.empire, el.dataset.war);

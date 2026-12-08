@@ -49,14 +49,22 @@ export function flakShare(defender: GameState) {
 }
 
 /** What a landing loses to the defender's flak (one unit is one drop pod; infantry is hit first, commandos never). */
-export function flakLosses(defender: GameState, infantry: number, troops: Troops = {}): { lost: number; infantry: number; troops: Troops } {
+export function flakLosses(defender: GameState, infantry: number, troops: Troops = {}, share = flakShare(defender)): { lost: number; infantry: number; troops: Troops } {
   const exposed = infantry + (troops.engineer ?? 0) + (troops.armor ?? 0);
-  let left = Math.min(exposed, Math.round(exposed * flakShare(defender)));
+  let left = Math.min(exposed, Math.round(exposed * share));
   const lost = left, hit: Troops = {};
   const inf = Math.min(infantry, left); left -= inf;
   for (const k of ["engineer", "armor"] as const) { const n = Math.min(troops[k] ?? 0, left); if (n) hit[k] = n; left -= n; }
   return { lost, infantry: inf, troops: hit };
 }
+
+/** How much your warships in low orbit (their summed attack) cut the share of a drop that gets shot down. */
+export const coverOf = (attack: number) => Math.min(GROUND.coverMax, (attack / 10) * GROUND.cover);
+/** The share of a drop shot down: the ground's flak, plus every enemy warship or platform in mid or low orbit the pods
+ *  fall past (`passing`), less the cover of your own warships in low orbit (`coverAttack`). Staging in high orbit is
+ *  out of reach of all of it. */
+export const dropShare = (defender: GameState, passing: number, coverAttack: number) =>
+  Math.min(GROUND.dropMax, flakShare(defender) + passing * GROUND.orbitFlak) * (1 - coverOf(coverAttack));
 
 /** Cities raise infantry, and buildings train specialists (in peace too). Every recruit is drafted from the pops
  *  (POP.infantry per unit, POP.specialist per specialist), never below POP.reserve. */
@@ -168,9 +176,13 @@ export function landingSite(enemyView: GameState): number {
   const n = enemyView.blocks.length, bs = enemyView.blocks;
   const cs = bs.map((b, i) => (b.district === "city" && own(b) ? i : -1)).filter((i) => i >= 0);
   const far = (i: number) => Math.min(...cs.map((c) => ringDist(n, i, c)), n);
+  return [...dropSites(enemyView)].sort((a, b) => far(b) - far(a) || a - b)[0] ?? -1;
+}
+/** Enemy blocks troops can drop onto: theirs, not a city, not water, not under a Shield Dome. */
+export function dropSites(enemyView: GameState): number[] {
+  const n = enemyView.blocks.length, bs = enemyView.blocks;
   const shielded = (i: number) => bs.some((x, k) => own(x) && x.building && (BUILDING[x.building]?.shield ?? -1) >= ringDist(n, k, i));
-  const ok = bs.map((_, i) => i).filter((i) => own(bs[i]) && bs[i].district !== "city" && bs[i].terrain !== "water" && !shielded(i));
-  return [...ok].sort((a, b) => far(b) - far(a) || a - b)[0] ?? -1;
+  return bs.map((_, i) => i).filter((i) => own(bs[i]) && bs[i].district !== "city" && bs[i].terrain !== "water" && !shielded(i));
 }
 
 /** A beachhead: a new colony view of the ring for the invader, holding only the landing block, with its troops. */

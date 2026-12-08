@@ -4,7 +4,7 @@ import { planetOf } from "../rules/galaxy.ts";
 import { LAYERS, SCAN_RADIUS } from "../rules/data.ts";
 import { ORBITAL_ART, SHIP_ART, spriteUrl } from "./sprites.ts";
 import { battleShowing } from "./battle.ts";
-import { over, RIVAL_BY_ID } from "../rules/empire.ts";
+import { dropTargets, landersOf, over, RIVAL_BY_ID } from "../rules/empire.ts";
 import { classOf, layerOf } from "../rules/war.ts";
 import { sysOf } from "../rules/galaxy.ts";
 import { pixelRing } from "./pixel.ts";
@@ -235,6 +235,37 @@ function orbitFleets(n: number): string {
         out += `<g class="oship">${shipSprite(c.id, side.color, p.x, p.y, 2.5, p.a, side.who !== "Your")}<title>${side.who} ${c.name.toLowerCase()} in ${LAYERS[layer].name.toLowerCase()}, hull ${w.hp}/${c.hp}</title></g>`;
       }
     }
+    if (layer !== 2) continue;
+    // troop ships waiting in high orbit: one transport per 10 troops (at least one), yours and any rival's you can see
+    const forces = [{ id: "player", who: "Your" }, ...ui.empire.rivals.filter((r) => ui.empire.known.includes(sysOf(planet))).map((r) => ({ id: r.id, who: RIVAL_BY_ID[r.id].name }))];
+    for (const f of forces) {
+      const l = landersOf(ui.empire, f.id).find((x) => x.planet === planet);
+      if (!l) continue;
+      const pods = l.units + Object.values(l.troops).reduce((t, v) => t + (v ?? 0), 0), ships = Math.max(1, Math.min(6, Math.round(pods / 10)));
+      for (let j = 0; j < ships; j++) {
+        const p = shipSpot(n, 2, k++);
+        out += `<g class="oship">${shipSprite("transport", holderColor(f.id), p.x, p.y, 2.5, p.a, f.id !== "player")}<title>${f.who} troop ships waiting in high orbit: ${Math.floor(l.units)} infantry${troopMix(l.troops)}${l.drop !== undefined && l.drop >= 0 ? `, dropping on block ${l.drop + 1} next month` : ""}</title></g>`;
+      }
+    }
+  }
+  return out + dropMarks(n, planet);
+}
+const troopMix = (t: Partial<Record<string, number>>) => Object.entries(t).filter(([, v]) => (v ?? 0) > 0).map(([k, v]) => ` + ${v} ${k}`).join("");
+
+/** Where your waiting troops can come down (while picking), and the block they are ordered onto: arrows over the ring. */
+function dropMarks(n: number, planet: number): string {
+  const l = landersOf(ui.empire).find((x) => x.planet === planet);
+  if (!l) return "";
+  const picking = ui.drop === planet, shown = ui.state;
+  const blocks = picking ? dropTargets(ui.empire, planet) : [];
+  if (l.drop !== undefined && l.drop >= 0 && !blocks.includes(l.drop)) blocks.push(l.drop);
+  let out = "";
+  for (const i of blocks) {
+    const a = ang(n, i), r = bands(shown.blocks[i]?.height ?? 0).building[1] + 26, set = l.drop === i;
+    const hov = picking && ui.hover?.block === i && ui.hover.level === undefined;
+    const [x, y] = xy(r, a), [x1, y1] = xy(r + 16, a + 0.05), [x2, y2] = xy(r + 16, a - 0.05);
+    out += `<path class="dropmark ${set ? "set" : ""} ${hov ? "hover" : ""}" d="M${x.toFixed(1)},${y.toFixed(1)} L${x1.toFixed(1)},${y1.toFixed(1)} L${x2.toFixed(1)},${y2.toFixed(1)} Z"/>`;
+    if (set) { const [ox, oy] = xy(layerR(2), a); out += `<path class="dropline" d="M${ox.toFixed(1)},${oy.toFixed(1)} L${x.toFixed(1)},${y.toFixed(1)}"/>`; }
   }
   return out;
 }

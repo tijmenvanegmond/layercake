@@ -513,3 +513,11 @@ table.keys kbd { float: none; font-size: 10px; margin: 0; }
 .fleet-row .fbtns button, .fleet-row .fbtns select, .fleet-orders button { font-size: 13px; padding: 0 4px; min-height: 24px; }
 .fleet-orders { font-size: 14px; }
 .pips i { width: 4px; height: 8px; }
+
+/* troop drops: arrows over the blocks your waiting troops can come down on, the picked one lit, and its drop line */
+.dropmark { fill: #ffd36b; fill-opacity: 0.35; stroke: #161826; stroke-width: 1; pointer-events: none; }
+.dropmark.hover { fill-opacity: 0.9; }
+.dropmark.set { fill: #ff7a5a; fill-opacity: 1; }
+.dropline { stroke: #ff7a5a; stroke-width: 2; stroke-dasharray: 4 5; fill: none; opacity: 0.7; pointer-events: none; }
+.inv-layers { font-size: 12px; margin: 4px 0; display: grid; gap: 1px; }
+.inv-layers b { display: inline-block; width: 36px; color: #9aa3c7; }
