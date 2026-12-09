@@ -122,7 +122,8 @@ test("fleets fly along lanes and park at their target", () => {
   assert.equal(checkMove(e, home, home), "Already there");
   e = moveFleet(e, home, next);
   assert.ok(e.warships!.every((w) => w.to === next));
-  e = months(e, fleetTime(e.galaxy, home, next));
+  assert.ok(Math.abs(e.warships![0].arrive! - e.month - fleetTime(e.galaxy, home, next)) <= 1, "about the estimate (the real trip knows its planets)");
+  e = months(e, e.warships![0].arrive! - e.month);
   assert.ok(e.warships!.every((w) => w.at === next && w.to === undefined));
 });
 

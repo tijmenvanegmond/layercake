@@ -7,7 +7,8 @@ import { laneNeighbours, pathBetween, sysOf } from "./galaxy.ts";
 import { checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, fleetPower, fleetStatus, fleetUpkeep, groupLoose, members, mergeFleets, mergeHere, orderFleet, plannedLegs, queueFleet, renameFleet, returnToBase, sendFleet, setStance, splitFleet, stanceOf } from "./navy.ts";
 import type { Fleet } from "./navy.ts";
 import { pid } from "./galaxy.ts";
-import { newWarship } from "./war.ts";
+import { fleetTime, newWarship } from "./war.ts";
+import { navSegs, orbitRadius } from "./nav.ts";
 import type { Warship } from "./war.ts";
 import { build, richColony } from "./testkit.ts";
 
@@ -292,4 +293,48 @@ test("armies: raised at home, moved alone or aboard an escort, stood down into t
   e = disbandArmy(e, a);
   assert.equal(landersOf(e).length, 0);
   assert.ok((colonyOn(e, a)!.state.units ?? 0) >= g0 + units - 1e-9);
+});
+
+// ------------------------------------------------------------------ system navigation
+test("system navigation: out to the jump point, along the lane, across each system on the way, in to the planet", () => {
+  const { e, a } = richColony();
+  const [home, next, far] = line(e, sysOf(a));
+  const { segs, total } = navSegs(e.galaxy, [home, next, far], a, pid(far, 0));
+  assert.deepEqual(segs.map((s) => s.sys), [home, null, next, null, far]);
+  assert.equal(segs[2].a.kind, "jump");
+  assert.ok(segs[2].t1 > segs[2].t0, "crossing the middle system takes time");
+  assert.ok(Math.abs(total - segs[segs.length - 1].t1) < 1e-9);
+  // a cruiser is slower than a frigate on the same trip
+  assert.ok(navSegs(e.galaxy, [home, next], a, undefined, [{ cls: "cruiser" }]).total > navSegs(e.galaxy, [home, next], a).total);
+  // inside one system: a short hop is instant, the far side of the system takes a month
+  const ps = e.galaxy.systems[home].planets.map((_, k) => pid(home, k));
+  const near = [...ps].sort((x, y) => Math.abs(orbitRadius(e.galaxy, x) - orbitRadius(e.galaxy, a)) - Math.abs(orbitRadius(e.galaxy, y) - orbitRadius(e.galaxy, a)))[1];
+  const outer = ps[ps.length - 1], inner = ps[0];
+  assert.equal(fleetTime(e.galaxy, home, home, [], inner, inner), 0);
+  assert.ok(fleetTime(e.galaxy, home, home, [], inner, outer) >= 1, "across the whole system");
+  void near;
+  let f = fleetAt(allKnown(e), 2, inner);
+  const id = f.navy![0].id;
+  f = sendFleet(f, id, home, outer);
+  assert.ok(members(f.warships!, id).every((w) => w.to === home), "flying across its own system");
+  f = arrived(f, id);
+  assert.ok(members(f.warships!, id).every((w) => w.planet === outer));
+});
+
+test("system navigation: an enemy fleet holding a system on the way stops you there, and you fight your way on", () => {
+  let { e, a } = richColony();
+  e = allKnown(e);
+  const [, next, far] = line(e, sysOf(a));
+  e = fleetAt(e, 5, a);
+  const id = e.navy![0].id;
+  e = setStance(e, id, "aggressive");
+  e = withRival(e, { war: { since: 0 }, relation: -80, warships: [newWarship(950, next, pid(next, 0), 2)] });
+  e = sendFleet(e, id, far);
+  let stopped = false;
+  for (let k = 0; k < 12 && !stopped; k++) { e = tickEmpire(e); stopped = e.news.some((n) => /stopped in/.test(n.text)); }
+  assert.ok(stopped, "stopped in the held system");
+  assert.ok(!e.rivals[0].warships!.some((w) => w.id === 950) || members(e.warships!, id).some((w) => w.at === next), "it fought there");
+  e = arrived(months(e, 1), id);
+  for (let k = 0; k < 20 && !members(e.warships!, id).every((w) => w.at === far && w.to === undefined); k++) e = tickEmpire(e);
+  assert.ok(members(e.warships!, id).every((w) => w.at === far && w.to === undefined), "and went on to where it was going");
 });

@@ -94,12 +94,16 @@ export const fleetMix = (ws: readonly Warship[]) => {
 /** Send ships (all parked in one system) to another system, to park over `dest` in `layer`; inside a system it is instant. */
 export function sendShips(g: Galaxy, ws: Warship[], ids: Set<number>, to: number, month: number, dest?: number, layer: Layer = 2): Warship[] {
   const group = ws.filter((w) => ids.has(w.id) && !flying(w));
+  // the whole group sets off at the pace of its slowest ship and the distance its first ship has to go
+  const lead = group[0], start = lead ? overPlanet(lead) : undefined, target = dest ?? (lead && lead.at === to ? lead.planet ?? anchorFallback(to) : undefined);
+  const months = lead ? fleetTime(g, lead.at, to, group, start, target) : 0;
   return ws.map((w) => {
     if (!ids.has(w.id) || flying(w)) return w;
-    if (w.at === to) return { ...w, planet: dest ?? w.planet ?? anchorFallback(to), layer };
+    // inside the system: a short hop (or a layer change) is instant, a long one flies across
+    if (w.at === to && (months === 0 || overPlanet(w) === target)) return { ...w, planet: target ?? w.planet, layer };
     const { planet: _p, layer: _l, ...rest } = w;
-    const out: Warship = { ...rest, to, depart: month, arrive: month + fleetTime(g, w.at, to, group), path: pathBetween(g, w.at, to), destLayer: layer };
-    if (dest !== undefined) out.dest = dest;
+    const out: Warship = { ...rest, to, depart: month, arrive: month + months, path: w.at === to ? [to] : pathBetween(g, w.at, to), destLayer: layer, from: overPlanet(w) };
+    if (target !== undefined) out.dest = target;
     return out;
   });
 }

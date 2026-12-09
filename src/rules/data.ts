@@ -289,6 +289,19 @@ export const COLONY_SHIP = {
 };
 /** Flight times in months: a base, plus distance from the star (in AU) to fly in and out of a system, plus each FTL lane hop. */
 export const TRAVEL = { base: 1, perAU: 0.6, perHop: 4 };
+/** Moving through a system (src/rules/nav.ts). Distances are in system-map units: planets orbit 110-470 out from the
+ *  star (log scale of their AU), and every lane ends at a jump point on the system's edge (jumpR), toward the system it
+ *  leads to. Warships fly from their planet out to the jump point, along the lane (SHIP_CLASSES perHop months), and in
+ *  from the far jump point to their planet; passing through a system means crossing it from one jump point to the next. */
+export const NAV = {
+  orbitMin: 110, orbitMax: 470, jumpR: 490,
+  /** Months a frigate takes to cross a system's whole width (2 x jumpR); slower classes scale with their perHop. */
+  cross: 1.5,
+  /** A move inside a system shorter than this (months) is instant: changing layer, or hopping to a near planet. */
+  instant: 0.34,
+  /** Where an unknown planet counts as orbiting (estimates by system only). */
+  typicalR: 300,
+};
 /** The galaxy: systems spaced around a ring, joined to their ring neighbours plus a few long FTL lanes across. */
 export const GALAXY = { systems: 12, chords: 3, minChordGap: 3 };
 /** A survey ship reveals one unknown system on an FTL lane from a system you know. */
@@ -358,9 +371,9 @@ export interface ShipClassDef {
   upkeep: Partial<Stock>; repair: number; desc: string; cruisers?: boolean;
 }
 export const SHIP_CLASSES: Record<ShipClass, ShipClassDef> = {
-  frigate: { id: "frigate", name: "Frigate", cost: WARSHIP.cost, buildMonths: WARSHIP.buildMonths, hp: WARSHIP.hp, attack: WARSHIP.attack, perHop: 2,
+  frigate: { id: "frigate", name: "Frigate", cost: WARSHIP.cost, buildMonths: WARSHIP.buildMonths, hp: WARSHIP.hp, attack: WARSHIP.attack, perHop: 1.5,
     upkeep: WARSHIP.upkeep, repair: WARSHIP.repair, desc: "Cheap and fast: raids, pickets and blockades" },
-  cruiser: { id: "cruiser", name: "Cruiser", cost: { alloys: 140, minerals: 80 }, buildMonths: 7, hp: 90, attack: 25, perHop: 4,
+  cruiser: { id: "cruiser", name: "Cruiser", cost: { alloys: 140, minerals: 80 }, buildMonths: 7, hp: 90, attack: 25, perHop: 3,
     upkeep: { alloys: 2 }, repair: 8, desc: "Line ship: heavy hull and guns, slow. Needs a Drydock", cruisers: true },
 };
 /** Fleets: named groups of warships with standing orders (src/rules/navy.ts). */
