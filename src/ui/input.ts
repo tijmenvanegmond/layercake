@@ -514,12 +514,17 @@ sysSvg.addEventListener("contextmenu", (e) => {
   e.preventDefault();
   const foe = enemyFleetAt(e);
   if (foe && ui.fleet !== null) { attackFleet(foe.side, foe.fleet); render(); return; }
+  const j = (e.target as Element).closest("[data-jump]");
+  if (j) { commandTo(Number(j.getAttribute("data-jump")), undefined, undefined, e.shiftKey); render(); return; }
   const g = (e.target as Element).closest("[data-planet]");
   if (!g) return;
   commandTo(ui.at, pid(ui.at, Number(g.getAttribute("data-planet"))), 2, e.shiftKey);
   render();
 });
 sysSvg.addEventListener("click", (e) => {
+  // a jump point: double-click goes through to the system it leads to
+  const j = (e.target as Element).closest("[data-jump]");
+  if (j) { const n = Number(j.getAttribute("data-jump")); if (isDouble(`j${n}`)) { if (ui.empire.known.includes(n)) showSystem(n); else { ui.view = "galaxy"; ui.gsel = n; } sfx.click(); render(); } return; }
   const g = (e.target as Element).closest("[data-planet]");
   if (!g) { ui.selected = null; render(); return; }
   const k = Number(g.getAttribute("data-planet"));

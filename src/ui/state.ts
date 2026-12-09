@@ -208,6 +208,9 @@ const placeholder = (x: StarSystem) => { const p = firstRocky(x); return newGame
 const saved = load();
 let spare: GameState | null = null;
 
+/** How far the clock is into the current month (0..1), for things that glide between months (movers.ts). */
+export const clock = { phase: 0 };
+
 export const ui = {
   empire: saved?.empire ?? newEmpire(Date.now() % 100000),
   /** The galaxy-wide planet id whose colony is being viewed, or null before any ship has gone out. */

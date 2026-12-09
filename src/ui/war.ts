@@ -220,7 +220,7 @@ function blockadesIn(s: number) {
   return out;
 }
 
-/** Fleets on the galaxy map: stacks parked at systems and in flight, and pulsing rings where an orbit is held. */
+/** Fleets on the galaxy map: stacks parked at systems, and pulsing rings where an orbit is held (ships under way: movers.ts). */
 export function galaxyFleets() {
   let out = "";
   const sides = sidesSeen();
@@ -238,16 +238,6 @@ export function galaxyFleets() {
       if (!canSee(sd, s)) continue;
       const [x, y] = systemXY(s), a = -2.3 + k * 1.6;
       out += fleetGlyph(x + Math.cos(a) * 30, y + Math.sin(a) * 30, -90, list.length, sd.color, `${sd.name}${names(sd, list)}: ${list.length} warship${list.length === 1 ? "" : "s"} at ${sname(s)}, hull ${hull(list)}${hunt(sd)}`, 0.8, target(sd, list));
-    }
-    const flying = new Map<string, Warship[]>();
-    for (const w of sd.ws) if (w.to !== undefined) { const key = `${w.at}-${w.to}-${w.arrive}`; flying.set(key, [...(flying.get(key) ?? []), w]); }
-    for (const list of flying.values()) {
-      const w = list[0];
-      if (!canSee(sd, w.at) && !canSee(sd, w.to!)) continue;
-      const p = systemXY(w.at), q = systemXY(w.to!);
-      const t = Math.min(1, Math.max(0, (ui.empire.month - w.depart!) / Math.max(1, w.arrive! - w.depart!)));
-      out += `<path class="flight-line war" d="M${p[0].toFixed(1)} ${p[1].toFixed(1)} L${q[0].toFixed(1)} ${q[1].toFixed(1)}" stroke="${sd.color}"/>`
-        + fleetGlyph(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, toward(p, q), list.length, sd.color, `${sd.name}${names(sd, list)}: ${list.length} warship${list.length === 1 ? "" : "s"} → ${sname(w.to!)}, ${Math.max(0, w.arrive! - ui.empire.month)} months${hunt(sd)}`, 0.8, target(sd, list));
     }
   });
   return out;
