@@ -64,7 +64,7 @@ export function renderSystem() {
   });
   out += `<text class="core-text" x="${CX}" y="${CY + sr + 26}" font-size="20" font-weight="700">${ui.sys.name}</text>`;
   out += `<text class="core-text" x="${CX}" y="${CY + sr + 46}" font-size="13" fill-opacity=".7">${star.name}</text>`;
-  out += jumpPoints(ui.at) + systemFleets(ui.at) + `<g id="smovers"></g><g class="plan">${systemPlan(ui.at)}</g>`;
+  out += jumpPoints(ui.at) + systemFleets(ui.at) + `<g id="smovers"></g><g id="splan" class="plan">${systemPlan(ui.at)}</g>`;
   sysSvg.innerHTML = out;
   renderMovers();
 }

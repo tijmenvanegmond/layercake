@@ -17,6 +17,7 @@ import { overPlanet, layerOf, flying } from "../rules/war.ts";
 import { systemXY } from "./galaxy.ts";
 import { planetPos } from "./system.ts";
 import { hullPips } from "./navy.ts";
+import { jumpXY, spots } from "./movers.ts";
 import { save, ui } from "./state.ts";
 import { sfx, toast } from "./fx.ts";
 import { CX, CY, RES_SHORT, setHtml } from "./util.ts";
@@ -232,27 +233,18 @@ function armyPanel(a: ArmyRow) {
 const at = (s: number) => systemXY(s);
 const d = (pts: [number, number][]) => pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
 const label = ([x, y]: [number, number], text: string, cls = "") => `<g class="plan-tag ${cls}"><rect x="${(x - 4 - text.length * 3.6).toFixed(1)}" y="${(y - 30).toFixed(1)}" width="${(8 + text.length * 7.2).toFixed(1)}" height="16" rx="2"/><text x="${x.toFixed(1)}" y="${(y - 18).toFixed(1)}">${esc(text)}</text></g>`;
-/** Where your fleet glyph sits on the galaxy map (as war.ts draws it). */
-function fleetXY(id: number): [number, number] | null {
-  const lead = members(ws(), id)[0] ?? leadOf(ws(), id);
-  if (!lead) return null;
-  if (!flying(lead)) { const [x, y] = at(lead.at), a = -2.3; return [x + Math.cos(a) * 30, y + Math.sin(a) * 30]; }
-  const p = at(lead.at), q = at(lead.to!), t = Math.min(1, Math.max(0, (ui.empire.month - lead.depart!) / Math.max(1, lead.arrive! - lead.depart!)));
-  return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
-}
-
 /** The galaxy map's command layer: the picked fleet's path with ETAs, and a preview of the move under the mouse. */
 export function galaxyPlan() {
   let out = "";
   const f = fleetById(ui.fleet);
   if (f) {
-    const here = fleetXY(f.id);
-    if (here) out += `<circle class="sel-ring" cx="${here[0].toFixed(1)}" cy="${here[1].toFixed(1)}" r="20"/>`;
+    const here = spots.get(f.id);
     const lead = members(ws(), f.id)[0];
     plannedLegs(ui.empire, f.id).forEach((l, i) => {
       const pts = l.path.map(at);
       if (i === 0 && lead && flying(lead) && here) pts.splice(0, 1, here);
-      out += `<path class="plan-line" d="${d(pts)}"/><circle class="plan-stop" cx="${pts[pts.length - 1][0].toFixed(1)}" cy="${pts[pts.length - 1][1].toFixed(1)}" r="6"/>`
+      // a tick at each system passed on the way, the stop itself a ring with the ETA
+      out += `<path class="plan-line" d="${d(pts)}"/>` + l.path.slice(1, -1).map((p) => `<circle class="plan-tick" cx="${at(p)[0].toFixed(1)}" cy="${at(p)[1].toFixed(1)}" r="4"/>`).join("") + `<circle class="plan-stop" cx="${pts[pts.length - 1][0].toFixed(1)}" cy="${pts[pts.length - 1][1].toFixed(1)}" r="6"/>`
         + label(at(l.to), months(l.arrive - ui.empire.month));
     });
     const h = ui.hoverSys;
@@ -286,21 +278,18 @@ export function systemPlan(s: number) {
   const lead = members(ws(), f.id)[0];
   if (!lead) return "";
   let out = "";
-  if (!flying(lead) && lead.at === s) {
-    const [x, y] = planetPos(idxOf(overPlanet(lead))), r = 46 + layerOf(lead) * 10;
-    out += `<circle class="sel-ring" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}"/>`;
-  }
   const leg = plannedLegs(ui.empire, f.id).find((l) => l.path.includes(s) && l.path[l.path.length - 1] !== s);
   if (leg) {
-    const next = leg.path[leg.path.indexOf(s) + 1], [gx0, gy0] = systemXY(s), [gx1, gy1] = systemXY(next);
-    const dir = Math.atan2(gy1 - gy0, gx1 - gx0), edge: [number, number] = [CX + Math.cos(dir) * 470, CY + Math.sin(dir) * 470];
-    const from: [number, number] = !flying(lead) && lead.at === s ? planetPos(idxOf(overPlanet(lead))) : [CX, CY];
+    const next = leg.path[leg.path.indexOf(s) + 1], edge = jumpXY(s, next);
+    const from: [number, number] = spots.get(f.id) ?? (!flying(lead) && lead.at === s ? planetPos(idxOf(overPlanet(lead))) : [CX, CY]);
     out += `<path class="plan-line" d="${d([from, edge])}"/>` + label(edge, `→ ${sname(leg.to)} · ${months(leg.arrive - ui.empire.month)}`);
   }
   return out;
 }
-/** Redraw just the command layer of the galaxy map (on mouse moves, without a full render). */
+/** Redraw just the command layer of the map in view (on mouse moves and with the movers, without a full render). */
 export function refreshPlan() {
-  const g = document.getElementById("gplan");
-  if (g) g.innerHTML = galaxyPlan();
+  const g = document.getElementById(ui.view === "galaxy" ? "gplan" : "splan");
+  if (!g) return;
+  const html = ui.view === "galaxy" ? galaxyPlan() : systemPlan(ui.at);
+  if (g.getAttribute("data-html") !== html) { g.innerHTML = html; g.setAttribute("data-html", html); }
 }

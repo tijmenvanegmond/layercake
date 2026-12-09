@@ -476,7 +476,17 @@ function isDouble(key: string) {
   lastClick = dbl ? { key: "", at: 0 } : { key, at: now };
   return dbl;
 }
+/** A click on one of your fleet markers picks that fleet (again: the next fleet in the same stack). */
+function clickMyFleet(e: Event) {
+  const m = (e.target as Element).closest("[data-myfleet]");
+  if (!m) return false;
+  const ids = m.getAttribute("data-myfleet")!.split(",").map(Number), i = ui.fleet === null ? -1 : ids.indexOf(ui.fleet);
+  pickFleet(ids[(i + 1) % ids.length]);
+  render();
+  return true;
+}
 galaxySvg.addEventListener("click", (e) => {
+  if (clickMyFleet(e)) return;
   const g = (e.target as Element).closest("[data-gsys]");
   const s = g ? Number(g.getAttribute("data-gsys")) : null;
   if (s !== null && isDouble(`g${s}`) && ui.empire.known.includes(s)) { showSystem(s); sfx.click(); render(); return; }
@@ -522,6 +532,7 @@ sysSvg.addEventListener("contextmenu", (e) => {
   render();
 });
 sysSvg.addEventListener("click", (e) => {
+  if (clickMyFleet(e)) return;
   // a jump point: double-click goes through to the system it leads to
   const j = (e.target as Element).closest("[data-jump]");
   if (j) { const n = Number(j.getAttribute("data-jump")); if (isDouble(`j${n}`)) { if (ui.empire.known.includes(n)) showSystem(n); else { ui.view = "galaxy"; ui.gsel = n; } sfx.click(); render(); } return; }

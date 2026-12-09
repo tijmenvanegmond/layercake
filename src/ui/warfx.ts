@@ -13,6 +13,7 @@ import { ui } from "./state.ts";
 import { planetPos } from "./system.ts";
 import { ang, fmt, ORBIT_R0, xy } from "./util.ts";
 import { fleetAnchor, holderColor } from "./war.ts";
+import { galaxySpot } from "./movers.ts";
 import { afterShow, playDrop, playSkirmish } from "./arcade.ts";
 import { playBattle } from "./battle.ts";
 import type { PodKind } from "./arcade.ts";
@@ -34,7 +35,7 @@ function flightAt(e: Empire, f: Flight): Pt | null {
 }
 /** Where a system's fleet of `side` (index k in the side list) is drawn on the open map. */
 function fleetAt(sideId: string, k: number, s: number): Pt | null {
-  if (ui.view === "galaxy") { const [x, y] = systemXY(s), a = -2.3 + k * 1.6; return [x + Math.cos(a) * 30, y + Math.sin(a) * 30]; }
+  if (ui.view === "galaxy") return galaxySpot(s, k);
   if (ui.view === "system" && s === ui.at) return fleetAnchor(sideId, s, k);
   return null;
 }

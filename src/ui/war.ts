@@ -18,6 +18,7 @@ import { nextTarget } from "../rules/ground.ts";
 import type { GameState } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { blockadeOrders, layerOrders } from "./navy.ts";
+import { systemSpot } from "./movers.ts";
 import { RES_SHORT } from "./util.ts";
 
 const YOU = "#ffd36b";
@@ -190,25 +191,9 @@ export function fleetGlyph(x: number, y: number, deg: number, n: number, color: 
   return `<g class="fleet${attrs ? " enemy" : ""}" ${attrs}><title>${title}</title><g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${deg.toFixed(0)}) scale(${scale})">${ships}</g>`
     + (n > 1 ? `<text class="fleet-n" x="${(x + 15 * scale).toFixed(1)}" y="${(y - 13 * scale).toFixed(1)}" fill="${color}">${n}</text>` : "") + `</g>`;
 }
-/** A rival's fleet glyph can be right-clicked to attack it: which side and fleet it is. */
-const target = (sd: { id: string }, list: Warship[]) => {
-  if (sd.id === "player") return "";
-  const f = list.find((w) => w.fleet !== undefined)?.fleet;
-  return f === undefined ? "" : `data-efleet="${sd.id}:${f}"`;
-};
-const hunt = (sd: { id: string }) => (sd.id !== "player" && ui.fleet !== null && ui.empire.rivals.find((r) => r.id === sd.id)?.war ? " · right-click to attack" : "");
-/** " (1st Fleet, Home Guard)": the names of your fleets among these ships. */
-const names = (sd: { id: string }, list: Warship[]) => {
-  if (sd.id !== "player") return "";
-  const ids = new Set(list.map((w) => w.fleet));
-  const n = (ui.empire.navy ?? []).filter((f) => ids.has(f.id)).map((f) => f.name);
-  return n.length ? ` (${n.join(", ")})` : "";
-};
-const toward = (p: [number, number], q: [number, number]) => (Math.atan2(q[1] - p[1], q[0] - p[0]) * 180) / Math.PI;
 type Side = { id: string; color: string; name: string; ws: Warship[] };
 const sidesSeen = (): Side[] => [{ id: "player", color: YOU, name: "You", ws: ui.empire.warships ?? [] },
   ...ui.empire.rivals.map((r) => ({ id: r.id, color: RIVAL_BY_ID[r.id].color, name: RIVAL_BY_ID[r.id].name, ws: r.warships ?? [] }))];
-const canSee = (sd: Side, s: number) => sd.id === "player" || ui.empire.known.includes(s);
 /** Colonies (any side) blockaded in a system, with who holds their orbit. */
 function blockadesIn(s: number) {
   const out: { planet: number; color: string }[] = [];
@@ -220,10 +205,9 @@ function blockadesIn(s: number) {
   return out;
 }
 
-/** Fleets on the galaxy map: stacks parked at systems, and pulsing rings where an orbit is held (ships under way: movers.ts). */
+/** Pulsing rings on the galaxy map where an orbit is held (the fleets themselves: movers.ts). */
 export function galaxyFleets() {
   let out = "";
-  const sides = sidesSeen();
   ui.empire.galaxy.systems.forEach((_, s) => {
     if (!ui.empire.known.includes(s)) return;
     const b = blockadesIn(s);
@@ -231,40 +215,26 @@ export function galaxyFleets() {
     const [x, y] = systemXY(s);
     out += `<circle class="blockade-ring" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="34" stroke="${b[0].color}"><title>An orbit here is blockaded</title></circle>`;
   });
-  sides.forEach((sd, k) => {
-    const at = new Map<number, Warship[]>();
-    for (const w of sd.ws) if (w.to === undefined) at.set(w.at, [...(at.get(w.at) ?? []), w]);
-    for (const [s, list] of at) {
-      if (!canSee(sd, s)) continue;
-      const [x, y] = systemXY(s), a = -2.3 + k * 1.6;
-      out += fleetGlyph(x + Math.cos(a) * 30, y + Math.sin(a) * 30, -90, list.length, sd.color, `${sd.name}${names(sd, list)}: ${list.length} warship${list.length === 1 ? "" : "s"} at ${sname(s)}, hull ${hull(list)}${hunt(sd)}`, 0.8, target(sd, list));
-    }
-  });
   return out;
 }
 
-/** Where a side's parked fleet sits on a system map: over the enemy colony it blockades, else over its own colony, else near the edge. */
+/** Where a side's parked fleet sits on a system map: over the enemy colony it blockades, else over its own colony, else its first ship. */
 export function fleetAnchor(sideId: string, s: number, k: number): [number, number] {
   const held = blockadesIn(s).filter((b) => (sideId === "player") === (b.color === YOU));
-  const own = (sideId === "player" ? ui.empire.colonies : ui.empire.rivals.find((r) => r.id === sideId)?.colonies ?? []).find((c) => sysOf(c.planet) === s);
-  const p = held[0]?.planet ?? own?.planet;
-  if (p !== undefined) { const [x, y] = planetPos(idxOf(p)); return [x + (k ? 30 : -30), y - 34]; }
+  const sd = sidesSeen().find((x) => x.id === sideId);
+  const ship = stationed(sd?.ws ?? [], s)[0];
+  const p = held[0]?.planet ?? (ship ? overPlanet(ship) : undefined);
+  if (p !== undefined) return systemSpot(p, k);
   const a = -2.4 + k * 1.2;
   return [CX + Math.cos(a) * 440, CY + Math.sin(a) * 440];
 }
-/** Fleets and blockade rings on a system map. */
+/** Blockade rings on a system map (the fleets themselves: movers.ts). */
 export function systemFleets(s: number) {
   let out = "";
   for (const b of blockadesIn(s)) {
     const [x, y] = planetPos(idxOf(b.planet));
     out += `<circle class="blockade-ring" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="30" stroke="${b.color}"><title>Blockaded: no launches, no freight, depot raided</title></circle>`;
   }
-  sidesSeen().forEach((sd, k) => {
-    const here = stationed(sd.ws, s);
-    if (!here.length || !canSee(sd, s)) return;
-    const [x, y] = fleetAnchor(sd.id, s, k);
-    out += `<g class="hover-bob">${fleetGlyph(x, y, k ? 200 : -20, here.length, sd.color, `${sd.name}: ${here.length} warship${here.length === 1 ? "" : "s"}, hull ${hull(here)}${hunt(sd)}`, 1.1, target(sd, here))}</g>`;
-  });
   return out;
 }
 

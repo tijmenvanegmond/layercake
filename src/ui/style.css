@@ -593,3 +593,23 @@ table.over-stats td:last-child { text-align: right; color: var(--gold); font-var
 .jump:hover .jump-gate { stroke: var(--gold); fill: #2c3256; }
 .jump-name { fill: #9db4ff; font-size: 12px; text-anchor: middle; pointer-events: none; paint-order: stroke; stroke: #0b0c18; stroke-width: 3px; }
 .jump.dim .jump-gate { stroke: #4a5280; } .jump.dim .jump-name { fill: #4a5280; }
+
+/* fleet markers (src/ui/fleetart.ts): pixel ships, a strength chip, gold ring when picked, red when hostile */
+.px-ship { image-rendering: pixelated; image-rendering: crisp-edges; }
+.fmark { pointer-events: auto; cursor: pointer; }
+.fmark .fhit { fill: transparent; }
+.fmark .fbody { filter: drop-shadow(0 0 3px #000) drop-shadow(0 0 1px #000); }
+.fmark .fchip rect { fill: #0b0c18ee; stroke-width: 1.5; }
+.fmark .fchip text { font-size: 11px; font-family: "Silkscreen", monospace; }
+.fmark .fdisc { fill: #0b0c18ee; stroke-width: 1.5; }
+.fmark .fname-tag { font-size: 11px; text-anchor: middle; font-family: "Silkscreen", monospace; paint-order: stroke; stroke: #070a14; stroke-width: 3px; }
+.fmark .fsel { fill: #ffd36b1c; stroke: var(--gold); stroke-width: 2.5; stroke-dasharray: 4 3; animation: march 2s steps(7) infinite; }
+.fmark:hover .fchip rect, .fmark:hover .fdisc { stroke: #fff; }
+.fmark.enemy { cursor: crosshair; }
+.fmark.threat .fchip rect, .fmark.threat .fdisc { animation: threat 1s steps(2) infinite; }
+@keyframes threat { 50% { stroke: #fff; fill: #5a1010ee; } }
+.mv-lines { pointer-events: none; }
+.eta-tick circle { fill: none; stroke: var(--gold); stroke-width: 1.5; stroke-dasharray: 3 3; opacity: .7; }
+.eta-tick text { fill: var(--gold); font-size: 11px; text-anchor: middle; font-family: "Silkscreen", monospace; paint-order: stroke; stroke: #070a14; stroke-width: 3px; }
+.plan-tick { fill: var(--gold); stroke: #070a14; stroke-width: 1.5; }
+@media (prefers-reduced-motion: reduce) { .fmark .fsel, .fmark.threat .fchip rect, .fmark.threat .fdisc { animation: none; } }
