@@ -3,7 +3,7 @@
 // pixel becomes a crisp curved tile. The canvas sits under the SVG ring, which keeps the hit areas, outlines,
 // synergy arcs and orbit. Animation frames tick 6 times a second of unpaused play; each block animates in its own short
 // bursts (blockFrame), so the ring never moves all at once.
-import { DISTRICT_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { DISTRICT_BY_ID, FOCUS_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { Block } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { $, svg } from "./util.ts";
@@ -53,7 +53,15 @@ const ALT: Record<string, [string, string]> = {
   K: [P.dark, P.steel2], J: [P.steel2, P.dark], A: [P.lava2, P.off],
 };
 
-type Sprite = { rows: string[]; smoke?: [number, number, string][] };
+/** `frames`: other row sets the sprite cycles through on the ambient clock (rows = the first). */
+type Sprite = { rows: string[]; smoke?: [number, number, string][]; frames?: string[][] };
+const COMPOUND = ["kkkskkkk", "kShYhShk", "SSSkkSSS"];
+const RADAR = [
+  ["h......L", "hh..e..s", ".hhs...s", "..hhh..s", "...s...s"],
+  ["..hhh..L", ".hhehh.s", "..hhh..s", "...s...s", "...s...s"],
+  ["......hL", "..e..hhs", "...shh.s", "..hhh..s", "...s...s"],
+  ["...h...L", "...h...s", "..ehs..s", "...h...s", "...s...s"],
+];
 /** Districts: 8 wide. Buildings: 5 wide. Bottom row stands on the ground. */
 const DISTRICT: Record<string, Sprite> = {
   farm: { rows: [
@@ -92,16 +100,8 @@ const DISTRICT: Record<string, Sprite> = {
     "bYbbYbbY",
     "bbbbbbbb",
     "bbiibbbb"], smoke: [[4, 8, "smoke"], [7, 8, "smoke"]] },
-  // a walled compound: flag mast with a blinking beacon, bunker roof, gate
-  military: { rows: [
-    ".L......",
-    ".sRR....",
-    ".sRR....",
-    ".s......",
-    "kskkkkk.",
-    "kSSSSSSk",
-    "kShYhShk",
-    "SSSkkSSS"] },
+  // a walled compound under a radar dish that sweeps round (left, facing you, right, edge on), beacon on its own mast
+  military: { rows: [...RADAR[0], ...COMPOUND], frames: RADAR.map((top) => [...top, ...COMPOUND]) },
 };
 const BUILDING: Record<string, Sprite> = {
   observatory: { rows: ["..s..", ".vvv.", "vvSvv", "vvvvv", ".uWu.", ".uuu."] },
@@ -178,8 +178,8 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     for (let k = 0; k < 3; k++) { const p = (cf + k * 2 + k0) % 6; px(x + (p >> 1) * (k0 % 2 ? -1 : 1) * (p > 3 ? 1 : 0) + (p > 3 ? 1 : 0), row + p, col); }
   };
   const sprite = (sp: Sprite, x: number, row: number) => {
-    const h = sp.rows.length;
-    sp.rows.forEach((line, r) => {
+    const rows = sp.frames && !out ? sp.frames[Math.floor(cf / 2) % sp.frames.length] : sp.rows, h = rows.length;
+    rows.forEach((line, r) => {
       const y = row + h - 1 - r;
       for (let c = 0; c < line.length; c++) {
         const ch = line[c];
@@ -308,14 +308,22 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       for (let x = 8; x < 12; x++) px(x, s, P.steel2); // ground link to the anchor house
     }
     // ---- district (cols 3-10, or centred without a building), building (cols 11-15)
-    const d = b.district, dx = b.building ? 3 : 5;
+    const d = b.district, dx = b.building || b.building2 || (b.slots ?? 1) > 1 || tethers.includes(i) ? 3 : 5;
     if (d === "city") city(b.level ?? 1, dx);
     else if (d && DISTRICT[d]) {
       if (d === "farm") for (let x = 0; x < TILE; x++) px(x, s, (x + bf) % 3 ? P.crop : P.crop2);
       sprite(DISTRICT[d], dx, s);
     } else if (d) rect(dx, s, 8, 3, DISTRICT_BY_ID[d]?.color ?? P.wall);
-    if (b.building === "arcology") arcology();
-    else if (b.building && BUILDING[b.building]) sprite(BUILDING[b.building], 11, s);
+    // an upgraded district stacks its second building on the first (on a steel deck), or on the arcology's roof
+    const both = [b.building, b.building2].filter((x): x is string => !!x && (x === "arcology" || !!BUILDING[x]));
+    let stack = tethers.includes(i) ? s + 5 : s; // the elevator's foot holds the first slot
+    if (stack > s && both.length) { for (let c = 11; c < 16; c++) px(c, stack, P.steel2); stack += 1; }
+    both.sort((x, y) => +(y === "arcology") - +(x === "arcology")).forEach((id, k) => {
+      if (k) { for (let c = 11; c < 16; c++) px(c, stack, P.steel2); stack += 1; }
+      if (id === "arcology") { arcology(); stack = s + 20; } else { sprite(BUILDING[id], 11, stack); stack += BUILDING[id].rows.length; }
+    });
+    // an upgraded district with its second slot still free: an empty steel deck waits for it
+    if ((b.slots ?? 1) > 1 && both.length < 2 && d) for (let c = 11; c < 16; c++) px(c, stack, c % 2 ? P.steel : P.steel2);
     if (tethers.includes(i)) anchor();
 
     /** The elevator's foot: an anchor house in the building slot (its cable is drawn behind the district). */
@@ -334,7 +342,14 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
           if (r % 2 === 1 && r < h - 1 && c === w - 2) { const on = night && hash(i * 9 + k * 5 + r) > 0.25; glow(tx + c, s + r, on ? P.lit : P.win, on); }
           else px(tx + c, s + r, c === w - 1 ? P.wall2 : wall);
         }
-        if (k === 1 && level >= 2) { px(tx + 1, s + h, P.steel); px(tx + 1, s + h + 1, P.steel); glow(tx + 1, s + h + 2, P.red, cf % 2 === 0); }
+        if (k === 1 && level >= 2) {
+          px(tx + 1, s + h, P.steel); px(tx + 1, s + h + 1, P.steel);
+          // a city's focus flies its colour as a pennant on the mast
+          const fc = b.district === "city" && b.focus ? FOCUS_BY_ID[b.focus]?.color : undefined;
+          if (fc) { px(tx + 1, s + h + 2, P.steel); px(tx + 1, s + h + 3, P.steel); const wave = (bf + i) % 4 < 2 ? 0 : 1;
+            glow(tx + 2, s + h + 3, fc); glow(tx + 3, s + h + 3 - wave, fc); glow(tx + 2, s + h + 2, fc); }
+          else glow(tx + 1, s + h + 2, P.red, cf % 2 === 0);
+        }
         if (k === towers - 1 && level >= 3) { px(tx, s + h, P.roof); px(tx + 1, s + h, P.roof); }
       }
       // a little shuttle hopping between the towers

@@ -93,3 +93,15 @@ test("a version 18 save loads: fleet stances become aggressive (was hold) and ev
   assert.deepEqual(s.empire.navy!.map((f) => f.stance), ["aggressive", "evasive"]);
   assert.equal(s.empire.rivals[0].navy![0].stance, "evasive");
 });
+
+test("a version 19 save loads: districts keep one building slot, and stray upgrade fields on bare land are cleared", () => {
+  let e = newEmpire(5);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const colonies = e.colonies.map((c) => ({ ...c, state: { ...c.state, blocks: c.state.blocks.map((b, i) => (i === 0 && !b.district ? { ...b, slots: 2, focus: "forge" } : b)) } }));
+  const s = migrate(JSON.parse(JSON.stringify({ version: 19, empire: { ...e, colonies }, colony: a })))!;
+  assert.equal(s.version, SAVE_VERSION);
+  const blocks = s.empire.colonies[0].state.blocks;
+  assert.ok(blocks.every((b) => !b.slots && !b.focus && !b.building2));
+  assert.equal(blocks.filter((b) => b.district).length, e.colonies[0].state.blocks.filter((b) => b.district).length);
+});

@@ -113,7 +113,10 @@ export interface Match {
   terrain?: string;
   deposit?: string;
   district?: string;
+  /** Either of the block's buildings. */
   building?: string;
+  /** A city's focus (CityFocusDef id). */
+  focus?: string;
 }
 
 /** Fires once for every pair of neighbouring blocks where one matches `a` and the other `b`. */
@@ -127,6 +130,27 @@ export interface SynergyDef {
   desc: string;
   /** Negative synergies are drawn in red. */
   bad?: boolean;
+  /** Credits a month this pair earns its colony's faction (credits aren't a Yield: see Economy.credits). */
+  credits?: number;
+  /** More infantry the colony can keep (ground.ts garrisonCap). */
+  garrison?: number;
+}
+
+/** What an upgraded city specialises in (Block.focus). Its effect lands on the city's block; its synergies are in SYNERGIES
+ *  (Match.focus), so where the city stands on the ring matters. */
+export interface CityFocusDef {
+  id: string;
+  name: string;
+  short: string;
+  color: string;
+  desc: string;
+  effect: Effect;
+  /** Credits a month (see Economy.credits). */
+  credits?: number;
+  /** Ground war, as on BuildingDef: more infantry, months more to take the block, share of landings shot down. */
+  garrison?: number;
+  fort?: number;
+  flak?: number;
 }
 
 /** A research branch: one band ("layer") of the tech tree. */
@@ -334,6 +358,12 @@ export interface Block {
   deposit: string;
   district: string | null;
   building: string | null;
+  /** Building slots the district has: absent = 1; 2 once upgraded (an "expand" action). */
+  slots?: number;
+  /** The second building, on an upgraded district. */
+  building2?: string | null;
+  /** An upgraded city's specialisation (CITY_FOCI id). */
+  focus?: string;
   /** City level (1..CITY.maxLevel) when the district is a city, else 0. A city claims blocks within `level` steps. */
   level: number;
   /** City border: how many steps it has grown so far (up to its reach), and months of growth toward the next step. */
@@ -433,6 +463,10 @@ export type Action =
   | { kind: "scan"; block: number }
   | { kind: "land"; block: number }
   | { kind: "upgrade"; block: number }
+  /** Upgrade a district to two building slots. */
+  | { kind: "expand"; block: number }
+  /** Give an upgraded city a focus (or change it). */
+  | { kind: "focus"; id: string; block: number }
   | { kind: "survey"; block: number }
   | { kind: "deep"; block: number }
   | { kind: "orbital"; id: string; block: number; layer: Layer }
