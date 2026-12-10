@@ -1,7 +1,8 @@
 // Shared helpers for the rule tests (not a test file itself).
 import { COLONY_SHIP } from "./data.ts";
 import { apply, check, economy } from "./engine.ts";
-import { bestDrop, colonyOn, newEmpire, orderDrop, sendShip, tickEmpire, withColony } from "./empire.ts";
+import { atWarWith, bestDrop, colonyOn, newEmpire, orderDrop, othersOn, sendShip, tickEmpire, withColony } from "./empire.ts";
+import { groundOrders } from "./ground.ts";
 import type { Empire } from "./empire.ts";
 import type { GameState } from "./types.ts";
 
@@ -48,3 +49,14 @@ export function withShipyard(s: GameState): GameState {
 export const dropAll = (e: Empire): Empire => (e.landers ?? []).reduce((x, l) => (l.drop === undefined && bestDrop(x, l.planet) >= 0 ? orderDrop(x, l.planet, bestDrop(x, l.planet)) : x), e);
 /** `units` of your infantry in high orbit over `target`, ordered down next month. */
 export const troopsDown = (e: Empire, target: number, units: number): Empire => ({ ...e, landers: [{ planet: target, units, troops: {}, drop: bestDrop(e, target) }] });
+
+/** Give your ground stacks the orders a rival would (you move yours by hand in the game). */
+export function commandGround(e: Empire): Empire {
+  for (const c of e.colonies) {
+    const others = othersOn(e, c.planet);
+    if (!others.length) continue;
+    const st = groundOrders([{ by: "player", state: c.state }, ...others], "player", (a, b) => atWarWith(e, a, b));
+    if (st !== c.state) e = withColony(e, c.planet, st);
+  }
+  return e;
+}

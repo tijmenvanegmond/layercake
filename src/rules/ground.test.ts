@@ -5,11 +5,12 @@ import { check, economy, newGame, settle, TERRAIN_BY_ID } from "./engine.ts";
 import { bombarding, breaching, checkDrop, checkInvade, checkSend, colonyOn, dropOdds, dropTargets, exposedAt, invade, landersOf, orderDrop, othersOn, sendShip, tickEmpire, withColony } from "./empire.ts";
 import type { Drop, Empire } from "./empire.ts";
 import { sysOf } from "./galaxy.ts";
-import { beaten, fight, flakLosses, freeSites, garrisonCap, nextTarget, raise, stepCost, strength, takeLosses } from "./ground.ts";
+import { armyStrength, beaten, checkMove, flakLosses, freeSites, garrisonCap, groundOrders, march, muster, musterSite, nextTarget, orderMove, raise, routeOf, standDown, stepCost, strength, takeLosses, walkCost } from "./ground.ts";
+import type { GroundEvent } from "./ground.ts";
 import { borders, freeLand, holders, syncRing } from "./shared.ts";
 import type { GameState } from "./types.ts";
 import { newWarship } from "./war.ts";
-import { dropAll, fly, richColony, troopsDown, withShipyard } from "./testkit.ts";
+import { commandGround, dropAll, fly, richColony, troopsDown, withShipyard } from "./testkit.ts";
 
 /** A flat, fully scanned ring of n blocks with a level-1 city at each of `cities`. */
 function ring(cities: number[], n = 10): GameState {
@@ -52,20 +53,81 @@ test("cities raise units up to their cap", () => {
   assert.equal(s.units, GROUND.cap);
 });
 
-test("ground war: the stronger side takes border blocks one by one; cities cost their level", () => {
+const war = () => true;
+/** A month of ground war on the pair: stacks march, then the two views sync. */
+function month(you: GameState, them: GameState): [GameState, GameState, GroundEvent[]] {
+  const r = march([{ by: "player", state: you }, { by: "veyl", state: them }], war);
+  const [a, b] = syncRing([{ by: "player", state: r.views[0].state }, { by: "veyl", state: r.views[1].state }]);
+  return [a, b, r.events];
+}
+
+test("ground stacks: the garrison never attacks; a mustered stack walks, fights for each block, and takes the city", () => {
   let [you, them] = pair();
   you = { ...you, units: 30 }; them = { ...them, units: 2 };
   assert.deepEqual(nextTarget(you, "veyl"), { block: 3, cost: 1 });
-  let months = 0;
-  while (!beaten(them) && months < 40) {
-    const r = fight(you, "player", them, "veyl");
-    [you, them] = syncRing([{ by: "player", state: r.a }, { by: "veyl", state: r.b }]);
-    months++;
-  }
+  // the garrison alone does nothing
+  for (let m = 0; m < 3; m++) [you, them] = month(you, them);
+  assert.equal(you.blocks.filter((b) => b.owned).length, 5, "no automatic front");
+  // muster at the city nearest the enemy, send it at their city
+  assert.equal(musterSite(you), 0);
+  you = muster(you, 30);
+  assert.equal(you.units, 0);
+  const id = you.stacks![0].id;
+  assert.equal(checkMove(you, id, 5), null);
+  you = orderMove(you, id, 5);
+  let months = 0, fights = 0;
+  while (!beaten(them) && months < 40) { let ev: GroundEvent[]; [you, them, ev] = month(you, them); fights += ev.length; months++; }
   assert.ok(beaten(them), "no city, no units");
+  assert.ok(fights >= 3, "fought block by block");
   assert.equal(you.blocks[5].district, "city");
   assert.ok(you.blocks[5].owned && you.blocks[5].taken, "their city is yours, taken by force");
-  assert.ok(months >= 4, "five blocks, the city costing 2");
+  assert.ok(months >= 5, "walk to the border, then three blocks, the city costing 2");
+  assert.equal(you.stacks![0].block, 5, "the stack stands on the city it took");
+  assert.equal(you.stacks![0].to, undefined, "arrived: no order left");
+  // back on your land, a stack can stand down into the garrison
+  you = standDown(you, you.stacks![0].id);
+  assert.ok((you.units ?? 0) > 0 && !you.stacks);
+});
+
+test("ground stacks: a weaker stack is held off by the garrison; enemy stacks meet on open land; water stops a march", () => {
+  let [you, them] = pair();
+  you = muster({ ...you, units: 4 }, 4); them = { ...them, units: 20 };
+  you = orderMove(you, you.stacks![0].id, 3);
+  for (let m = 0; m < 6; m++) [you, them] = month(you, them);
+  assert.ok(!you.blocks[3].owned, "their garrison holds the block");
+  assert.ok(armyStrength(you) < 4, "and wears the stack down");
+  // two stacks on free land: the bigger one wins the block it walks into
+  let a = ring([0], 10), b = ring([6], 10);
+  a = settle({ ...a, blocks: a.blocks.map((x) => ({ ...x, border: 0 })) }); b = settle({ ...b, blocks: b.blocks.map((x) => ({ ...x, border: 0 })) });
+  [a, b] = syncRing([{ by: "player", state: a }, { by: "veyl", state: b }]);
+  a = { ...a, stacks: [{ id: 1, block: 2, units: 12, troops: {}, to: 3 }] }; b = { ...b, stacks: [{ id: 1, block: 3, units: 3, troops: {} }] };
+  for (let m = 0; m < 4; m++) [a, b] = month(a, b);
+  assert.equal(a.stacks![0].block, 3, "walked in");
+  assert.ok(!b.stacks || b.stacks.every((x) => x.block !== 3), "theirs fell back or fell");
+  // open water is slow going: the long way round can be quicker
+  const wet = { ...a, blocks: a.blocks.map((x, i) => (i === 1 ? { ...x, terrain: "water" } : x)) };
+  assert.equal(walkCost(wet.blocks, 0, 1), 1 + GROUND.water);
+  assert.deepEqual(routeOf(wet.blocks, 0, 2), [1, 2], "two blocks with a wade beat eight");
+  const sea = { ...a, blocks: a.blocks.map((x, i) => (i >= 1 && i <= 3 ? { ...x, terrain: "water" } : x)) };
+  assert.deepEqual(routeOf(sea.blocks, 0, 4), [9, 8, 7, 6, 5, 4], "three blocks of sea: round the other way");
+  assert.equal(checkMove(sea, sea.stacks![0].id, 2), null, "troops may wade out onto the sea");
+  assert.equal(walkCost(wet.blocks, 0, 9), 1);
+});
+
+test("rival ground orders: they muster part of the garrison and only attack with the edge", () => {
+  let [you, them] = pair();
+  you = { ...you, units: 3 }; them = { ...them, units: 10 };
+  const views = () => [{ by: "player", state: you }, { by: "veyl", state: them }];
+  them = groundOrders(views(), "veyl", war);
+  assert.equal(them.units, 4, "kept 40% home");
+  assert.equal(them.stacks![0].units, 6);
+  assert.equal(them.stacks![0].to, 3, "closes in on your nearest block, stopping at the border");
+  // at the border: in only with the edge (your garrison of 3 is outmatched by 6, 30 is not)
+  them = { ...them, units: 0, stacks: [{ ...them.stacks![0], block: 3, to: undefined }] };
+  assert.equal(groundOrders(views(), "veyl", war).stacks![0].to, 2);
+  you = { ...you, units: 30 };
+  const held = groundOrders(views(), "veyl", war);
+  assert.equal(held.stacks!.find((x) => x.to !== undefined), undefined);
 });
 
 /** You and the first rival, landed side by side on its home planet. */
@@ -146,8 +208,8 @@ test("you can invade an enemy colony whose orbit you hold: a beachhead, then the
   let m = 0;
   for (; m < 200 && e.rivals[0].colonies.some((c) => c.planet === target); m++) {
     if (!e.yards.length && !checkInvade(e, a, target)) e = invade(e, a, target);
-    // military districts add to their garrison: wait for two ships before going down
-    e = tickEmpire(e);
+    // military districts add to their garrison: wait for two ships before going down; then send the stacks in
+    e = tickEmpire(commandGround(e));
     if ((e.landers ?? []).some((l) => l.units >= 20)) e = dropAll(e);
     drops.push(...(e.drops ?? []));
     // troops pushed off every block wait for the next ship, which lands a new beachhead
@@ -279,9 +341,7 @@ test("regression: a foothold that took a city and was then thrown back is a fail
   e = tickEmpire(e);
   const c = colonyOn(e, target)!;
   assert.ok(c && c.state.beachhead, "landed");
-  // taking a city keeps it an invasion: the flag stays
-  const won = fight({ ...c.state, units: 50 }, "player", e.rivals[0].colonies.find((x) => x.planet === target)!.state, e.rivals[0].id);
-  assert.ok(won.a.beachhead);
+  assert.ok(c.state.stacks?.length && !c.state.units, "the landed troops stand on the ring as a stack");
   // say the foothold holds a city now; then the defenders rally and throw it back
   e = withColony(e, target, { ...c.state, units: 0, troops: {}, blocks: c.state.blocks.map((b) => (b.owned && !b.holder ? { ...b, district: "city", level: 1 } : b)) });
   e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, colonies: r.colonies.map((x) => (x.planet === target ? { ...x, state: { ...x.state, units: 80 } } : x)) } : r)) };

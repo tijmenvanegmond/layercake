@@ -18,7 +18,9 @@ import { closeMenu, menuAction, menuEl, openMenu } from "./menu.ts";
 import { ring, sfx, shake, toast, toggleMute } from "./fx.ts";
 import { HOTKEYS, render, renderNewGame, TOOL_TEXT, toolKey } from "./render.ts";
 import { actionFor, clockRuns, resetEmpire, rewind, rewindPoint, sameTarget, save, saveArt, ui } from "./state.ts";
-import { setLevy } from "../rules/ground.ts";
+import { checkMove, muster, musterSite, orderMove, setLevy, standDown } from "../rules/ground.ts";
+import { moveHint, pickedStack } from "./ground.ts";
+import { withColony } from "../rules/empire.ts";
 import type { BlockTool, GalaxyTab, SideTab, Target, Tool } from "./state.ts";
 import { className, planetColor, planetPos, planetR, STAR_BY_ID } from "./system.ts";
 import { toggleNav } from "./nav.ts";
@@ -73,6 +75,7 @@ tipProvider({
       const why = checkDrop(ui.empire, ui.drop, h.block);
       return `<b>Block ${h.block + 1}</b>` + (why ? `<div class="neg">${why}</div>` : `<div class="pos">⬇ Drop here: about ${Math.round(dropOdds(ui.empire, ui.drop).share * 100)}% of the pods shot down</div>`);
     }
+    if (h && h.level === undefined && !ui.tool && pickedStack()) return `<b>Block ${h.block + 1}</b>${moveHint(h.block).html}`;
     if (!html || !h || ui.tool || ui.state.phase !== "colony") return html;
     const eco = ecoOf(ui.state);
     if (h.level !== undefined) { const y = yieldLine(eco.orbit[h.block]?.[h.level]?.yield); return html + (y ? `<div>${y}</div>` : ""); }
@@ -126,6 +129,9 @@ svg.addEventListener("mousemove", (e) => {
 });
 svg.addEventListener("mouseleave", () => { ui.hover = null; render(); });
 svg.addEventListener("click", (e) => {
+  // a click on one of your ground stacks picks it (again: lets go)
+  const chip = (e.target as Element).closest("[data-stack]");
+  if (chip && !ui.foreign && ui.drop === null && !ui.tool) { const id = Number(chip.getAttribute("data-stack")); ui.stack = ui.stack === id ? null : id; closeMenu(); sfx.click(); render(); return; }
   const t = targetOf(e);
   if (!t) { ui.pinned = null; closeMenu(); render(); return; }
   if (ui.drop !== null && ui.drop === ui.colony && t.level === undefined) {
@@ -150,6 +156,17 @@ svg.addEventListener("click", (e) => {
 });
 svg.addEventListener("contextmenu", (e) => {
   e.preventDefault();
+  // a ground stack picked: right-click a block to send it there (its own block: stop)
+  const picked = !ui.tool && ui.drop === null ? pickedStack() : null;
+  if (picked) {
+    const t = targetOf(e);
+    if (t && t.level === undefined) {
+      const why = checkMove(ui.state, picked.id, t.block);
+      if (why) { reject(t, why); sfx.error(); }
+      else { ui.state = orderMove(ui.state, picked.id, t.block); save(); sfx.click(); }
+    } else { ui.stack = null; }
+    closeMenu(); render(); return;
+  }
   // nothing else armed, a fleet or army picked: right-click the planet to send it here (a fleet into the orbit layer
   // under the mouse, high orbit when on the ground)
   if (!ui.tool && ui.drop === null && !ui.menu && ui.colony !== null && (ui.fleet !== null || ui.army !== null)) {
@@ -202,6 +219,7 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "Escape") {
     if (ui.help) ui.help = false; else if (ui.opts) ui.opts = false; else if (ui.tray) ui.tray = false; else if (ui.drop !== null) ui.drop = null;
+    else if (ui.stack !== null) ui.stack = null;
     else if (ui.menu) closeMenu(); else if (ui.fleet !== null || ui.army !== null) pickFleet(null); else goUp();
     render(); return;
   }
@@ -408,6 +426,17 @@ document.addEventListener("click", (e) => {
     const why = o ? checkOrder(ui.empire, id, o) : "No such fleet";
     if (why || !o) { sfx.error(); toast(why ?? "No such fleet", "bad"); }
     else { ui.empire = orderFleet(ui.empire, id, o); save(); sfx.click(); }
+  }
+  else if (el.dataset.gp !== undefined) {
+    // ground stacks (src/ui/ground.ts): muster from the garrison, pick, stop, stand down
+    const k = Number(el.dataset.gp), st = colonyOn(ui.empire, k)?.state;
+    if (st) {
+      const put = (next: typeof st) => { ui.empire = withColony(ui.empire, k, next); save(); };
+      if (el.dataset.muster) { const musterAt = musterSite(st); put(muster(st, Number(el.dataset.muster))); sfx.build(); const x = colonyOn(ui.empire, k)!.state.stacks?.find((y) => y.block === musterAt && y.to === undefined); if (x) { if (ui.colony !== k) viewColony(k); ui.stack = x.id; } toast("🪖 Troops formed up: right-click a block to send them", "good"); }
+      else if (el.dataset.stackpick) { const id = Number(el.dataset.stackpick), pick = ui.stack === id ? null : id; if (pick !== null && ui.colony !== k) viewColony(k); ui.stack = pick; sfx.click(); }
+      else if (el.dataset.stackstop) { const id = Number(el.dataset.stackstop), x = st.stacks?.find((y) => y.id === id); if (x) put(orderMove(st, id, x.block)); sfx.click(); }
+      else if (el.dataset.standdown) { put(standDown(st, Number(el.dataset.standdown))); if (ui.stack === Number(el.dataset.standdown)) ui.stack = null; sfx.click(); }
+    }
   }
   else if (el.dataset.levy) {
     const on = el.dataset.levy === "on";

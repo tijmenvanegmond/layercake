@@ -145,3 +145,20 @@ test("a version 20 save loses mid orbit: stations move to a free low or high slo
   assert.deepEqual(s.empire.warships!.map((w) => w.layer), [0, 1, 0]);
   assert.deepEqual(s.empire.navy![0].route!.map((x) => x.layer), [1, 0]);
 });
+
+test("a version 21 save loads: a foothold's garrison steps out onto its land as a ground stack; colonies keep theirs", () => {
+  let e = newEmpire(5);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const st = e.colonies[0].state;
+  const foothold = { ...st, beachhead: true, units: 12, troops: { armor: 1 }, blocks: st.blocks.map((b) => (b.district === "city" ? { ...b, district: null, level: 0 } : b)) };
+  const s = migrate(JSON.parse(JSON.stringify({ version: 21, empire: { ...e, colonies: [{ planet: a, state: foothold }] }, colony: a })))!;
+  assert.equal(s.version, SAVE_VERSION);
+  const got = s.empire.colonies[0].state;
+  assert.equal(got.units, 0);
+  assert.equal(got.stacks?.[0].units, 12);
+  assert.equal(got.stacks?.[0].troops.armor, 1);
+  assert.ok(got.blocks[got.stacks![0].block].owned);
+  const kept = migrate(JSON.parse(JSON.stringify({ version: 21, empire: { ...e, colonies: [{ planet: a, state: { ...st, units: 5 } }] }, colony: a })))!;
+  assert.equal(kept.empire.colonies[0].state.units, 5);
+});

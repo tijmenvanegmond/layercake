@@ -60,6 +60,7 @@ function frame(now: number) {
     if (ui.view === "planet") tickFeedback(before, ui.state);
     newsFromElsewhere(was);
     warFeedback(was, ui.empire);
+    afterShow(() => render()); // troops hidden while their pods come down appear once they land
     // your first colony ship arriving anywhere: go straight to it
     const fresh = ui.empire.colonies.find((c) => !colonyOn(was, c.planet));
     if (fresh && (ui.colony === null || !colonyOn(ui.empire, ui.colony))) {

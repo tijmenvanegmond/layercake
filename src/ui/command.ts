@@ -151,8 +151,15 @@ export function renderOutliner() {
           + `<span class="ol">${statusLine(f)}</span>${hullPips(hullShare(ms))}</button>`;
       }
     }
-    if (arms.length) {
+    // ground stacks on your colonies' rings (src/ui/ground.ts): a click views the ring and picks the stack
+    const ground = ui.empire.colonies.flatMap((c) => (c.state.stacks ?? []).map((x) => ({ planet: c.planet, x })));
+    if (arms.length || ground.length) {
       html += `<div class="osec">Armies</div>`;
+      for (const { planet, x } of ground) {
+        const on = ui.colony === planet && ui.stack === x.id;
+        html += `<button class="orow army ${on ? "on" : ""}" data-stackpick="${x.id}" data-gp="${planet}" title="Pick these troops on the ring: right-click a block to send them">`
+          + `<span class="on">Troops · ${esc(pname(planet))}</span><span class="os">🪖${pods(x)}</span><span class="ol"><span class="st ${x.to !== undefined ? "warn" : "dim"}">${x.to !== undefined ? `➜ block ${x.to + 1}` : "Holding"}</span> <span class="where">block ${x.block + 1}</span></span></button>`;
+      }
       for (const a of arms) {
         const n = Math.floor(a.units);
         if (a.kind === "waiting") {

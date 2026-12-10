@@ -769,8 +769,11 @@ export function tick(state: GameState): GameState {
 /** Food a colony's people eat a month: POP.food per pop, and per soldier as many pops as drafting them took. */
 export function foodUpkeep(s: GameState, pops = s.pops ?? 0): { pops: number; troops: number } {
   if (s.phase !== "colony") return { pops: 0, troops: 0 };
-  const specialists = Object.values(s.troops ?? {}).reduce((t: number, v) => t + (v ?? 0), 0);
-  return { pops: r2(pops * POP.food), troops: r2(((s.units ?? 0) * POP.infantry + specialists * POP.specialist) * POP.food) };
+  // the garrison and every stack on the ring eat alike
+  const all = [s, ...(s.stacks ?? [])];
+  const units = all.reduce((t, x) => t + (x.units ?? 0), 0);
+  const specialists = all.reduce((t, x) => t + Object.values(x.troops ?? {}).reduce((u: number, v) => u + (v ?? 0), 0), 0);
+  return { pops: r2(pops * POP.food), troops: r2((units * POP.infantry + specialists * POP.specialist) * POP.food) };
 }
 
 /** This month's change in pops and the food it eats: growth with room and food, starvation, or overcrowding. */
