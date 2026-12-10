@@ -23,7 +23,7 @@ import { actionFor, clockRuns, ui } from "./state.ts";
 import type { BlockTool, SideTab, Tool } from "./state.ts";
 import { deliveryLines, hullLine, renderSystem, renderSystemSide, shipButton, systemOrbitLine } from "./system.ts";
 import { $, fmt, geo, INV, RES_SHORT, galaxySvg, ringZoom, setHtml, signed, svg, sysSvg } from "./util.ts";
-import { beltPanel, ringLine } from "./bodies.ts";
+import { ringLine } from "./bodies.ts";
 
 // ------------------------------------------------------------------ render
 let lastView = "";
@@ -34,7 +34,7 @@ export function render() {
 function draw() {
   const eco = economy(ui.state);
   // on a rival's planet the bar keeps showing your own colony
-  const own = (ui.foreign || ui.belt ? ui.empire.colonies.find((c) => c.state.phase === "colony")?.state : undefined) ?? ui.state;
+  const own = (ui.foreign ? ui.empire.colonies.find((c) => c.state.phase === "colony")?.state : undefined) ?? ui.state;
   const barEco = own === ui.state ? eco : economy(own);
   const sysView = ui.view === "system";
   const viewKey = `${ui.view}:${ui.colony}`;
@@ -64,13 +64,6 @@ function draw() {
   if (sysView) { renderSystem(); renderSystemSide(); renderResearch(); return; }
   renderPlanet(eco);
   renderMenu();
-  if (ui.belt) {
-    side.dataset.tab = "colony";
-    for (const id of ["tabs", "tools", "logistics", "techs", "synergies"]) setHtml(id, "");
-    setHtml("info", beltPanel(ui.colony!));
-    renderResearch();
-    return;
-  }
   if (ui.foreign) {
     side.dataset.tab = "colony";
     for (const id of ["tabs", "tools", "logistics", "techs", "synergies"]) setHtml(id, "");

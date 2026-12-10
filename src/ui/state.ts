@@ -1,7 +1,6 @@
 // UI state: one mutable store shared by every UI module, plus versioned saves.
 // The rules in ../rules stay pure; everything here is what the browser remembers between clicks.
-import { colonyOn, gameOver, newEmpire, rigsAt, rivalOn, spawnRivals, withColony } from "../rules/empire.ts";
-import { beltState } from "../rules/bodies.ts";
+import { colonyOn, gameOver, newEmpire, rivalOn, spawnRivals, withColony } from "../rules/empire.ts";
 import type { Outcome } from "../rules/empire.ts";
 import { nearbyFor } from "../rules/logistics.ts";
 import { groupLoose } from "../rules/navy.ts";
@@ -236,14 +235,7 @@ export const ui = {
     if (this.colony === null || colonyOn(this.empire, this.colony)) return null;
     return rivalOn(this.empire, this.colony)?.id ?? null;
   },
-  /** Viewing an asteroid belt (mined, not settled): look, and put rigs on its chunks. */
-  get belt(): boolean { return this.colony !== null && planetOf(this.empire.galaxy, this.colony)?.kind === "belt"; },
   get state(): GameState {
-    // an asteroid belt: its chunks, yours where your rigs are, a rival's where theirs are
-    if (this.belt) {
-      const b = beltState(planetOf(this.empire.galaxy, this.colony!)!), rigs = rigsAt(this.empire, this.colony!);
-      return { ...b, phase: "colony", blocks: b.blocks.map((x, i) => { const r = rigs.find((y) => y.chunk === i); return r ? (r.by === "player" ? { ...x, owned: true } : { ...x, holder: r.by }) : x; }) };
-    }
     const c = this.colony !== null ? colonyOn(this.empire, this.colony) : null;
     // a rival's planet: its ring as seen from outside, every block it holds marked as theirs
     if (!c && this.colony !== null) {

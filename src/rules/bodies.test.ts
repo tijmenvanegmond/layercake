@@ -1,13 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BELT, BODIES, RING } from "./data.ts";
-import { beltState, chunkYield } from "./bodies.ts";
+import { beltYield, minerIncome } from "./bodies.ts";
 import { activeSynergies, apply, check, economy, extendCost, isCliff, launchCapacity, mateOf, newGame, order, territory } from "./engine.ts";
-import { buildRig, buildRing, checkBuildRig, checkBuildRing, checkSend, colonyOn, newEmpire, rigsAt, tickEmpire, withColony } from "./empire.ts";
+import { buildMiner, buildRing, checkAssignMiner, checkBuildMiner, checkBuildRing, checkSend, colonyOn, minersAt, newEmpire, recallFromBelt, sendMiner, tickEmpire, withColony } from "./empire.ts";
 import type { Empire } from "./empire.ts";
 import { pid, planetOf } from "./galaxy.ts";
 import { generateSystem } from "./system.ts";
 import { build, richColony } from "./testkit.ts";
+import type { SystemPlanet } from "./types.ts";
 
 test("moons and belts: seeded, listed after the planets, which stay exactly as before", () => {
   let moons = 0, belts = 0, giantsWithMoons = 0;
@@ -36,54 +37,56 @@ test("moons are settled like planets, with cheap launches; belts can't be settle
   assert.equal(launchCapacity(m).energyPerUnit, launchCapacity(plain).energyPerUnit * BODIES.moon.liftPower);
 });
 
-test("belt chunks: gaps cut synergies and slow borders like cliffs", () => {
-  const s = newGame(5, 30, "asteroid");
-  const gaps = s.blocks.map((b, i) => (b.gap ? i : -1)).filter((i) => i >= 0);
-  assert.ok(gaps.length >= s.blocks.length / 3 && gaps.length < s.blocks.length, `${gaps.length} gaps`);
-  for (const i of gaps) assert.ok(isCliff(s.blocks, i));
-  // two mines side by side with a gap between: no link; same chunk: linked
-  const flat = s.blocks.map((b) => ({ ...b, terrain: "ore", height: 1, district: "mine", vision: 2 as const, gap: false }));
-  const n = flat.length;
-  const cut = flat.map((b) => ({ ...b, gap: true }));
-  assert.equal(activeSynergies(cut).filter((x) => Math.abs(x.a - x.b) === 1 || Math.abs(x.a - x.b) === n - 1).length, 0);
-  const city = cut.map((b, i) => (i === 0 ? { ...b, district: "city", level: 3, border: 9 } : b));
-  assert.ok(territory(city).filter(Boolean).length < territory(city.map((b) => ({ ...b, gap: false }))).filter(Boolean).length);
-});
-
-test("mining rigs: paid from a depot in the system, ship their chunk every month, one per chunk for everyone", () => {
-  let { e, a } = richColony();
-  const sys = Math.floor(a / 100);
-  // put a belt in the home system for the test
+const addBelt = (e: Empire, sys: number, size: number, seed: number) => {
+  const body = { name: "Test Belt", orbit: 2, zone: "cold" as const, kind: "belt" as const, planetClass: "asteroid", size, seed };
   const belt = pid(sys, e.galaxy.systems[sys].planets.length);
-  const body = { name: "Test Belt", orbit: 2, zone: "cold" as const, kind: "belt" as const, planetClass: "asteroid", size: 24, seed: 77 };
-  e = { ...e, galaxy: { ...e.galaxy, systems: e.galaxy.systems.map((s, i) => (i === sys ? { ...s, planets: [...s.planets, body] } : s)) } };
-  const chunk = beltState(body).blocks.findIndex((b) => b.terrain === "ore");
-  assert.ok(chunk >= 0);
-  assert.equal(checkBuildRig(e, belt, chunk), null);
+  return { belt, body, e: { ...e, galaxy: { ...e.galaxy, systems: e.galaxy.systems.map((s, i) => (i === sys ? { ...s, planets: [...s.planets, body] } : s)) } } };
+};
+
+test("mining ships: built at a shipyard, assigned to a belt, ship its ore to the system's depot every month", () => {
+  let { e, a } = richColony();
+  let belt: number, body: SystemPlanet;
+  ({ e, belt, body } = addBelt(e, Math.floor(a / 100), 4, 77));
+  assert.match(checkAssignMiner(e, belt)!, /No idle mining ship/);
+  assert.equal(checkBuildMiner(e, a), null);
   const before = colonyOn(e, a)!.state.orbitStock.alloys;
-  e = buildRig(e, belt, chunk);
-  assert.equal(colonyOn(e, a)!.state.orbitStock.alloys, before - BELT.rig.alloys!);
-  assert.match(checkBuildRig(e, belt, chunk)!, /already/);
-  // a rival's rig on another chunk shows, and blocks that chunk for you
-  e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, rigs: [{ belt, chunk: (chunk + 1) % 24 }] } : r)) };
-  assert.match(checkBuildRig(e, belt, (chunk + 1) % 24)!, /Someone else/);
-  assert.equal(rigsAt(e, belt).length, 2);
-  // a month later the chunk's ore is in the depot (the rival's rig has no depot in this system: it ships nothing)
-  const y = chunkYield(beltState(body).blocks[chunk]);
-  const m0 = colonyOn(e, a)!.state;
-  const next = tickEmpire(e), m1 = colonyOn(next, a)!.state;
-  const eco = economy(m0);
+  e = buildMiner(e, a);
+  assert.equal(colonyOn(e, a)!.state.orbitStock.alloys, before - BELT.miner.alloys!);
+  e = build(e);
+  assert.deepEqual((e.miners ?? []).map((m) => m.belt), [undefined], "one idle ship");
+  assert.equal(checkAssignMiner(e, belt), null);
+  e = sendMiner(e, belt);
+  const m = e.miners![0];
+  assert.equal(m.belt, belt);
+  assert.ok((m.arrive ?? 0) > e.month, "it has to fly there");
+  // on the way it ships nothing; once there, the belt's yield lands in the depot each month
+  while (e.month < m.arrive!) e = tickEmpire(e);
+  const y = beltYield(body);
+  assert.deepEqual(minerIncome(e.galaxy, e.miners!, e.month), y);
+  const m0 = colonyOn(e, a)!.state, eco = economy(m0);
+  const m1 = colonyOn(tickEmpire(e), a)!.state;
   assert.ok(Math.abs(m1.orbitStock.minerals + m1.stock.minerals - (m0.orbitStock.minerals + m0.stock.minerals + eco.net.minerals + eco.orbitNet.minerals + y.minerals!)) < 1.5);
+  // recalled, it waits at the belt, idle
+  e = recallFromBelt(e, belt);
+  assert.deepEqual(e.miners![0], { id: m.id, at: belt });
 });
 
-test("rivals rig free chunks of belts in systems they hold", () => {
+test("belt berths are shared by every faction", () => {
+  let { e, a } = richColony();
+  let belt: number;
+  ({ e, belt } = addBelt(e, Math.floor(a / 100), 4, 5));
+  e = { ...e, miners: [{ id: 90, at: a }], rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, miners: [1, 2, 3, 4].map((id) => ({ id, at: belt, belt, arrive: 0 })) } : r)) };
+  assert.deepEqual(minersAt(e, belt), [{ by: e.rivals[0].id, n: 4 }]);
+  assert.match(checkAssignMiner(e, belt)!, /No berths/);
+});
+
+test("rivals put mining ships on belts in systems they hold", () => {
   let e = newEmpire(2);
-  const r = e.rivals[0], home = Math.floor(r.colonies[0].planet / 100);
-  const body = { name: "Their Belt", orbit: 2, zone: "cold" as const, kind: "belt" as const, planetClass: "asteroid", size: 20, seed: 9 };
-  e = { ...e, galaxy: { ...e.galaxy, systems: e.galaxy.systems.map((s, i) => (i === home ? { ...s, planets: [...s.planets, body] } : s)) } };
+  const home = Math.floor(e.rivals[0].colonies[0].planet / 100);
+  ({ e } = addBelt(e, home, 6, 9));
   e = { ...e, rivals: e.rivals.map((x, i) => (i === 0 ? { ...x, colonies: x.colonies.map((c) => ({ ...c, state: { ...c.state, orbitStock: { ...c.state.orbitStock, alloys: 500, minerals: 500 } } })) } : x)) };
   for (let k = 0; k < 14; k++) e = tickEmpire(e);
-  assert.ok((e.rivals[0].rigs ?? []).length >= 1, "it rigged a chunk");
+  assert.ok((e.rivals[0].miners ?? []).length >= 1, "it bought a mining ship");
 });
 
 const withTech = (e: Empire, a: number, techs: string[]) => withColony(e, a, { ...colonyOn(e, a)!.state, techs: [...colonyOn(e, a)!.state.techs, ...techs] });

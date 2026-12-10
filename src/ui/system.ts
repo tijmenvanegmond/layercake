@@ -1,5 +1,5 @@
 // The system map: the star, orbits and planets, and the side panel for picking a world.
-import { rigsAt, checkBuildFreighter, warshipMonths, checkBuildShip, HULL_BY_ID, shipMonths, checkSend, colonyOn, eta, landed, systemOrbit, launchSite, RIVAL_BY_ID, rivalOn, routeThroughput, shipInOrbit, shipsLeft, travelTime } from "../rules/empire.ts";
+import { checkBuildFreighter, warshipMonths, checkBuildShip, HULL_BY_ID, shipMonths, checkSend, colonyOn, eta, landed, systemOrbit, launchSite, RIVAL_BY_ID, rivalOn, routeThroughput, shipInOrbit, shipsLeft, travelTime } from "../rules/empire.ts";
 import { deliveriesTo, docked, hullsAt, routeStatus } from "../rules/logistics.ts";
 import type { Route } from "../rules/logistics.ts";
 import { hostOf, quote } from "../rules/trade.ts";
@@ -13,7 +13,7 @@ import { orbitSpan } from "../rules/nav.ts";
 import { CLASS_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { GameState, Resource, SystemPlanet } from "../rules/types.ts";
 import { ui } from "./state.ts";
-import { ringButton } from "./bodies.ts";
+import { beltPanel, beltShips, minerButton, ringButton } from "./bodies.ts";
 import { renderTechs } from "./research.ts";
 import { CX, CY, fmt, RES_SHORT, setHtml, sysSvg, xy } from "./util.ts";
 
@@ -23,7 +23,7 @@ export const GAS_COLOR = "#d9a066";
 export const planetColor = (p: SystemPlanet) => (p.kind === "gas" ? GAS_COLOR : CLASS_BY_ID[p.planetClass].color);
 export const className = (p: SystemPlanet) => (p.kind === "gas" ? "Gas giant" : CLASS_BY_ID[p.planetClass].name);
 /** ", 24 blocks" (chunks on a belt, segments on a ring habitat); nothing for a gas giant. */
-export const sizeText = (p: SystemPlanet, sep = ", ") => (p.kind === "gas" ? "" : `${sep}${p.size} ${p.kind === "belt" ? "chunks" : p.kind === "ring" ? "segments" : "blocks"}`);
+export const sizeText = (p: SystemPlanet, sep = ", ") => (p.kind === "gas" ? "" : `${sep}${p.size} ${p.kind === "belt" ? "berths" : p.kind === "ring" ? "segments" : "blocks"}`);
 export function orbitR(k: number) {
   const ps = ui.sys.planets, [lo, hi] = orbitSpan(ps);
   return 110 + (hi > lo ? (Math.log(ps[k].orbit) - lo) / (hi - lo) : 0.5) * 360;
@@ -67,7 +67,7 @@ export function renderSystem() {
     if (p.kind === "belt") { // a band of loose rock all the way round; clicking anywhere on it picks it
       const r = orbitR(k).toFixed(1);
       out += `<g class="belt ${k === ui.selected ? "sel" : ""}" data-planet="${k}"><circle class="belt-hit" cx="${CX}" cy="${CY}" r="${r}"/>`
-        + `<circle class="belt-rocks" cx="${CX}" cy="${CY}" r="${r}"/><circle class="belt-rocks b2" cx="${CX}" cy="${CY}" r="${(orbitR(k) + 5).toFixed(1)}"/><title>${p.name}: asteroid belt, ${p.size} chunks</title></g>`;
+        + `<circle class="belt-rocks" cx="${CX}" cy="${CY}" r="${r}"/><circle class="belt-rocks b2" cx="${CX}" cy="${CY}" r="${(orbitR(k) + 5).toFixed(1)}"/><title>${p.name}: asteroid belt, ${p.size} berths for mining ships</title></g>` + beltShips(pid(ui.at, k), CX, CY, orbitR(k) + 2.5);
       return;
     }
     out += `<circle class="orbit-line ${k === ui.selected ? "sel" : ""}" cx="${CX}" cy="${CY}" r="${orbitR(k).toFixed(1)}"/>`;
@@ -238,9 +238,7 @@ export function renderSystemSide() {
     if (moons.length) html += `<div class="zero" style="font-size:12px">${moons.map((q) => `${q.kind === "ring" ? "💍" : "☾"} ${q.name}`).join(" · ")}</div>`;
     if (p.kind === "gas") html += `<div class="zero" style="margin-top:4px">No surface to land on.${moons.some((q) => q.kind === "moon") ? " Its moons are." : ""}</div>`;
     else if (p.kind === "belt") {
-      const mine = (ui.empire.rigs ?? []).filter((r) => r.belt === id).length, all = rigsAt(ui.empire, id).length;
-      html += `<div style="margin-top:4px">${CLASS_BY_ID[p.planetClass].desc}</div><div class="zero" style="font-size:12px">${all ? `${all} of ${p.size} chunks rigged${mine ? `, ${mine} yours` : ""}` : "No rigs yet"}</div>`
-        + `<button data-goto class="big">⛏ Look at the belt</button>`;
+      html += beltPanel(id);
     }
     else {
       const here = colonyOn(ui.empire, id), theirs = rivalOn(ui.empire, id);
@@ -249,7 +247,7 @@ export function renderSystemSide() {
       if (here && landed(here)) {
         html += `<div style="margin-top:4px">${stockLine(here.state)}</div>`;
         html += `<button data-goto class="big">Go to this colony (month ${here.state.tick})</button>`;
-        html += blockadeLine(id) + shipButton(id) + ringButton(id) + warLine(id) + freightPanel(id);
+        html += blockadeLine(id) + shipButton(id) + minerButton(id) + ringButton(id) + warLine(id) + freightPanel(id);
       } else {
         html += `<div style="margin-top:4px">${CLASS_BY_ID[p.planetClass].desc}</div><div class="zero" style="font-size:12px;margin-top:4px">Expected terrain: ${terrainMix(p)}</div>`;
         const why = checkSend(ui.empire, id);

@@ -1,9 +1,9 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
-import { RING, COLONY_SHIP, FREIGHTER, SCAN_RADIUS, TERRAIN_ACTIONS, WARSHIP } from "../rules/data.ts";
+import { BELT, RING, COLONY_SHIP, FREIGHTER, SCAN_RADIUS, TERRAIN_ACTIONS, WARSHIP } from "../rules/data.ts";
 import { actionName, cancelOrder, order, setLift, setPower, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
 import type { Order, Stance } from "../rules/navy.ts";
-import { buildRig, buildRing, checkBuildRig, checkBuildRing, scrapRig, checkDisband, checkRaiseArmy, disbandArmy, raiseArmy } from "../rules/empire.ts";
+import { buildMiner, buildRing, checkAssignMiner, checkBuildMiner, checkBuildRing, recallFromBelt, sendMiner, checkDisband, checkRaiseArmy, disbandArmy, raiseArmy } from "../rules/empire.ts";
 import { attackFleet, commandTo, pickArmy, pickFleet, refreshPlan } from "./command.ts";
 import { buildWarship, warshipMonths, checkBuildWarship, checkDeclare, checkDrop, checkInvade, checkPeace, declareWar, dropOdds, invade, offerPeace, orderDrop } from "../rules/empire.ts";
 import { addRoute, buildShip, colonyOn, rivalOn, landed, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID, shipMonths } from "../rules/empire.ts";
@@ -135,7 +135,7 @@ svg.addEventListener("click", (e) => {
     else { ui.empire = orderDrop(ui.empire, ui.drop, t.block); ui.drop = null; save(); sfx.build(); toast(`⬇ Troops drop on block ${t.block + 1} next month`, "good"); }
     render(); return;
   }
-  if (ui.foreign || ui.belt) { ui.pinned = t.level === undefined ? t : null; render(); return; } // a rival's planet: look only; a belt: pick a chunk
+  if (ui.foreign) { ui.pinned = t.level === undefined ? t : null; render(); return; } // a rival's planet: look only
   if (!ui.tool && ui.state.phase === "colony") {
     // no tool armed: open the context menu for this block or orbit slot (a second click on the same spot closes it)
     if (ui.menu && sameTarget(ui.menu.target, t)) closeMenu(); else { openMenu(t, e.clientX, e.clientY); sfx.click(); }
@@ -308,12 +308,20 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.planet) { pickPlanet(Number(el.dataset.planet)); return; }
   else if (el.dataset.colonize !== undefined && ui.selected !== null) colonize(ui.selected);
   else if (el.dataset.goto !== undefined) { viewColony(pid(ui.at, ui.selected!)); sfx.click(); }
-  else if (el.dataset.rig || el.dataset.unrig) {
-    const [belt, chunk] = (el.dataset.rig ?? el.dataset.unrig)!.split(":").map(Number);
-    const why = el.dataset.rig ? checkBuildRig(ui.empire, belt, chunk) : null;
+  else if (el.dataset.buildminer) {
+    const k = Number(el.dataset.buildminer), why = checkBuildMiner(ui.empire, k);
     if (why) { sfx.error(); toast(why, "bad"); }
-    else if (el.dataset.rig) { ui.empire = buildRig(ui.empire, belt, chunk); save(); sfx.build(); toast(`⛏ Mining rig on chunk ${chunk + 1}: it ships its rock to your depot every month`, "good"); }
-    else { ui.empire = scrapRig(ui.empire, belt, chunk); save(); sfx.click(); }
+    else { ui.empire = buildMiner(ui.empire, k); save(); sfx.build(); toast(`⛏ Mining ship on the slipway: ${BELT.minerMonths} months`, "good"); }
+  }
+  else if (el.dataset.sendminer || el.dataset.recallminer) {
+    const belt = Number(el.dataset.sendminer ?? el.dataset.recallminer), why = el.dataset.sendminer ? checkAssignMiner(ui.empire, belt) : null;
+    if (why) { sfx.error(); toast(why, "bad"); }
+    else if (el.dataset.sendminer) {
+      ui.empire = sendMiner(ui.empire, belt); save(); sfx.build();
+      const m = ui.empire.miners!.filter((x) => x.belt === belt).reduce((a, b) => ((b.arrive ?? 0) > (a.arrive ?? 0) ? b : a));
+      toast(`⛏ Mining ship on its way: starts work in ${Math.max(0, (m.arrive ?? 0) - ui.empire.month)} months`, "good");
+    }
+    else { ui.empire = recallFromBelt(ui.empire, belt); save(); sfx.click(); }
   }
   else if (el.dataset.extend !== undefined) {
     const why = check(ui.state, { kind: "extend" });
@@ -592,8 +600,8 @@ function cycleFleet() {
 function viewColony(k: number) {
   closeMenu();
   ui.colony = k; ui.at = sysOf(k); ui.selected = idxOf(k); ui.view = "planet"; ui.pinned = null; ui.hover = null;
-  ui.tool = ui.state.phase === "orbit" && !ui.foreign && !ui.belt ? { kind: "scan" } : null;
-  ui.won = !ui.foreign && !ui.belt && goalReached(ui.state);
+  ui.tool = ui.state.phase === "orbit" && !ui.foreign ? { kind: "scan" } : null;
+  ui.won = !ui.foreign && goalReached(ui.state);
 }
 /** Tab: each colony in turn → its system map → the galaxy → the first colony again. */
 function cycleView() {

@@ -345,7 +345,7 @@ export const PLANET_CLASSES: PlanetClassDef[] = [
   { id: "rock_moon", name: "Rocky moon", zone: "cold", body: "moon", color: "#a89c90", desc: "A small airless rock: ore, craters and cheap launches.", weights: { plains: 38, mountain: 18, ore: 16, crater: 20, ice: 4, geothermal: 3, chasm: 3, wreck: 2 } },
   { id: "ice_moon", name: "Ice moon", zone: "cold", body: "moon", color: "#cfe8f4", desc: "An ice shell over a hidden sea: thaw it for water and food.", weights: { plains: 24, ice: 30, water: 14, mountain: 8, ore: 6, geothermal: 8, crater: 6, crystal_spires: 3 } },
   { id: "lava_moon", name: "Tidal moon", zone: "hot", body: "moon", color: "#ff8a4a", desc: "Kneaded by its giant: vents and volcanoes everywhere, power to spare.", weights: { plains: 22, mountain: 14, ore: 12, geothermal: 30, volcano: 16, crater: 4 } },
-  { id: "asteroid", name: "Asteroid belt", zone: "cold", body: "belt", color: "#9a8a7a", desc: "Loose chunks of rock round the star: no one lives here, but rigs can mine any chunk.", weights: { plains: 24, ore: 34, mountain: 18, crater: 18, ice: 8, crystal_spires: 3, wreck: 2 } },
+  { id: "asteroid", name: "Asteroid belt", zone: "cold", body: "belt", color: "#9a8a7a", desc: "Loose rock round the star: no one lives here, but mining ships can work it.", weights: { plains: 24, ore: 34, mountain: 18, crater: 18, ice: 8, crystal_spires: 3, wreck: 2 } },
   { id: "ring_habitat", name: "Ring habitat", zone: "temperate", body: "ring", color: "#9fe0c8", desc: "A spinning ring you built, lived on from the inside. Nothing to mine: it is all made ground.", weights: { plains: 46, fertile: 30, water: 24 } },
   { id: "barren", name: "Barren", zone: "cold", color: "#b49a86", desc: "Dead rock full of ore and craters.", weights: { plains: 40, fertile: 5, mountain: 25, water: 5, ore: 15, geothermal: 10, crater: 14, ruins: 3, volcano: 3, chasm: 5, wreck: 3, crystal_spires: 2 } },
 ];
@@ -582,15 +582,17 @@ export const HULLS = [
   { id: "bulk", name: "Bulk Hauler", hold: 60, cost: { alloys: 60, minerals: 40 } as Partial<Stock>, buildMonths: 3, tech: "bulk_haulers" },
 ];
 
-/** Mining rigs on asteroid chunks: what one costs (from a depot in the belt's system), and what a chunk ships to that
- *  depot every month by its rock (anything else: `rock`) and by what is inside it (`deposit`, on top). */
+/** Asteroid belts are mined by mining ships: built at a Space Shipyard like a freighter, then assigned to a belt, where
+ *  each ship ships `yield` (plus the belt's own `extra`, picked by its seed) to your depot in that system every month.
+ *  A belt has room for `size` ships (BODIES.belt), shared by every faction. */
 export const BELT = {
-  rig: { alloys: 40, minerals: 30 } as Partial<Stock>,
-  yield: { ore: { minerals: 4 }, mountain: { minerals: 3 }, crater: { minerals: 2, alloys: 1 }, ice: { food: 3 }, crystal_spires: { research: 2 },
-    wreck: { alloys: 3 }, rock: { minerals: 2 } } as Record<string, Partial<Stock>>,
-  deposit: { minerals: { minerals: 2 }, crystals: { research: 1 }, oil: { alloys: 1 } } as Record<string, Partial<Stock>>,
-  /** Rigs a rival keeps per belt in a system it holds, and how often it thinks about adding one (months). */
-  aiRigs: 2, aiEvery: 6,
+  miner: { alloys: 50, minerals: 30 } as Partial<Stock>,
+  minerMonths: 3,
+  yield: { minerals: 4 } as Partial<Stock>,
+  /** What else a belt gives per ship, one per belt by its seed: metal-rich, icy, crystal or plain rock. */
+  extras: [{ name: "metal-rich", give: { alloys: 2 } }, { name: "icy", give: { food: 3 } }, { name: "crystalline", give: { research: 2 } }, { name: "rocky", give: { minerals: 3 } }] as { name: string; give: Partial<Stock> }[],
+  /** Ships a rival keeps per belt in a system it holds, and how often it thinks about adding one (months). */
+  aiMiners: 2, aiEvery: 6,
 };
 /** Ring habitats: built at a Space Shipyard (needs Habitat Rings), then extended two segments at a time. */
 export const RING = {
@@ -608,8 +610,8 @@ export const BODIES: Record<Body, BodyDef> = {
   planet: { name: "Planet", size: { min: 12, max: 64 }, liftPower: 1, liftUp: 0, desc: "" },
   moon: { name: "Moon", size: { min: 6, max: 10 }, liftPower: 0.5, liftUp: 10,
     desc: "Low gravity: launches draw half the power and 10 more go up a month" },
-  belt: { name: "Asteroid belt", size: { min: 20, max: 36 }, liftPower: 1, liftUp: 0, chunk: 3, settle: "Asteroid belts can't be settled (yet): put a mining rig on a chunk",
-    desc: "Loose chunks of rock round the star. Nobody can live here yet, but a mining rig on a chunk ships its ore to your depots every month" },
+  belt: { name: "Asteroid belt", size: { min: 4, max: 8 }, liftPower: 1, liftUp: 0, settle: "Asteroid belts can't be settled (yet): assign mining ships to it",
+    desc: "Loose rock round the star. Nobody can live here yet, but mining ships assigned to it ship ore to your depot in the system every month" },
   ring: { name: "Ring habitat", size: { min: 6, max: 48 }, liftPower: 0, liftUp: 10, noMining: true, hull: true, flat: true, settle: "Ring habitats are built, not settled: build one at a shipyard",
     desc: "A spinning ring you live inside: the ground faces in, and instead of orbit each segment has one hull slot on its outer face, where stations and docked ships sit. Its spin flings launches out for free. All made ground: nothing to mine or dig. Extend it two segments at a time" },
 };

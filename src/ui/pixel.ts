@@ -382,16 +382,6 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     const s = surfaceRow(b.vision >= 1 ? b.height : 1);
     for (let x = 0; x < TILE; x++) for (let r = 0; r < s - HULL; r++) buf[((H - 1 - r) * W + i * TILE + x) * 4 + 3] = 0;
   });
-  // an asteroid belt: every block is a chunk of floating rock, its underside ragged, with empty space at each gap
-  if (body === "belt") blocks.forEach((b, i) => {
-    const s = surfaceRow(b.vision >= 1 ? b.height : 1), left = blocks[(i - 1 + n) % n].gap, right = b.gap;
-    for (let x = 0; x < TILE; x++) {
-      const e = Math.min(left ? x : 99, right ? TILE - 1 - x : 99);
-      const depth = 9 + Math.floor(hash(i * 31 + x) * 3) - (e < 4 ? (4 - e) * 2 : 0);
-      const bottom = e === 0 ? s + (e === 0 && hash(i + x) < 0.5 ? 0 : -1) : s - depth;
-      for (let r = 0; r < Math.max(0, bottom); r++) buf[((H - 1 - r) * W + i * TILE + x) * 4 + 3] = 0;
-    }
-  });
   // troops stand on the ground in front of everything, a few per block, marching on the spot
   for (const u of army) {
     const b = blocks[u.block];

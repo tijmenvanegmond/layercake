@@ -8,7 +8,6 @@ import { dropTargets, landersOf, over, RIVAL_BY_ID } from "../rules/empire.ts";
 import { classOf, layerOf } from "../rules/war.ts";
 import { sysOf } from "../rules/galaxy.ts";
 import { pixelRing } from "./pixel.ts";
-import { beltRigs } from "./bodies.ts";
 import { cityPops } from "../rules/pops.ts";
 import { STARS } from "../rules/data.ts";
 import { activeSynergies, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, mateOf, ORBITAL_BY_ID, ringDist, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
@@ -43,11 +42,11 @@ export function renderPlanet(eco: Economy) {
   // moons and belts have no air to glow
   if (body === "planet") out += `<circle class="atmos" cx="${CX}" cy="${CY}" r="470" fill="url(#atmos)"/>`;
   // the focused block's orbit lane: it runs across the planet to the opposite block (on a ring habitat, across the hub)
-  if (focus !== null && mate !== null && body !== "belt") out += `<path class="lane" d="M${pt(ORBIT_R0 + 2 * ORBIT_STEP, ang(n, focus))} L${pt(ORBIT_R0 + 2 * ORBIT_STEP, ang(n, mate))}"/>`;
+  if (focus !== null && mate !== null) out += `<path class="lane" d="M${pt(ORBIT_R0 + 2 * ORBIT_STEP, ang(n, focus))} L${pt(ORBIT_R0 + 2 * ORBIT_STEP, ang(n, mate))}"/>`;
   out += core(body, n);
   const title = ui.colony !== null ? planetOf(ui.empire.galaxy, ui.colony)!.name : cls.name;
   out += `<text class="core-text" x="${CX}" y="${CY - 18}" font-size="${body === "ring" ? 20 : 24}" font-weight="700">${title}</text>`;
-  out += `<text class="core-text" x="${CX}" y="${CY + 8}" font-size="14" fill-opacity=".7">${cls.name} · ${n} ${body === "belt" ? "chunks" : body === "ring" ? "segments" : "blocks"}</text>`;
+  out += `<text class="core-text" x="${CX}" y="${CY + 8}" font-size="14" fill-opacity=".7">${cls.name} · ${n} ${body === "ring" ? "segments" : "blocks"}</text>`;
   out += ui.state.phase === "orbit"
     ? `<text class="core-text" x="${CX}" y="${CY + 30}" font-size="13" fill-opacity=".6">${ui.state.scansLeft} scan sweep${ui.state.scansLeft === 1 ? "" : "s"} left</text>`
     : `<text class="core-text" x="${CX}" y="${CY + 30}" font-size="13" fill-opacity=".6">${eco.synergies.length + eco.orbitSynergies.length} synergies active</text>`;
@@ -116,7 +115,7 @@ export function renderPlanet(eco: Economy) {
   // cliffs: a rock face along the shared edge where neighbours are 2+ levels apart (only where both are seen)
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
-    if (!isCliff(shown.blocks, i) || shown.blocks[i].gap || shown.blocks[i].vision < 1 || shown.blocks[j].vision < 1) continue;
+    if (!isCliff(shown.blocks, i) || shown.blocks[i].vision < 1 || shown.blocks[j].vision < 1) continue;
     const a = ang(n, i) + Math.PI / n;
     const top = Math.max(bands(shown.blocks[i].height).terrain[1], bands(shown.blocks[j].height).terrain[1]);
     out += `<path class="cliff" d="M${pt(T0 - 2, a)} L${pt(top + 2, a)}"><title>Cliff: no synergies across it, and city reach costs an extra step to cross it</title></path>`;
@@ -142,7 +141,6 @@ export function renderPlanet(eco: Economy) {
     out += `<text class="pop-badge" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 40 ? 7 : n > 20 ? 10 : 12}"><title>Block ${i + 1} houses about ${p.toFixed(1)} of your pops</title>👥${Math.floor(p)}</text>`;
   });
   if (ui.colony !== null) out += groundSvg(ui.colony, shown);
-  if (body === "belt") out += beltRigs(n);
   else out += renderOrbit(shown, eco);
   svg.innerHTML = out;
   pixelRing(shown.blocks, ui.state.phase === "colony", ui.colony !== null ? armyOnRing(ui.colony, ui.state) : [], eco.power.dark,
@@ -153,7 +151,6 @@ export function renderPlanet(eco: Economy) {
 const starColor = () => STARS.find((x) => x.id === ui.sys.star)?.color ?? "#ffe27a";
 /** What is in the middle of the ring: a planet's core, the star inside a belt, a ring habitat's hub and spokes. */
 function core(body: string, n: number): string {
-  if (body === "belt") return `<circle cx="${CX}" cy="${CY}" r="120" fill="url(#starglow)" opacity=".9"/><circle cx="${CX}" cy="${CY}" r="34" fill="${starColor()}"/>`;
   if (body === "ring") {
     // the hub: a docking drum on spokes out to the rim (they end where the hull starts)
     let o = "";

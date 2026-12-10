@@ -142,12 +142,6 @@ export function newGame(seed: number, size: number, planetClass: string): GameSt
   });
   // every planet gets at least one decent landing site
   if (!blocks.some((b) => b.terrain === "plains" || b.terrain === "fertile")) Object.assign(blocks[Math.floor(r() * n)], { terrain: "plains", height: 1 });
-  // an asteroid belt is loose chunks of 1..chunk blocks with empty space between them (drawn after the rest, so
-  // planets keep the terrain their seed always gave)
-  if (body.chunk) for (let i = 0, left = 0; i < n; i++) {
-    if (left === 0) left = 1 + Math.floor(r() * body.chunk);
-    if (--left === 0) blocks[i].gap = true;
-  }
   const orbit = blocks.map(emptyOrbit);
   return { seed, planetClass, phase: "orbit", scansLeft: SCANS, blocks, orbit, stock: { ...START_STOCK },
     orbitStock: { ...START_ORBIT }, lifts: [], queue: [], techs: [], tick: 0, pops: 0,
@@ -200,7 +194,7 @@ export function territory(blocks: Block[], full = false): boolean[] {
       for (let k = 0; k < n; k++) {
         const j = (i + dir + n) % n;
         if (blocks[j].vision < 1 || blocks[j].holder) break;
-        const cost = isCliff(blocks, dir > 0 ? i : j) ? CITY.cliffSteps : 1; // a cliff, or a gap between asteroid chunks
+        const cost = isCliff(blocks, dir > 0 ? i : j) ? CITY.cliffSteps : 1
         if (cost > budget) break;
         budget -= cost; held[j] = true; i = j;
       }
@@ -242,8 +236,7 @@ export function ruinFind(seed: number, i: number) {
 export interface ActiveSynergy { synergy: SynergyDef; a: number; b: number }
 
 /** True if blocks i and i+1 are separated by a cliff (too big a height difference). */
-export const isCliff = (blocks: Block[], i: number) => !!blocks[i].gap ||
-  Math.abs(blocks[i].height - blocks[(i + 1) % blocks.length].height) >= CLIFF;
+export const isCliff = (blocks: Block[], i: number) => Math.abs(blocks[i].height - blocks[(i + 1) % blocks.length].height) >= CLIFF;
 
 /** Every synergy firing on the ring. Each neighbour pair fires a synergy at most once; cliffs block them. */
 export function activeSynergies(blocks: Block[]): ActiveSynergy[] {

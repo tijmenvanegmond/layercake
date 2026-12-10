@@ -334,8 +334,6 @@ export interface BodyDef {
   liftUp: number;
   /** Added to the colony's base yield. */
   base?: { energy?: number; minerals?: number; food?: number; research?: number };
-  /** Asteroid belts: chunks of 1..max blocks with empty gaps between them. */
-  chunk?: number;
   /** Colony ships can't land here: why. */
   settle?: string;
   /** Made ground: no deposits, no mines, no digging or deep surveys. */
@@ -386,9 +384,6 @@ export interface Block {
   deposit: string;
   district: string | null;
   building: string | null;
-  /** Asteroid belts: empty space between this block and the next. Nothing links across it (like a cliff), and borders
-   *  cross it like a cliff. */
-  gap?: boolean;
   /** Building slots the district has: absent = 1; 2 once upgraded (an "expand" action). */
   slots?: number;
   /** The second building, on an upgraded district. */
