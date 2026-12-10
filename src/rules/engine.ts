@@ -48,6 +48,8 @@ export const evenSize = (size: number, min = MIN_BLOCKS, max = MAX_BLOCKS) => {
 /** What kind of body a planet class is: a planet, a moon, an asteroid belt or a ringworld. */
 export const bodyOfClass = (planetClass: string): Body => PLANET_CLASSES.find((c) => c.id === planetClass)?.body ?? "planet";
 export const bodyOf = (s: Pick<GameState, "planetClass">): BodyDef => BODIES[bodyOfClass(s.planetClass)];
+/** Can this orbital go in this layer here? (A ring habitat's single hull slot is layer 0 and takes anything but an elevator.) */
+export const fitsLayer = (s: Pick<GameState, "planetClass">, o: OrbitalDef, layer: number) => (bodyOf(s).hull ? layer === 0 && !o.grounded : o.layers.includes(layer as Layer));
 /** The colony's own small yield (more on a ringworld, lit from the hub). */
 export function baseYield(s: Pick<GameState, "planetClass">): Partial<Record<Output, number>> {
   const out: Partial<Record<Output, number>> = { ...BASE_YIELD };
@@ -132,7 +134,7 @@ export function newGame(seed: number, size: number, planetClass: string): GameSt
   const r = rng(seed);
   const blocks: Block[] = Array.from({ length: n }, () => {
     const t = TERRAIN_BY_ID[pickWeighted(cls.weights, r())];
-    const height = t.heights[Math.floor(r() * t.heights.length)];
+    const height = body.flat ? (r(), 1) : t.heights[Math.floor(r() * t.heights.length)]; // (the draw keeps the seed's stream the same)
     let deposit = "none", x = r();
     for (const [k, p] of Object.entries(t.deposits)) if ((x -= p) < 0) { deposit = k; break; }
     if (body.noMining) deposit = "none"; // made ground: nothing underneath
@@ -1030,7 +1032,10 @@ export function check(state: GameState, a: Action): string | null {
     // over your own block, or over the block opposite yours when nobody holds it
     if (!b.owned && (b.holder || !mate.owned)) return b.holder ? "Another faction holds the block below" : `Hold this block or block ${mateOf(n, a.block) + 1} opposite it`;
     if (o.onDistrict && (!b.owned || b.holder || b.district !== o.onDistrict)) return `${o.name} stands over a ${DISTRICT_BY_ID[o.onDistrict].name.toLowerCase()} district you hold`;
-    if (!o.layers.includes(a.layer)) return `${o.name} goes in ${o.layers.map((l) => LAYERS[l].name.toLowerCase()).join(" or ")}`;
+    if (bodyOf(state).hull) {
+      if (a.layer !== 0) return "A ring habitat has no orbit: one hull slot per segment";
+      if (o.grounded) return "No elevators on a ring: launches are free";
+    } else if (!o.layers.includes(a.layer)) return `${o.name} goes in ${o.layers.map((l) => LAYERS[l].name.toLowerCase()).join(" or ")}`;
     const here = state.orbit[a.block][a.layer];
     if (o.from) {
       if (here !== o.from) return `Upgrades a built ${ORBITAL_BY_ID[o.from].name}`;

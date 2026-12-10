@@ -346,7 +346,7 @@ export const PLANET_CLASSES: PlanetClassDef[] = [
   { id: "ice_moon", name: "Ice moon", zone: "cold", body: "moon", color: "#cfe8f4", desc: "An ice shell over a hidden sea: thaw it for water and food.", weights: { plains: 24, ice: 30, water: 14, mountain: 8, ore: 6, geothermal: 8, crater: 6, crystal_spires: 3 } },
   { id: "lava_moon", name: "Tidal moon", zone: "hot", body: "moon", color: "#ff8a4a", desc: "Kneaded by its giant: vents and volcanoes everywhere, power to spare.", weights: { plains: 22, mountain: 14, ore: 12, geothermal: 30, volcano: 16, crater: 4 } },
   { id: "asteroid", name: "Asteroid belt", zone: "cold", body: "belt", color: "#9a8a7a", desc: "Loose chunks of rock round the star: no one lives here, but rigs can mine any chunk.", weights: { plains: 24, ore: 34, mountain: 18, crater: 18, ice: 8, crystal_spires: 3, wreck: 2 } },
-  { id: "ring_habitat", name: "Ring habitat", zone: "temperate", body: "ring", color: "#9fe0c8", desc: "A spinning ring you built, lived on from the inside. Nothing to mine: it is all made ground.", weights: { plains: 44, fertile: 30, water: 22, mountain: 4 } },
+  { id: "ring_habitat", name: "Ring habitat", zone: "temperate", body: "ring", color: "#9fe0c8", desc: "A spinning ring you built, lived on from the inside. Nothing to mine: it is all made ground.", weights: { plains: 46, fertile: 30, water: 24 } },
   { id: "barren", name: "Barren", zone: "cold", color: "#b49a86", desc: "Dead rock full of ore and craters.", weights: { plains: 40, fertile: 5, mountain: 25, water: 5, ore: 15, geothermal: 10, crater: 14, ruins: 3, volcano: 3, chasm: 5, wreck: 3, crystal_spires: 2 } },
 ];
 
@@ -610,8 +610,8 @@ export const BODIES: Record<Body, BodyDef> = {
     desc: "Low gravity: launches draw half the power and 10 more go up a month" },
   belt: { name: "Asteroid belt", size: { min: 20, max: 36 }, liftPower: 1, liftUp: 0, chunk: 3, settle: "Asteroid belts can't be settled (yet): put a mining rig on a chunk",
     desc: "Loose chunks of rock round the star. Nobody can live here yet, but a mining rig on a chunk ships its ore to your depots every month" },
-  ring: { name: "Ring habitat", size: { min: 6, max: 48 }, liftPower: 0, liftUp: 10, noMining: true, settle: "Ring habitats are built, not settled: build one at a shipyard",
-    desc: "A spinning ring you live inside: the ground faces in and orbit is the hub. Its spin flings launches out for free. All made ground: nothing to mine or dig. Extend it two segments at a time" },
+  ring: { name: "Ring habitat", size: { min: 6, max: 48 }, liftPower: 0, liftUp: 10, noMining: true, hull: true, flat: true, settle: "Ring habitats are built, not settled: build one at a shipyard",
+    desc: "A spinning ring you live inside: the ground faces in, and instead of orbit each segment has one hull slot on its outer face, where stations and docked ships sit. Its spin flings launches out for free. All made ground: nothing to mine or dig. Extend it two segments at a time" },
 };
 
 export const SYSTEM = {

@@ -1,7 +1,7 @@
 // The context build menu: click a block or an orbit slot and see only what can go there.
 // Options that almost fit (short of goods, a missing tech, a busy builder) are greyed with the reason; the rest are hidden.
 import { BUILDINGS, CITY_FOCI, DISTRICTS, LAYERS, ORBITALS, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { actionName, apply, buildTime, check, checkPower, costOf, economy, ruinFind, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { bodyOf, fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, economy, ruinFind, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { Action, GameState, Layer, Resource, Stock } from "../rules/types.ts";
 import { ui } from "./state.ts";
@@ -31,8 +31,8 @@ function candidates(s: GameState, t: Target): [string, Action[]][] {
   if (t.level !== undefined) {
     // only the clicked slot: what fits there, or its upgrade and scrapping
     const layer = t.level as Layer, here = s.orbit[block][layer];
-    return [[LAYERS[layer].name, here ? upgradeAndScrap(here, block, layer)
-      : ORBITALS.filter((o) => !o.from && o.layers.includes(layer)).map((o) => ({ kind: "orbital", id: o.id, block, layer }) as Action)]];
+    return [[bodyOf(s).hull ? "Hull" : LAYERS[layer].name, here ? upgradeAndScrap(here, block, layer)
+      : ORBITALS.filter((o) => !o.from && fitsLayer(s, o, layer)).map((o) => ({ kind: "orbital", id: o.id, block, layer }) as Action)]];
   }
   const b = s.blocks[block];
   return [

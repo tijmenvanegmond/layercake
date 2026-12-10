@@ -340,6 +340,10 @@ export interface BodyDef {
   settle?: string;
   /** Made ground: no deposits, no mines, no digging or deep surveys. */
   noMining?: boolean;
+  /** Made ground is level: every block at height 1, so no cliffs. */
+  flat?: boolean;
+  /** No orbit: one hull slot per segment (orbit layer 0) takes any orbital structure but an elevator. */
+  hull?: boolean;
   desc: string;
 }
 

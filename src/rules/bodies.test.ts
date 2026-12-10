@@ -102,12 +102,17 @@ test("ring habitats: built at a shipyard, they join the system as a lived-in rin
   assert.equal(p.parent, a % 100);
   assert.equal(ring.state.blocks.length, 6);
   assert.equal(ring.state.phase, "colony");
-  assert.ok(ring.state.blocks.every((b) => b.deposit === "none" && b.vision === 2));
+  assert.ok(ring.state.blocks.every((b) => b.deposit === "none" && b.vision === 2 && b.height === 1), "made ground: level, nothing under it");
   assert.match(checkSend(e, ring.planet)!, /built, not settled/);
   // made ground: no mines, no digging; launches cost no power
   const s = ring.state;
   assert.match(check(s, { kind: "dig", block: 0 })!, /nothing to mine/);
   assert.equal(launchCapacity(s).energyPerUnit, 0);
+  // no orbit: one hull slot per segment takes any station (a shipyard too), but no elevator and nothing higher up
+  const city = s.blocks.findIndex((b) => b.district === "city"), rich = { ...s, orbitStock: { minerals: 2000, alloys: 2000, food: 0, research: 0 }, techs: [...s.techs, "elevator_theory"] };
+  assert.equal(check(rich, { kind: "orbital", id: "shipyard", block: city, layer: 0 }), null);
+  assert.match(check(rich, { kind: "orbital", id: "shipyard", block: city, layer: 1 })!, /no orbit/);
+  assert.match(check(rich, { kind: "orbital", id: "elevator", block: city, layer: 0 })!, /No elevators/);
 });
 
 test("ring habitats grow two segments at a time, and every block keeps its lane partner", () => {
