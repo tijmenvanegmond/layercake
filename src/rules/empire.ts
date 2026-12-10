@@ -868,6 +868,9 @@ export function dropOdds(e: Empire, planet: number, by = "player") {
 }
 /** Is `by`'s force over `planet` exposed: enemy warships or platforms in high orbit, and none of `by`'s warships there? */
 export const exposedAt = (e: Empire, planet: number, by = "player") => hostile(e, by, planet, [2]).length > 0 && !over(shipsOf(e, by), planet, 2).length;
+/** Are `by`'s warships in low orbit over an enemy colony, with no enemy ship or platform there, holding its Shield Domes
+ *  down (Tijmen 2026-12-10): drops may then land under them. */
+export const breaching = (e: Empire, planet: number, by = "player") => !!enemyOn(e, by, planet) && over(shipsOf(e, by), planet, 0).length > 0 && !hostile(e, by, planet, [0]).length;
 /** Is `by` bombarding `planet`: warships in mid orbit over an enemy colony, with no enemy ship or platform in mid orbit? */
 export const bombarding = (e: Empire, planet: number, by = "player") => !!enemyOn(e, by, planet) && over(shipsOf(e, by), planet, 1).length > 0 && !hostile(e, by, planet, [1]).length;
 /** Blocks `by` can drop onto at `planet`: the enemy's drop sites, and `by`'s own land there (reinforcements). */
@@ -876,8 +879,9 @@ export function dropTargets(e: Empire, planet: number, by = "player"): number[] 
   if (!en) return [];
   const home = sideOf(e, by).find((c) => c.planet === planet);
   const mine = home ? home.state.blocks.map((b, i) => (b.owned && !b.holder ? i : -1)).filter((i) => i >= 0) : [];
-  const free = freeSites(en.target.state).filter((i) => !home || (!home.state.blocks[i].owned && !home.state.blocks[i].holder));
-  return [...new Set([...dropSites(en.target.state), ...free, ...mine])].sort((a, b) => a - b);
+  const br = breaching(e, planet, by);
+  const free = freeSites(en.target.state, br).filter((i) => !home || (!home.state.blocks[i].owned && !home.state.blocks[i].holder));
+  return [...new Set([...dropSites(en.target.state, br), ...free, ...mine])].sort((a, b) => a - b);
 }
 /** Where a force does best to come down (rivals always drop here): on the front of a foothold (else anywhere it
  *  holds), or on enemy land as far from the defenders' cities as it gets. -1: nowhere. */
@@ -887,13 +891,13 @@ export function bestDrop(e: Empire, planet: number, by = "player"): number {
   const hb = sideOf(e, by).find((c) => c.planet === planet)?.state.blocks ?? [], n = hb.length;
   const ours = (i: number) => !!hb[i]?.owned && !hb[i].holder;
   const front = hb.findIndex((_, i) => ours(i) && neighbours(n, i).some((j) => hb[j].holder === en.owner));
-  return front >= 0 ? front : hb.some((_, i) => ours(i)) ? hb.findIndex((_, i) => ours(i)) : landingSite(en.target.state);
+  return front >= 0 ? front : hb.some((_, i) => ours(i)) ? hb.findIndex((_, i) => ours(i)) : landingSite(en.target.state, breaching(e, planet, by));
 }
 export function checkDrop(e: Empire, planet: number, block: number): string | null {
   const l = landersOf(e).find((x) => x.planet === planet);
   if (!l || strength(l) <= 0) return "No troop ships waiting in high orbit here";
   if (!enemyOn(e, "player", planet)) return "No enemy colony here at war with you";
-  if (!dropTargets(e, planet).includes(block)) return "Can't drop there: not on cities, water, blocked land, or land under a Shield Dome";
+  if (!dropTargets(e, planet).includes(block)) return "Can't drop there: not on cities, water, blocked land, or under a Shield Dome (warships in low orbit hold domes down)";
   return null;
 }
 /** Send the force waiting over `planet` down onto `block` next month (null: call it off). */
@@ -974,7 +978,8 @@ function dropDown(e: Empire, by: string, l: Lander, en: { owner: string; target:
   const hb = found?.state.blocks ?? [], n = hb.length;
   const ours = (i: number) => !!hb[i]?.owned && !hb[i].holder;
   const block = l.drop! < 0 ? bestDrop(e, l.planet, by) : l.drop!;
-  if (block < 0 || !(ours(block) || dropSites(target.state).includes(block) || freeSites(target.state).includes(block))) {
+  const br = breaching(e, l.planet, by);
+  if (block < 0 || !(ours(block) || dropSites(target.state, br).includes(block) || freeSites(target.state, br).includes(block))) {
     if (mine) news.push({ tick: month, text: `Your troops over ${p.name} can't drop on block ${block + 1} any more: pick another`, kind: "bad" });
     return { e, kept: { ...l, drop: undefined } };
   }

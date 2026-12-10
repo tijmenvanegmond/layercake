@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GROUND, SHARED } from "./data.ts";
-import { check, economy, newGame, settle } from "./engine.ts";
-import { bombarding, checkDrop, checkInvade, checkSend, colonyOn, dropOdds, dropTargets, exposedAt, invade, landersOf, orderDrop, othersOn, sendShip, tickEmpire, withColony } from "./empire.ts";
+import { check, economy, newGame, settle, TERRAIN_BY_ID } from "./engine.ts";
+import { bombarding, breaching, checkDrop, checkInvade, checkSend, colonyOn, dropOdds, dropTargets, exposedAt, invade, landersOf, orderDrop, othersOn, sendShip, tickEmpire, withColony } from "./empire.ts";
 import type { Drop, Empire } from "./empire.ts";
 import { sysOf } from "./galaxy.ts";
 import { beaten, fight, flakLosses, freeSites, garrisonCap, nextTarget, raise, stepCost, strength, takeLosses } from "./ground.ts";
@@ -351,4 +351,20 @@ test("troops can drop on free land beside an enemy colony, not on water or block
   e = tickEmpire(orderDrop(e, target, pick));
   assert.ok(colonyOn(e, target)?.state.blocks[pick].owned, "a beachhead on the free block");
   assert.equal(theirs().blocks[pick].holder, "player", "they see it as yours");
+});
+
+test("warships in low orbit hold Shield Domes down, so drops can land under them", () => {
+  let { e, target } = siege();
+  const st = e.rivals[0].colonies.find((c) => c.planet === target)!.state;
+  const city = st.blocks.findIndex((b) => b.owned && b.district === "city");
+  e = withRival(e, target, { ...st, blocks: st.blocks.map((b, i) => (i === city ? { ...b, building: "shield_dome" } : b)) });
+  e = { ...e, landers: [{ planet: target, units: 30, troops: {} }] };
+  const n = st.blocks.length, beside = [(city + 1) % n, (city + n - 1) % n].filter((i) => st.blocks[i].terrain !== "water" && !TERRAIN_BY_ID[st.blocks[i].terrain].blocker);
+  assert.ok(beside.length, "land beside the city");
+  const high: Empire = { ...e, warships: e.warships!.map((w) => ({ ...w, layer: 2 as const })) };
+  assert.ok(!breaching(high, target) && breaching(e, target));
+  for (const i of beside) {
+    assert.ok(!dropTargets(high, target).includes(i), "dome up: no drop beside the city");
+    assert.ok(dropTargets(e, target).includes(i), "dome held down from low orbit");
+  }
 });

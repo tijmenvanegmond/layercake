@@ -299,3 +299,4 @@ Tijmen: build up an invasion force in high orbit (outside defence range), send i
 ## Drops on free land (Tijmen 2026-12-10: "allow invasion on non-occupied tiles")
 - A waiting force can drop on nobody's land on a planet with an enemy colony (freeSites in ground.ts): not water, not a feature that takes no landing, not under the defender's Shield Dome. Flak works as for any drop.
 - It lands as a beachhead (or more land for a foothold) that sits out of the fighting until the fronts meet. Rivals still drop on enemy land (bestDrop unchanged).
+- Shield Domes (Tijmen 2026-12-10, "uninvadable planets"): your warships in low orbit with no enemy ship or platform there hold the domes down (breaching in empire.ts), so drops may land under them. The dome's ground defence bonus still counts. So low orbit covers pods and breaks shields, and mid orbit bombards troops.

@@ -174,15 +174,16 @@ export function takeLosses<T extends { units?: number; troops?: Troops }>(s: T, 
 
 /** Where troops land on a ring: the enemy block farthest from the enemy's cities (not a city, not water, not under a
  *  Shield Dome), or -1 if there is nowhere. */
-export function landingSite(enemyView: GameState): number {
+export function landingSite(enemyView: GameState, breach = false): number {
   const n = enemyView.blocks.length, bs = enemyView.blocks;
   const cs = bs.map((b, i) => (b.district === "city" && own(b) ? i : -1)).filter((i) => i >= 0);
   const far = (i: number) => Math.min(...cs.map((c) => ringDist(n, i, c)), n);
-  return [...dropSites(enemyView)].sort((a, b) => far(b) - far(a) || a - b)[0] ?? -1;
+  return [...dropSites(enemyView, breach)].sort((a, b) => far(b) - far(a) || a - b)[0] ?? -1;
 }
-/** Enemy blocks troops can drop onto: theirs, not a city, not water, not under a Shield Dome. */
-export function dropSites(enemyView: GameState): number[] {
-  const bs = enemyView.blocks, shielded = shieldedBy(enemyView);
+/** Enemy blocks troops can drop onto: theirs, not a city, not water, not under a Shield Dome (unless `breach`: warships
+ *  in low orbit hold the domes down). */
+export function dropSites(enemyView: GameState, breach = false): number[] {
+  const bs = enemyView.blocks, shielded = breach ? () => false : shieldedBy(enemyView);
   return bs.map((_, i) => i).filter((i) => own(bs[i]) && bs[i].district !== "city" && bs[i].terrain !== "water" && !shielded(i));
 }
 const shieldedBy = (view: GameState) => {
@@ -191,8 +192,8 @@ const shieldedBy = (view: GameState) => {
 };
 /** Free land troops can also drop onto (Tijmen 2026-12-10): nobody's block, not water, not a feature that takes no
  *  landing, not under the defender's Shield Dome. A force there sits out of the fighting until the fronts meet. */
-export function freeSites(enemyView: GameState): number[] {
-  const bs = enemyView.blocks, shielded = shieldedBy(enemyView);
+export function freeSites(enemyView: GameState, breach = false): number[] {
+  const bs = enemyView.blocks, shielded = breach ? () => false : shieldedBy(enemyView);
   return bs.map((_, i) => i).filter((i) => !bs[i].owned && !bs[i].holder && bs[i].terrain !== "water" && !TERRAIN_BY_ID[bs[i].terrain]?.blocker && !shielded(i));
 }
 

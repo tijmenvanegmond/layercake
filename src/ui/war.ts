@@ -1,11 +1,11 @@
 // War in the UI: warship lines on colony panels, fleets on the galaxy map, and the fleet orders on the galaxy panel.
 // The rules live in ../rules/war.ts; this only draws them and offers the buttons (handled in input.ts).
-import { GROUND, LAYERS, POP, SHARED, SHIP_CLASSES } from "../rules/data.ts";
+import { BUILDINGS, GROUND, LAYERS, POP, SHARED, SHIP_CLASSES } from "../rules/data.ts";
 import type { ShipClass } from "../rules/data.ts";
 import { draftable, flakLosses, flakShare, fronts, garrisonCap, strength } from "../rules/ground.ts";
 import { neighbours } from "../rules/engine.ts";
 import type { Troops } from "../rules/types.ts";
-import { checkRaiseArmy, bombarding, dropOdds, exposedAt, landersOf, checkBuildWarship, warshipMonths, checkInvade, colonyOn, landed, othersOn, over, RIVAL_BY_ID, rivalOn, shipyardsAt, stationed, travelTime } from "../rules/empire.ts";
+import { checkRaiseArmy, bombarding, breaching, dropOdds, exposedAt, landersOf, checkBuildWarship, warshipMonths, checkInvade, colonyOn, landed, othersOn, over, RIVAL_BY_ID, rivalOn, shipyardsAt, stationed, travelTime } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { classOf, layerOf, maxHp, overPlanet } from "../rules/war.ts";
@@ -119,11 +119,12 @@ export function invadePanel(planet: number) {
   let html = `<h3 style="margin-top:10px">Invasion</h3>`;
   // the three layers, top down: where your troop ships wait, who bombards, who covers the pods
   const odds = dropOdds(ui.empire, planet), myShips = ui.empire.warships ?? [];
+  const domes = s.blocks.some((b) => b.owned && !b.holder && b.building && BUILDINGS.find((d) => d.id === b.building)?.shield !== undefined);
   const midAttack = over(myShips, planet, 1).reduce((t, w) => t + classOf(w).attack, 0);
   html += `<div class="inv-layers">`
     + `<div><b>High</b> ${exposedAt(ui.empire, planet) ? `<span class="neg">enemy guns here: waiting troop ships get hit</span>` : `<span class="pos">safe to wait</span>`}</div>`
     + `<div><b>Mid</b> ${bombarding(ui.empire, planet) ? `<span class="pos">bombarding: their troops lose ${(midAttack * GROUND.bombard).toFixed(1)} a month</span>` : over(myShips, planet, 1).length ? `<span class="zero">enemy in mid orbit: no bombardment</span>` : `<span class="zero">warships here bombard their troops</span>`}</div>`
-    + `<div><b>Low</b> ${odds.cover ? `<span class="pos">your warships cover the pods: ${Math.round(odds.cover * 100)}% fewer shot down</span>` : `<span class="zero">warships here cover the drop</span>`}</div></div>`;
+    + `<div><b>Low</b> ${odds.cover ? `<span class="pos">your warships cover the pods: ${Math.round(odds.cover * 100)}% fewer shot down${domes ? breaching(ui.empire, planet) ? ", shield domes down" : " (enemy here: domes still up)" : ""}</span>` : `<span class="zero">warships here cover the drop${domes ? " and hold the shield domes down" : ""}</span>`}</div></div>`;
   html += `<div style="font-size:12px">Their troops: about ${units(strength(s))}${mix(s.troops)}. Pods shot down: about ${Math.round(odds.share * 100)}% (flak ${Math.round(odds.flak * 100)}%${odds.passing ? `, ${odds.passing} enemy ship${odds.passing > 1 ? "s" : ""} or platform${odds.passing > 1 ? "s" : ""} below high orbit` : ""}).</div>`;
   if (mine) html += `<div class="hulls">🪖 You hold ${mine.blocks.filter((b) => b.owned && !b.holder).length} of ${mine.blocks.length} blocks here with strength ${units(strength(mine))}${mix(mine.troops)}.</div>`;
   const l = landersOf(ui.empire).find((x) => x.planet === planet);
