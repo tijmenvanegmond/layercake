@@ -53,7 +53,7 @@ export function tipHtml(): string {
   const b = ui.state.blocks[ui.hover.block];
   if (b.vision === 0) return `<b>Block ${ui.hover.block + 1}</b><div class="zero">unknown</div>`;
   const parts = [TERRAIN_BY_ID[b.terrain].name + (b.height ? ` h${b.height}` : ""), b.vision >= 2 && b.deposit !== "none" ? DEPOSIT_BY_ID[b.deposit].name : "",
-    b.district ? DISTRICT_BY_ID[b.district].name + (b.district === "city" ? ` L${b.level}` : "") : "", b.building ? BUILDING_BY_ID[b.building].name : ""].filter(Boolean);
+    b.district ? DISTRICT_BY_ID[b.district].name + (b.district === "city" ? ` L${b.level}` : "") : "", b.building ? BUILDING_BY_ID[b.building].name : "", b.building2 ? BUILDING_BY_ID[b.building2].name : ""].filter(Boolean);
   const keep = b.owned && !b.district ? (TERRAIN_BY_ID[b.terrain].keep ?? []).filter((k) => !k.tech || ui.state.techs.includes(k.tech)).map((k) => k.desc).join(", ") : "";
   return `<b>Block ${ui.hover.block + 1}${b.owned ? "" : " · wild"}</b><div>${parts.join(" · ")}</div>${keep ? `<div class="pos">${keep}</div>` : ""}`;
 }

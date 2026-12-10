@@ -67,7 +67,7 @@ export function wedge(n: number, i: number, [r0, r1]: readonly [number, number])
     + `L${pt(r0, a + half - g0)} A${r0},${r0} 0 0 0 ${pt(r0, a - half + g0)} Z`;
 }
 
-export const layerOf = (m: Match): Layer => (m.building ? "building" : m.district ? "district" : "terrain");
+export const layerOf = (m: Match): Layer => (m.building ? "building" : m.district || m.focus ? "district" : "terrain");
 
 /** Arc across the shared edge of two neighbouring blocks, in the layer the synergy cares about. */
 export function link(n: number, blocks: Block[], s: ActiveSynergy, k: number, cls: string): string {

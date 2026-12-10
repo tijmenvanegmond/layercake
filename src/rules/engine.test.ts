@@ -1,9 +1,10 @@
 // Rule tests. Run: npm test   (node --test, no extra packages)
 import { aiLand, aiMonth } from "./ai.ts";
+import { flakShare, garrisonCap, stepCost } from "./ground.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activeSynergies, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, ruinFind, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
-import { BASE_YIELD, POP, POWER, EVENTS, AUTO_LIFT, BUILD_TIME, LAUNCH, REFUND, BUILDINGS, CITY, DEEP_COST, DEPOSITS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCANS, SURVEY_COST, DIG, DISTRICTS, MAX_BLOCKS, MAX_HEIGHT, MIN_BLOCKS, PLANET_CLASSES, RUIN_FINDS, SPRAWL, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
+import { activeSynergies, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, expanded, ruinFind, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
+import { BASE_YIELD, POP, POWER, EVENTS, AUTO_LIFT, BUILD_TIME, CITY_FOCI, EXPAND, LAUNCH, REFUND, BUILDINGS, CITY, DEEP_COST, DEPOSITS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCANS, SURVEY_COST, DIG, DISTRICTS, MAX_BLOCKS, MAX_HEIGHT, MIN_BLOCKS, PLANET_CLASSES, RUIN_FINDS, SPRAWL, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
 import type { Block, GameState } from "./types.ts";
 
 /** A hand-built planet: each entry is "terrain/district/building/height/deposit" with "-" for none.
@@ -237,7 +238,7 @@ test("orbit: the elevator is tethered to the block below, boosts it, and lane sy
   let t = apply(s, { kind: "orbital", id: "elevator", block: 0, layer: 0 });
   assert.equal(t.stock.minerals, 1000 - ORBITALS.find((o) => o.id === "elevator")!.groundCost!.minerals!, "its foot is paid from the surface");
   assert.equal(economy(t).blocks[0].yield.minerals, before * 1.5);
-  assert.match(check(t, { kind: "building", id: "spaceport", block: 0 })!, /foot/, "it takes the building slot below");
+  assert.match(check(t, { kind: "building", id: "refinery", block: 0 })!, /foot/, "it takes the building slot below");
   t = apply(t, { kind: "orbital", id: "zero_g", block: 3, layer: 1 }); // opposite block 0: same lane
   const e = economy(t);
   assert.equal(e.orbitSynergies.length, 1);
@@ -591,6 +592,85 @@ test("new blockers: cleared only with their research, each one pays or leaves so
   assert.ok(detoxed);
   // every new blocker shows up on some planet class
   for (const t of ["toxic_marsh", "crystal_spires", "chasm", "wreck"]) assert.ok(PLANET_CLASSES.some((c) => (c.weights[t] ?? 0) > 0), t);
+});
+
+test("district upgrade: a second building slot, behind Dense Zoning and city level 2, with a steep sprawl ramp", () => {
+  let s = planet(["plains/city", "plains/industry/foundry", "plains/industry/foundry", "mountain/mine"], { minerals: 5000 });
+  assert.match(check(s, { kind: "expand", block: 1 })!, /Dense Zoning/);
+  s = { ...s, techs: [EXPAND.tech] };
+  assert.match(check(s, { kind: "building", id: "recycler", block: 1 })!, /upgrade the district/);
+  assert.match(check(s, { kind: "expand", block: 0 })!, /level 2/);
+  const first = costOf(s, { kind: "expand", block: 1 }).surface.minerals!;
+  assert.equal(first, Math.round(DISTRICTS.find((d) => d.id === "industry")!.cost * EXPAND.mult));
+  s = apply(s, { kind: "expand", block: 1 });
+  assert.equal(expanded(s), 1);
+  assert.match(check(s, { kind: "expand", block: 1 })!, /Already/);
+  assert.match(check(s, { kind: "building", id: "foundry", block: 1 })!, /Already has/);
+  const was = economy(s).net.minerals;
+  s = apply(s, { kind: "building", id: "recycler", block: 1 });
+  assert.equal(s.blocks[1].building, "foundry"); assert.equal(s.blocks[1].building2, "recycler");
+  assert.ok(economy(s).net.minerals > was, "the second building yields");
+  assert.match(check(s, { kind: "building", id: "foundry", block: 1 })!, /Both/);
+  // the second upgrade costs more than the first
+  assert.ok(costOf(s, { kind: "expand", block: 2 }).surface.minerals! > first);
+  // demolish takes the second building, then the first, then the district (and its upgrade)
+  s = apply(s, { kind: "demolish", block: 1 });
+  assert.equal(s.blocks[1].building2, null); assert.equal(s.blocks[1].building, "foundry");
+  s = apply(apply(s, { kind: "demolish", block: 1 }), { kind: "demolish", block: 1 });
+  assert.equal(s.blocks[1].district, null); assert.equal(s.blocks[1].slots, undefined);
+});
+
+test("city focus: only on an upgraded city, each focus pays and has a neighbour synergy", () => {
+  const base = (left: string) => {
+    let s = planet([left, "plains/city", "plains/-", "plains/-"], { minerals: 5000 }, [EXPAND.tech]);
+    s = { ...s, blocks: s.blocks.map((b, i) => (i === 1 ? { ...b, level: 2 } : b)) };
+    return s;
+  };
+  let s = base("plains/industry");
+  assert.match(check(s, { kind: "focus", id: "forge", block: 1 })!, /Upgrade the city/);
+  s = apply(s, { kind: "expand", block: 1 });
+  const before = economy(s);
+  const forge = apply(s, { kind: "focus", id: "forge", block: 1 });
+  assert.ok(economy(forge).net.alloys > before.net.alloys + 2, "forge city + factory town beat the focus alone");
+  assert.ok(economy(forge).synergies.some((x) => x.synergy.id === "factory_town"));
+  assert.match(check(forge, { kind: "focus", id: "forge", block: 1 })!, /Already/);
+  // academy next to a mine
+  let ac = apply(base("mountain/mine"), { kind: "expand", block: 1 });
+  const r0 = economy(ac).net.research;
+  ac = apply(ac, { kind: "focus", id: "academy", block: 1 });
+  assert.equal(economy(ac).net.research, r0 + 5);
+  // market next to a farm: credits, not goods
+  let mk = apply(base("plains/farm"), { kind: "expand", block: 1 });
+  assert.equal(economy(mk).credits, 0);
+  mk = apply(mk, { kind: "focus", id: "market", block: 1 });
+  assert.equal(economy(mk).credits, CITY_FOCI.find((f) => f.id === "market")!.credits! + 2);
+  // demolishing the district clears the focus
+  mk = { ...mk, blocks: mk.blocks.map((b, i) => (i === 1 ? { ...b, building: null } : b)) };
+  assert.equal(apply(mk, { kind: "demolish", block: 1 }).blocks[1].focus, undefined);
+});
+
+test("citadel: a fortress city holds more infantry, shoots down landings and is slower to take, more so next to a military district", () => {
+  let s = planet(["plains/military", "plains/city", "plains/-", "plains/-"], { minerals: 5000 }, [EXPAND.tech]);
+  s = apply({ ...s, blocks: s.blocks.map((b, i) => (i === 1 ? { ...b, level: 2 } : b)) }, { kind: "expand", block: 1 });
+  const cap = garrisonCap(s), flak = flakShare(s), step = stepCost(s.blocks, 2, 1);
+  const c = apply(s, { kind: "focus", id: "citadel", block: 1 });
+  const f = CITY_FOCI.find((x) => x.id === "citadel")!;
+  assert.equal(garrisonCap(c), cap + f.garrison! + 2, "focus + bastion");
+  assert.ok(flakShare(c) > flak);
+  assert.equal(stepCost(c.blocks, 2, 1), step + f.fort!);
+});
+
+test("the AI fills free building slots, upgrades districts and gives its upgraded cities a focus", () => {
+  let upgraded = 0, foci = 0;
+  for (const seed of [2, 4, 5]) {
+    let s = newGame(seed, 24, "barren");
+    for (let m = 0; m < 700; m++) s = tick(aiMonth(s));
+    upgraded += s.blocks.filter((b) => (b.slots ?? 1) > 1).length;
+    foci += s.blocks.filter((b) => b.focus).length;
+    assert.ok(s.blocks.filter((b) => b.building).length >= 8, `seed ${seed} builds buildings`);
+  }
+  assert.ok(upgraded >= 3, `upgrades ${upgraded}`);
+  assert.ok(foci >= 1, `foci ${foci}`);
 });
 
 test("a fresh game is playable: a simple greedy player makes alloys on most planets, small rings to big", () => {

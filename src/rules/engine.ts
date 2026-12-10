@@ -2,7 +2,7 @@
 import {
   BASE_YIELD, BUILDINGS, CITY, CLIFF, DEPOSITS, DIG, DISTRICTS, LAYERS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCAN_RADIUS, SCANS,
   SURVEY_COST, DEEP_COST, BUILD_TIME, DEPOT, LAUNCH, START_ORBIT, EVENTS, EVENTS_EVERY, MAX_BLOCKS, MIN_BLOCKS, PLANET_CLASSES, REFUND, START_STOCK, SYNERGIES, TECHS,
-  TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, AUTO_LIFT, RUIN_FINDS, POP, POWER, SPRAWL,
+  TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, AUTO_LIFT, RUIN_FINDS, POP, POWER, SPRAWL, CITY_FOCI, EXPAND,
 } from "./data.ts";
 import { OUTPUTS, RESOURCES } from "./types.ts";
 import type { Action, Block, Effect, GameState, Layer, Lift, LogEntry, Match, Mult, Order, OrbitalDef, OrbitSynergyDef, Output, Resource, Stock, SynergyDef, Vision, Yield } from "./types.ts";
@@ -16,6 +16,28 @@ export const TERRAIN_ACTION_BY_ID = byId(TERRAIN_ACTIONS);
 export const CLASS_BY_ID = byId(PLANET_CLASSES);
 export const DEPOSIT_BY_ID = byId(DEPOSITS);
 export const ORBITAL_BY_ID = byId(ORBITALS);
+export const FOCUS_BY_ID = byId(CITY_FOCI);
+
+/** The buildings on a block: its first slot, then the second on an upgraded district. */
+export const buildingsOn = (b: Block): string[] => (b.building2 ? (b.building ? [b.building, b.building2] : [b.building2]) : b.building ? [b.building] : []);
+export const hasBuilding = (b: Block, id: string) => b.building === id || b.building2 === id;
+/** Building slots on a block's district (1, or 2 once upgraded). */
+export const slotsOf = (b: Block) => (b.district ? b.slots ?? 1 : 0);
+/** What stands on a block (district, buildings, upgrade, focus, city level): copied when a block changes hands or views. */
+export const structure = (b: Block) => ({ district: b.district, building: b.building, building2: b.building2 ?? null, slots: b.slots, focus: b.focus, level: b.level });
+/** Ground-war numbers a block's buildings and city focus add up to (fort, shield range, garrison, flak). */
+export function defenceOf(b: Block): { fort: number; shield: number; garrison: number; flak: number } {
+  const out = { fort: 0, shield: -1, garrison: 0, flak: 0 };
+  for (const id of buildingsOn(b)) {
+    const bd = BUILDING_BY_ID[id];
+    if (!bd) continue;
+    out.fort += bd.fort ?? 0; out.garrison += bd.garrison ?? 0; out.flak += bd.flak ?? 0;
+    if (bd.shield !== undefined) out.shield = Math.max(out.shield, bd.shield);
+  }
+  const f = b.district === "city" && b.focus ? FOCUS_BY_ID[b.focus] : undefined;
+  if (f) { out.fort += f.fort ?? 0; out.garrison += f.garrison ?? 0; out.flak += f.flak ?? 0; }
+  return out;
+}
 
 /** Planet sizes are even so the orbit lane's two ends both sit over a block. */
 export const evenSize = (size: number) => {
@@ -33,7 +55,7 @@ export const ORBIT_LAYERS: readonly Layer[] = [0, 1, 2];
 export const emptyOrbit = (): (string | null)[] => [null, null, null];
 /** Orbital cost of structure `id` over block i in a layer (rises with the layer; a Spaceport below takes a share off). */
 export function orbitalCost(s: GameState, id: string, i: number, layer: number = ORBITAL_BY_ID[id].layers[0]): Partial<Record<Resource, number>> {
-  const b = s.blocks[i], disc = b?.building ? BUILDING_BY_ID[b.building].orbitDiscount ?? 0 : 0;
+  const b = s.blocks[i], disc = b ? Math.max(0, ...buildingsOn(b).map((x) => BUILDING_BY_ID[x].orbitDiscount ?? 0)) : 0;
   const k = (1 + ORBIT_COST_STEP * layer) * (1 - disc);
   return Object.fromEntries(Object.entries(ORBITAL_BY_ID[id].cost).map(([r, v]) => [r, Math.round(v * k)]));
 }
@@ -187,7 +209,8 @@ export function matches(b: Block, m: Match): boolean {
   return (m.terrain === undefined || b.terrain === m.terrain)
     && (m.deposit === undefined || b.deposit === m.deposit)
     && (m.district === undefined || b.district === m.district)
-    && (m.building === undefined || b.building === m.building);
+    && (m.building === undefined || hasBuilding(b, m.building))
+    && (m.focus === undefined || (b.district === "city" && b.focus === m.focus));
 }
 
 /** What excavating the ruins on block i would turn up (fixed by the planet's seed, so a deep survey can show it). */
@@ -276,6 +299,8 @@ export interface Economy {
   shortages: Resource[];
   synergies: ActiveSynergy[];
   power: Power;
+  /** Credits a month from Market Cities and their neighbours (lit blocks only); empire.ts adds them to the treasury. */
+  credits: number;
 }
 
 function addInto(t: Yield, y: Yield | undefined, k = 1) {
@@ -329,7 +354,8 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], syn 
     if (!b.district) return;
     const d = DISTRICT_BY_ID[b.district];
     apply(i, { add: d.yield }, `${d.name} district`);
-    if (b.building) { const bd = BUILDING_BY_ID[b.building]; apply(i, bd.effect, `${bd.name}: ${bd.desc}`); }
+    for (const id of buildingsOn(b)) { const bd = BUILDING_BY_ID[id]; apply(i, bd.effect, `${bd.name}: ${bd.desc}`); }
+    if (b.district === "city" && b.focus && FOCUS_BY_ID[b.focus]) { const f = FOCUS_BY_ID[b.focus]; apply(i, f.effect, `${f.name}: ${f.desc}`); }
     if (b.district === "city" && b.level > 1) {
       const per = CITY.perLevel as Yield, add: Yield = {};
       for (const [k, v] of Object.entries(per) as [keyof Yield, number][]) add[k] = v * (b.level - 1);
@@ -338,7 +364,7 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], syn 
     for (const tb of TERRAIN_BONUSES) {
       if (tb.tech && !techs.includes(tb.tech)) continue;
       if (tb.district !== b.district || (tb.terrain && tb.terrain !== b.terrain) || (tb.deposit && tb.deposit !== b.deposit)
-        || (tb.building && tb.building !== b.building)) continue;
+        || (tb.building && !hasBuilding(b, tb.building))) continue;
       const levels = tb.minHeight === undefined ? 1 : b.height < tb.minHeight ? 0 : tb.perLevel ? b.height - tb.minHeight + 1 : 1;
       for (let k = 0; k < levels; k++) apply(i, tb.effect, tb.desc);
     }
@@ -385,7 +411,7 @@ const zero = () => Object.fromEntries(RESOURCES.map((k) => [k, 0])) as Record<Re
  *  Dark spaceports and elevators (no power) lift nothing. */
 export function launchCapacity(s: GameState, power?: Pick<Power, "dark" | "orbitDark">) {
   const dark = new Set(power?.dark ?? []), darkUp = new Set((power?.orbitDark ?? []).filter(([, l]) => l === 0).map(([b]) => b));
-  const ports = s.blocks.filter((b, i) => b.building === "spaceport" && !b.holder && !dark.has(i)).length;
+  const ports = s.blocks.filter((b, i) => hasBuilding(b, "spaceport") && !b.holder && !dark.has(i)).length;
   const elevators = s.orbit.reduce((t, o, i) => t + (o[0] && !darkUp.has(i) ? ORBITAL_BY_ID[o[0]]?.lift ?? 0 : 0), 0);
   const tiers: [number, number][] = [[LAUNCH.elevator * elevators, LAUNCH.elevatorEnergy], [LAUNCH.spaceport * ports, LAUNCH.spaceportEnergy], [LAUNCH.base + techSum(s.techs, "launchUp"), LAUNCH.upEnergy]];
   const live = tiers.filter(([u]) => u > 0);
@@ -437,7 +463,7 @@ export function economy(state: GameState): Economy {
 }
 function economyOf(state: GameState): Economy {
   // blocks enemy troops hold produce nothing for you (and their cities house none of your workers)
-  const mine = state.blocks.some((b) => b.holder) ? state.blocks.map((b) => (b.holder ? { ...b, district: null, building: null } : b)) : state.blocks;
+  const mine = state.blocks.some((b) => b.holder) ? state.blocks.map((b) => (b.holder ? { ...b, district: null, building: null, building2: null, focus: undefined } : b)) : state.blocks;
   const syn = activeSynergies(mine);
   const raw = rawYields(mine, state.orbit, syn, state.techs);
   const n = state.blocks.length;
@@ -622,12 +648,21 @@ function economyOf(state: GameState): Economy {
     orbit: state.orbit.map((stack, block) => stack.map((id, level) => (id ? all[at({ block, level })] : null))),
     orbitSynergies: orbitSynergies(state.orbit),
     net, orbitNet, orbitShortages, launch, workersSupply: r2(supply), workersDemand: demand, staffing, housing, pops, upkeep, shortages, synergies: syn, power,
+    credits: landed ? focusCredits(mine, syn, new Set(darkBlocks)) : 0,
   };
+}
+
+/** Credits a month from Market Cities (CityFocusDef.credits) and the synergies that pay credits, on lit blocks. */
+function focusCredits(blocks: Block[], syn: ActiveSynergy[], dark: Set<number>): number {
+  let c = 0;
+  blocks.forEach((b, i) => { if (b.district === "city" && b.focus && !dark.has(i)) c += FOCUS_BY_ID[b.focus]?.credits ?? 0; });
+  for (const s of syn) if (s.synergy.credits && !dark.has(s.a)) c += s.synergy.credits;
+  return r2(c);
 }
 
 /** Power the colony can store: the landing craft's cells plus every Battery Bank you hold. */
 export function batteryCapacity(s: GameState): number {
-  return POWER.baseBattery + s.blocks.reduce((t, b) => t + (b.building && !b.holder ? BUILDING_BY_ID[b.building].battery ?? 0 : 0), 0);
+  return POWER.baseBattery + s.blocks.reduce((t, b) => t + (b.holder ? 0 : buildingsOn(b).reduce((u, x) => u + (BUILDING_BY_ID[x].battery ?? 0), 0)), 0);
 }
 
 /** Switch a block off by hand (it draws no power and does nothing, housing halved) or back on. */
@@ -805,6 +840,8 @@ export function actionName(a: Action): string {
     case "deorbit": return "Scrap";
     case "research": return TECH_BY_ID[a.id].name;
     case "upgrade": return "City growth";
+    case "expand": return "District upgrade";
+    case "focus": return FOCUS_BY_ID[a.id].name;
     case "dig": return "Dig";
     case "demolish": return "Demolish";
     case "scan": return "Scan";
@@ -818,9 +855,12 @@ export function actionName(a: Action): string {
 export const techCost = (techs: string[], id: string) => Math.round((TECH_BY_ID[id]?.cost ?? 0) * (1 + SPRAWL.tech * techs.length));
 /** How many of this district or building the colony has (on blocks it holds) or has queued. */
 export function owns(s: GameState, kind: "district" | "building", id: string): number {
-  const built = s.blocks.filter((b) => b.owned && !b.holder && (kind === "district" ? b.district : b.building) === id).length;
+  const built = s.blocks.reduce((t, b) => t + (!b.owned || b.holder ? 0 : kind === "district" ? +(b.district === id) : +(b.building === id) + +(b.building2 === id)), 0);
   return built + (s.queue ?? []).filter((o) => o.action.kind === kind && o.action.id === id).length;
 }
+/** Districts the colony has upgraded to two building slots, built or queued. */
+export const expanded = (s: GameState) => s.blocks.filter((b) => b.owned && !b.holder && slotsOf(b) > 1).length
+  + (s.queue ?? []).filter((o) => o.action.kind === "expand").length;
 /** Sprawl: the price multiplier for one more of something the colony already has `have` of. */
 export const sprawl = (have: number, free = SPRAWL.free, step = SPRAWL.step) => 1 + step * Math.max(0, have - free + 1);
 /** Orbital structures of this family over the colony, built or queued (upgrades don't add one). */
@@ -838,6 +878,11 @@ export function costOf(state: GameState, a: Action): { surface: Partial<Stock>; 
       return { surface: scale({ ...o.groundCost }, k), orbit: scale(orbitalCost(state, a.id, a.block, a.layer), k) };
     }
     case "upgrade": return surface({ minerals: CITY.upgradeCost[state.blocks[a.block].level + 1] });
+    case "expand": {
+      const d = DISTRICT_BY_ID[state.blocks[a.block].district ?? ""];
+      return surface({ minerals: Math.round((d?.cost ?? 0) * EXPAND.mult * sprawl(expanded(state), EXPAND.free, EXPAND.step)) });
+    }
+    case "focus": return surface({ minerals: EXPAND.focusCost });
     case "survey": return surface({ minerals: SURVEY_COST });
     case "deep": return surface({ minerals: deepCost(state) });
     case "district": return surface({ minerals: Math.round(DISTRICT_BY_ID[a.id].cost * sprawl(owns(state, "district", a.id))) });
@@ -858,6 +903,8 @@ export function buildTime(state: GameState, a: Action): number {
     }
     case "dig": return BUILD_TIME.dig;
     case "upgrade": return BUILD_TIME.upgrade + state.blocks[a.block].level + 1;
+    case "expand": return BUILD_TIME.expand;
+    case "focus": return BUILD_TIME.focus;
     case "orbital": return BUILD_TIME.orbital + BUILD_TIME.orbitalPerLevel * a.layer;
     default: return 0;
   }
@@ -978,6 +1025,20 @@ export function check(state: GameState, a: Action): string | null {
     if (b.level >= CITY.maxLevel) return "Already the biggest city";
     return busy(state, a.block) ?? afford(state, a);
   }
+  if (a.kind === "expand") {
+    if (!b.district || !b.owned) return "Needs a district you hold";
+    if (slotsOf(b) > 1) return "Already upgraded";
+    if (!state.techs.includes(EXPAND.tech)) return `Needs ${TECH_BY_ID[EXPAND.tech].name}`;
+    if (b.district === "city" && b.level < EXPAND.cityLevel) return `Grow the city to level ${EXPAND.cityLevel} first`;
+    return busy(state, a.block) ?? afford(state, a);
+  }
+  if (a.kind === "focus") {
+    if (!FOCUS_BY_ID[a.id]) return "Unknown focus";
+    if (b.district !== "city" || !b.owned) return "Only cities take a focus";
+    if (slotsOf(b) < 2) return "Upgrade the city first";
+    if (b.focus === a.id) return "Already its focus";
+    return busy(state, a.block) ?? afford(state, a);
+  }
   if (a.kind === "survey") {
     if (b.vision >= 1) return "Already scanned";
     if (!touchesOwned(state, a.block)) return "Only next to blocks you hold";
@@ -1008,11 +1069,12 @@ export function check(state: GameState, a: Action): string | null {
     case "building": {
       const bd = BUILDING_BY_ID[a.id];
       if (!bd) return "Unknown building";
-      if (bd.tech && !state.techs.includes(bd.tech)) return `Needs ${TECH_BY_ID[bd.tech].name}`;
       if (!b.district) return "Build a district first";
-      if (b.building) return "Block already has a building";
-      { const foot = footOn(state, a.block); if (foot) return `The ${foot.name}'s foot takes this building slot`; }
       if (!bd.districts.includes(b.district)) return `${bd.name} needs ${bd.districts.map((d) => DISTRICT_BY_ID[d].name).join(" or ")}`;
+      { const foot = footOn(state, a.block), first = !b.building && !foot, second = slotsOf(b) > 1 && !b.building2;
+        if (!first && !second) return foot && slotsOf(b) < 2 ? `The ${foot.name}'s foot takes this building slot` : slotsOf(b) < 2 ? "Block already has a building (upgrade the district for a second slot)" : "Both building slots are taken"; }
+      if (hasBuilding(b, a.id)) return `Already has a ${bd.name}`;
+      if (bd.tech && !state.techs.includes(bd.tech)) return `Needs ${TECH_BY_ID[bd.tech].name}`;
       return afford(state, a);
     }
     case "terrain": {
@@ -1025,7 +1087,7 @@ export function check(state: GameState, a: Action): string | null {
     }
     case "demolish": {
       if (!b.district) return "Nothing to demolish";
-      const over = !b.building && state.orbit[a.block]?.find((id) => id && ORBITAL_BY_ID[id].onDistrict);
+      const over = !b.building && !b.building2 && state.orbit[a.block]?.find((id) => id && ORBITAL_BY_ID[id].onDistrict);
       return over ? `Scrap the ${ORBITAL_BY_ID[over].name} above first` : null;
     }
     case "dig":
@@ -1099,8 +1161,13 @@ function effect(state: GameState, a: Action): GameState {
       break;
     case "district":
       b.district = a.id; b.level = a.id === "city" ? 1 : 0; b.border = a.id === "city" ? CITY.startBorder : 0; b.growth = 0;
+      delete b.slots; delete b.building2; delete b.focus;
       break;
-    case "building": b.building = a.id; break;
+    case "building":
+      if (!b.building && !footOn(state, a.block)) b.building = a.id; else b.building2 = a.id;
+      break;
+    case "expand": b.slots = 2; b.building2 = null; break;
+    case "focus": b.focus = a.id; break;
     case "terrain": {
       const t = TERRAIN_ACTION_BY_ID[a.id];
       b.terrain = t.to; stock.minerals += t.minerals;
@@ -1123,9 +1190,14 @@ function effect(state: GameState, a: Action): GameState {
       break;
     }
     case "demolish":
-      if (!b.building) state = { ...state, off: (state.off ?? []).filter((k) => k !== a.block) }; // a new district starts switched on
-      if (b.building) { stock.minerals += Math.floor(BUILDING_BY_ID[b.building].cost * REFUND); b.building = null; }
-      else { stock.minerals += Math.floor(DISTRICT_BY_ID[b.district!].cost * REFUND); b.district = null; b.level = 0; b.border = 0; b.growth = 0; }
+      // the second building goes first, then the first, then the district (and its upgrade and focus with it)
+      if (!b.building && !b.building2) state = { ...state, off: (state.off ?? []).filter((k) => k !== a.block) }; // a new district starts switched on
+      if (b.building2) { stock.minerals += Math.floor(BUILDING_BY_ID[b.building2].cost * REFUND); b.building2 = null; }
+      else if (b.building) { stock.minerals += Math.floor(BUILDING_BY_ID[b.building].cost * REFUND); b.building = null; }
+      else {
+        stock.minerals += Math.floor(DISTRICT_BY_ID[b.district!].cost * REFUND); b.district = null; b.level = 0; b.border = 0; b.growth = 0;
+        delete b.slots; delete b.building2; delete b.focus;
+      }
       break;
   }
   return settle({ ...state, blocks, stock });

@@ -2,7 +2,7 @@
 // Ported from the Stellaris mod's tools/generate.py (terrain, districts, buildings, terrain bonuses,
 // synergies, techs, terrain actions), with Stellaris jobs/modifiers turned into direct per-tick yields.
 import type {
-  BuildingDef, DepositDef, RuinFindDef, TroopDef, EventDef, OrbitalDef, OrbitSynergyDef, DigDef, DistrictDef, PlanetClassDef, Resource, StarDef, Stock, SynergyDef, TechBranchDef, TechDef,
+  BuildingDef, CityFocusDef, DepositDef, RuinFindDef, TroopDef, EventDef, OrbitalDef, OrbitSynergyDef, DigDef, DistrictDef, PlanetClassDef, Resource, StarDef, Stock, SynergyDef, TechBranchDef, TechDef,
   TerrainActionDef, TerrainBonusDef, TerrainDef,
 } from "./types.ts";
 
@@ -122,6 +122,23 @@ export const BUILDINGS: BuildingDef[] = [
     effect: { add: { energy: -1 } }, desc: "Trains a commando every 4 months (up to 2)" },
 ];
 
+/** City focus (Tijmen 2026-12-10, "maybe city specialisations"): an upgraded city (two building slots) picks one. The
+ *  effect is on the city itself; each focus also has neighbour synergies below (Match.focus), so placement matters. */
+export const CITY_FOCI: CityFocusDef[] = [
+  { id: "forge", name: "Forge City", short: "Frg", color: "#e0703a", desc: "+2 alloys from 1 mineral; neighbouring industry +50% alloys",
+    effect: { add: { alloys: 2, minerals: -1, energy: -1 } } },
+  { id: "academy", name: "Academy City", short: "Acd", color: "#6fa8e8", desc: "+3 research; +2 more next to a mine (core samples)",
+    effect: { add: { research: 3, energy: -1 } } },
+  { id: "market", name: "Market City", short: "Mkt", color: "#e8c95a", desc: "+3 credits a month; +2 next to a farm, +1 next to industry",
+    effect: {}, credits: 3 },
+  { id: "citadel", name: "Citadel", short: "Cit", color: "#b08070", desc: "+4 infantry, 2 months more to take, flak; +2 infantry next to a military district",
+    effect: { add: { workers: -1 } }, garrison: 4, fort: 2, flak: 0.04 },
+];
+/** Upgrading a district to two building slots: cost = district cost * mult, and sprawl on how many the colony has
+ *  upgraded (built or queued) past `free`, a steeper ramp than districts so it can't snowball. Cities must be cityLevel first.
+ *  A focus costs focusCost minerals (also to change it). */
+export const EXPAND = { mult: 1.5, free: 1, step: 0.25, tech: "dense_zoning", cityLevel: 2, focusCost: 120 };
+
 /** Excavating ruins pays out one of these (seeded per block: a deep survey shows which). */
 export const RUIN_FINDS: RuinFindDef[] = [
   { id: "archive", weight: 3, gain: { research: 120 }, text: "an archive of the old builders: +120 research" },
@@ -196,6 +213,17 @@ export const SYNERGIES: SynergyDef[] = [
     onB: { add: { research: 2 } }, desc: "Crystal spires next to a Research Campus: +2 research" },
   { id: "spire_sight", name: "Spire sight", a: { terrain: "crystal_spires" }, b: { building: "observatory" },
     onB: { add: { research: 1 } }, desc: "Crystal spires next to an Observatory: +1 research" },
+  // city foci (CITY_FOCI)
+  { id: "factory_town", name: "Factory town", a: { focus: "forge" }, b: { district: "industry" },
+    onB: { mult: { alloys: 0.5 } }, desc: "Forge City next to industry: +50% alloys there" },
+  { id: "core_samples", name: "Core samples", a: { focus: "academy" }, b: { district: "mine" },
+    onA: { add: { research: 2 } }, desc: "Academy City next to a mine: +2 research" },
+  { id: "market_days", name: "Market days", a: { focus: "market" }, b: { district: "farm" }, credits: 2,
+    desc: "Market City next to a farm: +2 credits" },
+  { id: "wholesale", name: "Wholesale", a: { focus: "market" }, b: { district: "industry" }, credits: 1,
+    desc: "Market City next to industry: +1 credit" },
+  { id: "bastion", name: "Bastion", a: { focus: "citadel" }, b: { district: "military" }, garrison: 2,
+    onA: { add: { workers: 1 } }, desc: "Citadel next to a military district: +2 infantry, the drill yard's noise is muffled" },
   { id: "hum", name: "Grid hum", a: { district: "energy" }, b: { building: "park" }, bad: true,
     onB: { add: { workers: -1 } }, desc: "Generator next to a park: park -1 worker" },
 ];
@@ -237,6 +265,7 @@ export const TECHS: TechDef[] = [
   { id: "ocean_platforms", name: "Ocean Platforms", branch: "surface", cost: 40, desc: "Districts can be built on water." },
   { id: "soil_science", name: "Soil Science", branch: "surface", cost: 50, desc: "Farms on fertile soil: +1 food." },
   { id: "arcology_project", name: "Arcology Project", branch: "surface", cost: 60, desc: "Unlocks the Arcology." },
+  { id: "dense_zoning", name: "Dense Zoning", branch: "surface", cost: 80, requires: ["arcology_project"], desc: "Districts can be upgraded to two building slots; upgraded cities pick a focus." },
   { id: "land_reclamation", name: "Land Reclamation", branch: "surface", cost: 120, requires: ["ocean_platforms"], desc: "Empty water can be drained into fertile soil." },
   { id: "vertical_farms", name: "Vertical Farms", branch: "surface", cost: 130, requires: ["soil_science", "arcology_project"], desc: "Unlocks the Vertical Farm, a city building." },
   { id: "dense_living", name: "Dense Living", branch: "surface", cost: 200, requires: ["arcology_project"], desc: "Arcologies: +2 workers." },
@@ -613,6 +642,8 @@ export const BUILD_TIME = {
   district: 3, city: 4, building: 4, terrain: 3, dig: 2,
   /** City growth: base + the new level. */
   upgrade: 2,
+  /** Upgrading a district to two building slots, and giving a city its focus. */
+  expand: 4, focus: 2,
   /** Orbital: base + perLevel x the layer (0 low .. 2 high; higher is slower). */
   orbital: 4, orbitalPerLevel: 2,
   /** Orders waiting at once. */

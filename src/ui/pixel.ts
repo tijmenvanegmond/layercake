@@ -3,7 +3,7 @@
 // pixel becomes a crisp curved tile. The canvas sits under the SVG ring, which keeps the hit areas, outlines,
 // synergy arcs and orbit. Animation frames tick 6 times a second of unpaused play; each block animates in its own short
 // bursts (blockFrame), so the ring never moves all at once.
-import { DISTRICT_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { DISTRICT_BY_ID, FOCUS_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { Block } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { $, svg } from "./util.ts";
@@ -308,14 +308,22 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       for (let x = 8; x < 12; x++) px(x, s, P.steel2); // ground link to the anchor house
     }
     // ---- district (cols 3-10, or centred without a building), building (cols 11-15)
-    const d = b.district, dx = b.building ? 3 : 5;
+    const d = b.district, dx = b.building || b.building2 || (b.slots ?? 1) > 1 || tethers.includes(i) ? 3 : 5;
     if (d === "city") city(b.level ?? 1, dx);
     else if (d && DISTRICT[d]) {
       if (d === "farm") for (let x = 0; x < TILE; x++) px(x, s, (x + bf) % 3 ? P.crop : P.crop2);
       sprite(DISTRICT[d], dx, s);
     } else if (d) rect(dx, s, 8, 3, DISTRICT_BY_ID[d]?.color ?? P.wall);
-    if (b.building === "arcology") arcology();
-    else if (b.building && BUILDING[b.building]) sprite(BUILDING[b.building], 11, s);
+    // an upgraded district stacks its second building on the first (on a steel deck), or on the arcology's roof
+    const both = [b.building, b.building2].filter((x): x is string => !!x && (x === "arcology" || !!BUILDING[x]));
+    let stack = tethers.includes(i) ? s + 5 : s; // the elevator's foot holds the first slot
+    if (stack > s && both.length) { for (let c = 11; c < 16; c++) px(c, stack, P.steel2); stack += 1; }
+    both.sort((x, y) => +(y === "arcology") - +(x === "arcology")).forEach((id, k) => {
+      if (k) { for (let c = 11; c < 16; c++) px(c, stack, P.steel2); stack += 1; }
+      if (id === "arcology") { arcology(); stack = s + 20; } else { sprite(BUILDING[id], 11, stack); stack += BUILDING[id].rows.length; }
+    });
+    // an upgraded district with its second slot still free: an empty steel deck waits for it
+    if ((b.slots ?? 1) > 1 && both.length < 2 && d) for (let c = 11; c < 16; c++) px(c, stack, c % 2 ? P.steel : P.steel2);
     if (tethers.includes(i)) anchor();
 
     /** The elevator's foot: an anchor house in the building slot (its cable is drawn behind the district). */
@@ -334,7 +342,14 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
           if (r % 2 === 1 && r < h - 1 && c === w - 2) { const on = night && hash(i * 9 + k * 5 + r) > 0.25; glow(tx + c, s + r, on ? P.lit : P.win, on); }
           else px(tx + c, s + r, c === w - 1 ? P.wall2 : wall);
         }
-        if (k === 1 && level >= 2) { px(tx + 1, s + h, P.steel); px(tx + 1, s + h + 1, P.steel); glow(tx + 1, s + h + 2, P.red, cf % 2 === 0); }
+        if (k === 1 && level >= 2) {
+          px(tx + 1, s + h, P.steel); px(tx + 1, s + h + 1, P.steel);
+          // a city's focus flies its colour as a pennant on the mast
+          const fc = b.district === "city" && b.focus ? FOCUS_BY_ID[b.focus]?.color : undefined;
+          if (fc) { px(tx + 1, s + h + 2, P.steel); px(tx + 1, s + h + 3, P.steel); const wave = (bf + i) % 4 < 2 ? 0 : 1;
+            glow(tx + 2, s + h + 3, fc); glow(tx + 3, s + h + 3 - wave, fc); glow(tx + 2, s + h + 2, fc); }
+          else glow(tx + 1, s + h + 2, P.red, cf % 2 === 0);
+        }
         if (k === towers - 1 && level >= 3) { px(tx, s + h, P.roof); px(tx + 1, s + h, P.roof); }
       }
       // a little shuttle hopping between the towers
