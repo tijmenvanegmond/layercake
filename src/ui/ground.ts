@@ -5,6 +5,7 @@ import { othersOn, colonyOn, RIVAL_BY_ID } from "../rules/empire.ts";
 import { armyStrength, checkMove, checkMuster, musterSite, routeOf, stacksOf, stepCost, strength, walkCost } from "../rules/ground.ts";
 import type { GameState, Stack, Troops } from "../rules/types.ts";
 import { ui } from "./state.ts";
+import { landingBlock } from "./arcade.ts";
 import { ang, bands, wedge, xy } from "./util.ts";
 
 const YOU = "#ffd36b";
@@ -13,14 +14,15 @@ const nameOf = (by: string) => (by === "player" ? "Your" : `${RIVAL_BY_ID[by]?.n
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 const heads = (x: { units: number; troops: Troops }) => Math.floor(x.units) + Object.values(x.troops).reduce((t: number, v) => t + (v ?? 0), 0);
 const mixOf = (x: { units: number; troops: Troops }) => [`${Math.floor(x.units)} infantry`, ...Object.entries(x.troops).filter(([, v]) => (v ?? 0) > 0).map(([k, v]) => `${v} ${k}`)].join(", ");
-const top = (s: GameState, i: number) => bands(s.blocks[i].height).building[1];
+/** The ground's top on block i (the pixel ring draws buildings about 40 units above it). */
+const top = (s: GameState, i: number) => bands(s.blocks[i].height).terrain[1];
 
 /** Who holds block k in your view: "player", a rival id, or null for free land. */
 const holderAt = (s: GameState, k: number) => (s.blocks[k].owned && !s.blocks[k].holder ? "player" : s.blocks[k].holder ?? null);
 /** Every side's stacks on this ring (yours first). */
 export function allStacks(planet: number, s: GameState): { by: string; x: Stack }[] {
   return [{ by: "player", st: s }, ...othersOn(ui.empire, planet).map((o) => ({ by: o.by, st: o.state }))]
-    .flatMap(({ by, st }) => stacksOf(st).filter((x) => by === "player" || s.blocks[x.block]?.vision >= 1).map((x) => ({ by, x })));
+    .flatMap(({ by, st }) => stacksOf(st).filter((x) => (by === "player" || s.blocks[x.block]?.vision >= 1) && x.block !== landingBlock()).map((x) => ({ by, x })));
 }
 /** Your picked stack on the ring in view, if it still exists. */
 export function pickedStack(): Stack | null {
@@ -57,8 +59,8 @@ export function stacksSvg(planet: number, s: GameState): string {
   // order paths along the ring, just above the buildings
   const path = (from: number, route: number[], color: string, cls: string) => {
     if (!route.length) return "";
-    const pts = [from, ...route].map((i) => { const [x, y] = xy(top(s, i) + 14, ang(n, i)); return `${x.toFixed(1)} ${y.toFixed(1)}`; });
-    const end = route[route.length - 1], a = ang(n, end), r = top(s, end) + 14, [ex, ey] = xy(r, a);
+    const pts = [from, ...route].map((i) => { const [x, y] = xy(top(s, i) + 44, ang(n, i)); return `${x.toFixed(1)} ${y.toFixed(1)}`; });
+    const end = route[route.length - 1], a = ang(n, end), r = top(s, end) + 44, [ex, ey] = xy(r, a);
     const [lx, ly] = xy(r + 9, a - 0.03), [rx, ry] = xy(r + 9, a + 0.03);
     return `<polyline class="gpath ${cls}" points="${pts.join(" ")}" stroke="${color}"/><path class="gpath-head ${cls}" d="M${ex.toFixed(1)} ${ey.toFixed(1)} L${lx.toFixed(1)} ${ly.toFixed(1)} L${rx.toFixed(1)} ${ry.toFixed(1)} Z" fill="${color}"/>`;
   };
@@ -71,7 +73,7 @@ export function stacksSvg(planet: number, s: GameState): string {
     if ((x.push ?? 0) > 0 && route.length) {
       const j = route[0], h = holderAt(s, j), eng = (x.troops.engineer ?? 0) > 0;
       const cost = h && h !== by ? stepCost(s.blocks, x.block, j, eng) : walkCost(s.blocks, x.block, j, eng);
-      const bb = bands(s.blocks[j].height), r0 = bb.district[0], r1 = r0 + (bb.building[1] - r0) * Math.min(1, x.push! / cost);
+      const r0 = top(s, j), r1 = r0 + 38 * Math.min(1, x.push! / cost);
       out += `<path class="taking" d="${wedge(n, j, [r0, r1])}" fill="${colorOf(by)}"><title>${nameOf(by)} troops: ${x.push} of ${cost} months to get onto block ${j + 1}</title></path>`;
     }
   }
@@ -83,7 +85,7 @@ export function stacksSvg(planet: number, s: GameState): string {
   const seen = new Map<number, number>();
   for (const { by, x } of list) {
     const k = seen.get(x.block) ?? 0; seen.set(x.block, k + 1);
-    const a = ang(n, x.block), r = top(s, x.block) + 34 + k * 22, [cx, cy] = xy(r, a);
+    const a = ang(n, x.block), r = top(s, x.block) + 66 + k * 20, [cx, cy] = xy(r, a);
     const mine = by === "player", sel = mine && x.id === ui.stack, color = colorOf(by), count = heads(x);
     const w = 18 + String(count).length * 7;
     const tip = `${nameOf(by)} troops on block ${x.block + 1}: ${mixOf(x)} (strength ${Math.round(strength(x))})${x.to !== undefined ? `, headed for block ${x.to + 1}` : ""}${mine ? (sel ? ". Right-click a block to send them" : ". Click to pick") : ""}`;

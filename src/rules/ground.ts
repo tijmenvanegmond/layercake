@@ -233,32 +233,28 @@ export function addStack(s: GameState, block: number, units: number, troops: Tro
     : [...stacksOf(s), { id: nextId(s), block, units: r2(units), troops: { ...troops } }];
   return { ...s, stacks };
 }
-/** Can open ground troops stand on block i (not open water, unless a district is built on it)? */
+/** Can troops form up or come down on block i (not open water, unless a district is built on it)? */
 export const passable = (b: Block) => b.terrain !== "water" || !!b.district;
-/** Months to walk from block i onto j next door. */
+/** Months to walk from block i onto j next door (open sea is slow going for everyone). */
 export function walkCost(blocks: Block[], i: number, j: number, engineers = false) {
   const b = blocks[j];
-  return GROUND.walk + (engineers ? 0 : (Math.abs(blocks[i].height - b.height) >= CLIFF ? GROUND.cliffExtra : 0) + (TERRAIN_BY_ID[b.terrain]?.blocker && !b.district ? GROUND.rough : 0));
+  return GROUND.walk + (passable(b) ? 0 : GROUND.water)
+    + (engineers ? 0 : (Math.abs(blocks[i].height - b.height) >= CLIFF ? GROUND.cliffExtra : 0) + (TERRAIN_BY_ID[b.terrain]?.blocker && !b.district ? GROUND.rough : 0));
 }
-/** The blocks a stack walks from `from` to `to`: the short way round that open water doesn't cut, null if none. */
+/** The blocks a stack walks from `from` to `to`: whichever way round is quicker (ties: the shorter, then clockwise). */
 export function routeOf(blocks: Block[], from: number, to: number): number[] | null {
   const n = blocks.length;
   if (from === to) return [];
-  const go = (dir: 1 | -1) => {
-    const out: number[] = [];
-    for (let i = from; i !== to;) { i = (i + dir + n) % n; if (!passable(blocks[i])) return null; out.push(i); }
-    return out;
-  };
-  const a = go(1), b = go(-1);
-  return !a ? b : !b ? a : b.length < a.length ? b : a;
+  const go = (dir: 1 | -1) => { const out: number[] = []; for (let i = from; i !== to;) { i = (i + dir + n) % n; out.push(i); } return out; };
+  const cost = (p: number[]) => p.reduce((t, j, k) => t + walkCost(blocks, k ? p[k - 1] : from, j), 0);
+  const a = go(1), b = go(-1), ca = cost(a), cb = cost(b);
+  return cb < ca || (cb === ca && b.length < a.length) ? b : a;
 }
 /** Why `s` can't send stack `id` to `to` (null: it can). */
 export function checkMove(s: GameState, id: number, to: number): string | null {
   const x = stacksOf(s).find((y) => y.id === id);
   if (!x) return "No such troops";
   if (to < 0 || to >= s.blocks.length) return "Off the ring";
-  if (!passable(s.blocks[to])) return "Troops can't stand on open water";
-  if (!routeOf(s.blocks, x.block, to)) return "Open water cuts the way there both ways round";
   return null;
 }
 /** Send stack `id` toward `to` (its own block: stop where it stands). */

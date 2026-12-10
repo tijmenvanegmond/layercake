@@ -44,6 +44,8 @@ let warp: Warp | null = null;
 const later: (() => void)[] = [];
 let last = 0;
 
+/** The block pods are coming down on right now (its new troops stay hidden until they land), or null. */
+export const landingBlock = () => (show && !show.skirmish ? show.target : null);
 /** A show is playing, a landing here or a space battle (battle.ts): the galaxy clock and the news wait for it. */
 export const showing = () => (show !== null && !show.skirmish) || battleShowing();
 /** A space battle ended: run what waited for it (unless a landing is playing now). */

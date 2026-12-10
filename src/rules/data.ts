@@ -562,9 +562,10 @@ export const GROUND = {
   /** Troop ships waiting in high orbit with enemy warships or platforms there (and none of yours) lose this share a month. */
   exposed: 1 / 3,
   /** Ground stacks (Tijmen 2026-12-10): months to walk one block (+cliffExtra up a cliff, +rough over a feature that
-   *  takes no landing; engineers ignore both). Open water can't be crossed without a district on it. */
+   *  takes no landing; engineers ignore both), +water over open sea (wading, landing craft: engineers too). */
   walk: 1,
   rough: 1,
+  water: 2,
   /** Rivals' stacks: they muster this share of their garrison (when it holds at least aiMuster units) and only attack a
    *  block they outmatch by aiEdge; otherwise they wait for more troops. */
   aiMuster: 4,

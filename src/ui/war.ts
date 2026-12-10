@@ -2,7 +2,7 @@
 // The rules live in ../rules/war.ts; this only draws them and offers the buttons (handled in input.ts).
 import { BUILDINGS, GROUND, LAYERS, POP, SHARED, SHIP_CLASSES } from "../rules/data.ts";
 import type { ShipClass } from "../rules/data.ts";
-import { draftable, flakLosses, flakShare, fronts, garrisonCap, strength } from "../rules/ground.ts";
+import { armyStrength, draftable, flakLosses, flakShare, fronts, garrisonCap, strength } from "../rules/ground.ts";
 import { neighbours } from "../rules/engine.ts";
 import type { Troops } from "../rules/types.ts";
 import { checkRaiseArmy, bombarding, breaching, dropOdds, exposedAt, landersOf, checkBuildWarship, warshipMonths, checkInvade, colonyOn, landed, othersOn, over, RIVAL_BY_ID, rivalOn, shipyardsAt, stationed, travelTime } from "../rules/empire.ts";
@@ -15,6 +15,7 @@ import { systemXY } from "./galaxy.ts";
 import { planetPos } from "./system.ts";
 import { ang, bands, CX, CY, T0, wedge, xy } from "./util.ts";
 import { stacksPanel, stacksSvg } from "./ground.ts";
+import { landingBlock } from "./arcade.ts";
 import type { GameState } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { blockadeOrders, layerOrders } from "./navy.ts";
@@ -65,7 +66,7 @@ export function armyOnRing(planet: number, s: GameState): Soldier[] {
   for (const { by, st } of sides) {
     const color = holderColor(by);
     for (const x of st.stacks ?? []) {
-      if (by !== "player" && !(s.blocks[x.block]?.vision >= 1)) continue;
+      if ((by !== "player" && !(s.blocks[x.block]?.vision >= 1)) || x.block === landingBlock()) continue;
       const t = x.troops;
       const want: [Soldier["kind"], number][] = [["armor", Math.min(2, t.armor ?? 0)], ["engineer", Math.min(1, t.engineer ?? 0)], ["commando", Math.min(1, t.commando ?? 0)], ["infantry", Math.min(4, Math.ceil(x.units / 4))]];
       for (const [kind, count] of want) for (let c = 0; c < count; c++) add(x.block, kind, color);
@@ -127,8 +128,8 @@ export function invadePanel(planet: number) {
   html += `<div class="inv-layers">`
     + `<div><b>High</b> ${exposedAt(ui.empire, planet) ? `<span class="neg">enemy guns here: waiting troop ships get hit</span>` : `<span class="pos">safe to wait</span>`}</div>`
     + `<div><b>Low</b> ${odds.cover ? `<span class="pos">your warships cover the pods: ${Math.round(odds.cover * 100)}% fewer shot down${bombarding(ui.empire, planet) ? `, bombarding (their troops lose ${(lowAttack * GROUND.bombard).toFixed(1)} a month)${domes ? ", shield domes down" : ""}` : " (enemy here: no bombardment, domes still up)"}</span>` : `<span class="zero">warships here cover the drop, bombard their troops${domes ? " and hold the shield domes down" : ""}</span>`}</div></div>`;
-  html += `<div style="font-size:12px">Their troops: about ${units(strength(s))}${mix(s.troops)}. Pods shot down: about ${Math.round(odds.share * 100)}% (flak ${Math.round(odds.flak * 100)}%${odds.passing ? `, ${odds.passing} enemy ship${odds.passing > 1 ? "s" : ""} or platform${odds.passing > 1 ? "s" : ""} in low orbit` : ""}).</div>`;
-  if (mine) html += `<div class="hulls">🪖 You hold ${mine.blocks.filter((b) => b.owned && !b.holder).length} of ${mine.blocks.length} blocks here with strength ${units(strength(mine))}${mix(mine.troops)}.</div>`;
+  html += `<div style="font-size:12px">Their troops: about ${units(armyStrength(s))}. Pods shot down: about ${Math.round(odds.share * 100)}% (flak ${Math.round(odds.flak * 100)}%${odds.passing ? `, ${odds.passing} enemy ship${odds.passing > 1 ? "s" : ""} or platform${odds.passing > 1 ? "s" : ""} in low orbit` : ""}).</div>`;
+  if (mine) html += `<div class="hulls">🪖 You hold ${mine.blocks.filter((b) => b.owned && !b.holder).length} of ${mine.blocks.length} blocks here with strength ${units(armyStrength(mine))}.</div>`;
   const l = landersOf(ui.empire).find((x) => x.planet === planet);
   if (l) {
     const pods = l.units + Object.values(l.troops).reduce((t, v) => t + (v ?? 0), 0);

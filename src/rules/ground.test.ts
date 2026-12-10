@@ -104,10 +104,13 @@ test("ground stacks: a weaker stack is held off by the garrison; enemy stacks me
   for (let m = 0; m < 4; m++) [a, b] = month(a, b);
   assert.equal(a.stacks![0].block, 3, "walked in");
   assert.ok(!b.stacks || b.stacks.every((x) => x.block !== 3), "theirs fell back or fell");
-  // open water cuts the ring: the long way round it is
+  // open water is slow going: the long way round can be quicker
   const wet = { ...a, blocks: a.blocks.map((x, i) => (i === 1 ? { ...x, terrain: "water" } : x)) };
-  assert.deepEqual(routeOf(wet.blocks, 0, 2), [9, 8, 7, 6, 5, 4, 3, 2]);
-  assert.ok(checkMove(wet, wet.stacks![0].id, 1), "can't stand on open water");
+  assert.equal(walkCost(wet.blocks, 0, 1), 1 + GROUND.water);
+  assert.deepEqual(routeOf(wet.blocks, 0, 2), [1, 2], "two blocks with a wade beat eight");
+  const sea = { ...a, blocks: a.blocks.map((x, i) => (i >= 1 && i <= 3 ? { ...x, terrain: "water" } : x)) };
+  assert.deepEqual(routeOf(sea.blocks, 0, 4), [9, 8, 7, 6, 5, 4], "three blocks of sea: round the other way");
+  assert.equal(checkMove(sea, sea.stacks![0].id, 2), null, "troops may wade out onto the sea");
   assert.equal(walkCost(wet.blocks, 0, 9), 1);
 });
 
