@@ -26,7 +26,6 @@ export function renderPlanet(eco: Economy) {
   const shown = ghost ?? ui.state;
   const hb = ui.preview && "block" in ui.preview ? ui.preview.block : hoverBlock();
   const focus = hb ?? (ui.hover ? ui.hover.block : ui.pinned ? ui.pinned.block : null);
-  const mate = focus !== null ? mateOf(n, focus) : null;
   const nb = focus !== null ? [(focus - 1 + n) % n, (focus + 1) % n] : [];
   const scanWin = (i: number) => (hb === null || !reveals ? false : act!.kind === "scan" ? ringDist(n, i, hb) <= SCAN_RADIUS : i === hb);
   const scanNew = (i: number) => scanWin(i) && ui.state.blocks[i].vision < (act!.kind === "deep" ? 2 : 1);
@@ -37,8 +36,6 @@ export function renderPlanet(eco: Economy) {
   let out = `<defs><radialGradient id="core" cx="40%" cy="35%"><stop offset="0" stop-color="#3a4a7a"/><stop offset="1" stop-color="#121732"/></radialGradient>`
     + `<radialGradient id="atmos"><stop offset=".3" stop-color="${glow}" stop-opacity=".22"/><stop offset=".62" stop-color="${glow}" stop-opacity=".07"/><stop offset="1" stop-color="${glow}" stop-opacity="0"/></radialGradient></defs>`;
   out += `<circle class="atmos" cx="${CX}" cy="${CY}" r="470" fill="url(#atmos)"/>`;
-  // the focused block's orbit lane: it runs across the planet to the opposite block
-  if (focus !== null && mate !== null) out += `<path class="lane" d="M${pt(ORBIT_R0 + ORBIT_STEP, ang(n, focus))} L${pt(ORBIT_R0 + ORBIT_STEP, ang(n, mate))}"/>`;
   out += `<circle cx="${CX}" cy="${CY}" r="146" fill="url(#core)" stroke="#2a3050" stroke-width="2"/>`;
   out += `<text class="core-text" x="${CX}" y="${CY - 18}" font-size="24" font-weight="700">${ui.colony !== null ? planetOf(ui.empire.galaxy, ui.colony)!.name : cls.name}</text>`;
   out += `<text class="core-text" x="${CX}" y="${CY + 8}" font-size="14" fill-opacity=".7">${cls.name} · ${n} blocks</text>`;
@@ -52,7 +49,7 @@ export function renderPlanet(eco: Economy) {
     const a = actionFor(ui.tool, { block: i });
     const valid = a && ui.tool?.kind !== "scan" ? check(ui.state, a) === null : null; // scan is allowed everywhere: no outline noise
     const classes = ["wedge", valid === true ? "valid" : valid === false ? "invalid" : "", i === focus ? "hover" : "",
-      nb.includes(i) ? "nb" : "", i === mate && ui.state.phase === "colony" ? "mate" : "", scanWin(i) ? "scanwin" : "", scanNew(i) ? "scannew" : "", b.owned ? "owned" : "wild", b.owned && !real.owned ? "gain" : "", !b.owned && growingInto[i] ? "pending" : "", eco.power.dark.includes(i) ? "dark" : ""].join(" ");
+      nb.includes(i) ? "nb" : "", scanWin(i) ? "scanwin" : "", scanNew(i) ? "scannew" : "", b.owned ? "owned" : "wild", b.owned && !real.owned ? "gain" : "", !b.owned && growingInto[i] ? "pending" : "", eco.power.dark.includes(i) ? "dark" : ""].join(" ");
     const seen = b.vision >= 1;
     const bb = bands(seen ? b.height : 1);
     const a0 = ang(n, i);
