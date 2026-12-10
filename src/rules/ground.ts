@@ -13,7 +13,7 @@
 //   Cities taken raise units for the taker.
 // - A colony with no city and no strength left falls: its blocks go to the side that beat it.
 import { BUILDINGS, CITY, CLIFF, DISTRICTS, GROUND, POP, TROOPS } from "./data.ts";
-import { economy, neighbours, ringDist, settle, TERRAIN_BY_ID } from "./engine.ts";
+import { buildingsOn, defenceOf, economy, FOCUS_BY_ID, neighbours, ringDist, settle, structure, TERRAIN_BY_ID } from "./engine.ts";
 import type { Block, BuildingDef, DistrictDef, GameState, TroopId, Troops } from "./types.ts";
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -24,11 +24,16 @@ const SPECIALISTS: TroopId[] = ["engineer", "commando", "armor"]; // the order t
 export const POWER = Object.fromEntries(TROOPS.map((t) => [t.id, t.power])) as Record<TroopId | "infantry", number>;
 const cityLevels = (s: GameState) => s.blocks.reduce((t, b) => t + (b.district === "city" && !b.holder ? b.level : 0), 0);
 /** The buildings standing on a colony's own blocks. */
-const buildings = (s: GameState) => s.blocks.flatMap((b) => (own(b) && b.building && BUILDING[b.building] ? [BUILDING[b.building]] : []));
+const buildings = (s: GameState) => s.blocks.flatMap((b) => (own(b) ? buildingsOn(b).flatMap((x) => (BUILDING[x] ? [BUILDING[x]] : [])) : []));
+/** City foci on a colony's own blocks (a Citadel), plus synergies that add garrison (a Citadel next to a military district). */
+const foci = (s: GameState) => s.blocks.flatMap((b) => (own(b) && b.district === "city" && b.focus && FOCUS_BY_ID[b.focus] ? [FOCUS_BY_ID[b.focus]] : []));
+const focusGarrison = (s: GameState) => foci(s).reduce((t, f) => t + (f.garrison ?? 0), 0)
+  + (s.phase === "colony" ? economy(s).synergies.reduce((t, x) => t + (x.synergy.garrison ?? 0), 0) : 0);
+const focusFlak = (s: GameState) => foci(s).reduce((t, f) => t + (f.flak ?? 0), 0);
 /** Most infantry a colony's cities (and barracks) raise (troop ships can land more); a levy keeps more. */
 /** Garrison room from districts (military districts) on blocks you hold. */
 const districtGarrison = (s: GameState) => s.blocks.reduce((t, b) => t + (own(b) && b.district ? DISTRICT[b.district]?.garrison ?? 0 : 0), 0);
-export const garrisonCap = (s: GameState) => (cityLevels(s) * GROUND.cap + districtGarrison(s) + buildings(s).reduce((t, b) => t + (b.garrison ?? 0), 0)) * (s.levy ? POP.levy.cap : 1);
+export const garrisonCap = (s: GameState) => (cityLevels(s) * GROUND.cap + districtGarrison(s) + buildings(s).reduce((t, b) => t + (b.garrison ?? 0), 0) + focusGarrison(s)) * (s.levy ? POP.levy.cap : 1);
 /** Pops a colony can draft: everything above the reserve (states without pops tracking draft freely). */
 export const draftable = (s: GameState) => (s.pops === undefined ? Infinity : Math.max(0, s.pops - POP.reserve));
 /** Take pops for recruits (no-op for states without pops tracking). */
@@ -47,7 +52,7 @@ export const beaten = (s: GameState) => s.phase === "colony" && ((cities(s) === 
 
 /** The share of a landing the defender's cities and Flak Batteries shoot down. */
 export function flakShare(defender: GameState) {
-  const batteries = buildings(defender).reduce((t, b) => t + (b.flak ?? 0), 0);
+  const batteries = buildings(defender).reduce((t, b) => t + (b.flak ?? 0), 0) + focusFlak(defender);
   return Math.min(batteries ? GROUND.flakMaxBatteries : GROUND.flakMax, GROUND.flak * cityLevels(defender) + batteries);
 }
 
@@ -103,8 +108,8 @@ export function demobilise(s: GameState): GameState {
 /** Months of winning it takes to take block j from next door i (engineers ignore cliffs and forts). */
 export function stepCost(blocks: Block[], i: number, j: number, engineers = false) {
   const b = blocks[j], n = blocks.length;
-  const fort = (b.building ? BUILDING[b.building]?.fort ?? 0 : 0) + (b.district ? DISTRICT[b.district]?.fort ?? 0 : 0);
-  const shielded = blocks.some((x, k) => x.building && (BUILDING[x.building]?.shield ?? -1) >= ringDist(n, k, j) && x.holder === b.holder);
+  const fort = defenceOf(b).fort + (b.district ? DISTRICT[b.district]?.fort ?? 0 : 0);
+  const shielded = blocks.some((x, k) => defenceOf(x).shield >= ringDist(n, k, j) && x.holder === b.holder);
   return 1 + (!engineers && Math.abs(blocks[i].height - b.height) >= CLIFF ? GROUND.cliffExtra : 0) + (b.district === "city" ? b.level : 0)
     + (engineers ? 0 : fort) + (shielded ? 1 : 0);
 }
@@ -127,7 +132,7 @@ export const fronts = (s: GameState, enemy: string) => nextTarget(s, enemy) !== 
 /** Block i changes hands: the winner's view takes it (by force), the loser's view marks it as the winner's. */
 function flip(winner: GameState, loser: GameState, wBy: string, i: number): [GameState, GameState] {
   const src = loser.blocks[i];
-  const w = winner.blocks.map((b, k) => (k === i ? { ...b, district: src.district, building: src.building, level: src.level, holder: undefined, taken: true } : b));
+  const w = winner.blocks.map((b, k) => (k === i ? { ...b, ...structure(src), holder: undefined, taken: true } : b));
   const l = loser.blocks.map((b, k) => (k === i ? { ...b, holder: wBy, owned: false, taken: undefined, border: 0, growth: 0 } : b));
   // a city taken: the people it housed (its share of the loser's pops) are caught in it; some die, the rest join the taker
   if (src.district === "city" && loser.pops !== undefined) {
@@ -183,15 +188,16 @@ export function landingSite(enemyView: GameState, breach = false): number {
   const far = (i: number) => Math.min(...cs.map((c) => ringDist(n, i, c)), n);
   return [...dropSites(enemyView, breach)].sort((a, b) => far(b) - far(a) || a - b)[0] ?? -1;
 }
-/** Enemy blocks troops can drop onto: theirs, not a city, not water, not under a Shield Dome (unless `breach`: warships
- *  in low orbit hold the domes down). */
+/** Enemy blocks troops can drop onto: theirs, not a city, not open water (an ocean platform takes pods), not under a
+ *  Shield Dome (unless `breach`: warships in low orbit hold the domes down). */
 export function dropSites(enemyView: GameState, breach = false): number[] {
   const bs = enemyView.blocks, shielded = breach ? () => false : shieldedBy(enemyView);
-  return bs.map((_, i) => i).filter((i) => own(bs[i]) && bs[i].district !== "city" && bs[i].terrain !== "water" && !shielded(i));
+  // open water takes no pods, but an ocean platform (a district on water) does: else a city ringed by sea can't be reached
+  return bs.map((_, i) => i).filter((i) => own(bs[i]) && bs[i].district !== "city" && (bs[i].terrain !== "water" || !!bs[i].district) && !shielded(i));
 }
 const shieldedBy = (view: GameState) => {
   const n = view.blocks.length, bs = view.blocks;
-  return (i: number) => bs.some((x, k) => own(x) && x.building && (BUILDING[x.building]?.shield ?? -1) >= ringDist(n, k, i));
+  return (i: number) => bs.some((x, k) => own(x) && defenceOf(x).shield >= ringDist(n, k, i));
 };
 /** Free land troops can also drop onto (Tijmen 2026-12-10): nobody's block, not water, not a feature that takes no
  *  landing, not under the defender's Shield Dome. A force there sits out of the fighting until the fronts meet. */
@@ -205,8 +211,8 @@ export function beachhead(fresh: GameState, enemyView: GameState, enemyBy: strin
   const blocks = fresh.blocks.map((b, i) => {
     const e = enemyView.blocks[i];
     const seen = { ...b, terrain: e.terrain, height: e.height, vision: Math.max(b.vision, 1) as Block["vision"] };
-    if (i === block) return { ...seen, district: e.district, building: e.building, level: e.level, taken: true };
-    return own(e) ? { ...seen, district: e.district, building: e.building, level: e.level, holder: enemyBy, owned: false } : seen;
+    if (i === block) return { ...seen, ...structure(e), taken: true };
+    return own(e) ? { ...seen, ...structure(e), holder: enemyBy, owned: false } : seen;
   });
   const zero = { minerals: 0, food: 0, alloys: 0, research: 0 };
   return settle({ ...fresh, phase: "colony", scansLeft: 0, blocks, units, troops, beachhead: true, techs, stock: { ...zero }, orbitStock: { ...zero } });

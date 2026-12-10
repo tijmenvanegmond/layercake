@@ -20,7 +20,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 19;
+export const SAVE_VERSION = 20;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -161,6 +161,17 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   18: (s) => {
     const navy = (n: any[] | undefined) => n?.map((f: any) => ({ ...f, stance: f.stance === "hold" ? "aggressive" : f.stance === "withdraw" ? "evasive" : f.stance ?? "evasive" }));
     return { ...s, version: 19, empire: { ...s.empire, navy: navy(s.empire.navy), rivals: s.empire.rivals.map((r: any) => ({ ...r, navy: navy(r.navy) })) } };
+  },
+  // v19 -> v20: districts can be upgraded to two building slots, and upgraded cities take a focus. Every district in an
+  // old save has one slot and no focus (cleared, in case a dev build left any on a block without a district).
+  19: (s) => {
+    const block = (b: any) => {
+      const { slots, building2, focus, ...rest } = b;
+      return rest.district ? { ...rest, ...(slots === 2 ? { slots, building2: building2 ?? null } : {}), ...(slots === 2 && focus && rest.district === "city" ? { focus } : {}) } : rest;
+    };
+    const colony = (c: any) => (c.state?.blocks ? { ...c, state: { ...c.state, blocks: c.state.blocks.map(block) } } : c);
+    return { ...s, version: 20, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
+      rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
   },
 };
 

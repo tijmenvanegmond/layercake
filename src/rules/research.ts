@@ -3,7 +3,7 @@
 // With an empty queue, research banks up in the colonies' stock and is spent as soon as something is queued.
 // Pure, like the engine.
 import { DIPLOMACY, TECHS } from "./data.ts";
-import { economy, missingFor, TECH_BY_ID } from "./engine.ts";
+import { economy, missingFor, TECH_BY_ID, techCost } from "./engine.ts";
 import type { Empire } from "./empire.ts";
 import type { LogEntry } from "./types.ts";
 
@@ -78,7 +78,7 @@ export function dequeueTech(e: Empire, id: string): Empire {
 }
 
 /** Research points still needed for a tech. */
-export const remaining = (e: Empire, id: string) => Math.max(0, (TECH_BY_ID[id]?.cost ?? 0) - (R(e).progress[id] ?? 0));
+export const remaining = (e: Empire, id: string) => Math.max(0, techCost(knownTechs(e), id) - (R(e).progress[id] ?? 0));
 /** Research banked in the colonies, waiting for the queue. */
 export const banked = (e: Empire) => landedColonies(e).reduce((t, c) => t + Math.max(0, c.state.stock.research), 0);
 /** Research the empire makes a month: every landed colony's net output plus trade pacts. */
@@ -107,7 +107,7 @@ export function researchMonth(e: Empire, news: LogEntry[], month: number): Empir
   let pool = banked(e);
   const progress = { ...r.progress }, done: string[] = [];
   while (queue.length && pool > 0) {
-    const id = queue[0], need = TECH_BY_ID[id].cost - (progress[id] ?? 0);
+    const id = queue[0], need = techCost([...known, ...done], id) - (progress[id] ?? 0);
     const put = Math.min(pool, need);
     progress[id] = (progress[id] ?? 0) + put;
     pool -= put;

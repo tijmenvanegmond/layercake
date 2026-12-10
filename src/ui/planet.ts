@@ -9,7 +9,7 @@ import { classOf, layerOf } from "../rules/war.ts";
 import { sysOf } from "../rules/galaxy.ts";
 import { pixelRing } from "./pixel.ts";
 import { cityPops } from "../rules/pops.ts";
-import { activeSynergies, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, isCliff, mateOf, ORBITAL_BY_ID, ringDist, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
+import { activeSynergies, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, mateOf, ORBITAL_BY_ID, ringDist, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
 import type { ActiveSynergy, Economy } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
 import { actionFor, hoverBlock, ui } from "./state.ts";
@@ -56,7 +56,7 @@ export function renderPlanet(eco: Economy) {
     const seen = b.vision >= 1;
     const bb = bands(seen ? b.height : 1);
     const a0 = ang(n, i);
-    const fs = n > 20 ? 11 : n > 14 ? 13 : 15;
+    const fs = n > 44 ? 7 : n > 32 ? 9 : n > 20 ? 11 : n > 14 ? 13 : 15;
     const lbl = (r0: number, r1: number, text: string, col: string) => {
       const [x, y] = xy((r0 + r1) / 2, a0);
       return `<text class="${labelClass(col)}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${fs}">${text}</text>`;
@@ -64,11 +64,12 @@ export function renderPlanet(eco: Economy) {
     const isGhost = ghost && i === hb && JSON.stringify(b) !== JSON.stringify(real);
     out += `<g class="${classes}" data-i="${i}" ${isGhost ? 'opacity=".8"' : ""}>`;
     const d = b.district ? DISTRICT_BY_ID[b.district] : null;
-    const bd = b.building ? BUILDING_BY_ID[b.building] : null;
+    const bd = b.building ? BUILDING_BY_ID[b.building] : null, bd2 = b.building2 ? BUILDING_BY_ID[b.building2] : null;
+    const fo = b.district === "city" && b.focus ? FOCUS_BY_ID[b.focus] : null, two = (b.slots ?? 1) > 1;
     const t = TERRAIN_BY_ID[b.terrain];
     const ruin = b.terrain === "ruins" && b.vision >= 2 ? ` · excavating finds ${ruinFind(ui.state.seed, i).text}` : "";
     const terrTip = seen ? `${t.name}, height ${b.height}${t.blocker ? `. ${t.blocker}` : ""}${ruin}` : "Unknown: scan it from orbit";
-    const what = [d ? `${d.name}${d.id === "city" ? ` (level ${b.level})` : ""}` : "", bd?.name ?? ""].filter(Boolean).join(" · ");
+    const what = [d ? `${fo ? fo.name : d.name}${d.id === "city" ? ` (level ${b.level})` : ""}${two ? ", upgraded" : ""}` : "", bd?.name ?? "", bd2?.name ?? ""].filter(Boolean).join(" · ");
     if (pixel) {
       // the pixel canvas draws the block; this is just its hit area and outline
       const dep = b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "Deposit not surveyed";
@@ -85,10 +86,11 @@ export function renderPlanet(eco: Economy) {
       }
       if (seen) out += `<path class="hit" d="${wedge(n, i, bb.terrain)}" fill="${t.color}"><title>${terrTip}</title></path>` + lbl(...bb.terrain, `${t.name.slice(0, 2)}${"ʼ".repeat(b.height)}`, t.color);
       else out += `<path class="hit fog" d="${wedge(n, i, bb.terrain)}"><title>${terrTip}</title></path>` + lbl(...bb.terrain, "?", "#20243a");
-      const dl = d ? (d.id === "city" ? `${d.short}${b.level}` : d.short) : "";
-      out += d ? `<path class="hit" d="${wedge(n, i, bb.district)}" fill="${d.color}"><title>${what}</title></path>` + lbl(...bb.district, dl, d.color)
+      const dl = d ? (d.id === "city" ? `${fo ? fo.short : d.short}${b.level}` : d.short) + (two ? "+" : "") : "";
+      out += d ? `<path class="hit" d="${wedge(n, i, bb.district)}" fill="${fo ? fo.color : d.color}"><title>${what}</title></path>` + lbl(...bb.district, dl, fo ? fo.color : d.color)
         : `<path class="hit empty" d="${wedge(n, i, bb.district)}"/>`;
-      out += bd ? `<path class="hit" d="${wedge(n, i, bb.building)}" fill="#8fb0ff"/>` + lbl(...bb.building, bd.short, "#8fb0ff")
+      const bl = [bd?.short, bd2?.short].filter(Boolean).join("/") + (two && (!bd || !bd2) ? "/·" : "");
+      out += bd || bd2 ? `<path class="hit" d="${wedge(n, i, bb.building)}" fill="#8fb0ff"/>` + lbl(...bb.building, bl, "#8fb0ff")
         : `<path class="hit empty" d="${wedge(n, i, bb.building)}"/>`;
     }
     // ground war: a block another faction's troops hold is hatched in its colour
@@ -102,7 +104,7 @@ export function renderPlanet(eco: Economy) {
     const i = o.action.block, bb = bands(ui.state.blocks[i].height);
     const [x, y] = xy((bb.district[0] + bb.building[1]) / 2, ang(n, i));
     out += `<g class="scaffold ${k === 0 ? "active" : ""}" data-i="${i}"><path d="${wedge(n, i, [bb.district[0], bb.building[1]])}"/>`
-      + `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 20 ? 11 : 14}">⚒${queueEta(ui.state, k)}</text></g>`;
+      + `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 40 ? 8 : n > 20 ? 11 : 14}">⚒${queueEta(ui.state, k)}</text></g>`;
   });
 
   // cliffs: a rock face along the shared edge where neighbours are 2+ levels apart (only where both are seen)
@@ -131,7 +133,7 @@ export function renderPlanet(eco: Economy) {
   if (ui.state.phase === "colony") cityPops(ui.state).forEach((p, i) => {
     if (p === null) return;
     const [x, y] = xy(DEPOSIT_BAND[0] - 14, ang(n, i));
-    out += `<text class="pop-badge" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 20 ? 10 : 12}"><title>Block ${i + 1} houses about ${p.toFixed(1)} of your pops</title>👥${Math.floor(p)}</text>`;
+    out += `<text class="pop-badge" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 40 ? 7 : n > 20 ? 10 : 12}"><title>Block ${i + 1} houses about ${p.toFixed(1)} of your pops</title>👥${Math.floor(p)}</text>`;
   });
   if (ui.colony !== null) out += groundSvg(ui.colony, shown);
   out += renderOrbit(shown, eco);
@@ -187,7 +189,7 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
       out += `<g class="pip ${q ? "queued" : "slot"} ${hov || (ui.menu?.target.block === i && ui.menu.target.level === layer) ? "hover" : ""}" data-pip="${i}-${layer}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${q ? pr : on ? pr * 0.6 : pr * 0.25}"/>`
         + (qid ? `<g opacity=".45">${orbitalSprite(qid, x, y, scale, a)}</g>` : "")
         + `<title>${q ? `Building ${ORBITAL_BY_ID[(q.action as { id: string }).id].name}: ${eta} months` : `Build in ${LAYERS[layer].name.toLowerCase()} here`}</title>`
-        + (q || on ? `<text class="pip-lbl" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 20 ? 9 : 11}">${q ? `⚒${eta}` : "+"}</text>` : "") + `</g>`;
+        + (q || on ? `<text class="pip-lbl" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 40 ? 7 : n > 20 ? 9 : 11}">${q ? `⚒${eta}` : "+"}</text>` : "") + `</g>`;
     }
     if (!ui.art.pixel && isOrbital(shown.orbit[i][0], "elevator")) { // classic bands: a line down to the block (the pixel ring draws its own cable)
       const top = bands(shown.blocks[i].height).building[1];

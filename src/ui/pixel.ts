@@ -3,7 +3,7 @@
 // pixel becomes a crisp curved tile. The canvas sits under the SVG ring, which keeps the hit areas, outlines,
 // synergy arcs and orbit. Animation frames tick 6 times a second of unpaused play; each block animates in its own short
 // bursts (blockFrame), so the ring never moves all at once.
-import { DISTRICT_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { DISTRICT_BY_ID, FOCUS_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { Block } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { $, svg } from "./util.ts";
@@ -29,6 +29,8 @@ const P = {
   water: "#3a80c8", water2: "#2a5c98", foam: "#a8d8ff", ore_t: "#b0603e", ore2: "#80483a", geo: "#d0802e", geothermal2: "#8a5028",
   volcano: "#6a3a2e", volcano2: "#4a2a24", jungle: "#3a7a38", jungle2: "#2a5a2a", ice: "#d8eef8", ice2: "#a0c8e0", swamp: "#4e6034", swamp2: "#2e4a3a",
   crater: "#7a6a58", crater2: "#5a4c40", ruins: "#a89a78", ruins2: "#7a6c58",
+  toxic_marsh: "#6a7a24", toxic_marsh2: "#3e4a1c", tox: "#b8e030", tox2: "#7aa020", crystal_spires: "#8a78a8", crystal_spires2: "#5e4e78",
+  chasm: "#2a2234", chasm2: "#3a3048", wreck: "#8a7a64", wreck2: "#6a5c4c", hull: "#8a90a0", hull2: "#5a6070",
   wall: "#d8d0c0", wall2: "#b0a898", wall3: "#c4c8d4", win: "#3a4a78", lit: "#ffd060", red: "#ff4848", green: "#58e070", off: "#2a2a3a",
   roof: "#a84432", roof2: "#7a2e24", silo: "#e0d8c0", steel: "#b8bcc8", steel2: "#7c8090", dark: "#4a4e5c", brick: "#b8503a", brick2: "#883828",
   smoke: "#c8ccd6", steam: "#eef0f6", ash: "#6a6070", lava: "#ff7a2a", lava2: "#ffd060", glass: "#90d8ff", glass2: "#4a8ab8",
@@ -273,6 +275,26 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       rect(3, s + 6, 4, 1, P.ruins); px(9, s, P.ruins2); px(10, s, P.ruins2); px(10, s + 1, P.ruins2);
       glow(12, s + 9, P.glass, cf % 3 === 0);
     }
+    if (t === "toxic_marsh") {
+      for (let x = 0; x < TILE; x++) px(x, s - 1, (x + bf) % 5 === 0 ? P.tox : P.tox2);
+      for (const x of [2, 9, 13]) { px(x, s, P.trunk); px(x, s + 1, P.dark); }
+      const b1 = (bf + i) % 6, b2 = (bf + i + 3) % 6;
+      if (b1 < 4) glow(5, s + b1, P.tox, true);
+      if (b2 < 4) glow(11, s + b2, P.tox, true);
+    }
+    if (t === "crystal_spires") for (const [x, h, w] of [[3, 7, 1], [7, 12, 2], [12, 9, 1]]) {
+      for (let r = 0; r < h; r++) for (let dx = 0; dx < w; dx++) glow(x + dx, s + r, r === h - 1 ? P.cryHi : dx ? P.cry : P.crystal_spires);
+      if ((bf + x) % 7 === 0) glow(x, s + h, "#ffffff");
+    }
+    if (t === "chasm") {
+      for (let x = 2; x < 14; x++) { const d = Math.min(6, 2 + Math.round(4 - Math.abs(x - 7.5))); for (let r = 1; r <= d; r++) px(x, s - r, r === d ? P.crack : P.chasm); }
+      if ((bf + i) % 4 === 0) glow(7, s - 5, P.ember, true);
+    }
+    if (t === "wreck") {
+      for (let x = 1; x < 14; x++) { const h = x < 4 ? x - 0 : x > 11 ? 14 - x : 4; for (let r = 0; r < h; r++) px(x, s + r, r === h - 1 ? P.hull : P.hull2); }
+      rect(5, s + 4, 4, 2, P.hull2); px(6, s + 6, P.hull); px(12, s + 3, P.dark); px(13, s + 2, P.dark);
+      glow(4, s + 2, P.red, cf % 6 === 0); puff(10, s + 4, "smoke", 1);
+    }
     if (t === "crater" && !built) { for (let x = 3; x < 13; x++) { const d = Math.round(2 - Math.abs(x - 8) / 3); for (let r = 1; r <= d; r++) px(x, s - r, P.crater2); } px(2, s, P.crater); px(13, s, P.crater); }
 
     // ---- a space elevator's cable: from the ground up out of the strip, through the block's middle (where the station
@@ -286,14 +308,22 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       for (let x = 8; x < 12; x++) px(x, s, P.steel2); // ground link to the anchor house
     }
     // ---- district (cols 3-10, or centred without a building), building (cols 11-15)
-    const d = b.district, dx = b.building ? 3 : 5;
+    const d = b.district, dx = b.building || b.building2 || (b.slots ?? 1) > 1 || tethers.includes(i) ? 3 : 5;
     if (d === "city") city(b.level ?? 1, dx);
     else if (d && DISTRICT[d]) {
       if (d === "farm") for (let x = 0; x < TILE; x++) px(x, s, (x + bf) % 3 ? P.crop : P.crop2);
       sprite(DISTRICT[d], dx, s);
     } else if (d) rect(dx, s, 8, 3, DISTRICT_BY_ID[d]?.color ?? P.wall);
-    if (b.building === "arcology") arcology();
-    else if (b.building && BUILDING[b.building]) sprite(BUILDING[b.building], 11, s);
+    // an upgraded district stacks its second building on the first (on a steel deck), or on the arcology's roof
+    const both = [b.building, b.building2].filter((x): x is string => !!x && (x === "arcology" || !!BUILDING[x]));
+    let stack = tethers.includes(i) ? s + 5 : s; // the elevator's foot holds the first slot
+    if (stack > s && both.length) { for (let c = 11; c < 16; c++) px(c, stack, P.steel2); stack += 1; }
+    both.sort((x, y) => +(y === "arcology") - +(x === "arcology")).forEach((id, k) => {
+      if (k) { for (let c = 11; c < 16; c++) px(c, stack, P.steel2); stack += 1; }
+      if (id === "arcology") { arcology(); stack = s + 20; } else { sprite(BUILDING[id], 11, stack); stack += BUILDING[id].rows.length; }
+    });
+    // an upgraded district with its second slot still free: an empty steel deck waits for it
+    if ((b.slots ?? 1) > 1 && both.length < 2 && d) for (let c = 11; c < 16; c++) px(c, stack, c % 2 ? P.steel : P.steel2);
     if (tethers.includes(i)) anchor();
 
     /** The elevator's foot: an anchor house in the building slot (its cable is drawn behind the district). */
@@ -312,7 +342,14 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
           if (r % 2 === 1 && r < h - 1 && c === w - 2) { const on = night && hash(i * 9 + k * 5 + r) > 0.25; glow(tx + c, s + r, on ? P.lit : P.win, on); }
           else px(tx + c, s + r, c === w - 1 ? P.wall2 : wall);
         }
-        if (k === 1 && level >= 2) { px(tx + 1, s + h, P.steel); px(tx + 1, s + h + 1, P.steel); glow(tx + 1, s + h + 2, P.red, cf % 2 === 0); }
+        if (k === 1 && level >= 2) {
+          px(tx + 1, s + h, P.steel); px(tx + 1, s + h + 1, P.steel);
+          // a city's focus flies its colour as a pennant on the mast
+          const fc = b.district === "city" && b.focus ? FOCUS_BY_ID[b.focus]?.color : undefined;
+          if (fc) { px(tx + 1, s + h + 2, P.steel); px(tx + 1, s + h + 3, P.steel); const wave = (bf + i) % 4 < 2 ? 0 : 1;
+            glow(tx + 2, s + h + 3, fc); glow(tx + 3, s + h + 3 - wave, fc); glow(tx + 2, s + h + 2, fc); }
+          else glow(tx + 1, s + h + 2, P.red, cf % 2 === 0);
+        }
         if (k === towers - 1 && level >= 3) { px(tx, s + h, P.roof); px(tx + 1, s + h, P.roof); }
       }
       // a little shuttle hopping between the towers
@@ -373,7 +410,7 @@ export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = []
 }
 
 let box = { w: 0, h: 0 }, measured = 0;
-const measure = () => { const r = svg.getBoundingClientRect(); box = { w: r.width, h: r.height }; measured = performance.now(); };
+const measure = () => { box = { w: svg.clientWidth, h: svg.clientHeight }; measured = performance.now(); };
 window.addEventListener("resize", () => { measure(); shown = ""; draw(); });
 
 function draw() {

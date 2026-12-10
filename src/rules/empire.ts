@@ -8,7 +8,7 @@ import { migrate } from "./pops.ts";
 import { borders, freeLand, syncRing } from "./shared.ts";
 import type { View } from "./shared.ts";
 import { aiExport, aiLand, aiMonth, aiShipyard, aiTrade } from "./ai.ts";
-import { check, economy, LIFTABLE, neighbours, newGame, order, ORBITAL_BY_ID, orbitals, settle as settleRing, TECH_BY_ID, techMult, techSum, tick, yardsBlocked } from "./engine.ts";
+import { check, economy, LIFTABLE, neighbours, newGame, order, ORBITAL_BY_ID, orbitals, settle as settleRing, structure, TECH_BY_ID, techMult, techSum, tick, yardsBlocked } from "./engine.ts";
 import { generateGalaxy, laneNeighbours, pathBetween, pid, planetOf, sysOf, travelTime } from "./galaxy.ts";
 import { available, deliver, dispatch, newHull, withNearby } from "./logistics.ts";
 import { PLAYER, settleTrades } from "./trade.ts";
@@ -624,7 +624,8 @@ export function asEmpire(e: Empire, r: Rival): Empire {
 }
 const backToRival = (r: Rival, x: Empire): Rival => ({ ...r, known: x.known, colonies: x.colonies, ships: x.ships, fleet: x.fleet, yards: x.yards, hulls: x.hulls, nextId: x.nextId, warships: x.warships, navy: x.navy, routes: x.routes, credits: x.credits });
 /** Credits a side's colonies earn this month selling spare power (once their batteries are full). */
-export const powerSales = (colonies: Colony[]) => colonies.reduce((t, c) => t + (landed(c) ? economy(c.state).power.sold : 0), 0);
+/** Credits a month from colonies: spare power sold, plus Market Cities. */
+export const powerSales = (colonies: Colony[]) => colonies.reduce((t, c) => t + (landed(c) ? economy(c.state).power.sold + economy(c.state).credits : 0), 0);
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
 function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: LogEntry[]): Rival {
@@ -883,15 +884,18 @@ export function dropTargets(e: Empire, planet: number, by = "player"): number[] 
   const free = freeSites(en.target.state, br).filter((i) => !home || (!home.state.blocks[i].owned && !home.state.blocks[i].holder));
   return [...new Set([...dropSites(en.target.state, br), ...free, ...mine])].sort((a, b) => a - b);
 }
-/** Where a force does best to come down (rivals always drop here): on the front of a foothold (else anywhere it
- *  holds), or on enemy land as far from the defenders' cities as it gets. -1: nowhere. */
+/** Where a force does best to come down (rivals always drop here): on the front of a foothold, else on enemy land as
+ *  far from the defenders' cities as it gets, else anywhere it holds. -1: nowhere. */
 export function bestDrop(e: Empire, planet: number, by = "player"): number {
   const en = enemyOn(e, by, planet);
   if (!en) return -1;
   const hb = sideOf(e, by).find((c) => c.planet === planet)?.state.blocks ?? [], n = hb.length;
   const ours = (i: number) => !!hb[i]?.owned && !hb[i].holder;
   const front = hb.findIndex((_, i) => ours(i) && neighbours(n, i).some((j) => hb[j].holder === en.owner));
-  return front >= 0 ? front : hb.some((_, i) => ours(i)) ? hb.findIndex((_, i) => ours(i)) : landingSite(en.target.state, breaching(e, planet, by));
+  if (front >= 0) return front;
+  // a foothold cut off from the enemy (big rings: sea or open land between) lands a new front on their ground instead
+  const site = landingSite(en.target.state, breaching(e, planet, by));
+  return site >= 0 ? site : hb.findIndex((_, i) => ours(i));
 }
 export function checkDrop(e: Empire, planet: number, block: number): string | null {
   const l = landersOf(e).find((x) => x.planet === planet);
@@ -1001,7 +1005,7 @@ function dropDown(e: Empire, by: string, l: Lander, en: { owner: string; target:
       // a foothold takes another block (or its troops, pushed off every block, come back down)
       const src = target.state.blocks[block];
       next = setColony(next, by, l.planet, settleRing({ ...found.state, units: r2((found.state.units ?? 0) + units), troops: addTroops(found.state.troops ?? {}, troops),
-        blocks: found.state.blocks.map((b, i) => (i === block ? { ...b, district: src.district, building: src.building, level: src.level, holder: undefined, taken: true } : b)) }));
+        blocks: found.state.blocks.map((b, i) => (i === block ? { ...b, ...structure(src), holder: undefined, taken: true } : b)) }));
     } else {
       const state = beachhead(newGame(p.seed, p.size, p.planetClass), target.state, owner, block, units, techsOf(next, by), troops);
       next = addColony(next, by, { planet: l.planet, state });

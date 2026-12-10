@@ -151,7 +151,7 @@ function frame(now: number) {
 
 function draw(s: Show) {
   // the canvas covers the whole stage (ships near the edge of the square view stay whole); view units map as the SVG's
-  const cv = canvas!, box = svg.getBoundingClientRect(), side = Math.min(box.width, box.height);
+  const cv = canvas!, box = { width: svg.clientWidth, height: svg.clientHeight }, side = Math.min(box.width, box.height);
   if (side <= 0) return;
   const dpr = window.devicePixelRatio || 1, W = Math.round(box.width * dpr), H = Math.round(box.height * dpr);
   Object.assign(cv.style, { width: `${box.width}px`, height: `${box.height}px`, left: "0px", top: "0px" });

@@ -2,8 +2,8 @@
 // top, Deep at the bottom), with the research queue beside it. Opened with T or the 🔬 button. All rules come from
 // ../rules/research.ts; this file only draws and forwards clicks.
 import { BUILDINGS, HULLS, ORBITALS, TECH_BRANCHES, TECHS, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES } from "../rules/data.ts";
-import { TECH_BY_ID } from "../rules/engine.ts";
-import { banked, checkQueue, dequeueTech, queueEtas, queueTech, remaining, researchRate, techDepth, techStatus } from "../rules/research.ts";
+import { TECH_BY_ID, techCost } from "../rules/engine.ts";
+import { banked, checkQueue, knownTechs, dequeueTech, queueEtas, queueTech, remaining, researchRate, techDepth, techStatus } from "../rules/research.ts";
 import type { TechStatus } from "../rules/research.ts";
 import type { TechDef } from "../rules/types.ts";
 import { sfx, toast } from "./fx.ts";
@@ -101,10 +101,10 @@ export function renderResearch() {
   }
   for (const p of Object.values(placed)) {
     const t = p.t, st = status[t.id], col = TECH_BRANCHES.find((b) => b.id === t.branch)!.color;
-    const pct = st === "known" ? 1 : Math.min(1, (e.research?.progress[t.id] ?? 0) / t.cost);
+    const pct = st === "known" ? 1 : Math.min(1, (e.research?.progress[t.id] ?? 0) / techCost(knownTechs(e), t.id));
     const k = queue.indexOf(t.id);
     const sub = st === "known" ? "✓ researched" : st === "soon" ? `coming with ${t.soon}` : st === "queued" ? `#${k + 1} · ${fmt(remaining(e, t.id))} 🔬 left · ${months(etaOf(t.id))}`
-      : `${t.cost} 🔬 · ${rate > 0 ? `~${Math.ceil(remaining(e, t.id) / rate)} mo` : "no research yet"}`;
+      : `${techCost(knownTechs(e), t.id)} 🔬 · ${rate > 0 ? `~${Math.ceil(remaining(e, t.id) / rate)} mo` : "no research yet"}`;
     g += `<g class="node ${st} ${hover === t.id ? "hover" : ""}" data-rt="${t.id}" transform="translate(${p.x} ${p.y})">`
       + `<rect class="nb" width="${NODE_W}" height="${NODE_H}"/>`
       + (pct > 0 ? `<rect class="np" width="${(NODE_W * pct).toFixed(1)}" height="${NODE_H}" fill="${col}"/>` : "")
@@ -123,7 +123,7 @@ export function renderResearch() {
 
   // queue and details
   const qHtml = queue.length ? queue.map((id, i) => {
-    const t = TECH_BY_ID[id], pct = Math.round(Math.min(1, (e.research.progress[id] ?? 0) / t.cost) * 100);
+    const t = TECH_BY_ID[id], pct = Math.round(Math.min(1, (e.research.progress[id] ?? 0) / techCost(knownTechs(e), id)) * 100);
     return `<div class="qrow ${i === 0 ? "active" : ""}" data-rhover="${id}"><span class="qfill" style="width:${pct}%"></span><span>${i + 1}. ${t.name}</span>`
       + `<span class="eta">${months(etas[i])}</span>${i ? `<button data-rs-front="${id}" title="Research this next">↑</button>` : ""}<button data-rs-drop="${id}" title="Remove (and what needs it)">✕</button></div>`;
   }).join("") : `<div class="zero">Nothing queued${bank >= 1 ? ` · ${fmt(bank)} banked` : ""}.</div>`;
@@ -131,7 +131,7 @@ export function renderResearch() {
   let det = "";
   if (d) {
     const st = status[d.id], un = unlocksOf(d.id), why = st === "known" ? null : checkQueue(e, d.id);
-    det = `<h3 style="margin-top:12px">${d.name}</h3><div class="zero">${TECH_BRANCHES.find((b) => b.id === d.branch)!.name} · ${STATUS_TEXT[st]} · ${d.cost} 🔬</div><div>${d.desc}</div>`
+    det = `<h3 style="margin-top:12px">${d.name}</h3><div class="zero">${TECH_BRANCHES.find((b) => b.id === d.branch)!.name} · ${STATUS_TEXT[st]} · ${techCost(knownTechs(e), d.id)} 🔬</div><div>${d.desc}</div>`
       + (d.requires?.length ? `<div class="zero">Needs: ${d.requires.map((r) => `${status[r] === "known" ? "✓" : "○"} ${TECH_BY_ID[r].name}`).join(", ")}</div>` : "")
       + (un.length ? `<ul>${un.map((u) => `<li>${esc(u)}</li>`).join("")}</ul>` : "")
       + (why && st !== "queued" ? `<div class="why">${why}</div>` : "");
@@ -206,7 +206,7 @@ window.addEventListener("resize", () => { if (ui.research) { fitted = false; ren
 export function renderTechs() {
   const e = ui.empire, queue = e.research?.queue ?? [], etas = queueEtas(e), rate = researchRate(e), bank = banked(e);
   const rows = queue.slice(0, 3).map((id, i) => {
-    const t = TECH_BY_ID[id], pct = Math.round(Math.min(1, (e.research.progress[id] ?? 0) / t.cost) * 100);
+    const t = TECH_BY_ID[id], pct = Math.round(Math.min(1, (e.research.progress[id] ?? 0) / techCost(knownTechs(e), id)) * 100);
     return `<div class="qrow ${i === 0 ? "active" : ""}"><span class="qfill" style="width:${pct}%"></span><span>${t.name}</span><span class="eta">${Number.isFinite(etas[i]) ? `${etas[i]} mo` : "…"}</span></div>`;
   }).join("");
   const more = queue.length > 3 ? `<div class="zero" style="font-size:12px">+${queue.length - 3} more queued</div>` : "";
