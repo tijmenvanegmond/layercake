@@ -1034,7 +1034,7 @@ function landings(e: Empire, news: LogEntry[]): Empire {
           l = shrink(l, 1 - GROUND.exposed);
           const lost = Math.round(before - l.units - Object.values(l.troops).reduce((t, v) => t + (v ?? 0), 0));
           if (lost) news.push({ tick: month, text: `Enemy guns in high orbit over ${p.name} hit your waiting army: ${lost} lost`, kind: "bad" });
-          if (strength(l) < 0.5) continue;
+          if (strength(l) < 1) continue;
         }
         keep.push(l.drop === undefined ? l : { ...l, drop: undefined });
         continue;
@@ -1051,7 +1051,7 @@ function landings(e: Empire, news: LogEntry[]): Empire {
         l = shrink(l, 1 - GROUND.exposed);
         const after = l.units + Object.values(l.troops).reduce((t, v) => t + (v ?? 0), 0), lost = Math.round(before - after);
         if (lost && (mine || en.owner === "player")) news.push({ tick: month, text: mine ? `Enemy guns in high orbit over ${p.name} hit your waiting troop ships: ${lost} lost` : `Your guns over ${p.name} hit ${sideName(by)}'s waiting troop ships: ${lost} lost`, kind: mine ? "bad" : "good" });
-        if (strength(l) < 0.5) continue;
+        if (strength(l) < 1) continue;
       }
       if (!mine && l.drop === undefined && en.target.state.blockaded) l = { ...l, drop: -1 };
       if (l.drop === undefined) { keep.push(l); continue; }
@@ -1133,9 +1133,11 @@ function groundWar(e: Empire, news: LogEntry[]): Empire {
   for (const id of sides(e)) for (const c of sideOf(e, id)) { const st = raise(c.state); if (st !== c.state) next = setColony(next, id, c.planet, st); }
   const war = (a: string, b: string) => atWarWith(next, a, b);
   const fights: GroundFight[] = [];
-  for (const [planet] of sharedViews(next)) {
+  // every shared ring, and any ring where a side's stacks are under way (alone on a planet they still walk)
+  const marching = sides(next).flatMap((id) => sideOf(next, id).filter((c) => c.state.stacks?.some((x) => x.to !== undefined)).map((c) => c.planet));
+  for (const planet of new Set([...sharedViews(next).keys(), ...marching])) {
     const name = planetOf(e.galaxy, planet)!.name;
-    const views = () => sharedViews(next, planet).get(planet) ?? [];
+    const views = () => sharedViews(next, planet).get(planet) ?? sides(next).flatMap((id) => sideOf(next, id).filter((c) => c.planet === planet).map((c) => ({ by: id, state: c.state })));
     // rivals give their stacks orders (you give yours by hand), then every stack takes its step
     for (const v of views()) if (v.by !== "player") { const st = groundOrders(views(), v.by, war); if (st !== v.state) next = setColony(next, v.by, planet, st); }
     const r = march(views(), war);

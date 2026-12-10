@@ -576,6 +576,12 @@ export const GROUND = {
   water: 2,
   /** Rivals' stacks: they muster this share of their garrison (when it holds at least aiMuster units) and only attack a
    *  block they outmatch by aiEdge; otherwise they wait for more troops. */
+  /** Terrain in a ground fight (Tijmen 2026-12-10): multipliers on each side's strength for the block fought over.
+   *  The defender of its own block: +fort per fort point (Bunker, Fortress, military district; engineers halve it),
+   *  +dome under its Shield Dome, +city per city level. Height: the higher side gets +height per level of difference
+   *  (up to heightMax), and +cliff more for the defender at the top of a cliff (engineers climb it). Attacking out of
+   *  open sea: the attacker fights at `water`. */
+  terrain: { fort: 0.15, dome: 0.2, city: 0.05, height: 0.1, heightMax: 0.3, cliff: 0.2, water: 0.6 },
   aiMuster: 4,
   aiShare: 0.6,
   aiEdge: 1.2,
