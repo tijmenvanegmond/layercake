@@ -1,20 +1,25 @@
-// Ground war on a ring: two factions' colonies on one planet fight over their border, block by block, using the rules
+// Ground war on a ring: several factions' colonies on one planet fight over it, block by block, using the rules
 // borders follow. Pure. See shared.ts for how several factions share a ring.
 //
-// - Units: every city raises GROUND.raise infantry a month per level for its colony, up to GROUND.cap per level
-//   (+ Barracks), drafting POP.infantry pops per unit (POP.specialist per specialist), never below POP.reserve pops.
-//   A levy doubles the rate and keeps POP.levy.cap times the garrison. Buildings with `trains` add armor, engineers and commandos (TROOPS). Troop ships carry infantry plus
-//   the specialists of the colony they leave from, and land them (or a beachhead colony on a planet where their side
-//   has none). The defender's cities and Flak Batteries shoot some down on the way in (flakLosses); commandos can't be hit.
-// - Each month two colonies at war that share a border both lose GROUND.attrition of the other's strength (infantry
-//   first). Then whoever is stronger works on the cheapest enemy block next to its own: 1 month, +1 across a cliff,
-//   + the city's level for a city, + a Bunker's fort, +1 under a Shield Dome (engineers ignore cliffs and forts);
-//   armor makes each won month count twice. A block taken in war is `taken`: yours even without a city in reach.
-//   Cities taken raise units for the taker.
+// - Units: every city raises GROUND.raise infantry a month per level for its colony's garrison, up to GROUND.cap per
+//   level (+ Barracks, military districts, a Citadel), drafting POP.infantry pops per unit (POP.specialist per
+//   specialist), never below POP.reserve pops. A levy doubles the rate and keeps POP.levy.cap times the garrison.
+//   Buildings with `trains` add armor, engineers and commandos (TROOPS).
+// - The garrison defends: it fights for every block the colony holds and never attacks. Troops that land, or are
+//   mustered out of the garrison, stand on the ring as stacks (Tijmen 2026-12-10: drop pods land on a tile and you move
+//   them, instead of the old automatic front). A stack walks toward its order a block at a time (GROUND.walk months, +1
+//   up a cliff, +1 over rough ground; engineers ignore both). Stepping onto a block an enemy holds, or where an enemy
+//   stack stands, is a fight: both sides lose GROUND.attrition of the other's strength a month (the defender: its stacks
+//   there, plus its garrison if the block is its own). The stronger side's push grows (armor: twice as fast); at the
+//   block's stepCost (1, +1 across a cliff, + the city's level, + forts, +1 under a Shield Dome; engineers ignore
+//   cliffs and forts) the block is taken (`taken`: yours even without a city in reach) and the defenders' stacks there
+//   fall back. Cities taken raise units for the taker.
+// - Troop ships carry infantry plus the specialists of the colony they leave from; one drop pod per unit. The
+//   defender's cities and Flak Batteries shoot some down on the way in (flakLosses); commandos can't be hit.
 // - A colony with no city and no strength left falls: its blocks go to the side that beat it.
 import { BUILDINGS, CITY, CLIFF, DISTRICTS, GROUND, POP, TROOPS } from "./data.ts";
 import { buildingsOn, defenceOf, economy, FOCUS_BY_ID, neighbours, ringDist, settle, structure, TERRAIN_BY_ID } from "./engine.ts";
-import type { Block, BuildingDef, DistrictDef, GameState, TroopId, Troops } from "./types.ts";
+import type { Block, BuildingDef, DistrictDef, GameState, Stack, TroopId, Troops } from "./types.ts";
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
 const own = (b: Block) => b.owned && !b.holder;
@@ -48,7 +53,9 @@ export const cities = (s: GameState) => s.blocks.filter((b) => b.district === "c
 export const strength = (s: { units?: number; troops?: Troops }) => (s.units ?? 0) + SPECIALISTS.reduce((t, k) => t + (s.troops?.[k] ?? 0) * POWER[k], 0);
 /** A colony that can't fight on: no city to raise units and none left, or no land left to stand on (its troops are
  *  overrun with the last block; they don't linger off the ring). */
-export const beaten = (s: GameState) => s.phase === "colony" && ((cities(s) === 0 && strength(s) < 1) || !s.blocks.some(own));
+export const beaten = (s: GameState) => s.phase === "colony" && ((cities(s) === 0 && armyStrength(s) < 1) || !s.blocks.some(own));
+/** A colony's whole ground strength: the garrison plus every stack on the ring. */
+export const armyStrength = (s: GameState) => strength(s) + (s.stacks ?? []).reduce((t, x) => t + strength(x), 0);
 
 /** The share of a landing the defender's cities and Flak Batteries shoot down. */
 export function flakShare(defender: GameState) {
@@ -145,29 +152,6 @@ function flip(winner: GameState, loser: GameState, wBy: string, i: number): [Gam
   return [settle({ ...winner, blocks: w }), settle({ ...loser, blocks: l })];
 }
 
-export interface Fight { a: GameState; b: GameState; text: string[]; took?: { by: string; block: number; city: boolean } }
-
-/** A month of fighting between two colonies on one ring (a and b are each one's own view). Nothing if they share no border. */
-export function fight(a: GameState, aBy: string, b: GameState, bBy: string): Fight {
-  if (a.phase !== "colony" || b.phase !== "colony" || !fronts(a, bBy)) return { a, b, text: [] };
-  const sa = strength(a), sb = strength(b);
-  a = takeLosses(a, sb * GROUND.attrition); b = takeLosses(b, sa * GROUND.attrition);
-  const na = r2(strength(a)), nb = r2(strength(b));
-  if (na === nb) return { a: { ...a, push: { ...a.push, [bBy]: 0 } }, b: { ...b, push: { ...b.push, [aBy]: 0 } }, text: [] };
-  const aWins = na > nb;
-  let [w, l, wBy, lBy] = aWins ? [a, b, aBy, bBy] : [b, a, bBy, aBy];
-  const progress = (w.push?.[lBy] ?? 0) + ((w.troops?.armor ?? 0) > 0 ? 2 : 1);
-  l = { ...l, push: { ...l.push, [wBy]: 0 } };
-  const t = nextTarget(w, lBy);
-  let took: Fight["took"];
-  if (t && progress >= t.cost) {
-    took = { by: wBy, block: t.block, city: w.blocks[t.block].district === "city" };
-    [w, l] = flip(w, l, wBy, t.block);
-    w = { ...w, push: { ...w.push, [lBy]: 0 } };
-  } else w = { ...w, push: { ...w.push, [lBy]: progress } };
-  return aWins ? { a: w, b: l, text: [], took } : { a: l, b: w, text: [], took };
-}
-
 /** Lose this much strength: infantry first, then engineers, commandos and armor (whole units). */
 export function takeLosses<T extends { units?: number; troops?: Troops }>(s: T, power: number): T {
   const inf = Math.min(s.units ?? 0, power);
@@ -193,7 +177,8 @@ export function landingSite(enemyView: GameState, breach = false): number {
 export function dropSites(enemyView: GameState, breach = false): number[] {
   const bs = enemyView.blocks, shielded = breach ? () => false : shieldedBy(enemyView);
   // open water takes no pods, but an ocean platform (a district on water) does: else a city ringed by sea can't be reached
-  return bs.map((_, i) => i).filter((i) => own(bs[i]) && bs[i].district !== "city" && (bs[i].terrain !== "water" || !!bs[i].district) && !shielded(i));
+  const guarded = new Set((enemyView.stacks ?? []).map((x) => x.block)); // pods don't come down on top of a stack
+  return bs.map((_, i) => i).filter((i) => own(bs[i]) && bs[i].district !== "city" && (bs[i].terrain !== "water" || !!bs[i].district) && !shielded(i) && !guarded.has(i));
 }
 const shieldedBy = (view: GameState) => {
   const n = view.blocks.length, bs = view.blocks;
@@ -203,10 +188,12 @@ const shieldedBy = (view: GameState) => {
  *  landing, not under the defender's Shield Dome. A force there sits out of the fighting until the fronts meet. */
 export function freeSites(enemyView: GameState, breach = false): number[] {
   const bs = enemyView.blocks, shielded = breach ? () => false : shieldedBy(enemyView);
-  return bs.map((_, i) => i).filter((i) => !bs[i].owned && !bs[i].holder && bs[i].terrain !== "water" && !TERRAIN_BY_ID[bs[i].terrain]?.blocker && !shielded(i));
+  const guarded = new Set((enemyView.stacks ?? []).map((x) => x.block));
+  return bs.map((_, i) => i).filter((i) => !bs[i].owned && !bs[i].holder && bs[i].terrain !== "water" && !TERRAIN_BY_ID[bs[i].terrain]?.blocker && !shielded(i) && !guarded.has(i));
 }
 
-/** A beachhead: a new colony view of the ring for the invader, holding only the landing block, with its troops. */
+/** A beachhead: a new colony view of the ring for the invader, holding only the landing block, its troops standing
+ *  on it as one stack (no garrison: nothing raises one until it takes a city). */
 export function beachhead(fresh: GameState, enemyView: GameState, enemyBy: string, block: number, units: number, techs: string[], troops: Troops = {}): GameState {
   const blocks = fresh.blocks.map((b, i) => {
     const e = enemyView.blocks[i];
@@ -215,5 +202,219 @@ export function beachhead(fresh: GameState, enemyView: GameState, enemyBy: strin
     return own(e) ? { ...seen, ...structure(e), holder: enemyBy, owned: false } : seen;
   });
   const zero = { minerals: 0, food: 0, alloys: 0, research: 0 };
-  return settle({ ...fresh, phase: "colony", scansLeft: 0, blocks, units, troops, beachhead: true, techs, stock: { ...zero }, orbitStock: { ...zero } });
+  return settle({ ...fresh, phase: "colony", scansLeft: 0, blocks, units: 0, troops: {}, stacks: [{ id: 1, block, units, troops }], beachhead: true, techs, stock: { ...zero }, orbitStock: { ...zero } });
+}
+
+// ------------------------------------------------------------------ ground stacks
+const heads = (x: { units: number; troops: Troops }) => x.units + Object.values(x.troops).reduce((t: number, v) => t + (v ?? 0), 0);
+const addT = (a: Troops, b: Troops): Troops => {
+  const o = { ...a };
+  for (const [k, v] of Object.entries(b) as [TroopId, number][]) if (v) o[k] = (o[k] ?? 0) + v;
+  return o;
+};
+const nextId = (s: GameState) => (s.stacks ?? []).reduce((m, x) => Math.max(m, x.id), 0) + 1;
+/** Drop empty stacks and merge a side's stacks standing on one block with the same order. */
+function tidy(s: GameState): GameState {
+  const out: Stack[] = [];
+  for (const x of s.stacks ?? []) {
+    if (strength(x) < 0.5 && heads(x) < 1) continue;
+    const same = out.find((y) => y.block === x.block && y.to === x.to);
+    if (same) Object.assign(same, { units: r2(same.units + x.units), troops: addT(same.troops, x.troops), push: Math.max(same.push ?? 0, x.push ?? 0) || undefined });
+    else out.push({ ...x });
+  }
+  return { ...s, stacks: out.length ? out : undefined };
+}
+export const stacksOf = (s: GameState) => s.stacks ?? [];
+export const stackAt = (s: GameState, block: number) => stacksOf(s).filter((x) => x.block === block);
+/** Troops come down (or out of the garrison) onto a block: they join a stack standing there with no orders, or form one. */
+export function addStack(s: GameState, block: number, units: number, troops: Troops = {}): GameState {
+  const idle = stacksOf(s).find((x) => x.block === block && x.to === undefined);
+  const stacks = idle ? stacksOf(s).map((x) => (x === idle ? { ...x, units: r2(x.units + units), troops: addT(x.troops, troops) } : x))
+    : [...stacksOf(s), { id: nextId(s), block, units: r2(units), troops: { ...troops } }];
+  return { ...s, stacks };
+}
+/** Can troops form up or come down on block i (not open water, unless a district is built on it)? */
+export const passable = (b: Block) => b.terrain !== "water" || !!b.district;
+/** Months to walk from block i onto j next door (open sea is slow going for everyone). */
+export function walkCost(blocks: Block[], i: number, j: number, engineers = false) {
+  const b = blocks[j];
+  return GROUND.walk + (passable(b) ? 0 : GROUND.water)
+    + (engineers ? 0 : (Math.abs(blocks[i].height - b.height) >= CLIFF ? GROUND.cliffExtra : 0) + (TERRAIN_BY_ID[b.terrain]?.blocker && !b.district ? GROUND.rough : 0));
+}
+/** The blocks a stack walks from `from` to `to`: whichever way round is quicker (ties: the shorter, then clockwise). */
+export function routeOf(blocks: Block[], from: number, to: number): number[] | null {
+  const n = blocks.length;
+  if (from === to) return [];
+  const go = (dir: 1 | -1) => { const out: number[] = []; for (let i = from; i !== to;) { i = (i + dir + n) % n; out.push(i); } return out; };
+  const cost = (p: number[]) => p.reduce((t, j, k) => t + walkCost(blocks, k ? p[k - 1] : from, j), 0);
+  const a = go(1), b = go(-1), ca = cost(a), cb = cost(b);
+  return cb < ca || (cb === ca && b.length < a.length) ? b : a;
+}
+/** Why `s` can't send stack `id` to `to` (null: it can). */
+export function checkMove(s: GameState, id: number, to: number): string | null {
+  const x = stacksOf(s).find((y) => y.id === id);
+  if (!x) return "No such troops";
+  if (to < 0 || to >= s.blocks.length) return "Off the ring";
+  return null;
+}
+/** Send stack `id` toward `to` (its own block: stop where it stands). */
+export function orderMove(s: GameState, id: number, to: number): GameState {
+  const x = stacksOf(s).find((y) => y.id === id);
+  if (!x) return s;
+  if (to === x.block) return tidy({ ...s, stacks: stacksOf(s).map((y) => (y.id === id ? { ...y, to: undefined, push: undefined } : y)) });
+  const why = checkMove(s, id, to);
+  if (why) throw new Error(why);
+  return { ...s, stacks: stacksOf(s).map((y) => (y.id === id ? { ...y, to, push: y.to === to ? y.push : undefined } : y)) };
+}
+/** Where a muster from the garrison forms: your city nearest an enemy (or any of your blocks). */
+export function musterSite(s: GameState): number {
+  const n = s.blocks.length, foes = s.blocks.map((b, i) => (b.holder ? i : -1)).filter((i) => i >= 0);
+  const mine = s.blocks.map((b, i) => (own(b) && passable(b) ? i : -1)).filter((i) => i >= 0);
+  const near = (i: number) => (foes.length ? Math.min(...foes.map((j) => ringDist(n, i, j))) : 0);
+  const city = mine.filter((i) => s.blocks[i].district === "city");
+  return [...(city.length ? city : mine)].sort((a, b) => near(a) - near(b) || a - b)[0] ?? -1;
+}
+export function checkMuster(s: GameState, units: number, block = musterSite(s)): string | null {
+  if (s.phase !== "colony") return "No colony here";
+  if (block < 0 || !own(s.blocks[block]) || !passable(s.blocks[block])) return "Troops form up on your own land";
+  if (units <= 0 || Math.floor(s.units ?? 0) < units) return "Not enough infantry in the garrison";
+  return null;
+}
+/** Take `units` infantry (and the garrison's specialists, if `specialists`) out of the garrison as a stack on `block`. */
+export function muster(s: GameState, units: number, specialists = true, block = musterSite(s)): GameState {
+  const why = checkMuster(s, units, block);
+  if (why) throw new Error(why);
+  const troops = specialists ? { ...(s.troops ?? {}) } : {};
+  return addStack({ ...s, units: r2((s.units ?? 0) - units), troops: specialists ? {} : s.troops }, block, units, troops);
+}
+/** A stack on your own land goes back into the garrison. */
+export function standDown(s: GameState, id: number): GameState {
+  const x = stacksOf(s).find((y) => y.id === id);
+  if (!x || !own(s.blocks[x.block])) return s;
+  const rest = stacksOf(s).filter((y) => y.id !== id);
+  return { ...s, units: r2((s.units ?? 0) + x.units), troops: addT(s.troops ?? {}, x.troops), stacks: rest.length ? rest : undefined };
+}
+/** Hit a colony's troops for `power`: the garrison first, then its stacks (bombardment). */
+export function hitArmy(s: GameState, power: number): GameState {
+  const before = strength(s);
+  s = takeLosses(s, power);
+  let left = power - (before - strength(s));
+  const stacks = stacksOf(s).map((x) => {
+    if (left <= 0.001) return x;
+    const b = strength(x), y = takeLosses(x, left);
+    left -= b - strength(y);
+    return y;
+  });
+  return tidy({ ...s, stacks });
+}
+
+/** One faction's view of a planet, as the empire hands them to march(). */
+export interface GroundView { by: string; state: GameState }
+/** A fight or a capture this month, for the news and the effects (blocks are ring indices). */
+export interface GroundEvent { by: string; foe: string; from: number; block: number; took?: boolean; city?: boolean; lost?: number }
+/** Who holds block k, seen from `v`: v.by for its own, the holder for others', null for free land. */
+const holderIn = (v: GroundView, k: number) => (own(v.state.blocks[k]) ? v.by : v.state.blocks[k].holder ?? null);
+/** Share losses among stacks in proportion to their strength. */
+function spread(stacks: Stack[], power: number): Stack[] {
+  const total = stacks.reduce((t, x) => t + strength(x), 0);
+  return total <= 0 ? stacks : stacks.map((x) => takeLosses(x, (power * strength(x)) / total));
+}
+
+/** A month of ground war on one planet: every stack with an order takes its step. Walking onto free or friendly land
+ *  takes walkCost months; stepping where an enemy at war holds the block or stands is a fight (see the top of the
+ *  file). Land of a side you are at peace with stops the stack. Pure: returns the views after and what happened. */
+export function march(views: GroundView[], atWar: (a: string, b: string) => boolean): { views: GroundView[]; events: GroundEvent[] } {
+  const vs = views.map((v) => ({ ...v }));
+  const events: GroundEvent[] = [];
+  const set = (by: string, st: GameState) => { const v = vs.find((x) => x.by === by)!; v.state = st; };
+  const get = (by: string) => vs.find((x) => x.by === by)!;
+  for (const X of views.map((v) => v.by)) {
+    // this side's stacks under way, grouped by the block they step onto next (those meeting there fight as one)
+    const groups = new Map<number, number[]>();
+    for (const x of stacksOf(get(X).state)) {
+      if (x.to === undefined || x.to === x.block) continue;
+      const path = routeOf(get(X).state.blocks, x.block, x.to);
+      if (!path || !path.length) { set(X, { ...get(X).state, stacks: stacksOf(get(X).state).map((y) => (y.id === x.id ? { ...y, to: undefined, push: undefined } : y)) }); continue; }
+      groups.set(path[0], [...(groups.get(path[0]) ?? []), x.id]);
+    }
+    for (const [k, ids] of groups) {
+      let sx = get(X).state;
+      const movers = stacksOf(sx).filter((y) => ids.includes(y.id));
+      if (!movers.length) continue;
+      const h = holderIn(get(X), k);
+      const update = (st: GameState, fn: (y: Stack) => Stack) => ({ ...st, stacks: stacksOf(st).map((y) => (ids.includes(y.id) ? fn(y) : y)) });
+      if (h && h !== X && !atWar(X, h)) { set(X, update(sx, (y) => ({ ...y, to: undefined, push: undefined }))); continue; }
+      const foe = vs.find((v) => v.by !== X && atWar(X, v.by) && (h === v.by || stackAt(v.state, k).length > 0));
+      const eng = movers.some((y) => (y.troops.engineer ?? 0) > 0), from = movers[0].block;
+      if (!foe) {
+        // walking: each stack on its own clock
+        set(X, update(sx, (y) => {
+          const p = (y.push ?? 0) + 1;
+          if (p < walkCost(sx.blocks, y.block, k, (y.troops.engineer ?? 0) > 0)) return { ...y, push: p };
+          return { ...y, block: k, push: undefined, to: y.to === k ? undefined : y.to };
+        }));
+        continue;
+      }
+      // a fight for block k: X's movers against Y's stacks there and, on Y's own block, Y's garrison
+      const Y = foe.by;
+      let sy = foe.state;
+      const guard = stackAt(sy, k), home = h === Y;
+      const A = movers.reduce((t, y) => t + strength(y), 0);
+      const D = guard.reduce((t, y) => t + strength(y), 0) + (home ? strength(sy) : 0);
+      const hitA = spread(movers, D * GROUND.attrition);
+      let left = A * GROUND.attrition;
+      const gp = guard.reduce((t, y) => t + strength(y), 0);
+      const hitG = spread(guard, Math.min(left, gp)); left -= Math.min(left, gp);
+      if (home && left > 0) sy = takeLosses(sy, left);
+      const after = (l: Stack[], id: number) => l.find((y) => y.id === id)!;
+      sx = update(sx, (y) => after(hitA, y.id));
+      sy = { ...sy, stacks: stacksOf(sy).map((y) => (y.block === k ? after(hitG, y.id) : y)) };
+      const a2 = hitA.reduce((t, y) => t + strength(y), 0), d2 = hitG.reduce((t, y) => t + strength(y), 0) + (home ? strength(sy) : 0);
+      const ev: GroundEvent = { by: X, foe: Y, from, block: k, lost: r2(A - a2 + D - d2) };
+      if (a2 > d2 && a2 >= 0.5) {
+        const p = Math.max(...movers.map((y) => y.push ?? 0)) + (movers.some((y) => (y.troops.armor ?? 0) > 0) ? 2 : 1);
+        const cost = home ? stepCost(sx.blocks, from, k, eng) : walkCost(sx.blocks, from, k, eng);
+        if (p >= cost) {
+          // taken: Y's stacks there fall back onto Y's land next door, or are lost
+          const n = sx.blocks.length, back = neighbours(n, k).find((j) => holderIn({ by: Y, state: sy }, j) === Y && j !== k);
+          sy = { ...sy, stacks: stacksOf(sy).flatMap((y) => (y.block !== k ? [y] : back === undefined ? [] : [{ ...y, block: back, to: undefined, push: undefined }])) };
+          if (home) {
+            ev.city = sy.blocks[k].district === "city";
+            [sx, sy] = flip(sx, sy, X, k);
+          }
+          sx = update(sx, (y) => ({ ...y, block: k, push: undefined, to: y.to === k ? undefined : y.to }));
+          ev.took = true;
+        } else sx = update(sx, (y) => ({ ...y, push: p }));
+      } else sx = update(sx, (y) => ({ ...y, push: undefined }));
+      set(X, tidy(sx)); set(Y, tidy(sy));
+      events.push(ev);
+    }
+  }
+  return { views: vs.map((v) => ({ ...v, state: tidy(v.state) })), events };
+}
+
+/** Rivals' ground orders on one planet (and the tests' stand-in for a player): muster part of a big enough garrison
+ *  at the front, send idle stacks at the nearest enemy block they outmatch, and hold the rest until more come. */
+export function groundOrders(views: GroundView[], by: string, atWar: (a: string, b: string) => boolean): GameState {
+  const me = views.find((v) => v.by === by)!;
+  let s = me.state;
+  const foes = views.filter((v) => v.by !== by && atWar(by, v.by));
+  if (s.phase !== "colony" || !foes.length) return s;
+  const enemyAt = (k: number) => { const h = holderIn(me, k); return foes.find((f) => f.by === h || stackAt(f.state, k).length > 0); };
+  const targets = s.blocks.map((_, k) => k).filter((k) => passable(s.blocks[k]) && enemyAt(k));
+  if (!targets.length) return s;
+  if ((s.units ?? 0) >= GROUND.aiMuster && musterSite(s) >= 0) s = muster(s, Math.floor((s.units ?? 0) * GROUND.aiShare));
+  const defence = (k: number) => {
+    const f = enemyAt(k)!, h = holderIn(me, k);
+    return stackAt(f.state, k).reduce((t, y) => t + strength(y), 0) + (h === f.by ? strength(f.state) : 0);
+  };
+  for (const x of stacksOf(s)) {
+    if (x.to !== undefined) continue;
+    const reach = targets.map((k) => ({ k, path: routeOf(s.blocks, x.block, k) })).filter((t) => t.path).sort((a, b) => a.path!.length - b.path!.length || a.k - b.k);
+    const t = reach[0];
+    if (!t) continue;
+    // next door: only go in with the edge; further off: close in (the march stops at the fight, not before)
+    if (t.path!.length > 1 || strength(x) >= defence(t.k) * GROUND.aiEdge) s = orderMove(s, x.id, t.path!.length > 1 ? t.path![t.path!.length - 2] : t.k);
+  }
+  return s;
 }

@@ -3,6 +3,7 @@
 import { colonyOn, gameOver, newEmpire, rivalOn, spawnRivals, withColony } from "../rules/empire.ts";
 import type { Outcome } from "../rules/empire.ts";
 import { nearbyFor } from "../rules/logistics.ts";
+import { musterSite } from "../rules/ground.ts";
 import { groupLoose } from "../rules/navy.ts";
 import type { Empire } from "../rules/empire.ts";
 import { generateGalaxy, idxOf, sysOf } from "../rules/galaxy.ts";
@@ -20,7 +21,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 21;
+export const SAVE_VERSION = 22;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -177,12 +178,24 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   },
   // v20 -> v21: mid orbit is gone (Tijmen 2026-12-10), orbit is low (0) and high (1). See noMidOrbit.
   20: (s) => ({ ...s, version: 21, empire: noMidOrbit(s.empire) }),
+  // v21 -> v22: ground stacks (Tijmen 2026-12-10: pods land on a tile, you move the troops; no automatic front). A
+  // garrison never attacks now, so a foothold's troops (it has no city to defend) step out onto its land as a stack.
+  21: (s) => ({ ...s, version: 22, empire: footholdStacks(s.empire) }),
 };
 
 /** v20 -> v21: old layer 2 (high) becomes 1; a warship in mid orbit drops to low (where bombardment now is); a
  *  structure in mid orbit moves to the free slot over its block that fits it, low first, else high, else it is
  *  scrapped with everything paid for it refunded to the depot. Queued mid-orbit orders do the same, refunded if no
  *  slot is left. A siege from mid orbit becomes a low one (it stopped the shipyards, which low does now). */
+export function footholdStacks(empire: any): any {
+  const fix = (cols: any[]) => cols.map((c: any) => {
+    const st = c.state;
+    if (!st?.beachhead || st.phase !== "colony" || !(st.units >= 1)) return c;
+    const block = musterSite(st);
+    return block < 0 ? c : { ...c, state: { ...st, units: 0, troops: {}, push: undefined, stacks: [{ id: 1, block, units: st.units, troops: st.troops ?? {} }] } };
+  });
+  return { ...empire, colonies: fix(empire.colonies ?? []), rivals: (empire.rivals ?? []).map((r: any) => ({ ...r, colonies: fix(r.colonies ?? []) })) };
+}
 export function noMidOrbit(empire: any): any {
   const down = (l: any) => (l === 2 ? 1 : l === 1 ? 0 : l);
   const ship = (w: any) => ({ ...w, ...(w.layer !== undefined ? { layer: down(w.layer) } : {}), ...(w.destLayer !== undefined ? { destLayer: down(w.destLayer) } : {}) });
@@ -330,6 +343,8 @@ export const ui = {
   pinned: null as Target | null,
   /** Picking where troops waiting over this planet (a planet id) drop: clicks on the ring choose the block. */
   drop: null as number | null,
+  /** The ground stack picked on the ring in view (its id in your colony there): right-click a block to send it. */
+  stack: null as number | null,
   /** ticks per second, 0 = paused */
   speed: 1,
   won: false,
@@ -372,7 +387,7 @@ ui.over = gameOver(ui.empire);
 /** Start over in a fresh system. */
 export function resetEmpire(seed: number) {
   ui.empire = newEmpire(seed); spare = null;
-  Object.assign(ui, { menu: null, preview: null, colony: null, at: 0, selected: null, gsel: null, view: "system", won: false, pinned: null, tool: null, over: null, drop: null, fleet: null });
+  Object.assign(ui, { menu: null, preview: null, colony: null, at: 0, selected: null, gsel: null, view: "system", won: false, pinned: null, tool: null, over: null, drop: null, fleet: null, stack: null });
   try { localStorage.removeItem(CHECK_KEY); localStorage.removeItem(BACK_KEY); } catch { /* storage blocked */ }
 }
 
@@ -404,7 +419,7 @@ export function rewindPoint(): Save | null {
 export function rewind(s: Save) {
   ui.empire = s.empire; spare = null;
   const c = s.colony !== null && colonyOn(s.empire, s.colony) ? s.colony : s.empire.colonies[0]?.planet ?? null;
-  Object.assign(ui, { colony: c, menu: null, preview: null, pinned: null, tool: null, over: null, drop: null, fleet: null, speed: 0,
+  Object.assign(ui, { colony: c, menu: null, preview: null, pinned: null, tool: null, over: null, drop: null, fleet: null, stack: null, speed: 0,
     view: c === null ? "system" : "planet", at: c === null ? 0 : sysOf(c), selected: c === null ? null : idxOf(c) });
   try { localStorage.removeItem(CHECK_KEY); localStorage.setItem(CHECK_KEY, JSON.stringify(s)); localStorage.removeItem(BACK_KEY); } catch { /* storage blocked */ }
   save();

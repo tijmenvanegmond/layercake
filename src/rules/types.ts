@@ -83,6 +83,10 @@ export interface BuildingDef {
 /** Ground troop types besides infantry (which cities raise, counted in GameState.units). */
 export type TroopId = "armor" | "engineer" | "commando";
 export type Troops = Partial<Record<TroopId, number>>;
+/** A ground stack (Tijmen 2026-12-10): troops standing on one block of a ring, moved block by block by orders instead
+ *  of the old automatic front. `to` is where it is headed (along the ring, the short way round that isn't blocked by
+ *  open water); `push` counts months toward the next block (walking, or winning a fight for it). */
+export interface Stack { id: number; block: number; units: number; troops: Troops; to?: number; push?: number }
 export interface TroopDef {
   id: TroopId | "infantry";
   name: string;
@@ -414,9 +418,10 @@ export interface GameState {
    *  the shipyards and launches, and raids the depot. The surface economy always runs. */
   blockaded?: boolean;
   siege?: Layer;
-  /** Ground war (ground.ts): this colony's units (raised by its cities, or landed), and months of winning toward the
-   *  next block, per enemy faction on the ring. */
+  /** Ground war (ground.ts): this colony's garrison (raised by its cities): it defends every block the colony holds and
+   *  never attacks. Troops that land, or are mustered from it, stand on the ring as `stacks` and move by orders. */
   units?: number;
+  stacks?: Stack[];
   /** A colony that began as a troop landing (ground.ts), not a colony ship: if it falls, the invasion failed (the news
    *  says the landing force was wiped out, never that a colony fell), even if it took cities on the way. */
   beachhead?: boolean;
@@ -435,6 +440,7 @@ export interface GameState {
   browned?: boolean;
   /** Levy: cities raise infantry faster and keep more, drafting pops for it. */
   levy?: boolean;
+  /** Old automatic front progress (before ground stacks, save v22); unused, kept so old saves type-check. */
   push?: Record<string, number>;
   tick: number;
   /** Recent happenings, newest last (capped). The UI shows new entries as toasts. */
