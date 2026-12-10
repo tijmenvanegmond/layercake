@@ -559,13 +559,13 @@ export const GROUND = {
   retryMonths: 12,
   aiOdds: 0.5,
   /** Drops: troop ships wait in high orbit (out of reach of the ground and the pods' path) until you pick a block.
-   *  Every enemy warship or platform in mid or low orbit the pods fall past shoots down this much more, up to dropMax. */
+   *  Every enemy warship or platform in low orbit the pods fall past shoots down this much more, up to dropMax. */
   orbitFlak: 0.1,
   dropMax: 0.9,
   /** Your warships in low orbit cover the pods: this share less shot down per 10 attack, up to coverMax. */
   cover: 0.15,
   coverMax: 0.75,
-  /** Your warships in mid orbit (with no enemy there) bombard: the ground loses this much strength per point of attack. */
+  /** Your warships in low orbit (with no enemy there) bombard: the ground loses this much strength per point of attack. */
   bombard: 0.02,
   /** Troop ships waiting in high orbit with enemy warships or platforms there (and none of yours) lose this share a month. */
   exposed: 1 / 3,
@@ -690,8 +690,8 @@ export const BUILD_TIME = {
   upgrade: 2,
   /** Upgrading a district to two building slots, and giving a city its focus. */
   expand: 4, focus: 2,
-  /** Orbital: base + perLevel x the layer (0 low .. 2 high; higher is slower). */
-  orbital: 4, orbitalPerLevel: 2,
+  /** Orbital: base + perLevel x the layer (0 low, 1 high; higher is slower). */
+  orbital: 4, orbitalPerLevel: 4,
   /** Orders waiting at once. */
   queueMax: 6,
 };
@@ -731,15 +731,14 @@ export const EVENTS: EventDef[] = [
 ];
 
 // ------------------------------------------------------------------ orbit
-// Orbit has three layers over the planet: low, mid and high. Each layer has one slot over every block, so a planet of
-// n blocks has 3n slots and no more. Block i and the block opposite it (i + n/2) share one lane, which is why planet
+// Orbit has two layers over the planet: low and high. Each layer has one slot over every block, so a planet of
+// n blocks has 2n slots and no more. Block i and the block opposite it (i + n/2) share one lane, which is why planet
 // sizes are even. Holding a block lets you build over it, and over the block opposite it when nobody else holds that.
 // Each layer up costs more and takes longer: cost * (1 + ORBIT_COST_STEP * layer).
-export const ORBIT_COST_STEP = 0.25;
+export const ORBIT_COST_STEP = 0.5;
 export const LAYERS = [
-  { id: 0, name: "Low orbit", short: "Low", desc: "Close in: elevator tops, depots, foundries. Shielded by the layers above it in battle." },
-  { id: 1, name: "Mid orbit", short: "Mid", desc: "Shipyards and stations." },
-  { id: 2, name: "High orbit", short: "High", desc: "Defence platforms and fleet anchorage: fleets arrive here, and it is hit first in battle." },
+  { id: 0, name: "Low orbit", short: "Low", desc: "Close in: elevator tops, shipyards, depots, foundries. Warships here cover drops and bombard. Shielded by high orbit in battle." },
+  { id: 1, name: "High orbit", short: "High", desc: "Defence platforms and fleet anchorage: fleets arrive here, and it is hit first in battle." },
 ] as const;
 /** The eight orbital structures. Most upgrade in place: an upgrade is its own entry (`from` the level below, `cost` is
  *  the step's price), so a slot holds one id and the rest of the rules read that entry. `kind` is the family id.
@@ -751,20 +750,20 @@ export const ORBITALS: OrbitalDef[] = [
     desc: "Stores 1400 goods" },
   { id: "depot3", kind: "depot", level: 3, from: "depot2", name: "Starport", short: "Dep", cost: { minerals: 80, alloys: 80 }, effect: { add: { energy: -1 } }, layers: [0, 1], storage: 2400, repair: 5, tech: "orbital_logistics",
     desc: "Stores 2400 goods; your warships over this planet repair 5 more hull a month" },
-  { id: "shipyard", kind: "shipyard", level: 1, name: "Space Shipyard", short: "Yrd", cost: { minerals: 80, alloys: 10 }, effect: {}, layers: [1], yard: { jobs: 1 },
+  { id: "shipyard", kind: "shipyard", level: 1, name: "Space Shipyard", short: "Yrd", cost: { minerals: 80, alloys: 10 }, effect: {}, layers: [0, 1], yard: { jobs: 1 },
     desc: "Builds frigates, freighters, troop, survey and colony ships, one at a time" },
-  { id: "shipyard2", kind: "shipyard", level: 2, from: "shipyard", name: "Drydock", short: "Yrd", cost: { minerals: 60, alloys: 60 }, effect: { add: { energy: -1 } }, layers: [1], yard: { jobs: 1, cruisers: true },
+  { id: "shipyard2", kind: "shipyard", level: 2, from: "shipyard", name: "Drydock", short: "Yrd", cost: { minerals: 60, alloys: 60 }, effect: { add: { energy: -1 } }, layers: [0, 1], yard: { jobs: 1, cruisers: true },
     desc: "Also builds cruisers" },
-  { id: "shipyard3", kind: "shipyard", level: 3, from: "shipyard2", name: "Fleet Yard", short: "Yrd", cost: { minerals: 100, alloys: 100 }, effect: { add: { energy: -2 } }, layers: [1], yard: { jobs: 2, cruisers: true }, tech: "war_siege",
+  { id: "shipyard3", kind: "shipyard", level: 3, from: "shipyard2", name: "Fleet Yard", short: "Yrd", cost: { minerals: 100, alloys: 100 }, effect: { add: { energy: -2 } }, layers: [0, 1], yard: { jobs: 2, cruisers: true }, tech: "war_siege",
     desc: "Works on two ships at once" },
-  { id: "satellite", kind: "satellite", level: 1, name: "Survey Satellite", short: "Sat", cost: { minerals: 100 }, surveyRadius: 2, layers: [2, 1, 0], oneShot: true,
-    effect: {}, desc: "Surveys every block within 2 of the block below, +1 for each layer up, then deorbits" },
-  { id: "solar", kind: "solar", level: 1, name: "Solar Array", short: "Sol", cost: { alloys: 30 }, effect: { add: { energy: 4 } }, layers: [2, 1, 0], desc: "+4 power to the colony below" },
-  { id: "solar2", kind: "solar", level: 2, from: "solar", name: "Solar Wing", short: "Sol", cost: { alloys: 40 }, effect: { add: { energy: 9 } }, layers: [2, 1, 0], desc: "+9 power" },
-  { id: "solar3", kind: "solar", level: 3, from: "solar2", name: "Solar Crown", short: "Sol", cost: { alloys: 60 }, effect: { add: { energy: 15 } }, layers: [2, 1, 0], tech: "orbital_logistics", desc: "+15 power" },
-  { id: "habitat", kind: "habitat", level: 1, name: "Orbital Habitat", short: "Hab", cost: { alloys: 60 }, effect: { add: { workers: 4, food: -2 } }, layers: [1, 0], desc: "+4 workers, eats 2 food" },
-  { id: "habitat2", kind: "habitat", level: 2, from: "habitat", name: "Habitat Ring", short: "Hab", cost: { alloys: 70 }, effect: { add: { workers: 9, food: -4 } }, layers: [1, 0], desc: "+9 workers, eats 4 food" },
-  { id: "habitat3", kind: "habitat", level: 3, from: "habitat2", name: "Habitat Torus", short: "Hab", cost: { alloys: 100 }, effect: { add: { workers: 15, food: -6 } }, layers: [1, 0], tech: "orbital_logistics", desc: "+15 workers, eats 6 food" },
+  { id: "satellite", kind: "satellite", level: 1, name: "Survey Satellite", short: "Sat", cost: { minerals: 100 }, surveyRadius: 2, layers: [1, 0], oneShot: true,
+    effect: {}, desc: "Surveys every block within 2 of the block below, +1 from high orbit, then deorbits" },
+  { id: "solar", kind: "solar", level: 1, name: "Solar Array", short: "Sol", cost: { alloys: 30 }, effect: { add: { energy: 4 } }, layers: [1, 0], desc: "+4 power to the colony below" },
+  { id: "solar2", kind: "solar", level: 2, from: "solar", name: "Solar Wing", short: "Sol", cost: { alloys: 40 }, effect: { add: { energy: 9 } }, layers: [1, 0], desc: "+9 power" },
+  { id: "solar3", kind: "solar", level: 3, from: "solar2", name: "Solar Crown", short: "Sol", cost: { alloys: 60 }, effect: { add: { energy: 15 } }, layers: [1, 0], tech: "orbital_logistics", desc: "+15 power" },
+  { id: "habitat", kind: "habitat", level: 1, name: "Orbital Habitat", short: "Hab", cost: { alloys: 60 }, effect: { add: { workers: 4, food: -2 } }, layers: [0, 1], desc: "+4 workers, eats 2 food" },
+  { id: "habitat2", kind: "habitat", level: 2, from: "habitat", name: "Habitat Ring", short: "Hab", cost: { alloys: 70 }, effect: { add: { workers: 9, food: -4 } }, layers: [0, 1], desc: "+9 workers, eats 4 food" },
+  { id: "habitat3", kind: "habitat", level: 3, from: "habitat2", name: "Habitat Torus", short: "Hab", cost: { alloys: 100 }, effect: { add: { workers: 15, food: -6 } }, layers: [0, 1], tech: "orbital_logistics", desc: "+15 workers, eats 6 food" },
   { id: "zero_g", kind: "zero_g", level: 1, name: "Zero-G Foundry", short: "ZeG", cost: { alloys: 50 }, tech: "orbital_logistics", layers: [0, 1],
     effect: { add: { workers: -2, minerals: -2, energy: -1, alloys: 4 } }, desc: "+4 alloys from 2 minerals" },
   { id: "zero_g2", kind: "zero_g", level: 2, from: "zero_g", name: "Zero-G Works", short: "ZeG", cost: { alloys: 60 }, tech: "orbital_logistics", layers: [0, 1],
@@ -777,17 +776,17 @@ export const ORBITALS: OrbitalDef[] = [
   { id: "elevator2", kind: "elevator", level: 2, from: "elevator", name: "Twin Tether", short: "Elv", cost: { alloys: 80 }, groundCost: { minerals: 150 }, layers: [0], grounded: true, tech: "mass_drivers", lift: 2,
     effect: { add: { energy: -3 } }, anchor: { mult: { minerals: 0.75, energy: 0.75, food: 0.75, alloys: 0.75, research: 0.75 } },
     desc: "Lifts 120 goods a month, and the block below gets +75% output" },
-  { id: "defence", kind: "defence", level: 1, name: "Defence Platform", short: "Def", cost: { alloys: 60, minerals: 40 }, tech: "war_orbital_defence", effect: { add: { energy: -1 } }, layers: [2, 1],
+  { id: "defence", kind: "defence", level: 1, name: "Defence Platform", short: "Def", cost: { alloys: 60, minerals: 40 }, tech: "war_orbital_defence", effect: { add: { energy: -1 } }, layers: [1, 0],
     guns: { hp: 60, attack: 10 }, desc: "Fights enemy warships over this planet (60 hull, hits like a frigate, repairs 10 a month out of battle). A planet with guns can't be blockaded until they fall" },
-  { id: "defence2", kind: "defence", level: 2, from: "defence", name: "Defence Station", short: "Def", cost: { alloys: 80, minerals: 40 }, tech: "war_orbital_defence", effect: { add: { energy: -2 } }, layers: [2, 1],
+  { id: "defence2", kind: "defence", level: 2, from: "defence", name: "Defence Station", short: "Def", cost: { alloys: 80, minerals: 40 }, tech: "war_orbital_defence", effect: { add: { energy: -2 } }, layers: [1, 0],
     guns: { hp: 110, attack: 18 }, desc: "110 hull, hits almost like two frigates" },
-  { id: "defence3", kind: "defence", level: 3, from: "defence2", name: "Bastion", short: "Def", cost: { alloys: 120, minerals: 60 }, tech: "war_siege", effect: { add: { energy: -3 } }, layers: [2, 1],
+  { id: "defence3", kind: "defence", level: 3, from: "defence2", name: "Bastion", short: "Def", cost: { alloys: 120, minerals: 60 }, tech: "war_siege", effect: { add: { energy: -3 } }, layers: [1, 0],
     guns: { hp: 180, attack: 28 }, desc: "180 hull, hits like a cruiser" },
-  // Ground-based guns: they stand on a military district and fire up through every layer. Low orbit is screened by the
-  // layers above, so a cannon is the last gun to fall; it also shoots at enemy drop pods coming down past it.
+  // Ground-based guns: they stand on a military district and fire up through every layer. Low orbit is screened by high
+  // orbit, so a cannon is the last gun to fall; it also shoots at enemy drop pods coming down past it.
   { id: "cannon", kind: "cannon", level: 1, name: "Orbital Cannon", short: "Can", cost: { alloys: 50, minerals: 30 }, groundCost: { minerals: 80 }, tech: "war_orbital_defence",
     effect: { add: { energy: -2 } }, layers: [0], onDistrict: "military", guns: { hp: 90, attack: 16 },
-    desc: "Low orbit over a military district you hold: fires at enemy ships over this planet (90 hull, hits hard) and at drop pods; screened by the layers above" },
+    desc: "Low orbit over a military district you hold: fires at enemy ships over this planet (90 hull, hits hard) and at drop pods; screened by high orbit" },
   { id: "cannon2", kind: "cannon", level: 2, from: "cannon", name: "Siege Cannon", short: "Can", cost: { alloys: 90, minerals: 40 }, groundCost: { minerals: 60 }, tech: "war_siege",
     effect: { add: { energy: -3 } }, layers: [0], onDistrict: "military", guns: { hp: 150, attack: 30 },
     desc: "150 hull, hits harder than a cruiser" },

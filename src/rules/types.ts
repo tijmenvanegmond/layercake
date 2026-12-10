@@ -257,7 +257,7 @@ export interface OrbitalDef {
   effect: Effect;
   /** Paid from the surface stock (a grounded structure's foot), on top of `cost` from orbit. */
   groundCost?: Partial<Record<Resource, number>>;
-  /** Orbit layers it can go in (0 low, 1 mid, 2 high). The first is its home layer, which the build menu suggests. */
+  /** Orbit layers it can go in (0 low, 1 high). The first is its home layer, which the build menu suggests. */
   layers: Layer[];
   /** Also stands on the block below: needs that block held by you with its building slot free, and takes that slot. */
   grounded?: boolean;
@@ -282,8 +282,8 @@ export interface OrbitalDef {
 }
 
 /** Fires for every pair of orbital structures in the same lane (a block and its opposite share one lane). */
-/** Orbit layers around a planet: 0 low, 1 mid, 2 high. Each layer has one slot over every block. */
-export type Layer = 0 | 1 | 2;
+/** Orbit layers around a planet: 0 low, 1 high. Each layer has one slot over every block. */
+export type Layer = 0 | 1;
 
 export interface OrbitSynergyDef {
   id: string;
@@ -415,7 +415,7 @@ export interface GameState {
   phase: "orbit" | "colony";
   scansLeft: number;
   blocks: Block[];
-  /** Orbital structures in three layers over each block: orbit[block][layer] (0 low, 1 mid, 2 high), null when empty.
+  /** Orbital structures in two layers over each block: orbit[block][layer] (0 low, 1 high), null when empty.
    *  Higher layers cost more and take longer. Block i and block i + n/2 share one lane. */
   orbit: (string | null)[][];
   /** Damage taken by orbital structures that can be shot at (defence platforms), keyed "block-layer". */
@@ -436,8 +436,8 @@ export interface GameState {
   wants?: Partial<Stock>;
   techs: string[];
   /** An enemy fleet holds this colony's orbit (set by the empire each month, see war.ts): freighters can't reach the depot.
-   *  How deep it holds is `siege`: high (2) only that, mid (1) also stops the shipyards, low (0, the default) also
-   *  stops launches and raids the depot. The surface economy always runs. */
+   *  How deep it holds is `siege`: high (1) only that, low (0, the default) also stops
+   *  the shipyards and launches, and raids the depot. The surface economy always runs. */
   blockaded?: boolean;
   siege?: Layer;
   /** Ground war (ground.ts): this colony's units (raised by its cities, or landed), and months of winning toward the

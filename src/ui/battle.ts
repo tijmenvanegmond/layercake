@@ -10,7 +10,7 @@ import { sfx } from "./fx.ts";
 
 const T_IN = 0.6, T_FIGHT = 3.2, T_OUT = 1.1; // seconds: ships glide in, the exchange, the smoke clears
 const MAX_SIDE = 24; // units drawn per side at most (the destroyed ones always among them)
-const R0 = 402, STEP = 46; // orbit layer radii, as in util.ts
+const R0 = 402, STEP = 60; // orbit layer radii, as in util.ts
 const FIRE = ["#ffffff", "#fff3a0", "#ffd060", "#ff9a3a", "#e0502a", "#8a3a3a", "#4a3a44"];
 
 type Unit = { f: Fighter; mine: boolean; x: number; y: number; flip: boolean; art: string[]; color: string; hp: number; dieAt: number | null; dead: boolean; fx: number; fy: number };
@@ -58,7 +58,7 @@ export function playBattle(rec: BattleRecord, n: number, mineColor: string, thei
   const top = -Math.PI / 4, units: Unit[] = [];
   const place = (list: Fighter[], mine: boolean) => {
     const keep = [...list].sort((a, b) => Number(b.dmg >= b.hp) - Number(a.dmg >= a.hp) || b.dmg - a.dmg).slice(0, MAX_SIDE);
-    const perLayer = [0, 0, 0];
+    const perLayer = [0, 0];
     for (const f of keep) {
       const color = mine ? mineColor : theirColor;
       if (f.block !== undefined) { // a platform: where it really is

@@ -309,7 +309,7 @@ export function renderInfo(eco: Economy) {
     const i = target.block, b = ui.state.blocks[i], be = eco.blocks[i];
     const n = ui.state.blocks.length, stack = ui.state.orbit[i];
     html += `<h3>Block ${i + 1} <span class="sub">${b.owned ? "" : "wild · "}lane ${mateOf(n, i) + 1}</span></h3>`;
-    if (stack.some(Boolean)) html += `<div class="zero">🛰 ${([2, 1, 0] as const).filter((l) => stack[l]).map((l) => `${LAYERS[l].short} ${ORBITAL_BY_ID[stack[l]!].name}`).join(" · ")}</div>`;
+    if (stack.some(Boolean)) html += `<div class="zero">🛰 ${([1, 0] as const).filter((l) => stack[l]).map((l) => `${LAYERS[l].short} ${ORBITAL_BY_ID[stack[l]!].name}`).join(" · ")}</div>`;
     if (b.vision === 0) html += `<div class="zero">Unknown ground</div>`;
     else {
       html += `<div>${TERRAIN_BY_ID[b.terrain].name} h${b.height} · ${b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "?"}${b.district ? ` · ${DISTRICT_BY_ID[b.district].name}${b.district === "city" ? ` L${b.level}` : ""}` : ""}${b.building ? ` · ${BUILDING_BY_ID[b.building].name}` : ""}${b.building2 ? ` · ${BUILDING_BY_ID[b.building2].name}` : ""}${b.focus && b.district === "city" ? ` · ${FOCUS_BY_ID[b.focus]?.name ?? ""}` : ""}</div>`;

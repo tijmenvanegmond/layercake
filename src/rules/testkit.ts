@@ -38,10 +38,10 @@ export function richColony(seed = 1) {
   e = withColony(e, a, withShipyard({ ...grown, pops: economy(grown).housing })); // a full city: pops to spare for colonists and crews
   return { e, a, b };
 }
-/** A Space Shipyard in mid orbit over the first city (ships are built in orbit). */
+/** A Space Shipyard in low orbit over the first city (ships are built in orbit). */
 export function withShipyard(s: GameState): GameState {
   const k = Math.max(0, s.blocks.findIndex((x) => x.district === "city"));
-  return { ...s, orbit: s.orbit.map((o, i) => (i === k ? [o[0], "shipyard", o[2]] : o)) };
+  return { ...s, orbit: s.orbit.map((o, i) => (i === k ? ["shipyard", o[1]] : o)) };
 }
 
 /** Your forces waiting in high orbit go down where they do best next month (what a player would pick). */

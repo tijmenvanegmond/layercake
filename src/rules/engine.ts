@@ -61,9 +61,9 @@ export const mateOf = (n: number, i: number) => (i + n / 2) % n;
 /** Lane number of block i (0 .. n/2 - 1). */
 export const laneOf = (n: number, i: number) => i % (n / 2);
 /** Orbit layers, low to high. */
-export const ORBIT_LAYERS: readonly Layer[] = [0, 1, 2];
+export const ORBIT_LAYERS: readonly Layer[] = [0, 1];
 /** An empty orbit over one block: a slot in each layer. */
-export const emptyOrbit = (): (string | null)[] => [null, null, null];
+export const emptyOrbit = (): (string | null)[] => [null, null];
 /** Orbital cost of structure `id` over block i in a layer (rises with the layer; a Spaceport below takes a share off). */
 export function orbitalCost(s: GameState, id: string, i: number, layer: number = ORBITAL_BY_ID[id].layers[0]): Partial<Record<Resource, number>> {
   const b = s.blocks[i], disc = b ? Math.max(0, ...buildingsOn(b).map((x) => BUILDING_BY_ID[x].orbitDiscount ?? 0)) : 0;
@@ -86,7 +86,7 @@ export function orbitalSpent(s: GameState, id: string, block: number, layer: num
     for (const [k, v] of Object.entries(orbitalCost(s, d.id, block, layer)) as [Resource, number][]) out[k] = (out[k] ?? 0) + v;
   return out;
 }
-/** Old saves stacked orbitals with no cap: fit each stack into the three layers, each structure in its first free
+/** Old saves stacked orbitals with no cap: fit each stack into the two layers, each structure in its first free
  *  allowed layer (its home layer first), else any free allowed slot over this block. What doesn't fit is returned. */
 export function layerStacks(old: string[][]): { orbit: (string | null)[][]; dropped: string[] } {
   const dropped: string[] = [];
@@ -325,7 +325,7 @@ function multInto(t: Mult, m: Mult | undefined) {
 }
 
 /** A structure's place: over which block, at which level. */
-/** A slot in orbit: the block it is over and its layer (`level`: 0 low, 1 mid, 2 high). */
+/** A slot in orbit: the block it is over and its layer (`level`: 0 low, 1 high). */
 export interface OrbitPos { block: number; level: number }
 export interface ActiveOrbitSynergy { synergy: OrbitSynergyDef; a: OrbitPos; b: OrbitPos }
 
@@ -443,8 +443,8 @@ export function liftEnergy(tiers: [number, number][], used: number, amt: number)
 }
 /** A blockade this deep stops launches (and raids the depot): an enemy fleet in low orbit. */
 export const launchesBlocked = (s: GameState) => !!s.blockaded && (s.siege ?? 0) === 0;
-/** A blockade this deep stops the shipyards: an enemy fleet in mid or low orbit. */
-export const yardsBlocked = (s: GameState) => !!s.blockaded && (s.siege ?? 0) <= 1;
+/** A blockade this deep stops the shipyards: an enemy fleet in low orbit. */
+export const yardsBlocked = (s: GameState) => !!s.blockaded && (s.siege ?? 0) === 0;
 export interface Launch {
   capUp: number; capDown: number; usedUp: number; usedDown: number; energyPerUnit: number;
   /** Units actually moved per order this month (same order as state.lifts); positive = up. */

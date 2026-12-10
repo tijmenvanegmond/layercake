@@ -153,7 +153,7 @@ export function aiDevelop(s: GameState, e: Economy = economy(s), armed = false):
   return k !== undefined && spare({ kind: "expand", block: k }) ? order(s, { kind: "expand", block: k }) : s;
 }
 
-/** No shipyard yet (built or queued): order one in mid orbit over the first block that takes it. Goods missing in
+/** No shipyard yet (built or queued): order one in low orbit (else high) over the first block that takes it. Goods missing in
  *  orbit are waited for, so this also tells the lifts what to bring up. */
 export function aiShipyard(s: GameState): GameState {
   if (s.phase === "colony" && s.queue.length === 0 && s.orbitStock.alloys >= 250) {
@@ -164,10 +164,12 @@ export function aiShipyard(s: GameState): GameState {
   }
   if (s.phase !== "colony" || countOrbital(s, "shipyard") || s.queue.some((o) => o.action.kind === "orbital" && o.action.id === "shipyard")) return s;
   const lots = { ...s, orbitStock: { minerals: 1e9, energy: 1e9, food: 1e9, alloys: 1e9, research: 0 } };
-  const k = s.blocks.findIndex((_, block) => !check(lots, { kind: "orbital", id: "shipyard", block, layer: 1 }));
-  if (k < 0) return s;
+  // low orbit first (cheaper, and out of the line of fire), else high
+  const slot = ([0, 1] as const).flatMap((layer) => s.blocks.map((_, block) => ({ block, layer })))
+    .find((x) => !check(lots, { kind: "orbital", id: "shipyard", ...x }));
+  if (!slot) return s;
   // order it with what is in orbit now; the rest is waited for (launches lift it by themselves)
-  const a = { kind: "orbital", id: "shipyard", block: k, layer: 1 } as const;
+  const a = { kind: "orbital", id: "shipyard", ...slot } as const;
   if (check(s, a) && !/^Needs /.test(check(s, a)!)) return s;
   return { ...order({ ...s, nearby: lots.orbitStock }, a), nearby: s.nearby };
 }

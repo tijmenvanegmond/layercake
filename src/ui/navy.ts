@@ -101,7 +101,7 @@ export function layerOrders(k: number) {
   if (!here.length) return "";
   return here.map((f) => {
     const ms = members(ws(), f.id), p = overPlanet(ms[0]), l = layerOf(ms[0]);
-    const btns = ([2, 1, 0] as Layer[]).map((x) => `<button data-fleetsend="${f.id}" data-fto="${s}" data-fplanet="${k}" data-flayer="${x}" class="${p === k && l === x ? "on" : ""}" title="${LAYERS[x].desc}">${LAYERS[x].short}</button>`).join("");
+    const btns = ([1, 0] as Layer[]).map((x) => `<button data-fleetsend="${f.id}" data-fto="${s}" data-fplanet="${k}" data-flayer="${x}" class="${p === k && l === x ? "on" : ""}" title="${LAYERS[x].desc}">${LAYERS[x].short}</button>`).join("");
     return `<div class="orbit-row"><b>${esc(f.name)}</b> ⚔${ms.length} ${btns}${p !== k ? ` <small class="zero">over ${pname(p)}</small>` : ""}</div>`;
   }).join("");
 }

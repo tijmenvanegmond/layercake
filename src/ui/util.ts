@@ -60,7 +60,7 @@ export const rad = (r: number) => (warpGeo.inv ? warpGeo.inv - r : r);
 /** Degrees to turn a sprite at ring angle `a` so its top faces away from the ground. */
 export const upright = (a: number) => ((a * 180) / Math.PI + (warpGeo.inv ? -90 : 90)).toFixed(1);
 export const ORBIT_R0 = 402;
-export const ORBIT_STEP = 46;
+export const ORBIT_STEP = 60;
 export const ORBIT_SHOWN = 4;
 export type Layer = "terrain" | "district" | "building";
 export function bands(height: number): Record<Layer, [number, number]> {

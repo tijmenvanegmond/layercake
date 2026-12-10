@@ -36,7 +36,7 @@ export function beltShips(belt: number, cx: number, cy: number, r: number): stri
   const all = minersAt(ui.empire, belt), total = all.reduce((t, x) => t + x.n, 0);
   for (const x of all) for (let i = 0; i < x.n; i++, k++) {
     const a = -Math.PI / 2 + (2 * Math.PI * k) / Math.max(total, 1) + belt * 0.37, px = cx + r * Math.cos(a), py = cy + r * Math.sin(a);
-    out += `<g class="miner" transform="translate(${px.toFixed(1)} ${py.toFixed(1)}) rotate(${((a * 180) / Math.PI + 90).toFixed(0)})"><rect x="-4" y="-3" width="8" height="6" fill="#c8ccd6"/><rect x="-2" y="-6" width="4" height="3" fill="${holderColor(x.by)}"/><rect x="-1" y="3" width="2" height="3" fill="#ffcf5a"/><title>${sideName(x.by)}${x.by === "player" ? "r" : "'s"} mining ship</title></g>`;
+    out += `<g class="miner" transform="translate(${px.toFixed(1)} ${py.toFixed(1)}) rotate(${((a * 180) / Math.PI + 90).toFixed(0)}) scale(2)"><rect x="-4" y="-3" width="8" height="6" fill="#c8ccd6"/><rect x="-2" y="-6" width="4" height="3" fill="${holderColor(x.by)}"/><rect x="-1" y="3" width="2" height="3" fill="#ffcf5a"/><title>${sideName(x.by)}${x.by === "player" ? "r" : "'s"} mining ship</title></g>`;
   }
   return out;
 }

@@ -132,8 +132,6 @@ aside#side > * { flex-shrink: 0; }
 aside#side > * { flex-shrink: 0; }
 .cliff { stroke: #ffb04a; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 2 4; filter: drop-shadow(0 0 3px #ffb04a); }
 .wedge path.deposit { stroke-width: 1.5; }
-.lane { stroke: #7fa8ff80; stroke-width: 2; stroke-dasharray: 8 6; fill: none; pointer-events: none; }
-.wedge.mate path.hit { stroke: #7fa8ff; stroke-width: 2.5; }
 .fog { fill: #262a40; }
 .wedge.wild path.empty { fill: #141829; opacity: .3; }
 .wedge.wild:not(.hover) path.hit:not(.empty) { filter: saturate(.55) brightness(.8); }
@@ -355,10 +353,9 @@ button.share.on { border-image-source: var(--f-good); }
 .ringbar { display: flex; gap: 1px; height: 8px; margin: 6px 0 3px; overflow: hidden; }
 .ringbar span { flex: 1; }
 
-/* orbit layers: three faint rings (low, mid, high), slots on them, and warships flying along them */
+/* orbit layers: two faint rings (low, high), slots on them, and warships flying along them */
 .layer-ring { fill: none; stroke: #7fa8ff; stroke-opacity: .07; stroke-width: 22; pointer-events: none; }
-.layer-ring.l1 { stroke-opacity: .05; }
-.layer-ring.l2 { stroke-opacity: .09; }
+.layer-ring.l1 { stroke-opacity: .09; }
 .layer-lbl { fill: #9db4ff; fill-opacity: .55; font-size: 9px; font-weight: 700; letter-spacing: 1px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
 .osprite { image-rendering: pixelated; pointer-events: none; }
 .pip circle.hit { fill: #000; fill-opacity: 0; stroke: none; }
@@ -448,7 +445,6 @@ table.market button.on { background: #5a2a2a; }
 #planet.px .wedge.valid path.hit { fill: #5fd38a; fill-opacity: .1; stroke: #5fd38a99; stroke-width: 2; }
 #planet.px .wedge.hover path.hit { stroke: #fff; stroke-width: 3; fill: #fff; fill-opacity: .06; }
 #planet.px .wedge.nb path.hit { stroke: #fff5; stroke-width: 1.5; }
-#planet.px .wedge.mate path.hit { stroke: #7fa8ff; stroke-width: 2.5; }
 #planet.px .wedge.gain path.hit { fill: #ffd36b; fill-opacity: .14; stroke: #ffd36b; stroke-width: 2.5; }
 #planet.px .wedge.pending path.hit { fill: #ffd36b; fill-opacity: .07; }
 #planet.px .wedge.scanwin path.hit { stroke: #7fa8ff; stroke-width: 3; fill: #7fa8ff; fill-opacity: .1; }
