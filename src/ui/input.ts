@@ -30,7 +30,7 @@ import { tipProvider } from "./tip.ts";
 import { holderName } from "./war.ts";
 import { economy } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
-import { $, CX, CY, rad, galaxySvg, ORBIT_R0, ORBIT_STEP, RES_SHORT, signed, svg, sysSvg } from "./util.ts";
+import { $, CX, CY, rad, galaxySvg, layerAt, ORBIT_R0, ORBIT_STEP, RES_SHORT, signed, svg, sysSvg } from "./util.ts";
 
 // ------------------------------------------------------------------ tooltip
 export function toolName(t: NonNullable<Tool>) {
@@ -171,8 +171,7 @@ svg.addEventListener("contextmenu", (e) => {
   // under the mouse, high orbit when on the ground)
   if (!ui.tool && ui.drop === null && !ui.menu && ui.colony !== null && (ui.fleet !== null || ui.army !== null)) {
     const m = svg.getScreenCTM(), p = m ? new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()) : null;
-    const r = p ? rad(Math.hypot(p.x - CX, p.y - CY)) : 0; // (rad undoes the inside-out drawing of ring habitats)
-    const layer = (r >= ORBIT_R0 - ORBIT_STEP / 2 ? Math.max(0, Math.min(1, Math.round((r - ORBIT_R0) / ORBIT_STEP))) : 1) as Layer;
+    const layer: Layer = layerAt(p ? Math.hypot(p.x - CX, p.y - CY) : 0);
     commandTo(sysOf(ui.colony), ui.colony, layer, e.shiftKey);
     render();
     return;

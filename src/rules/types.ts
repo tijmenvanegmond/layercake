@@ -344,7 +344,7 @@ export interface BodyDef {
   noMining?: boolean;
   /** Made ground is level: every block at height 1, so no cliffs. */
   flat?: boolean;
-  /** No orbit: one hull slot per segment (orbit layer 0) takes any orbital structure but an elevator. */
+  /** A ring habitat: its orbits circle outside the rim, and it takes no elevators (launches are free). */
   hull?: boolean;
   desc: string;
 }

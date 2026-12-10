@@ -14,7 +14,7 @@ import { activeSynergies, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queue
 import type { ActiveSynergy, Economy } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
 import { actionFor, hoverBlock, ui } from "./state.ts";
-import { INV, ang, bands, CX, CY, DEPOSIT_BAND, labelClass, layerOf as bandOf, link, ORBIT_R0, ORBIT_STEP, pt, rad, svg, T0, upright, wedge, xy } from "./util.ts";
+import { INV, ang, bands, CX, CY, DEPOSIT_BAND, labelClass, layerOf as bandOf, link, ORBIT_R0, ORBIT_STEP, orbitRadius, pt, rad, svg, T0, upright, wedge, xy } from "./util.ts";
 
 export function renderPlanet(eco: Economy) {
   const n = ui.state.blocks.length;
@@ -174,9 +174,8 @@ function backdrop(body: string): string {
 }
 
 /** Radius of an orbit layer's ring. */
-export const layerR = (layer: number) => (onHull() ? INV - HULL_R : ORBIT_R0 + layer * ORBIT_STEP);
-/** A ring habitat has no orbit: its stations (and docked ships) sit on hull slots just outside the rim, at HULL_R on screen. */
-const HULL_R = 474;
+/** (Ring habitats: out past the rim; see util orbitRadius.) */
+export const layerR = (layer: number) => orbitRadius(layer);
 const onHull = () => ui.view === "planet" && !!bodyOf(ui.state).hull;
 /** The angle to draw a sprite at so it stands up off its surface: on a ring's outer hull, that is outward. */
 const spriteA = (a: number) => (onHull() ? a + Math.PI : a);
@@ -190,15 +189,15 @@ const openOver = (s: GameState, i: number) => {
 export function renderOrbit(shown: GameState, eco: Economy): string {
   const n = shown.blocks.length;
   const synPos = new Set(eco.orbitSynergies.flatMap((x) => [x.a, x.b]).map((p) => `${p.block}-${p.level}`));
-  const hull = onHull(), layers = hull ? ([0] as const) : ([0, 1] as const);
-  const scale = hull ? 3 : orbitScale(n), band = hull ? 16 : 24; // half the radial depth of a slot's section
+  const hull = onHull(), layers = [0, 1] as const;
+  const scale = hull ? 2.5 : orbitScale(n), band = hull ? 22 : 24; // half the radial depth of a slot's section
   // each slot is a section of its orbit's band over its block: a faint glow when open, brighter when focused, dim when taken
-  const seg = (i: number, layer: number, cls: string) => { const R = hull ? INV - (HULL_R + 10) : layerR(layer); /* on a ring, just clear of the rim */ return `<path class="seg ${cls}" d="${wedge(n, i, [R - band, R + band])}"/>`; };
+  const seg = (i: number, layer: number, cls: string) => { const R = layerR(layer); return `<path class="seg ${cls}" d="${wedge(n, i, [R - band, R + band])}"/>`; };
   const focus = ui.menu?.target.block ?? ui.hover?.block ?? null;
   let out = "";
   // the two layers: faint rings, named in the gap left of the top
   const la = ang(n, Math.floor((3 * n) / 4) - 1) + Math.PI / n;
-  for (const l of hull ? [] : LAYERS) {
+  for (const l of LAYERS) {
     out += `<circle class="layer-ring l${l.id}" cx="${CX}" cy="${CY}" r="${rad(layerR(l.id))}"><title>${l.name}: ${l.desc}</title></circle>`;
     const [x, y] = xy(layerR(l.id), la);
     out += `<text class="layer-lbl" x="${x.toFixed(1)}" y="${y.toFixed(1)}">${l.short.toUpperCase()}</text>`;
@@ -215,7 +214,7 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
         const def = ORBITAL_BY_ID[id], q = ui.state.phase === "colony" ? queuedOn(ui.state, i, layer) : undefined;
         const up = q ? ` (upgrading: ${queueEta(ui.state, ui.state.queue.indexOf(q))} months)` : "";
         out += `<g class="${cls}" data-pip="${i}-${layer}">${seg(i, layer, "hit")}${orbitalSprite(id, x, y, scale, spriteA(a))}`
-          + `<title>${def.name}${def.level > 1 ? ` (level ${def.level})` : ""}, ${hull ? "on the hull of segment" : `${LAYERS[layer].name.toLowerCase()} over block`} ${i + 1}${dmg ? `, damaged: ${dmg}` : ""}${up}</title>`
+          + `<title>${def.name}${def.level > 1 ? ` (level ${def.level})` : ""}, ${LAYERS[layer].name.toLowerCase()} over ${hull ? "segment" : "block"} ${i + 1}${dmg ? `, damaged: ${dmg}` : ""}${up}</title>`
           + (q ? `<text class="pip-lbl up" x="${(x + 8 * scale).toFixed(1)}" y="${(y - 7 * scale).toFixed(1)}" font-size="11">⚒</text>` : "") + `</g>`;
         continue;
       }
@@ -227,7 +226,7 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
       const qid = q ? (q.action as { id: string }).id : null;
       out += `<g class="pip ${q ? "queued" : "slot"} ${hov || (ui.menu?.target.block === i && ui.menu.target.level === layer) ? "hover" : ""}" data-pip="${i}-${layer}">${seg(i, layer, on ? "on" : "")}`
         + (qid ? `<g opacity=".45">${orbitalSprite(qid, x, y, scale, spriteA(a))}</g>` : "")
-        + `<title>${q ? `Building ${ORBITAL_BY_ID[(q.action as { id: string }).id].name}: ${eta} months` : hull ? "Build on the hull here" : `Build in ${LAYERS[layer].name.toLowerCase()} here`}</title>`
+        + `<title>${q ? `Building ${ORBITAL_BY_ID[(q.action as { id: string }).id].name}: ${eta} months` : `Build in ${LAYERS[layer].name.toLowerCase()} here`}</title>`
         + (q || on ? `<text class="pip-lbl" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 40 ? 7 : n > 20 ? 9 : 11}">${q ? `⚒${eta}` : "+"}</text>` : "") + `</g>`;
     }
     if (!ui.art.pixel && isOrbital(shown.orbit[i][0], "elevator")) { // classic bands: a line down to the block (the pixel ring draws its own cable)
@@ -273,7 +272,7 @@ function orbitFleets(n: number): string {
     for (const side of sides) {
       for (const w of side.ws.filter((w) => layerOf(w) === layer)) {
         const p = shipSpot(n, layer, k++), c = classOf(w);
-        out += `<g class="oship">${shipSprite(c.id, side.color, p.x, p.y, onHull() ? 2 : 2.5, spriteA(p.a), side.who !== "Your")}<title>${side.who} ${c.name.toLowerCase()} in ${LAYERS[layer].name.toLowerCase()}, hull ${w.hp}/${c.hp}</title></g>`;
+        out += `<g class="oship">${shipSprite(c.id, side.color, p.x, p.y, 2.5, spriteA(p.a), side.who !== "Your")}<title>${side.who} ${c.name.toLowerCase()} in ${LAYERS[layer].name.toLowerCase()}, hull ${w.hp}/${c.hp}</title></g>`;
       }
     }
     if (layer !== 1) continue;

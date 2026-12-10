@@ -629,7 +629,7 @@ export const BODIES: Record<Body, BodyDef> = {
   belt: { name: "Asteroid belt", size: { min: 4, max: 8 }, liftPower: 1, liftUp: 0, settle: "Asteroid belts can't be settled (yet): assign mining ships to it",
     desc: "Loose rock round the star. Nobody can live here yet, but mining ships assigned to it ship ore to your depot in the system every month" },
   ring: { name: "Ring habitat", size: { min: 6, max: 48 }, liftPower: 0, liftUp: 10, noMining: true, hull: true, flat: true, settle: "Ring habitats are built, not settled: build one at a shipyard",
-    desc: "A spinning ring you live inside: the ground faces in, and instead of orbit each segment has one hull slot on its outer face, where stations and docked ships sit. Its spin flings launches out for free. All made ground: nothing to mine or dig. Extend it two segments at a time" },
+    desc: "A spinning ring you live inside: the ground faces in, and its two orbits circle outside the rim. Its spin flings launches out for free, so it needs no elevators. All made ground: nothing to mine or dig. Extend it two segments at a time" },
 };
 
 export const SYSTEM = {
