@@ -131,7 +131,7 @@ svg.addEventListener("mouseleave", () => { ui.hover = null; render(); });
 svg.addEventListener("click", (e) => {
   // a click on one of your ground stacks picks it (again: lets go)
   const chip = (e.target as Element).closest("[data-stack]");
-  if (chip && !ui.foreign) { const id = Number(chip.getAttribute("data-stack")); ui.stack = ui.stack === id ? null : id; closeMenu(); sfx.click(); render(); return; }
+  if (chip && !ui.foreign && ui.drop === null && !ui.tool) { const id = Number(chip.getAttribute("data-stack")); ui.stack = ui.stack === id ? null : id; closeMenu(); sfx.click(); render(); return; }
   const t = targetOf(e);
   if (!t) { ui.pinned = null; closeMenu(); render(); return; }
   if (ui.drop !== null && ui.drop === ui.colony && t.level === undefined) {

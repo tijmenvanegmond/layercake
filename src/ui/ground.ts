@@ -81,6 +81,13 @@ export function stacksSvg(planet: number, s: GameState): string {
   const picked = pickedStack();
   if (picked && ui.hover && ui.hover.level === undefined && ui.hover.block !== picked.block && !checkMove(s, picked.id, ui.hover.block))
     out += path(picked.block, routeOf(s.blocks, picked.block, ui.hover.block)!, YOU, "preview");
+  // the soldiers themselves (drawn by the pixel ring) take clicks too: a band just above the ground on each block where
+  // a stack of yours stands (it keeps data-i, so hover and right-clicks still mean the block)
+  for (const b of new Set(list.filter((y) => y.by === "player").map((y) => y.x.block))) {
+    const here = list.filter((y) => y.by === "player" && y.x.block === b), sel = here.some((y) => y.x.id === ui.stack);
+    const pick = sel && here.length > 1 ? here[(here.findIndex((y) => y.x.id === ui.stack) + 1) % here.length] : here[0];
+    out += `<path class="ghit${sel ? " sel" : ""}" data-i="${b}" data-stack="${pick.x.id}" d="${wedge(n, b, [top(s, b) - 4, top(s, b) + 34])}"><title>${esc(`Your troops on block ${b + 1}: ${here.map((y) => mixOf(y.x)).join("; ")}. ${sel ? "Right-click a block to send them" : "Click to pick"}`)}</title></path>`;
+  }
   // chips: one per stack, stacked outward when several stand on a block
   const seen = new Map<number, number>();
   for (const { by, x } of list) {

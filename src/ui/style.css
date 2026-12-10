@@ -633,3 +633,6 @@ table.over-stats td:last-child { text-align: right; color: var(--gold); font-var
 .gforces .grow button:first-child { flex: 1; text-align: left; }
 .gforces .ghint { font-size: 11px; opacity: .7; margin-top: 3px; }
 @media (prefers-reduced-motion: reduce) { .gpath { animation: none; } }
+.ghit { fill: transparent; stroke: none; cursor: pointer; }
+.ghit:hover { fill: #ffd36b; fill-opacity: .12; stroke: #ffd36b88; stroke-width: 1.5; }
+.ghit.sel { fill: #ffd36b; fill-opacity: .16; stroke: #ffd36b; stroke-width: 2; }
