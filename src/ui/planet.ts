@@ -138,7 +138,7 @@ export function renderPlanet(eco: Economy) {
     out += `<text class="pop-badge" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 40 ? 7 : n > 20 ? 10 : 12}"><title>Block ${i + 1} houses about ${p.toFixed(1)} of your pops</title>👥${Math.floor(p)}</text>`;
   });
   if (ui.colony !== null) out += groundSvg(ui.colony, shown);
-  else out += renderOrbit(shown, eco);
+  out += renderOrbit(shown, eco);
   svg.innerHTML = out;
   pixelRing(shown.blocks, ui.state.phase === "colony", ui.colony !== null ? armyOnRing(ui.colony, ui.state) : [], eco.power.dark,
     shown.orbit.map((o, i) => (isOrbital(o[0], "elevator") ? i : -1)).filter((i) => i >= 0), body);
@@ -191,7 +191,9 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
   const n = shown.blocks.length;
   const synPos = new Set(eco.orbitSynergies.flatMap((x) => [x.a, x.b]).map((p) => `${p.block}-${p.level}`));
   const hull = onHull(), layers = hull ? ([0] as const) : ([0, 1] as const);
-  const pr = Math.min(22, (Math.PI * (hull ? HULL_R : ORBIT_R0)) / n - 2), scale = hull ? 3 : orbitScale(n);
+  const scale = hull ? 3 : orbitScale(n), band = hull ? 16 : 24; // half the radial depth of a slot's section
+  // each slot is a section of its orbit's band over its block: a faint glow when open, brighter when focused, dim when taken
+  const seg = (i: number, layer: number, cls: string) => { const R = hull ? INV - (HULL_R + 10) : layerR(layer); /* on a ring, just clear of the rim */ return `<path class="seg ${cls}" d="${wedge(n, i, [R - band, R + band])}"/>`; };
   const focus = ui.menu?.target.block ?? ui.hover?.block ?? null;
   let out = "";
   // the two layers: faint rings, named in the gap left of the top
@@ -212,7 +214,7 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
         const cls = ["pip", `o-${id}`, synPos.has(`${i}-${layer}`) ? "syn" : "", isNew ? "ghost" : "", hov ? "hover" : "", dmg ? "hurt" : ""].join(" ");
         const def = ORBITAL_BY_ID[id], q = ui.state.phase === "colony" ? queuedOn(ui.state, i, layer) : undefined;
         const up = q ? ` (upgrading: ${queueEta(ui.state, ui.state.queue.indexOf(q))} months)` : "";
-        out += `<g class="${cls}" data-pip="${i}-${layer}"><circle class="hit" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${pr}"/>${orbitalSprite(id, x, y, scale, spriteA(a))}`
+        out += `<g class="${cls}" data-pip="${i}-${layer}">${seg(i, layer, "hit")}${orbitalSprite(id, x, y, scale, spriteA(a))}`
           + `<title>${def.name}${def.level > 1 ? ` (level ${def.level})` : ""}, ${hull ? "on the hull of segment" : `${LAYERS[layer].name.toLowerCase()} over block`} ${i + 1}${dmg ? `, damaged: ${dmg}` : ""}${up}</title>`
           + (q ? `<text class="pip-lbl up" x="${(x + 8 * scale).toFixed(1)}" y="${(y - 7 * scale).toFixed(1)}" font-size="11">⚒</text>` : "") + `</g>`;
         continue;
@@ -223,7 +225,7 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
       const on = focus === i || hov;
       const eta = q ? queueEta(ui.state, ui.state.queue.indexOf(q)) : 0;
       const qid = q ? (q.action as { id: string }).id : null;
-      out += `<g class="pip ${q ? "queued" : "slot"} ${hov || (ui.menu?.target.block === i && ui.menu.target.level === layer) ? "hover" : ""}" data-pip="${i}-${layer}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${q ? pr : on ? pr * 0.6 : pr * 0.25}"/>`
+      out += `<g class="pip ${q ? "queued" : "slot"} ${hov || (ui.menu?.target.block === i && ui.menu.target.level === layer) ? "hover" : ""}" data-pip="${i}-${layer}">${seg(i, layer, on ? "on" : "")}`
         + (qid ? `<g opacity=".45">${orbitalSprite(qid, x, y, scale, spriteA(a))}</g>` : "")
         + `<title>${q ? `Building ${ORBITAL_BY_ID[(q.action as { id: string }).id].name}: ${eta} months` : hull ? "Build on the hull here" : `Build in ${LAYERS[layer].name.toLowerCase()} here`}</title>`
         + (q || on ? `<text class="pip-lbl" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 40 ? 7 : n > 20 ? 9 : 11}">${q ? `⚒${eta}` : "+"}</text>` : "") + `</g>`;
