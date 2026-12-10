@@ -54,8 +54,9 @@ function draw() {
   if (ui.view !== "planet") renderMenu();
   galaxySvg.style.display = ui.view === "galaxy" ? "" : "none";
   // bigger planets draw as bigger rings: the stage (ring, pixels, effects, battles) scales with the block count
-  const zoom = ui.view === "planet" ? ringZoom(ui.state.blocks.length) : 1, tf = zoom === 1 ? "" : `scale(${zoom})`;
-  if ($("stage").style.transform !== tf) $("stage").style.transform = tf;
+  // (the CSS `scale` property, not `transform`: screen shake animates `transform`, which would drop the zoom mid-shake)
+  const zoom = ui.view === "planet" ? ringZoom(ui.state.blocks.length) : 1, sc = zoom === 1 ? "" : String(zoom);
+  if ($("stage").style.scale !== sc) $("stage").style.scale = sc;
   if (ui.view === "galaxy") { sysSvg.style.display = "none"; renderGalaxy(); renderGalaxySide(); renderResearch(); return; }
   if (sysView) { renderSystem(); renderSystemSide(); renderResearch(); return; }
   renderPlanet(eco);
