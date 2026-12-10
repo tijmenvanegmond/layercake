@@ -162,3 +162,14 @@ test("a version 21 save loads: a foothold's garrison steps out onto its land as 
   const kept = migrate(JSON.parse(JSON.stringify({ version: 21, empire: { ...e, colonies: [{ planet: a, state: { ...st, units: 5 } }] }, colony: a })))!;
   assert.equal(kept.empire.colonies[0].state.units, 5);
 });
+
+test("regression: a rival's planet viewed from outside shows none of their troops as yours", async () => {
+  const { ui } = await import("./state.ts");
+  const e = newEmpire(5), r = e.rivals[0], p = r.colonies[0].planet;
+  const st = { ...r.colonies[0].state, units: 9, stacks: [{ id: 1, block: 0, units: 12, troops: {} }] };
+  ui.empire = { ...e, rivals: e.rivals.map((x, i) => (i === 0 ? { ...x, colonies: x.colonies.map((c, k) => (k === 0 ? { ...c, state: st } : c)) } : x)) };
+  ui.colony = p;
+  assert.equal(ui.foreign, r.id);
+  assert.equal(ui.state.stacks, undefined, "their stack is not drawn as yours");
+  assert.equal(ui.state.units, 0);
+});

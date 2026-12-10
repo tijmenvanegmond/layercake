@@ -309,7 +309,8 @@ export const ui = {
     // a rival's planet: its ring as seen from outside, every block it holds marked as theirs
     if (!c && this.colony !== null) {
       const r = rivalOn(this.empire, this.colony), rc = r?.colonies.find((x) => x.planet === this.colony);
-      if (r && rc) return { ...rc.state, blocks: rc.state.blocks.map((b) => (b.owned ? { ...b, owned: false, holder: r.id } : b)), queue: [] };
+      // (their troops are theirs: drawn from othersOn, never as this view's own garrison or stacks)
+      if (r && rc) return { ...rc.state, blocks: rc.state.blocks.map((b) => (b.owned ? { ...b, owned: false, holder: r.id } : b)), queue: [], units: 0, troops: {}, stacks: undefined };
     }
     // the viewed colony sees the spare goods in the rest of its system's depots (orbital builds can count on them)
     return c ? (c.state.phase === "colony" ? { ...c.state, nearby: nearbyFor(this.empire, c.planet) } : c.state) : (spare ??= placeholder(this.empire.galaxy.systems[0]));
