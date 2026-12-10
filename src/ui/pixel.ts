@@ -53,7 +53,15 @@ const ALT: Record<string, [string, string]> = {
   K: [P.dark, P.steel2], J: [P.steel2, P.dark], A: [P.lava2, P.off],
 };
 
-type Sprite = { rows: string[]; smoke?: [number, number, string][] };
+/** `frames`: other row sets the sprite cycles through on the ambient clock (rows = the first). */
+type Sprite = { rows: string[]; smoke?: [number, number, string][]; frames?: string[][] };
+const COMPOUND = ["kkkskkkk", "kShYhShk", "SSSkkSSS"];
+const RADAR = [
+  ["h......L", "hh..e..s", ".hhs...s", "..hhh..s", "...s...s"],
+  ["..hhh..L", ".hhehh.s", "..hhh..s", "...s...s", "...s...s"],
+  ["......hL", "..e..hhs", "...shh.s", "..hhh..s", "...s...s"],
+  ["...h...L", "...h...s", "..ehs..s", "...h...s", "...s...s"],
+];
 /** Districts: 8 wide. Buildings: 5 wide. Bottom row stands on the ground. */
 const DISTRICT: Record<string, Sprite> = {
   farm: { rows: [
@@ -92,16 +100,8 @@ const DISTRICT: Record<string, Sprite> = {
     "bYbbYbbY",
     "bbbbbbbb",
     "bbiibbbb"], smoke: [[4, 8, "smoke"], [7, 8, "smoke"]] },
-  // a walled compound: flag mast with a blinking beacon, bunker roof, gate
-  military: { rows: [
-    ".L......",
-    ".sRR....",
-    ".sRR....",
-    ".s......",
-    "kskkkkk.",
-    "kSSSSSSk",
-    "kShYhShk",
-    "SSSkkSSS"] },
+  // a walled compound under a radar dish that sweeps round (left, facing you, right, edge on), beacon on its own mast
+  military: { rows: [...RADAR[0], ...COMPOUND], frames: RADAR.map((top) => [...top, ...COMPOUND]) },
 };
 const BUILDING: Record<string, Sprite> = {
   observatory: { rows: ["..s..", ".vvv.", "vvSvv", "vvvvv", ".uWu.", ".uuu."] },
@@ -178,8 +178,8 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     for (let k = 0; k < 3; k++) { const p = (cf + k * 2 + k0) % 6; px(x + (p >> 1) * (k0 % 2 ? -1 : 1) * (p > 3 ? 1 : 0) + (p > 3 ? 1 : 0), row + p, col); }
   };
   const sprite = (sp: Sprite, x: number, row: number) => {
-    const h = sp.rows.length;
-    sp.rows.forEach((line, r) => {
+    const rows = sp.frames && !out ? sp.frames[Math.floor(cf / 2) % sp.frames.length] : sp.rows, h = rows.length;
+    rows.forEach((line, r) => {
       const y = row + h - 1 - r;
       for (let c = 0; c < line.length; c++) {
         const ch = line[c];
