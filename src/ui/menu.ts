@@ -82,7 +82,7 @@ function headerHtml(s: GameState, t: Target) {
   const n = s.blocks.length, b = s.blocks[t.block];
   if (t.level !== undefined) {
     const o = s.orbit[t.block], cap = launchCapacity(s);
-    const slots = ([2, 1, 0] as const).map((l) => `${l === t.level ? "<b>" : ""}${LAYERS[l].short}: ${o[l] ? `${ORBITAL_BY_ID[o[l]!].name}${ORBITAL_BY_ID[o[l]!].level > 1 ? ` L${ORBITAL_BY_ID[o[l]!].level}` : ""}` : "free"}${l === t.level ? "</b>" : ""}`).join(" · ");
+    const slots = ([1, 0] as const).map((l) => `${l === t.level ? "<b>" : ""}${LAYERS[l].short}: ${o[l] ? `${ORBITAL_BY_ID[o[l]!].name}${ORBITAL_BY_ID[o[l]!].level > 1 ? ` L${ORBITAL_BY_ID[o[l]!].level}` : ""}` : "free"}${l === t.level ? "</b>" : ""}`).join(" · ");
     return `<h4>${LAYERS[t.level].name} over block ${t.block + 1} <small>lane with block ${mateOf(n, t.block) + 1}</small></h4>`
       + `<div class="mz">${slots}</div><div class="mz">Paid from orbit 🛰 (launch ⬆${cap.up}/mo) · ${LAYERS[t.level].desc}</div>`;
   }

@@ -253,12 +253,12 @@ export function shipyardsAt(e: Empire, planet: number) {
   const total = yards.reduce((t, y) => t + y.jobs, 0);
   return { total, free: Math.max(0, total - (e.yards ?? []).filter((y) => y.planet === planet).length), cruisers: yards.some((y) => y.cruisers) };
 }
-/** Why this colony's orbit can't start a ship now (no shipyard, all busy, blockaded down to mid orbit), or null. */
+/** Why this colony's orbit can't start a ship now (no shipyard, all busy, blockaded from low orbit), or null. */
 export function yardCheck(e: Empire, planet: number): string | null {
   const c = colonyOn(e, planet);
   if (!c || !landed(c)) return "Only a landed colony can build ships";
   const y = shipyardsAt(e, planet);
-  if (!y.total) return "Needs a Shipyard in mid orbit";
+  if (!y.total) return "Needs a Shipyard in orbit";
   if (yardsBlocked(c.state)) return "Blockaded: enemy ships hold the orbit down to the shipyards";
   if (!y.free) return y.total > 1 ? "Every shipyard here is busy" : "The shipyard is busy";
   return null;
@@ -405,7 +405,7 @@ export function moveArmy(e: Empire, from: number, to: number, escort?: number): 
     return { ...out, fleet: [...out.fleet, f] };
   }
   out = { ...out, navy: (out.navy ?? []).map((f) => (f.id === escort ? { ...f, army: { units: l.units, troops: l.troops, to } } : f)) };
-  out = sendFleet(out, escort, sysOf(to), to, 2);
+  out = sendFleet(out, escort, sysOf(to), to, 1);
   return unloadArmies(out, []);
 }
 /** Why the army over `planet` can't stand down into the garrison there, or null. */
@@ -454,7 +454,7 @@ function shipyards(e: Empire, news: LogEntry[]): Empire {
   let colonies = e.colonies;
   const yards = e.yards.map((y) => {
     const at = e.colonies.find((x) => x.planet === y.planet);
-    if (at && yardsBlocked(at.state)) return y; // a yard under a mid- or low-orbit blockade waits
+    if (at && yardsBlocked(at.state)) return y; // a yard under a low-orbit blockade waits
     if (!y.waiting || !Object.values(y.waiting).some((v) => (v ?? 0) > 0)) return { ...y, left: y.left - 1 };
     const c = colonies.find((x) => x.planet === y.planet);
     if (!c) return y;
@@ -479,7 +479,7 @@ function shipyards(e: Empire, news: LogEntry[]): Empire {
       fleet.push({ kind: "troops", from: y.planet, to, depart: e.month, arrive: e.month + months, units: troopShipUnits(e), troops, path: pathBetween(e.galaxy, sysOf(y.planet), sysOf(to), e.avoid ?? []) });
       if (to !== y.planet) news.push({ tick: e.month, text: `Troop ship launched from ${name} for ${planetOf(e.galaxy, to)!.name}`, kind: "info" });
     }
-    else if (y.kind === "warship") { warships.push(newWarship(id++, sysOf(y.planet), y.planet, 2, y.cls)); news.push({ tick: e.month, text: `New ${SHIP_CLASSES[y.cls ?? "frigate"].name.toLowerCase()} at ${name}`, kind: "good" }); }
+    else if (y.kind === "warship") { warships.push(newWarship(id++, sysOf(y.planet), y.planet, 1, y.cls)); news.push({ tick: e.month, text: `New ${SHIP_CLASSES[y.cls ?? "frigate"].name.toLowerCase()} at ${name}`, kind: "good" }); }
     else if (y.kind === "survey") {
       const to = pid(y.target!, 0);
       fleet.push({ kind: "survey", from: y.planet, to, depart: e.month, arrive: e.month + travelTime(e.galaxy, y.planet, to), path: pathBetween(e.galaxy, sysOf(y.planet), y.target!) });
@@ -860,20 +860,21 @@ function enemyOn(e: Empire, by: string, planet: number) {
   return owner ? { owner, target: sideOf(e, owner).find((c) => c.planet === planet)! } : undefined;
 }
 /** A drop on `planet` right now: the share shot down, the ground's own flak, how many enemy units the pods fall past
- *  (mid and low orbit), and how much your warships in low orbit cover them. */
+ *  (low orbit), and how much your warships in low orbit cover them. */
 export function dropOdds(e: Empire, planet: number, by = "player") {
   const en = enemyOn(e, by, planet);
-  const passing = hostile(e, by, planet, [0, 1]).length;
+  const passing = hostile(e, by, planet, [0]).length;
   const coverAttack = over(shipsOf(e, by), planet, 0).reduce((t, w) => t + classOf(w).attack, 0);
   return { share: en ? dropShare(en.target.state, passing, coverAttack) : 0, flak: en ? flakShare(en.target.state) : 0, passing, cover: coverOf(coverAttack) };
 }
 /** Is `by`'s force over `planet` exposed: enemy warships or platforms in high orbit, and none of `by`'s warships there? */
-export const exposedAt = (e: Empire, planet: number, by = "player") => hostile(e, by, planet, [2]).length > 0 && !over(shipsOf(e, by), planet, 2).length;
+export const exposedAt = (e: Empire, planet: number, by = "player") => hostile(e, by, planet, [1]).length > 0 && !over(shipsOf(e, by), planet, 1).length;
 /** Are `by`'s warships in low orbit over an enemy colony, with no enemy ship or platform there, holding its Shield Domes
  *  down (Tijmen 2026-12-10): drops may then land under them. */
 export const breaching = (e: Empire, planet: number, by = "player") => !!enemyOn(e, by, planet) && over(shipsOf(e, by), planet, 0).length > 0 && !hostile(e, by, planet, [0]).length;
-/** Is `by` bombarding `planet`: warships in mid orbit over an enemy colony, with no enemy ship or platform in mid orbit? */
-export const bombarding = (e: Empire, planet: number, by = "player") => !!enemyOn(e, by, planet) && over(shipsOf(e, by), planet, 1).length > 0 && !hostile(e, by, planet, [1]).length;
+/** Is `by` bombarding `planet`: warships in low orbit over an enemy colony, with no enemy ship or platform in low orbit
+ *  (the same hold as breaching: whoever holds low orbit covers the drops and bombards). */
+export const bombarding = breaching;
 /** Blocks `by` can drop onto at `planet`: the enemy's drop sites, and `by`'s own land there (reinforcements). */
 export function dropTargets(e: Empire, planet: number, by = "player"): number[] {
   const en = enemyOn(e, by, planet);
@@ -912,7 +913,7 @@ export function orderDrop(e: Empire, planet: number, block: number | null): Empi
 
 /** Troop ships that are due join their side's force in high orbit over the target. Forces there with enemy ships or
  *  platforms beside them (and no escort) take losses. Forces with a drop order go down: onto enemy land (a beachhead, or
- *  more land for a foothold) or their own (reinforcements), through flak, enemy units in mid and low orbit, and under
+ *  more land for a foothold) or their own (reinforcements), through flak, enemy units in low orbit, and under
  *  the cover of their warships in low orbit. Rivals drop as soon as they blockade the planet. */
 function landings(e: Empire, news: LogEntry[]): Empire {
   const month = e.month, gone = (f: Flight) => f.kind === "troops" && f.arrive <= month;
@@ -1019,17 +1020,17 @@ function dropDown(e: Empire, by: string, l: Lander, en: { owner: string; target:
   return { e: next };
 }
 
-/** Warships in mid orbit over an enemy colony, with no enemy ship or platform beside them in mid orbit, bombard it:
+/** Warships in low orbit over an enemy colony, with no enemy ship or platform beside them in low orbit, bombard it:
  *  its troops lose GROUND.bombard strength per point of attack a month (specialists last). */
 function bombardment(e: Empire): Empire {
   let next = e;
   for (const by of sides(e)) {
-    const mid = shipsOf(e, by).filter((w) => !flying(w) && layerOf(w) === 1);
-    for (const planet of new Set(mid.map(overPlanet))) {
+    const low = shipsOf(e, by).filter((w) => !flying(w) && layerOf(w) === 0);
+    for (const planet of new Set(low.map(overPlanet))) {
       if (!bombarding(next, planet, by)) continue;
       const en = enemyOn(next, by, planet)!;
       if (strength(en.target.state) <= 0) continue;
-      const power = over(mid, planet, 1).reduce((t, w) => t + classOf(w).attack, 0) * GROUND.bombard;
+      const power = over(low, planet, 0).reduce((t, w) => t + classOf(w).attack, 0) * GROUND.bombard;
       next = setColony(next, en.owner, planet, takeLosses(en.target.state, power));
     }
   }

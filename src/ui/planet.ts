@@ -26,7 +26,6 @@ export function renderPlanet(eco: Economy) {
   const shown = ghost ?? ui.state;
   const hb = ui.preview && "block" in ui.preview ? ui.preview.block : hoverBlock();
   const focus = hb ?? (ui.hover ? ui.hover.block : ui.pinned ? ui.pinned.block : null);
-  const mate = focus !== null ? mateOf(n, focus) : null;
   const nb = focus !== null ? [(focus - 1 + n) % n, (focus + 1) % n] : [];
   const scanWin = (i: number) => (hb === null || !reveals ? false : act!.kind === "scan" ? ringDist(n, i, hb) <= SCAN_RADIUS : i === hb);
   const scanNew = (i: number) => scanWin(i) && ui.state.blocks[i].vision < (act!.kind === "deep" ? 2 : 1);
@@ -37,8 +36,6 @@ export function renderPlanet(eco: Economy) {
   let out = `<defs><radialGradient id="core" cx="40%" cy="35%"><stop offset="0" stop-color="#3a4a7a"/><stop offset="1" stop-color="#121732"/></radialGradient>`
     + `<radialGradient id="atmos"><stop offset=".3" stop-color="${glow}" stop-opacity=".22"/><stop offset=".62" stop-color="${glow}" stop-opacity=".07"/><stop offset="1" stop-color="${glow}" stop-opacity="0"/></radialGradient></defs>`;
   out += `<circle class="atmos" cx="${CX}" cy="${CY}" r="470" fill="url(#atmos)"/>`;
-  // the focused block's orbit lane: it runs across the planet to the opposite block
-  if (focus !== null && mate !== null) out += `<path class="lane" d="M${pt(ORBIT_R0 + 2 * ORBIT_STEP, ang(n, focus))} L${pt(ORBIT_R0 + 2 * ORBIT_STEP, ang(n, mate))}"/>`;
   out += `<circle cx="${CX}" cy="${CY}" r="146" fill="url(#core)" stroke="#2a3050" stroke-width="2"/>`;
   out += `<text class="core-text" x="${CX}" y="${CY - 18}" font-size="24" font-weight="700">${ui.colony !== null ? planetOf(ui.empire.galaxy, ui.colony)!.name : cls.name}</text>`;
   out += `<text class="core-text" x="${CX}" y="${CY + 8}" font-size="14" fill-opacity=".7">${cls.name} · ${n} blocks</text>`;
@@ -52,7 +49,7 @@ export function renderPlanet(eco: Economy) {
     const a = actionFor(ui.tool, { block: i });
     const valid = a && ui.tool?.kind !== "scan" ? check(ui.state, a) === null : null; // scan is allowed everywhere: no outline noise
     const classes = ["wedge", valid === true ? "valid" : valid === false ? "invalid" : "", i === focus ? "hover" : "",
-      nb.includes(i) ? "nb" : "", i === mate && ui.state.phase === "colony" ? "mate" : "", scanWin(i) ? "scanwin" : "", scanNew(i) ? "scannew" : "", b.owned ? "owned" : "wild", b.owned && !real.owned ? "gain" : "", !b.owned && growingInto[i] ? "pending" : "", eco.power.dark.includes(i) ? "dark" : ""].join(" ");
+      nb.includes(i) ? "nb" : "", scanWin(i) ? "scanwin" : "", scanNew(i) ? "scannew" : "", b.owned ? "owned" : "wild", b.owned && !real.owned ? "gain" : "", !b.owned && growingInto[i] ? "pending" : "", eco.power.dark.includes(i) ? "dark" : ""].join(" ");
     const seen = b.vision >= 1;
     const bb = bands(seen ? b.height : 1);
     const a0 = ang(n, i);
@@ -154,10 +151,10 @@ const openOver = (s: GameState, i: number) => {
 export function renderOrbit(shown: GameState, eco: Economy): string {
   const n = shown.blocks.length;
   const synPos = new Set(eco.orbitSynergies.flatMap((x) => [x.a, x.b]).map((p) => `${p.block}-${p.level}`));
-  const pr = Math.min(ORBIT_STEP / 2 - 1, (Math.PI * ORBIT_R0) / n - 2), scale = orbitScale(n);
+  const pr = Math.min(22, (Math.PI * ORBIT_R0) / n - 2), scale = orbitScale(n);
   const focus = ui.menu?.target.block ?? ui.hover?.block ?? null;
   let out = "";
-  // the three layers: faint rings, named in the gap left of the top
+  // the two layers: faint rings, named in the gap left of the top
   const la = ang(n, Math.floor((3 * n) / 4) - 1) + Math.PI / n;
   for (const l of LAYERS) {
     out += `<circle class="layer-ring l${l.id}" cx="${CX}" cy="${CY}" r="${layerR(l.id)}"><title>${l.name}: ${l.desc}</title></circle>`;
@@ -166,7 +163,7 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
   }
   for (let i = 0; i < n; i++) {
     const a = ang(n, i), open = openOver(ui.state, i);
-    for (const layer of [0, 1, 2] as const) {
+    for (const layer of [0, 1] as const) {
       const id = shown.orbit[i][layer], [x, y] = xy(layerR(layer), a);
       const hov = ui.hover?.block === i && ui.hover.level === layer;
       if (id) {
@@ -229,7 +226,7 @@ function orbitFleets(n: number): string {
   const sides = [{ ws: over(ui.empire.warships ?? [], planet), color: holderColor("player"), who: "Your" },
     ...ui.empire.rivals.filter((r) => ui.empire.known.includes(sysOf(planet))).map((r) => ({ ws: over(r.warships ?? [], planet), color: holderColor(r.id), who: `${RIVAL_BY_ID[r.id].name}${r.war ? " (at war)" : ""}` }))];
   let out = "";
-  for (const layer of [0, 1, 2] as const) {
+  for (const layer of [0, 1] as const) {
     let k = 0;
     for (const side of sides) {
       for (const w of side.ws.filter((w) => layerOf(w) === layer)) {
@@ -237,7 +234,7 @@ function orbitFleets(n: number): string {
         out += `<g class="oship">${shipSprite(c.id, side.color, p.x, p.y, 2.5, p.a, side.who !== "Your")}<title>${side.who} ${c.name.toLowerCase()} in ${LAYERS[layer].name.toLowerCase()}, hull ${w.hp}/${c.hp}</title></g>`;
       }
     }
-    if (layer !== 2) continue;
+    if (layer !== 1) continue;
     // troop ships waiting in high orbit: one transport per 10 troops (at least one), yours and any rival's you can see
     const forces = [{ id: "player", who: "Your" }, ...ui.empire.rivals.filter((r) => ui.empire.known.includes(sysOf(planet))).map((r) => ({ id: r.id, who: RIVAL_BY_ID[r.id].name }))];
     for (const f of forces) {
@@ -267,7 +264,7 @@ function dropMarks(n: number, planet: number): string {
     const hov = picking && ui.hover?.block === i && ui.hover.level === undefined;
     const [x, y] = xy(r, a), [x1, y1] = xy(r + 16, a + 0.05), [x2, y2] = xy(r + 16, a - 0.05);
     out += `<path class="dropmark ${set ? "set" : ""} ${hov ? "hover" : ""}" d="M${x.toFixed(1)},${y.toFixed(1)} L${x1.toFixed(1)},${y1.toFixed(1)} L${x2.toFixed(1)},${y2.toFixed(1)} Z"/>`;
-    if (set) { const [ox, oy] = xy(layerR(2), a); out += `<path class="dropline" d="M${ox.toFixed(1)},${oy.toFixed(1)} L${x.toFixed(1)},${y.toFixed(1)}"/>`; }
+    if (set) { const [ox, oy] = xy(layerR(1), a); out += `<path class="dropline" d="M${ox.toFixed(1)},${oy.toFixed(1)} L${x.toFixed(1)},${y.toFixed(1)}"/>`; }
   }
   return out;
 }

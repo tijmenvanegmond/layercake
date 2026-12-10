@@ -155,7 +155,7 @@ svg.addEventListener("contextmenu", (e) => {
   if (!ui.tool && ui.drop === null && !ui.menu && ui.colony !== null && (ui.fleet !== null || ui.army !== null)) {
     const m = svg.getScreenCTM(), p = m ? new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()) : null;
     const r = p ? Math.hypot(p.x - CX, p.y - CY) : 0;
-    const layer = (r >= ORBIT_R0 - ORBIT_STEP / 2 ? Math.max(0, Math.min(2, Math.round((r - ORBIT_R0) / ORBIT_STEP))) : 2) as Layer;
+    const layer = (r >= ORBIT_R0 - ORBIT_STEP / 2 ? Math.max(0, Math.min(1, Math.round((r - ORBIT_R0) / ORBIT_STEP))) : 1) as Layer;
     commandTo(sysOf(ui.colony), ui.colony, layer, e.shiftKey);
     render();
     return;
@@ -372,7 +372,7 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.fleethold) { ui.empire = orderFleet(ui.empire, Number(el.dataset.fleethold), { kind: "hold" }); save(); sfx.click(); }
   else if (el.dataset.fleetsend) {
     const id = Number(el.dataset.fleetsend), to = Number(el.dataset.fto), why = checkSendFleet(ui.empire, id, to);
-    const planet = el.dataset.fplanet ? Number(el.dataset.fplanet) : undefined, layer = el.dataset.flayer ? Number(el.dataset.flayer) as Layer : 2;
+    const planet = el.dataset.fplanet ? Number(el.dataset.fplanet) : undefined, layer = el.dataset.flayer ? Number(el.dataset.flayer) as Layer : 1;
     if (why) { sfx.error(); toast(why, "bad"); }
     else { ui.empire = sendFleet(ui.empire, id, to, planet, layer); save(); planet !== undefined ? sfx.orbit() : sfx.click(); }
   }
@@ -528,7 +528,7 @@ sysSvg.addEventListener("contextmenu", (e) => {
   if (j) { commandTo(Number(j.getAttribute("data-jump")), undefined, undefined, e.shiftKey); render(); return; }
   const g = (e.target as Element).closest("[data-planet]");
   if (!g) return;
-  commandTo(ui.at, pid(ui.at, Number(g.getAttribute("data-planet"))), 2, e.shiftKey);
+  commandTo(ui.at, pid(ui.at, Number(g.getAttribute("data-planet"))), 1, e.shiftKey);
   render();
 });
 sysSvg.addEventListener("click", (e) => {

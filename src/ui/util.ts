@@ -51,7 +51,7 @@ export const GAP = 4;
 /** How big a ring of n blocks draws, relative to the biggest (32+ blocks fill the view): a 12-block world is 60%. */
 export const ringZoom = (n: number) => Math.min(1, 0.6 + (0.4 * Math.max(0, n - 12)) / 20);
 export const ORBIT_R0 = 402;
-export const ORBIT_STEP = 46;
+export const ORBIT_STEP = 60;
 export const ORBIT_SHOWN = 4;
 export type Layer = "terrain" | "district" | "building";
 export function bands(height: number): Record<Layer, [number, number]> {
