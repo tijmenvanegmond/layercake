@@ -5,12 +5,11 @@
 // while it plays; Esc, Space or Skip ends it.
 import { ORBITAL_ART, SHIP_ART, spriteCanvas } from "./sprites.ts";
 import type { BattleRecord, Fighter } from "../rules/war.ts";
-import { $, ang, CX, CY, rad, svg } from "./util.ts";
+import { $, ang, CX, CY, orbitRadius, rad, svg } from "./util.ts";
 import { sfx } from "./fx.ts";
 
 const T_IN = 0.6, T_FIGHT = 3.2, T_OUT = 1.1; // seconds: ships glide in, the exchange, the smoke clears
 const MAX_SIDE = 24; // units drawn per side at most (the destroyed ones always among them)
-const R0 = 402, STEP = 60; // orbit layer radii, as in util.ts
 const FIRE = ["#ffffff", "#fff3a0", "#ffd060", "#ff9a3a", "#e0502a", "#8a3a3a", "#4a3a44"];
 
 type Unit = { f: Fighter; mine: boolean; x: number; y: number; flip: boolean; art: string[]; color: string; hp: number; dieAt: number | null; dead: boolean; fx: number; fy: number };
@@ -48,7 +47,7 @@ function finish() {
 }
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
-const layerR = (l: number) => rad(R0 + l * STEP); // ring habitats: orbit is round the hub
+const layerR = (l: number) => rad(orbitRadius(l)); // ring habitats: out past the rim
 
 /** Play one month's battle over the planet in view (`n` blocks on its ring). `mineColor`/`theirColor` tint the hulls. */
 export function playBattle(rec: BattleRecord, n: number, mineColor: string, theirColor: string, title: string, done: () => void) {

@@ -111,10 +111,10 @@ test("ring habitats: built at a shipyard, they join the system as a lived-in rin
   const s = ring.state;
   assert.match(check(s, { kind: "dig", block: 0 })!, /nothing to mine/);
   assert.equal(launchCapacity(s).energyPerUnit, 0);
-  // no orbit: one hull slot per segment takes any station (a shipyard too), but no elevator and nothing higher up
+  // two orbits outside the rim like anywhere else, but no elevators
   const city = s.blocks.findIndex((b) => b.district === "city"), rich = { ...s, orbitStock: { minerals: 2000, alloys: 2000, food: 0, research: 0 }, techs: [...s.techs, "elevator_theory"] };
   assert.equal(check(rich, { kind: "orbital", id: "shipyard", block: city, layer: 0 }), null);
-  assert.match(check(rich, { kind: "orbital", id: "shipyard", block: city, layer: 1 })!, /no orbit/);
+  assert.equal(check(rich, { kind: "orbital", id: "shipyard", block: city, layer: 1 }), null);
   assert.match(check(rich, { kind: "orbital", id: "elevator", block: city, layer: 0 })!, /No elevators/);
 });
 

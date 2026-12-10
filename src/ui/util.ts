@@ -60,6 +60,15 @@ export const rad = (r: number) => (warpGeo.inv ? warpGeo.inv - r : r);
 /** Degrees to turn a sprite at ring angle `a` so its top faces away from the ground. */
 export const upright = (a: number) => ((a * 180) / Math.PI + (warpGeo.inv ? -90 : 90)).toFixed(1);
 export const ORBIT_R0 = 402;
+/** A ring habitat's two orbits, on screen: out past its rim (its ground faces in), with a gap. */
+export const RING_ORBIT_R0 = 518, RING_ORBIT_STEP = 56;
+/** An orbit layer's radius before rad(): round a planet, or out past a ring habitat's rim. */
+export const orbitRadius = (layer: number) => (warpGeo.inv ? warpGeo.inv - (RING_ORBIT_R0 + layer * RING_ORBIT_STEP) : ORBIT_R0 + layer * ORBIT_STEP);
+/** The orbit layer at this distance from the centre on screen (inside the low orbit: high, where fleets park by default). */
+export function layerAt(r: number): 0 | 1 {
+  const [r0, step] = warpGeo.inv ? [RING_ORBIT_R0, RING_ORBIT_STEP] : [ORBIT_R0, ORBIT_STEP];
+  return r >= r0 - step / 2 ? (Math.max(0, Math.min(1, Math.round((r - r0) / step))) as 0 | 1) : 1;
+}
 export const ORBIT_STEP = 60;
 export const ORBIT_SHOWN = 4;
 export type Layer = "terrain" | "district" | "building";

@@ -31,7 +31,7 @@ function candidates(s: GameState, t: Target): [string, Action[]][] {
   if (t.level !== undefined) {
     // only the clicked slot: what fits there, or its upgrade and scrapping
     const layer = t.level as Layer, here = s.orbit[block][layer];
-    return [[bodyOf(s).hull ? "Hull" : LAYERS[layer].name, here ? upgradeAndScrap(here, block, layer)
+    return [[LAYERS[layer].name, here ? upgradeAndScrap(here, block, layer)
       : ORBITALS.filter((o) => !o.from && fitsLayer(s, o, layer)).map((o) => ({ kind: "orbital", id: o.id, block, layer }) as Action)]];
   }
   const b = s.blocks[block];
