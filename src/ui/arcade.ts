@@ -1,5 +1,6 @@
-// Invasions played out on the ring, arcade style: drop pods come down in formation, the defender's cities fire flak
-// up at them, pods that are hit burst into pixels, survivors land. Drawn like the pixel ring (a polar strip of 16 px
+// Invasions played out on the ring: one drop pod per unit streaks down from orbit on its own (staggered, glowing from
+// re-entry, retro-burning just above the ground) onto the picked block, the defender's cities fire flak up at them,
+// pods that are hit burst into pixels, and the survivors stand on the block (Tijmen 2026-12-10: pods, not invaders). Drawn like the pixel ring (a polar strip of 16 px
 // block columns, bent round the planet), on a canvas over the SVG. The outcome is the rules' (empire.drops): one
 // pod per unit, and exactly the pods the rules say were shot down are hit. The galaxy clock holds while it plays;
 // Esc, Space or the Skip button ends it.
@@ -11,7 +12,8 @@ import { makeWarp } from "./warp.ts";
 import type { Warp } from "./warp.ts";
 
 const ROW = 5, AH = 70; // rows of 5 units from the deposit band out to the edge of the view (r 150..500)
-const T_FALL = 3.8, T_LAND = 0.7, SPEED = 95; // seconds of descent, of the final landing, flak speed in pixels/s
+const T_POD = 1.7, T_SPREAD = 2.6, SPEED = 95; // seconds one pod falls, over how long the pods leave orbit, flak speed in pixels/s
+const MAX_PODS = 120;
 const rgba = (hex: string, a = 255) => { const v = [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16)); return ((a << 24) | (v[2] << 16) | (v[1] << 8) | v[0]) >>> 0; };
 const FIRE = ["#ffffff", "#fff3a0", "#ffd060", "#ff9a3a", "#e0502a", "#8a3a3a", "#4a3a44"].map((c) => rgba(c));
 const DOME = rgba("#90d8ff", 170), YELLOW = rgba("#ffd060"), STEALTH = rgba("#262836"), HEAVY_TRAIL = rgba("#ff5a4a", 220);
@@ -28,7 +30,7 @@ const PODS: Record<PodKind, string[]> = {
 };
 export type PodKind = "infantry" | "armor" | "engineer" | "commando";
 
-type Pod = { k: number; kind: PodKind; x0: number; r0: number; dieAt: number | null; dead: boolean };
+type Pod = { k: number; kind: PodKind; t0: number; x0: number; x1: number; dieAt: number | null; dead: boolean; down: boolean };
 type Shot = { t0: number; t1: number; x0: number; y0: number; x1: number; y1: number; hit: boolean; heavy?: boolean };
 type Spark = { x: number; y: number; vx: number; vy: number; t0: number; life: number; dust?: boolean };
 type Show = {
@@ -76,16 +78,17 @@ const colOf = (block: number) => block * TILE + 8;
 /** Shortest signed column distance round the ring. */
 const wrapDx = (W: number, dx: number) => ((((dx + W / 2) % W) + W) % W) - W / 2;
 
-/** Where pod k is at time t (strip coordinates: x column, y row). */
-function podAt(s: Show, p: Pod, t: number): [number, number] {
-  const land = surfaceRow(s.heights[s.target]) + PODS[p.kind].length - 2, tx = colOf(s.target);
-  const fall = Math.min(1, t / T_FALL);
-  // the formation steps sideways (a tick every quarter second) while it comes down
-  const step = Math.floor(t * 4), sway = [0, 1, 2, 1, 0, -1, -2, -1][step % 8] * 1.5;
-  let x = p.x0 + sway, y = p.r0 - (p.r0 - (land + 6 + (p.r0 - AH) * 0.2)) * (fall * (0.6 + 0.4 * fall));
-  if (t > T_FALL) { const u = Math.min(1, (t - T_FALL) / T_LAND); x += (tx + ((p.k % 3) - 1) * 2 - x) * u; y += (land - y) * u; }
-  return [x, y];
+/** How far down pod p is at time t: 0 in orbit, 1 on the ground (fast, then a retro burn the last stretch). */
+function fallOf(p: Pod, t: number) {
+  const u = Math.max(0, Math.min(1, (t - p.t0) / T_POD));
+  return u < 0.8 ? 0.93 * (u / 0.8) ** 1.7 : 0.93 + 0.07 * Math.sin(((u - 0.8) / 0.2) * Math.PI / 2);
 }
+/** Where pod p is at time t (strip coordinates: x column, y row). */
+function podAt(s: Show, p: Pod, t: number): [number, number] {
+  const land = surfaceRow(s.heights[s.target]) + PODS[p.kind].length - 1, top = AH + 6, f = fallOf(p, t);
+  return [p.x0 + (p.x1 - p.x0) * Math.min(1, f / 0.93), top - (top - land) * f];
+}
+const podEnd = (p: Pod) => p.t0 + T_POD;
 
 /** Play a troop landing on the ring in view: one pod per entry of `pods` (those with `hit` get shot down). `guns` are
  *  the defender's city blocks, `batteries` its Flak Batteries (they fire more), `domes` its Shield Domes. */
@@ -94,22 +97,24 @@ export function playDrop(opts: { target: number; pods: { kind: PodKind; hit: boo
   if (show) finish();
   const blocks = ui.state.blocks, n = blocks.length, W = n * TILE;
   const heights = blocks.map((b) => (b.vision >= 1 ? b.height : 1));
-  // heavy landers first (the back row), then the rest mixed through the formation
-  const list = [...opts.pods].sort((a, b) => (a.kind === "armor" ? 0 : 1) - (b.kind === "armor" ? 0 : 1) || Math.random() - 0.5).slice(0, 24);
-  const perRow = 6, pods: Pod[] = [];
+  // one pod per unit, leaving orbit one after another (heavy landers first), each on its own line into the block
+  const list = [...opts.pods].sort((a, b) => (a.kind === "armor" ? 0 : 1) - (b.kind === "armor" ? 0 : 1) || Math.random() - 0.5).slice(0, MAX_PODS);
+  const side = Math.random() < 0.5 ? -1 : 1, gap = Math.min(0.22, T_SPREAD / Math.max(1, list.length)), pods: Pod[] = [];
   list.forEach((x, k) => {
-    const row = Math.floor(k / perRow), inRow = Math.min(perRow, list.length - row * perRow), c = k % perRow;
-    pods.push({ k, kind: x.kind, x0: colOf(opts.target) + (c - (inRow - 1) / 2) * 7, r0: AH + 2 + row * 8, dieAt: null, dead: false });
+    const x1 = colOf(opts.target) + (((k * 7) % 13) - 6);
+    pods.push({ k, kind: x.kind, t0: 0.3 + k * gap + Math.random() * gap * 0.6, x0: x1 + side * (18 + Math.random() * 26), x1, dieAt: null, dead: false, down: false });
   });
-  const doomed = list.map((x, k) => (x.hit ? k : -1)).filter((k) => k >= 0).sort(() => Math.random() - 0.5);
+  const doomed = list.map((x, k) => (x.hit ? k : -1)).filter((k) => k >= 0);
   const guns = [...opts.guns, ...opts.batteries];
-  const s: Show = { n, W, target: opts.target, heights, color: rgba(opts.color), dark: rgba(shade(opts.color)), guns, batteries: opts.batteries, domes: opts.domes, pods, shots: [], sparks: [], t: 0, end: T_FALL + T_LAND + 0.9, done: opts.done, skirmish: false };
-  doomed.forEach((k, j) => { pods[k].dieAt = 0.9 + ((T_FALL - 1.2) * (j + Math.random() * 0.6)) / Math.max(1, doomed.length); });
+  const lastDown = pods.reduce((m, p) => Math.max(m, podEnd(p)), 0);
+  const s: Show = { n, W, target: opts.target, heights, color: rgba(opts.color), dark: rgba(shade(opts.color)), guns, batteries: opts.batteries, domes: opts.domes, pods, shots: [], sparks: [], t: 0, end: lastDown + 1.1, done: opts.done, skirmish: false };
+  // a doomed pod is hit somewhere on its way down, before the retro burn
+  for (const k of doomed) pods[k].dieAt = pods[k].t0 + T_POD * (0.3 + Math.random() * 0.4);
   if (guns.length) {
     for (const p of pods) if (p.dieAt !== null) aim(s, p, p.dieAt, true);
     // and plenty of misses: more guns, more flak (batteries fire three times as much)
     const misses = 4 + opts.guns.length * 4 + opts.batteries.length * 12;
-    for (let j = 0; j < misses; j++) { const p = pods[Math.floor(Math.random() * pods.length)], t = 0.6 + Math.random() * (T_FALL - 0.6); if (p.kind !== "commando" && (p.dieAt === null || p.dieAt > t)) aim(s, p, t, false); }
+    for (let j = 0; j < misses; j++) { const p = pods[Math.floor(Math.random() * pods.length)], t = p.t0 + T_POD * (0.2 + Math.random() * 0.6); if (p.kind !== "commando" && (p.dieAt === null || p.dieAt > t)) aim(s, p, t, false); }
   }
   show = s; last = performance.now();
   const count = (k: PodKind) => opts.pods.filter((p) => p.kind === k).length;
@@ -168,10 +173,8 @@ function frame(now: number) {
   s.t += dt;
   if (!s.skirmish) {
     for (const p of s.pods) if (!p.dead && p.dieAt !== null && s.t >= p.dieAt) { p.dead = true; const [x, y] = podAt(s, p, p.dieAt); burst(s, x, y, 16, 26); }
-    if (s.t >= T_FALL + T_LAND && !s.sparks.some((x) => x.dust)) {
-      const tx = colOf(s.target), y = surfaceRow(s.heights[s.target]);
-      if (s.pods.some((p) => !p.dead)) burst(s, tx, y + 1, 22, 18, true);
-    }
+    // each pod that touches down kicks up dust
+    for (const p of s.pods) if (!p.dead && !p.down && s.t >= podEnd(p)) { p.down = true; burst(s, p.x1, surfaceRow(s.heights[s.target]) + 1, 8, 14, true); }
   } else {
     for (const sh of s.shots) if (sh.hit && s.t >= sh.t1 && s.t - dt < sh.t1) burst(s, sh.x1, sh.y1, 6, 14);
   }
@@ -203,16 +206,21 @@ function draw(s: Show) {
     if (s.batteries.includes(g)) { put(x - 1, y + 1, GUN); put(x + 1, y + 1, GUN); put(x - 1, y + 2, GUN2); put(x + 1, y + 2, GUN2); }
     if (s.shots.some((sh) => Math.abs(sh.x0 - x) < 1 && t >= sh.t0 && t < sh.t0 + 0.08)) { put(x, y + 3, MUZZLE); put(x - 1, y + 3, FIRE[2]); put(x + 1, y + 3, FIRE[2]); }
   }
-  // pods
+  // pods: a glowing streak on the way in, retro flames near the ground, then standing on the block
   for (const p of s.pods) {
-    if (p.dead) continue;
-    const [x, y] = podAt(s, p, t);
-    const sprite = PODS[p.kind], half = (sprite[0].length - 1) / 2;
+    if (p.dead || t < p.t0) continue;
+    const [x, y] = podAt(s, p, t), f = fallOf(p, t), sprite = PODS[p.kind], half = (sprite[0].length - 1) / 2, burn = f >= 0.93 && t < podEnd(p);
+    if (f < 0.93 && p.kind !== "commando") {
+      // re-entry: a hot shield under the pod and a trail back up the way it came
+      const dx = (p.x0 - p.x1) / 40;
+      for (let c = -1; c <= 1; c++) put(x + c, y - sprite.length, FIRE[(fr + c + p.k) % 3]);
+      for (let k = 1; k <= 7; k++) put(x + dx * k * 1.5 + ((fr + k) % 2 ? 0.5 : -0.5), y + k, FIRE[Math.min(FIRE.length - 1, 1 + Math.floor(k / 1.5))]);
+    } else if (f < 0.93) for (let k = 1; k <= 4; k++) put(x + ((p.x0 - p.x1) / 40) * k * 1.5, y + k, STEALTH);
     sprite.forEach((line, r) => {
       for (let c = 0; c < line.length; c++) {
         const ch = line[c];
         if (ch === ".") continue;
-        if (ch === "f") { if ((fr + p.k + c) % 2 && p.kind !== "commando") put(x + c - half, y - r, FLAME[(fr + c) % 2]); continue; }
+        if (ch === "f") { if (burn && (fr + p.k + c) % 2 && p.kind !== "commando") put(x + c - half, y - r, FLAME[(fr + c) % 2]); continue; }
         put(x + c - half, y - r, ch === "w" ? MUZZLE : ch === "d" ? s.dark : ch === "y" ? YELLOW : ch === "k" ? STEALTH : s.color);
       }
     });

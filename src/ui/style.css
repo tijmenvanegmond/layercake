@@ -612,3 +612,24 @@ table.over-stats td:last-child { text-align: right; color: var(--gold); font-var
 .eta-tick text { fill: var(--gold); font-size: 11px; text-anchor: middle; font-family: "Silkscreen", monospace; paint-order: stroke; stroke: #070a14; stroke-width: 3px; }
 .plan-tick { fill: var(--gold); stroke: #070a14; stroke-width: 1.5; }
 @media (prefers-reduced-motion: reduce) { .fmark .fsel, .fmark.threat .fchip rect, .fmark.threat .fdisc { animation: none; } }
+
+/* ground stacks on the ring (src/ui/ground.ts) */
+.gstack rect { fill: #0b0c18e8; stroke-width: 1.5; }
+.gstack text { font-size: 12px; font-family: "Silkscreen", monospace; }
+.gstack.mine { cursor: pointer; }
+.gstack.foe { pointer-events: auto; }
+.gstack.mine:hover rect { fill: #24263aee; }
+.gstack.sel rect { stroke: #fff; stroke-width: 2.5; filter: drop-shadow(0 0 4px #ffd36b); }
+.gpath { fill: none; stroke-width: 3; stroke-dasharray: 6 5; stroke-linejoin: round; opacity: .8; pointer-events: none; animation: march .8s linear infinite; }
+.gpath.foe { opacity: .55; }
+.gpath.preview { opacity: .45; animation: none; }
+.gpath.sel { opacity: 1; stroke-width: 4; }
+.gpath-head { pointer-events: none; opacity: .9; }
+.gpath-head.preview { opacity: .45; }
+.gforces { margin-top: 6px; }
+.gforces .ghead { font-size: 13px; }
+.gforces .ghead small { opacity: .7; }
+.gforces .grow { display: flex; gap: 4px; margin-top: 3px; }
+.gforces .grow button:first-child { flex: 1; text-align: left; }
+.gforces .ghint { font-size: 11px; opacity: .7; margin-top: 3px; }
+@media (prefers-reduced-motion: reduce) { .gpath { animation: none; } }

@@ -17,7 +17,7 @@ import { galaxySpot } from "./movers.ts";
 import { afterShow, playDrop, playSkirmish } from "./arcade.ts";
 import { playBattle } from "./battle.ts";
 import type { PodKind } from "./arcade.ts";
-import type { Drop } from "../rules/empire.ts";
+import type { Drop, GroundFight } from "../rules/empire.ts";
 import type { Warship } from "../rules/war.ts";
 
 const YOU = "#ffd36b";
@@ -91,7 +91,7 @@ export function warFeedback(was: Empire, now: Empire) {
   if (ui.view === "planet" && ui.colony !== null) {
     const a = was.colonies.find((c) => c.planet === ui.colony)?.state, b = now.colonies.find((c) => c.planet === ui.colony)?.state;
     const drops = (now.drops ?? []).filter((d) => d.planet === ui.colony);
-    const ground = () => { if (b && b.phase === "colony" && (!a || a.phase === "colony")) ringFeedback(a ?? b, b, drops, !a); };
+    const ground = () => { if (b && b.phase === "colony" && (!a || a.phase === "colony")) ringFeedback(a ?? b, b, drops, !a, (now.groundFights ?? []).filter((f) => f.planet === ui.colony)); };
     // a space battle over this planet plays out first, then the landings and the ring
     const fight = (now.battles ?? []).find((x) => x.planet === ui.colony);
     if (fight && b) {
@@ -117,7 +117,7 @@ function gunsOf(st: GameState, owner: string) {
 }
 
 /** Blocks on the viewed ring changing hands, troop landings played out (arcade.ts), and the front's monthly fighting. */
-function ringFeedback(a: GameState, b: GameState, drops: Drop[], arrived: boolean) {
+function ringFeedback(a: GameState, b: GameState, drops: Drop[], arrived: boolean, fights: GroundFight[] = []) {
   const effects: (() => void)[] = [];
   const landedAt = new Set(drops.map((d) => d.block));
   if (!arrived) b.blocks.forEach((x, i) => {
@@ -135,13 +135,9 @@ function ringFeedback(a: GameState, b: GameState, drops: Drop[], arrived: boolea
   const rest = () => effects.forEach((f) => f());
   if (!drops.length) {
     rest();
-    // the front: if both sides lost troops this month, they traded fire across it
-    if (!arrived && strength(b) < strength(a)) {
-      const n = b.blocks.length, fronts: [number, number][] = [];
-      b.blocks.forEach((x, i) => { if (x.owned && !x.holder) for (const j of neighbours(n, i)) if (b.blocks[j].holder) fronts.push([i, j]); });
-      const foe = fronts.length ? b.blocks[fronts[0][1]].holder! : "";
-      if (fronts.length) { playSkirmish(fronts, YOU, holderColor(foe)); sfx.zap(); }
-    }
+    // this month's ground fights: fire traded between the blocks
+    const seen = fights.filter((f) => b.blocks[f.block]?.vision >= 1);
+    if (!arrived && seen.length) { playSkirmish(seen.map((f) => [f.from, f.block] as [number, number]), holderColor(seen[0].by), holderColor(seen[0].foe)); sfx.zap(); }
     return;
   }
   // a landing: the pods come down first, then whatever it changed on the ring
