@@ -5,7 +5,7 @@ import { check, economy, newGame, settle } from "./engine.ts";
 import { bombarding, checkDrop, checkInvade, checkSend, colonyOn, dropOdds, dropTargets, exposedAt, invade, landersOf, orderDrop, othersOn, sendShip, tickEmpire, withColony } from "./empire.ts";
 import type { Drop, Empire } from "./empire.ts";
 import { sysOf } from "./galaxy.ts";
-import { beaten, fight, flakLosses, garrisonCap, nextTarget, raise, stepCost, strength, takeLosses } from "./ground.ts";
+import { beaten, fight, flakLosses, freeSites, garrisonCap, nextTarget, raise, stepCost, strength, takeLosses } from "./ground.ts";
 import { borders, freeLand, holders, syncRing } from "./shared.ts";
 import type { GameState } from "./types.ts";
 import { newWarship } from "./war.ts";
@@ -334,4 +334,21 @@ test("troop ships wait in high orbit until you pick a block; low-orbit cover, mi
   assert.ok(exposedAt(x, target));
   x = tickEmpire(x);
   assert.ok((landersOf(x)[0]?.units ?? 0) < 30, "exposed forces lose ships");
+});
+
+test("troops can drop on free land beside an enemy colony, not on water or blocked ground", () => {
+  let { e, target } = siege();
+  const theirs = () => e.rivals[0].colonies.find((c) => c.planet === target)!.state;
+  e = { ...e, landers: [{ planet: target, units: 30, troops: {} }] };
+  const free = freeSites(theirs());
+  assert.ok(free.length, "the siege planet has free land");
+  for (const i of free) assert.ok(!theirs().blocks[i].owned && theirs().blocks[i].terrain !== "water");
+  const water = theirs().blocks.findIndex((b) => !b.owned && !b.holder && b.terrain === "water");
+  if (water >= 0) assert.ok(checkDrop(e, target, water));
+  const pick = free[0];
+  assert.ok(dropTargets(e, target).includes(pick));
+  assert.equal(checkDrop(e, target, pick), null);
+  e = tickEmpire(orderDrop(e, target, pick));
+  assert.ok(colonyOn(e, target)?.state.blocks[pick].owned, "a beachhead on the free block");
+  assert.equal(theirs().blocks[pick].holder, "player", "they see it as yours");
 });

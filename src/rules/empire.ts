@@ -3,7 +3,7 @@
 // and runs freight routes. Pure, like the engine.
 import { CITY, COLONY_SHIP, DIPLOMACY, FREIGHT, FREIGHTER, GROUND, HULLS, MARKET, POP, SHARED, INTERSTELLAR_FREIGHT_MULT, RIVALS, SHIP_CLASSES, SURVEY_SHIP, WARSHIP } from "./data.ts";
 import type { ShipClass } from "./data.ts";
-import { beachhead, beaten, cities, coverOf, draft, draftable, dropShare, dropSites, fight, flakLosses, flakShare, landingSite, raise, strength, takeLosses } from "./ground.ts";
+import { beachhead, beaten, cities, coverOf, draft, draftable, dropShare, dropSites, fight, freeSites, flakLosses, flakShare, landingSite, raise, strength, takeLosses } from "./ground.ts";
 import { migrate } from "./pops.ts";
 import { borders, freeLand, syncRing } from "./shared.ts";
 import type { View } from "./shared.ts";
@@ -876,7 +876,8 @@ export function dropTargets(e: Empire, planet: number, by = "player"): number[] 
   if (!en) return [];
   const home = sideOf(e, by).find((c) => c.planet === planet);
   const mine = home ? home.state.blocks.map((b, i) => (b.owned && !b.holder ? i : -1)).filter((i) => i >= 0) : [];
-  return [...new Set([...dropSites(en.target.state), ...mine])].sort((a, b) => a - b);
+  const free = freeSites(en.target.state).filter((i) => !home || (!home.state.blocks[i].owned && !home.state.blocks[i].holder));
+  return [...new Set([...dropSites(en.target.state), ...free, ...mine])].sort((a, b) => a - b);
 }
 /** Where a force does best to come down (rivals always drop here): on the front of a foothold (else anywhere it
  *  holds), or on enemy land as far from the defenders' cities as it gets. -1: nowhere. */
@@ -892,7 +893,7 @@ export function checkDrop(e: Empire, planet: number, block: number): string | nu
   const l = landersOf(e).find((x) => x.planet === planet);
   if (!l || strength(l) <= 0) return "No troop ships waiting in high orbit here";
   if (!enemyOn(e, "player", planet)) return "No enemy colony here at war with you";
-  if (!dropTargets(e, planet).includes(block)) return "Can't drop there: not their cities, water, or land under a Shield Dome";
+  if (!dropTargets(e, planet).includes(block)) return "Can't drop there: not on cities, water, blocked land, or land under a Shield Dome";
   return null;
 }
 /** Send the force waiting over `planet` down onto `block` next month (null: call it off). */
@@ -973,7 +974,7 @@ function dropDown(e: Empire, by: string, l: Lander, en: { owner: string; target:
   const hb = found?.state.blocks ?? [], n = hb.length;
   const ours = (i: number) => !!hb[i]?.owned && !hb[i].holder;
   const block = l.drop! < 0 ? bestDrop(e, l.planet, by) : l.drop!;
-  if (block < 0 || !(ours(block) || dropSites(target.state).includes(block))) {
+  if (block < 0 || !(ours(block) || dropSites(target.state).includes(block) || freeSites(target.state).includes(block))) {
     if (mine) news.push({ tick: month, text: `Your troops over ${p.name} can't drop on block ${block + 1} any more: pick another`, kind: "bad" });
     return { e, kept: { ...l, drop: undefined } };
   }

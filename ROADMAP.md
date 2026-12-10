@@ -295,3 +295,7 @@ Tijmen: build up an invasion force in high orbit (outside defence range), send i
 - Warships fly out from their planet to the jump point, along the lane, across every system on the way (jump point to jump point) and in to their planet (src/rules/nav.ts). Distances are the system map's: planets 110-470 out (log of AU), jump points at 490. A frigate crosses a whole system in 1.5 months; lanes are 1.5 months for frigates and 3 for cruisers (were 2 and 4, so trips stay about as long). Long hops inside a system (inner planet to outer) take a month; short ones and layer changes stay instant.
 - An enemy fleet holding a system (alone in high orbit) stops warships passing through it: they park there, fight, and fly on to where they were going once they get away (your fleets keep the rest of their trip as a waypoint). Where they left from and where they are going don't count. Rivals' ships are stopped by yours the same way.
 - Ships under way glide on both maps between months (redrawn about ten times a second); civilian ships keep their own travel times and are drawn along the same routes.
+
+## Drops on free land (Tijmen 2026-12-10: "allow invasion on non-occupied tiles")
+- A waiting force can drop on nobody's land on a planet with an enemy colony (freeSites in ground.ts): not water, not a feature that takes no landing, not under the defender's Shield Dome. Flak works as for any drop.
+- It lands as a beachhead (or more land for a foothold) that sits out of the fighting until the fronts meet. Rivals still drop on enemy land (bestDrop unchanged).

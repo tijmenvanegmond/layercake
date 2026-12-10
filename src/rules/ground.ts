@@ -13,7 +13,7 @@
 //   Cities taken raise units for the taker.
 // - A colony with no city and no strength left falls: its blocks go to the side that beat it.
 import { BUILDINGS, CITY, CLIFF, DISTRICTS, GROUND, POP, TROOPS } from "./data.ts";
-import { economy, neighbours, ringDist, settle } from "./engine.ts";
+import { economy, neighbours, ringDist, settle, TERRAIN_BY_ID } from "./engine.ts";
 import type { Block, BuildingDef, GameState, TroopId, Troops } from "./types.ts";
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -182,9 +182,18 @@ export function landingSite(enemyView: GameState): number {
 }
 /** Enemy blocks troops can drop onto: theirs, not a city, not water, not under a Shield Dome. */
 export function dropSites(enemyView: GameState): number[] {
-  const n = enemyView.blocks.length, bs = enemyView.blocks;
-  const shielded = (i: number) => bs.some((x, k) => own(x) && x.building && (BUILDING[x.building]?.shield ?? -1) >= ringDist(n, k, i));
+  const bs = enemyView.blocks, shielded = shieldedBy(enemyView);
   return bs.map((_, i) => i).filter((i) => own(bs[i]) && bs[i].district !== "city" && bs[i].terrain !== "water" && !shielded(i));
+}
+const shieldedBy = (view: GameState) => {
+  const n = view.blocks.length, bs = view.blocks;
+  return (i: number) => bs.some((x, k) => own(x) && x.building && (BUILDING[x.building]?.shield ?? -1) >= ringDist(n, k, i));
+};
+/** Free land troops can also drop onto (Tijmen 2026-12-10): nobody's block, not water, not a feature that takes no
+ *  landing, not under the defender's Shield Dome. A force there sits out of the fighting until the fronts meet. */
+export function freeSites(enemyView: GameState): number[] {
+  const bs = enemyView.blocks, shielded = shieldedBy(enemyView);
+  return bs.map((_, i) => i).filter((i) => !bs[i].owned && !bs[i].holder && bs[i].terrain !== "water" && !TERRAIN_BY_ID[bs[i].terrain]?.blocker && !shielded(i));
 }
 
 /** A beachhead: a new colony view of the ring for the invader, holding only the landing block, with its troops. */
