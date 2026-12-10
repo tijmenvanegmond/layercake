@@ -11,13 +11,14 @@ test("same seed, same system", () => {
 
 test("systems are well formed and always have a temperate rocky planet", () => {
   for (let seed = 1; seed <= 300; seed++) {
-    const s = generateSystem(seed);
+    const s = generateSystem(seed), planets = s.planets.filter((p) => p.kind === "rocky" || p.kind === "gas");
     assert.ok(STARS.some((x) => x.id === s.star));
-    assert.ok(s.planets.length >= SYSTEM.planets.min && s.planets.length <= SYSTEM.planets.max);
-    assert.ok(s.planets.some((p) => p.kind === "rocky" && p.zone === "temperate"), `seed ${seed}`);
-    for (let k = 0; k < s.planets.length; k++) {
-      const p = s.planets[k];
-      if (k) assert.ok(p.orbit >= s.planets[k - 1].orbit, "sorted outward");
+    assert.ok(planets.length >= SYSTEM.planets.min && planets.length <= SYSTEM.planets.max);
+    assert.deepEqual(s.planets.slice(0, planets.length), planets, "planets first, then moons and belts");
+    assert.ok(planets.some((p) => p.kind === "rocky" && p.zone === "temperate"), `seed ${seed}`);
+    for (let k = 0; k < planets.length; k++) {
+      const p = planets[k];
+      if (k) assert.ok(p.orbit >= planets[k - 1].orbit, "sorted outward");
       assert.ok(p.size >= MIN_BLOCKS && p.size <= MAX_BLOCKS && p.size % 2 === 0);
       if (p.kind === "rocky") {
         const cls = PLANET_CLASSES.find((c) => c.id === p.planetClass)!;
@@ -38,6 +39,6 @@ test("zones follow star brightness", () => {
 test("every class lives somewhere", () => {
   const seen = new Set<string>();
   for (let seed = 1; seed <= 300; seed++) for (const p of generateSystem(seed).planets) seen.add(p.planetClass);
-  for (const c of PLANET_CLASSES) assert.ok(seen.has(c.id), c.id);
+  for (const c of PLANET_CLASSES) if (c.body !== "ring") assert.ok(seen.has(c.id), c.id); // ring habitats are built
   assert.ok(seen.has("gas"));
 });

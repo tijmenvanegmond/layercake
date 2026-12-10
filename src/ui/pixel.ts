@@ -7,7 +7,7 @@ import { DISTRICT_BY_ID, FOCUS_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { Block } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { $, svg } from "./util.ts";
-import { makeWarp, TILE } from "./warp.ts";
+import { makeWarp, TILE, warpGeo } from "./warp.ts";
 import type { Warp } from "./warp.ts";
 import type { Soldier } from "./war.ts";
 
@@ -141,11 +141,13 @@ const rgb = (c: string) => { let v = rgbCache.get(c); if (!v) { v = [1, 3, 5].ma
 const NIGHT = [16, 20, 44];
 const MANTLE = ["#ffd070", "#ff8a32", "#d8482a", "#8a2430"];
 const LIGHT = Math.atan2(-0.75, -0.66);
+/** Rows of hull under a ring habitat's ground (its outer skin, ribs and plates). */
+const HULL = 9;
 
 /** Draw the strip for these blocks, lit by a sun at angle `light`; `colony` dims land you don't hold. Blocks in `dark`
  *  have no power: every light and window is out, nothing smokes or blinks, and the block sits a little darker.
  *  `tethers`: blocks with a space elevator overhead (its foot stands in the building slot, its cable runs up out of the strip). */
-export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = []): Uint8ClampedArray {
+export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet"): Uint8ClampedArray {
   const n = blocks.length, W = n * TILE, buf = new Uint8ClampedArray(W * H * 4);
   const unlit = new Set(dark);
   let f = 1, dim = 1, x0 = 0, out = false;
@@ -197,7 +199,8 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
   blocks.forEach((b, i) => {
     x0 = i * TILE; seed = i; bf = blockFrame(i, b); cf = colony && !b.owned ? 0 : ambient(i);
     const a = Math.PI + (2 * Math.PI * i) / n;
-    f = Math.max(0, Math.cos(a - light)) * 0.55 + 0.45;
+    // a ring habitat has no sun of its own: lit evenly by its mirrors
+    f = body === "ring" ? 0.9 : Math.max(0, Math.cos(a - light)) * 0.55 + 0.45;
     night = f < 0.65;
     out = unlit.has(i);
     dim = (colony && !b.owned ? 0.72 : 1) * (out ? 0.55 : 1);
@@ -210,6 +213,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     const X = (x: number) => i * TILE + x; // column round the whole ring, so patterns run on across blocks
     for (let x = 0; x < TILE; x++) for (let r = 0; r < s; r++) {
       const k = hash(i * 977 + x * 31 + r * 7);
+      if (r < 4 && body === "moon") { px(x, r, k < 0.5 ? P.deep2 : P.crust); continue; } // a small moon's core is cold
       if (r < 3) { // the mantle glows on its own: slow bright currents, dark cracks
         const flow = Math.sin(X(x) * 0.31 + frame * 0.35 + r * 1.7) + Math.sin(X(x) * 0.13 - frame * 0.2);
         const crack = r === 2 && hash(X(x) * 13) < 0.18;
@@ -226,6 +230,13 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       else if (r < s - 4) { const band = Math.floor(rr / 3); col = rr % 3 === 0 ? P.rock3 : band % 2 ? P.rock1 : P.rock2; if (k < 0.05) col = P.pebble; }
       else col = r < s - 2 ? P.clay : r < s - 1 ? soilCol : topCol;
       px(x, r, col);
+    }
+    // a ring habitat stands on its hull: plates and ribs under a few rows of made soil, running lights on the outer skin
+    if (body === "ring") for (let x = 0; x < TILE; x++) for (let r = s - HULL; r < s - 3; r++) {
+      // one hull segment per tile: seams on the tile's edges, a rib across its middle, rivets by the seams
+      const rel = r - (s - HULL), edge = x === 0 || x === TILE - 1;
+      if (rel < 2) { if (rel === 1 && x === 8) glow(x, r, (frame + i) % 6 < 3 ? P.lit : P.off, (frame + i) % 6 < 3); else px(x, r, edge ? P.crust : P.dark); continue; }
+      px(x, r, edge ? (x === 0 ? P.dark : P.steel2) : rel === 4 ? P.dark : (x === 2 || x === TILE - 3) && (rel === 3 || rel === 5) ? P.grey : rel < 4 ? P.steel2 : P.steel);
     }
     // what the deposit seam holds, once deep-surveyed: ore veins, crystal clusters or oil pockets
     if (seen && b.vision >= 2) {
@@ -366,6 +377,11 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       px(13, s + h, P.steel); glow(13, s + h + 1, P.glass, cf % 2 === 0);
     }
   });
+  // a ring habitat is a thin hull: nothing below it
+  if (body === "ring") blocks.forEach((b, i) => {
+    const s = surfaceRow(b.vision >= 1 ? b.height : 1);
+    for (let x = 0; x < TILE; x++) for (let r = 0; r < s - HULL; r++) buf[((H - 1 - r) * W + i * TILE + x) * 4 + 3] = 0;
+  });
   // troops stand on the ground in front of everything, a few per block, marching on the spot
   for (const u of army) {
     const b = blocks[u.block];
@@ -384,7 +400,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
 
 // ------------------------------------------------------------------ canvas
 let canvas: HTMLCanvasElement | null = null, warp: Warp | null = null;
-let current: { blocks: Block[]; colony: boolean; army: Soldier[]; dark: number[]; tethers: number[]; key: string; ver: number } | null = null;
+let current: { blocks: Block[]; colony: boolean; army: Soldier[]; dark: number[]; tethers: number[]; body: string; key: string; ver: number } | null = null;
 let ver = 0;
 let shown = "";
 /** Seconds of unpaused play: animations hold still while paused and never restart on a re-render. */
@@ -403,9 +419,9 @@ function ensureCanvas() {
 const active = () => ui.view === "planet" && ui.art.pixel;
 
 /** Called by renderPlanet with the blocks to show (the ghost preview included). Redraws only if they changed. */
-export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = []) {
-  const key = JSON.stringify(blocks) + colony + JSON.stringify(army) + dark.join(",") + "|" + tethers.join(",");
-  if (current?.key !== key) current = { blocks, colony, army, dark, tethers, key, ver: ++ver };
+export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet") {
+  const key = JSON.stringify(blocks) + colony + JSON.stringify(army) + dark.join(",") + "|" + tethers.join(",") + body + warpGeo.inv;
+  if (current?.key !== key) current = { blocks, colony, army, dark, tethers, body, key, ver: ++ver };
   draw();
 }
 
@@ -432,7 +448,7 @@ function draw() {
   shown = key;
   Object.assign(cv.style, { width: `${side}px`, height: `${side}px`, left: `${(box.w - side) / 2}px`, top: `${(box.h - side) / 2}px` });
   warp!.resize(size);
-  warp!.draw(drawStrip(current.blocks, frame, light, current.colony, current.army, current.dark, current.tethers), current.blocks.length, H);
+  warp!.draw(drawStrip(current.blocks, frame, light, current.colony, current.army, current.dark, current.tethers, current.body), current.blocks.length, H);
 }
 
 function loop() { draw(); requestAnimationFrame(loop); }

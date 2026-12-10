@@ -1,7 +1,7 @@
 // Tooltips for the top bar: each resource chip shows its last two years as a pixel graph and where this month's
 // change comes from; pops and credits get the same treatment. Numbers first, one line per source.
-import { BASE_YIELD } from "../rules/data.ts";
-import { DISTRICT_BY_ID, BUILDING_BY_ID, economy, ORBITAL_BY_ID, popGrowth, TERRAIN_BY_ID } from "../rules/engine.ts";
+
+import { baseYield, DISTRICT_BY_ID, BUILDING_BY_ID, economy, ORBITAL_BY_ID, popGrowth, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import type { GameState, Resource } from "../rules/types.ts";
 import { historyOf, HISTORY_MONTHS } from "./history.ts";
@@ -60,7 +60,7 @@ function sources(k: Resource, eco: Economy, s: GameState): [Row[], Row[]] {
     const id = s.orbit[block][level];
     if (e && id) add(k === "research" ? surf : orb, ORBITAL_BY_ID[id].name, e.yield[k] ?? 0);
   }));
-  add(surf, "Colony", (BASE_YIELD as Partial<Record<Resource, number>>)[k] ?? 0);
+  add(surf, "Colony", (baseYield(s) as Partial<Record<Resource, number>>)[k] ?? 0);
   if (k === "food") { add(surf, "Pops eat", -eco.upkeep.pops); add(surf, "Troops eat", -eco.upkeep.troops); }
   const sum = (m: Map<string, Row>) => [...m.values()].reduce((t, r) => t + r.v, 0);
   const ls = eco.net[k] - sum(surf), lo = eco.orbitNet[k] - sum(orb);

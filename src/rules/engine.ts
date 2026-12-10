@@ -1,11 +1,11 @@
 // Pure game rules. Every function takes a state and returns data or a new state; nothing mutates.
 import {
-  BASE_YIELD, BUILDINGS, CITY, CLIFF, DEPOSITS, DIG, DISTRICTS, LAYERS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCAN_RADIUS, SCANS,
+  BASE_YIELD, BODIES, BUILDINGS, CITY, CLIFF, DEPOSITS, DIG, DISTRICTS, LAYERS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCAN_RADIUS, SCANS,
   SURVEY_COST, DEEP_COST, BUILD_TIME, DEPOT, LAUNCH, START_ORBIT, EVENTS, EVENTS_EVERY, MAX_BLOCKS, MIN_BLOCKS, PLANET_CLASSES, REFUND, START_STOCK, SYNERGIES, TECHS,
-  TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, AUTO_LIFT, RUIN_FINDS, POP, POWER, SPRAWL, CITY_FOCI, EXPAND,
+  TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, AUTO_LIFT, RING, RUIN_FINDS, POP, POWER, SPRAWL, CITY_FOCI, EXPAND,
 } from "./data.ts";
 import { OUTPUTS, RESOURCES } from "./types.ts";
-import type { Action, Block, Effect, GameState, Layer, Lift, LogEntry, Match, Mult, Order, OrbitalDef, OrbitSynergyDef, Output, Resource, Stock, SynergyDef, Vision, Yield } from "./types.ts";
+import type { Action, Block, Body, BodyDef, Effect, GameState, Layer, Lift, LogEntry, Match, Mult, Order, OrbitalDef, OrbitSynergyDef, Output, Resource, Stock, SynergyDef, Vision, Yield } from "./types.ts";
 
 const byId = <T extends { id: string }>(xs: T[]) => Object.fromEntries(xs.map((x) => [x.id, x])) as Record<string, T>;
 export const TERRAIN_BY_ID = byId(TERRAIN);
@@ -39,12 +39,23 @@ export function defenceOf(b: Block): { fort: number; shield: number; garrison: n
   return out;
 }
 
-/** Planet sizes are even so the orbit lane's two ends both sit over a block. */
-export const evenSize = (size: number) => {
-  let n = Math.max(MIN_BLOCKS, Math.min(MAX_BLOCKS, Math.round(size)));
-  if (n % 2) n = n + 1 <= MAX_BLOCKS ? n + 1 : n - 1;
+/** Planet sizes are even so the orbit lane's two ends both sit over a block. Moons, belts and ringworlds have their own bounds. */
+export const evenSize = (size: number, min = MIN_BLOCKS, max = MAX_BLOCKS) => {
+  let n = Math.max(min, Math.min(max, Math.round(size)));
+  if (n % 2) n = n + 1 <= max ? n + 1 : n - 1;
   return n;
 };
+/** What kind of body a planet class is: a planet, a moon, an asteroid belt or a ringworld. */
+export const bodyOfClass = (planetClass: string): Body => PLANET_CLASSES.find((c) => c.id === planetClass)?.body ?? "planet";
+export const bodyOf = (s: Pick<GameState, "planetClass">): BodyDef => BODIES[bodyOfClass(s.planetClass)];
+/** Can this orbital go in this layer here? (A ring habitat's single hull slot is layer 0 and takes anything but an elevator.) */
+export const fitsLayer = (s: Pick<GameState, "planetClass">, o: OrbitalDef, layer: number) => (bodyOf(s).hull ? layer === 0 && !o.grounded : o.layers.includes(layer as Layer));
+/** The colony's own small yield (more on a ringworld, lit from the hub). */
+export function baseYield(s: Pick<GameState, "planetClass">): Partial<Record<Output, number>> {
+  const out: Partial<Record<Output, number>> = { ...BASE_YIELD };
+  for (const [k, v] of Object.entries(bodyOf(s).base ?? {}) as [Output, number][]) out[k] = (out[k] ?? 0) + v;
+  return out;
+}
 /** The block opposite i: it shares i's orbit lane. */
 export const mateOf = (n: number, i: number) => (i + n / 2) % n;
 /** Lane number of block i (0 .. n/2 - 1). */
@@ -116,15 +127,17 @@ export function pickWeighted(weights: Record<string, number>, r: number): string
 
 /** A fresh planet, still unseen: the colony ship is in orbit. Terrain is seeded by class but hidden by fog. */
 export function newGame(seed: number, size: number, planetClass: string): GameState {
-  const n = evenSize(size);
   const cls = CLASS_BY_ID[planetClass];
   if (!cls) throw new Error(`unknown planet class ${planetClass}`);
+  const body = BODIES[cls.body ?? "planet"];
+  const n = cls.body ? evenSize(size, body.size.min, body.size.max) : evenSize(size);
   const r = rng(seed);
   const blocks: Block[] = Array.from({ length: n }, () => {
     const t = TERRAIN_BY_ID[pickWeighted(cls.weights, r())];
-    const height = t.heights[Math.floor(r() * t.heights.length)];
+    const height = body.flat ? (r(), 1) : t.heights[Math.floor(r() * t.heights.length)]; // (the draw keeps the seed's stream the same)
     let deposit = "none", x = r();
     for (const [k, p] of Object.entries(t.deposits)) if ((x -= p) < 0) { deposit = k; break; }
+    if (body.noMining) deposit = "none"; // made ground: nothing underneath
     return { terrain: t.id, height, deposit, district: null, building: null, level: 0, border: 0, growth: 0, owned: false, vision: 0 as Vision };
   });
   // every planet gets at least one decent landing site
@@ -181,7 +194,7 @@ export function territory(blocks: Block[], full = false): boolean[] {
       for (let k = 0; k < n; k++) {
         const j = (i + dir + n) % n;
         if (blocks[j].vision < 1 || blocks[j].holder) break;
-        const cost = Math.abs(blocks[i].height - blocks[j].height) >= CLIFF ? CITY.cliffSteps : 1;
+        const cost = isCliff(blocks, dir > 0 ? i : j) ? CITY.cliffSteps : 1
         if (cost > budget) break;
         budget -= cost; held[j] = true; i = j;
       }
@@ -223,8 +236,7 @@ export function ruinFind(seed: number, i: number) {
 export interface ActiveSynergy { synergy: SynergyDef; a: number; b: number }
 
 /** True if blocks i and i+1 are separated by a cliff (too big a height difference). */
-export const isCliff = (blocks: Block[], i: number) =>
-  Math.abs(blocks[i].height - blocks[(i + 1) % blocks.length].height) >= CLIFF;
+export const isCliff = (blocks: Block[], i: number) => Math.abs(blocks[i].height - blocks[(i + 1) % blocks.length].height) >= CLIFF;
 
 /** Every synergy firing on the ring. Each neighbour pair fires a synergy at most once; cliffs block them. */
 export function activeSynergies(blocks: Block[]): ActiveSynergy[] {
@@ -413,7 +425,8 @@ export function launchCapacity(s: GameState, power?: Pick<Power, "dark" | "orbit
   const dark = new Set(power?.dark ?? []), darkUp = new Set((power?.orbitDark ?? []).filter(([, l]) => l === 0).map(([b]) => b));
   const ports = s.blocks.filter((b, i) => hasBuilding(b, "spaceport") && !b.holder && !dark.has(i)).length;
   const elevators = s.orbit.reduce((t, o, i) => t + (o[0] && !darkUp.has(i) ? ORBITAL_BY_ID[o[0]]?.lift ?? 0 : 0), 0);
-  const tiers: [number, number][] = [[LAUNCH.elevator * elevators, LAUNCH.elevatorEnergy], [LAUNCH.spaceport * ports, LAUNCH.spaceportEnergy], [LAUNCH.base + techSum(s.techs, "launchUp"), LAUNCH.upEnergy]];
+  const body = bodyOf(s), k = body.liftPower; // low gravity (or a ringworld's spin) makes every launch cheaper
+  const tiers: [number, number][] = [[LAUNCH.elevator * elevators, LAUNCH.elevatorEnergy * k], [LAUNCH.spaceport * ports, LAUNCH.spaceportEnergy * k], [LAUNCH.base + body.liftUp + techSum(s.techs, "launchUp"), LAUNCH.upEnergy * k]];
   const live = tiers.filter(([u]) => u > 0);
   const up = live.reduce((t, [u]) => t + u, 0);
   return { up, down: up * LAUNCH.downMult, energyPerUnit: live[0][1], tiers: live, ports, elevators };
@@ -488,7 +501,8 @@ function economyOf(state: GameState): Economy {
   });
   const capacity = batteryCapacity(state);
   const charge = Math.min(capacity, Math.max(0, state.charge ?? capacity));
-  const base = (BASE_YIELD.energy ?? 0) * (flare ? POWER.flare : 1);
+  const own = baseYield(state);
+  const base = (own.energy ?? 0) * (flare ? POWER.flare : 1);
   const dark = new Set<number>();
   for (const i of state.off ?? []) if (i >= 0 && i < n) dark.add(i);
   const shed: number[] = [];
@@ -522,7 +536,7 @@ function economyOf(state: GameState): Economy {
   const split = (ys: Yield[]) => {
     const surf = zero(), orb = zero();
     ys.forEach((y, i) => { for (const k of RESOURCES) (i < n || k === "research" ? surf : orb)[k] += y[k] ?? 0; });
-    for (const k of RESOURCES) surf[k] += (BASE_YIELD as Yield)[k] ?? 0;
+    for (const k of RESOURCES) surf[k] += own[k] ?? 0;
     surf.food -= upkeep.pops + upkeep.troops; // people eat: pops per head, soldiers as the pops they were drafted from
     return [surf, orb];
   };
@@ -851,6 +865,7 @@ export function actionName(a: Action): string {
     case "land": return "Landing";
     case "survey": return "Ground scan";
     case "deep": return "Deep survey";
+    case "extend": return "Ring extension";
   }
 }
 
@@ -892,6 +907,7 @@ export function costOf(state: GameState, a: Action): { surface: Partial<Stock>; 
     case "building": return surface({ minerals: Math.round(BUILDING_BY_ID[a.id].cost * sprawl(owns(state, "building", a.id))) });
     case "terrain": return surface({ minerals: TERRAIN_ACTION_BY_ID[a.id].cost });
     case "dig": return surface({ minerals: DIG.cost });
+    case "extend": return surface(extendCost(state));
     default: return surface({});
   }
 }
@@ -908,6 +924,7 @@ export function buildTime(state: GameState, a: Action): number {
     case "upgrade": return BUILD_TIME.upgrade + state.blocks[a.block].level + 1;
     case "expand": return BUILD_TIME.expand;
     case "focus": return BUILD_TIME.focus;
+    case "extend": return RING.extend.months;
     case "orbital": return BUILD_TIME.orbital + BUILD_TIME.orbitalPerLevel * a.layer;
     default: return 0;
   }
@@ -978,8 +995,22 @@ function afford(s: GameState, a: Action): string | null {
   return null;
 }
 
+/** Two more segments for a ring habitat: dearer each time it has grown. */
+export function extendCost(s: GameState): Partial<Stock> {
+  const k = 1 + RING.extend.grow * Math.max(0, (s.blocks.length - bodyOf(s).size.min) / 2);
+  return { minerals: Math.round(RING.extend.minerals * k), alloys: Math.round(RING.extend.alloys * k) };
+}
 /** Why an action can't be done right now, or null if it can. */
 export function check(state: GameState, a: Action): string | null {
+  const body = bodyOf(state);
+  if (a.kind === "extend") {
+    if (bodyOfClass(state.planetClass) !== "ring") return "Only ring habitats can be extended";
+    if (state.phase !== "colony") return "Land first";
+    if (state.blocks.length + 2 > body.size.max) return `Already the biggest ring (${body.size.max} segments)`;
+    if ((state.queue ?? []).some((o) => o.action.kind === "extend")) return "Already extending";
+    return queueFull(state) ?? afford(state, a);
+  }
+  if (body.noMining && (a.kind === "dig" || a.kind === "deep" || (a.kind === "district" && a.id === "mine"))) return "Made ground: nothing to mine or dig";
   if (a.kind === "research") {
     return techBlocked(state.techs, a.id) ?? afford(state, a);
   }
@@ -997,7 +1028,10 @@ export function check(state: GameState, a: Action): string | null {
     // over your own block, or over the block opposite yours when nobody holds it
     if (!b.owned && (b.holder || !mate.owned)) return b.holder ? "Another faction holds the block below" : `Hold this block or block ${mateOf(n, a.block) + 1} opposite it`;
     if (o.onDistrict && (!b.owned || b.holder || b.district !== o.onDistrict)) return `${o.name} stands over a ${DISTRICT_BY_ID[o.onDistrict].name.toLowerCase()} district you hold`;
-    if (!o.layers.includes(a.layer)) return `${o.name} goes in ${o.layers.map((l) => LAYERS[l].name.toLowerCase()).join(" or ")}`;
+    if (bodyOf(state).hull) {
+      if (a.layer !== 0) return "A ring habitat has no orbit: one hull slot per segment";
+      if (o.grounded) return "No elevators on a ring: launches are free";
+    } else if (!o.layers.includes(a.layer)) return `${o.name} goes in ${o.layers.map((l) => LAYERS[l].name.toLowerCase()).join(" or ")}`;
     const here = state.orbit[a.block][a.layer];
     if (o.from) {
       if (here !== o.from) return `Upgrades a built ${ORBITAL_BY_ID[o.from].name}`;
@@ -1143,6 +1177,7 @@ function effect(state: GameState, a: Action): GameState {
     const { [`${a.block}-${a.layer}`]: _gone, ...orbitDamage } = state.orbitDamage ?? {};
     return { ...state, stock, orbit, orbitStock, orbitDamage };
   }
+  if (a.kind === "extend") return extendRing({ ...state, stock });
   const blocks = state.blocks.map((b) => ({ ...b }));
   const b = blocks[a.block];
   const n = blocks.length;
@@ -1204,6 +1239,20 @@ function effect(state: GameState, a: Action): GameState {
       break;
   }
   return settle({ ...state, blocks, stock });
+}
+
+/** A ring habitat grows by two new segments (bare plains), one inserted at n/2 and one at the end: block i < n/2 keeps
+ *  its index, the rest move up one, so every block keeps its lane partner and the two new ones share a lane. Whatever
+ *  points at blocks (orders, switched-off blocks, orbit damage) moves with them. */
+export function extendRing(s: GameState): GameState {
+  const n = s.blocks.length, half = n / 2;
+  const at = (i: number) => (i >= half ? i + 1 : i);
+  const fresh = (): Block => ({ terrain: "plains", height: 1, deposit: "none", district: null, building: null, level: 0, border: 0, growth: 0, owned: false, vision: 2 });
+  const blocks = [...s.blocks.slice(0, half), fresh(), ...s.blocks.slice(half), fresh()];
+  const orbit = [...s.orbit.slice(0, half), emptyOrbit(), ...s.orbit.slice(half), emptyOrbit()];
+  const queue = (s.queue ?? []).map((o) => ("block" in o.action ? { ...o, action: { ...o.action, block: at(o.action.block) } as Action } : o));
+  const orbitDamage = Object.fromEntries(Object.entries(s.orbitDamage ?? {}).map(([k, v]) => { const [b, l] = k.split("-").map(Number); return [`${at(b)}-${l}`, v]; }));
+  return logged(settle({ ...s, blocks, orbit, queue, orbitDamage, off: (s.off ?? []).map(at) }), { tick: s.tick, text: `The ring grew two segments: ${n + 2} now`, kind: "good" });
 }
 
 /** Net change per tick if `a` were applied now (for hover previews): goods, and `energy` = the change in spare power

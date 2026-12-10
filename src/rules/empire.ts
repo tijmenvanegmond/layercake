@@ -1,7 +1,9 @@
 // The empire: a generated galaxy, the systems you know, and every colony in it. Each colony is a full planet game
 // (its own ring, stock and borders); the empire ticks them together, shares research between them,
 // and runs freight routes. Pure, like the engine.
-import { CITY, COLONY_SHIP, DIPLOMACY, FREIGHT, FREIGHTER, GROUND, HULLS, MARKET, POP, SHARED, INTERSTELLAR_FREIGHT_MULT, RIVALS, SHIP_CLASSES, SURVEY_SHIP, WARSHIP } from "./data.ts";
+import { aiMiners, assignMiner, checkAssign, mineMonth, minersOn, recallMiner, ringBody, ringColony } from "./bodies.ts";
+import type { Miner } from "./bodies.ts";
+import { BELT, BODIES, CITY, COLONY_SHIP, RING, DIPLOMACY, FREIGHT, FREIGHTER, GROUND, HULLS, MARKET, POP, SHARED, INTERSTELLAR_FREIGHT_MULT, RIVALS, SHIP_CLASSES, SURVEY_SHIP, WARSHIP } from "./data.ts";
 import type { ShipClass } from "./data.ts";
 import { addStack, armyStrength, beachhead, beaten, cities, coverOf, draft, draftable, dropShare, dropSites, freeSites, flakLosses, flakShare, groundOrders, hitArmy, landingSite, march, raise, strength } from "./ground.ts";
 import type { GroundEvent } from "./ground.ts";
@@ -9,7 +11,7 @@ import { migrate } from "./pops.ts";
 import { borders, freeLand, syncRing } from "./shared.ts";
 import type { View } from "./shared.ts";
 import { aiExport, aiLand, aiMonth, aiShipyard, aiTrade } from "./ai.ts";
-import { check, economy, LIFTABLE, neighbours, newGame, order, ORBITAL_BY_ID, orbitals, settle as settleRing, structure, TECH_BY_ID, techMult, techSum, tick, yardsBlocked } from "./engine.ts";
+import { bodyOfClass, check, economy, LIFTABLE, neighbours, newGame, order, ORBITAL_BY_ID, orbitals, settle as settleRing, structure, TECH_BY_ID, techMult, techSum, tick, yardsBlocked } from "./engine.ts";
 import { generateGalaxy, laneNeighbours, pathBetween, pid, planetOf, sysOf, travelTime } from "./galaxy.ts";
 import { available, deliver, dispatch, newHull, withNearby } from "./logistics.ts";
 import { PLAYER, settleTrades } from "./trade.ts";
@@ -54,7 +56,7 @@ export interface Flight {
 }
 /** A job at a colony's shipyard: a colony ship, a freighter, or a survey ship being readied for `target` (a system).
  *  `waiting` is what still has to arrive at this colony's depot; the job only progresses once it is all here. */
-export interface Yard { planet: number; left: number; kind?: "colony" | "freighter" | "survey" | "warship" | "troops"; target?: number; waiting?: Partial<Stock>;
+export interface Yard { planet: number; left: number; kind?: "colony" | "freighter" | "survey" | "warship" | "troops" | "ring" | "miner"; target?: number; waiting?: Partial<Stock>;
   /** HULLS id of a freighter job (default: the plain freighter). */
   hull?: string;
   /** Warship class of a warship job (default frigate). */
@@ -106,6 +108,8 @@ export interface Empire {
   deals?: Deal[];
   /** Goods you won't sell to visiting freighters. */
   embargo?: Resource[];
+  /** Mining ships (bodies.ts): idle, or assigned to an asteroid belt. */
+  miners?: Miner[];
 }
 
 /** An AI faction: its own known systems, colonies and ships, plus how it feels about you. */
@@ -135,6 +139,7 @@ export interface Rival {
   /** Other rivals it has a trade pact with. */
   partners?: string[];
   embargo?: Resource[];
+  miners?: Miner[];
 }
 
 /** The home system is system 0. */
@@ -191,6 +196,8 @@ export function checkSend(e: Empire, planet: number): string | null {
   if (!p) return "No such planet";
   if (!e.known.includes(sysOf(planet))) return "Survey this system first";
   if (p.kind === "gas") return "Gas giants have no surface to land on";
+  const settleWhy = BODIES[bodyOfClass(p.planetClass)].settle;
+  if (settleWhy) return settleWhy;
   // shared planets: you can settle beside others while some land is still free
   if (!colonyOn(e, planet) && othersOn(e, planet).length && !freeLand(othersOn(e, planet), p.size)) return "No free land left on it";
   const here = colonyOn(e, planet);
@@ -468,7 +475,8 @@ function shipyards(e: Empire, news: LogEntry[]): Empire {
   });
   const done = yards.filter((y) => y.left <= 0);
   let id = e.nextId ?? 1;
-  const hulls = [...(e.hulls ?? [])], fleet = [...(e.fleet ?? [])], warships = [...(e.warships ?? [])];
+  const hulls = [...(e.hulls ?? [])], fleet = [...(e.fleet ?? [])], warships = [...(e.warships ?? [])], miners = [...(e.miners ?? [])];
+  let galaxy = e.galaxy;
   for (const y of done) {
     const name = planetOf(e.galaxy, y.planet)!.name;
     if (y.kind === "freighter") { hulls.push(newHull(id++, y.planet, y.hull)); news.push({ tick: e.month, text: `New ${HULL_BY_ID[y.hull ?? "freighter"].name.toLowerCase()} at ${name}`, kind: "good" }); }
@@ -482,14 +490,88 @@ function shipyards(e: Empire, news: LogEntry[]): Empire {
       fleet.push({ kind: "troops", from: y.planet, to, depart: e.month, arrive: e.month + months, units: troopShipUnits(e), troops, path: pathBetween(e.galaxy, sysOf(y.planet), sysOf(to), e.avoid ?? []) });
       if (to !== y.planet) news.push({ tick: e.month, text: `Troop ship launched from ${name} for ${planetOf(e.galaxy, to)!.name}`, kind: "info" });
     }
-    else if (y.kind === "warship") { warships.push(newWarship(id++, sysOf(y.planet), y.planet, 1, y.cls)); news.push({ tick: e.month, text: `New ${SHIP_CLASSES[y.cls ?? "frigate"].name.toLowerCase()} at ${name}`, kind: "good" }); }
+    else if (y.kind === "ring") {
+      // the ring joins the system as a new body round the yard's planet, and is lived in at once
+      const body = ringBody(galaxy, y.planet, (e.galaxy.seed * 7919 + e.month * 104729 + id++) % 1e9), k = galaxy.systems[sysOf(y.planet)].planets.length;
+      galaxy = { ...galaxy, systems: galaxy.systems.map((x, i) => (i === sysOf(y.planet) ? { ...x, planets: [...x.planets, body] } : x)) };
+      colonies = [...colonies, { planet: pid(sysOf(y.planet), k), state: ringColony(body, empireTechs(e)) }];
+      news.push({ tick: e.month, text: `${body.name} is finished: its first settlers moved in`, kind: "good" });
+    }
+    else if (y.kind === "miner") { miners.push({ id: id++, at: y.planet }); news.push({ tick: e.month, text: `Mining ship ready at ${name}: assign it to an asteroid belt on the system map`, kind: "good" }); }
+    else if (y.kind === "warship") { warships.push(newWarship(id++, sysOf(y.planet), y.planet, planetOf(galaxy, y.planet)?.kind === "ring" ? 0 : 1, y.cls)); news.push({ tick: e.month, text: `New ${SHIP_CLASSES[y.cls ?? "frigate"].name.toLowerCase()} at ${name}`, kind: "good" }); }
     else if (y.kind === "survey") {
       const to = pid(y.target!, 0);
       fleet.push({ kind: "survey", from: y.planet, to, depart: e.month, arrive: e.month + travelTime(e.galaxy, y.planet, to), path: pathBetween(e.galaxy, sysOf(y.planet), y.target!) });
       news.push({ tick: e.month, text: `Survey ship launched from ${name}`, kind: "info" });
     } else news.push({ tick: e.month, text: `Colony ship ready at ${name}: pick a world on the system map`, kind: "good" });
   }
-  return { ...e, colonies, fleet, yards: yards.filter((y) => y.left > 0), ships: e.ships + done.filter((y) => !y.kind || y.kind === "colony").length, hulls, warships, nextId: id };
+  return { ...e, galaxy, colonies, fleet, yards: yards.filter((y) => y.left > 0), ships: e.ships + done.filter((y) => !y.kind || y.kind === "colony").length, hulls, warships, miners, nextId: id };
+}
+
+/** Why this colony's shipyard can't start a ring habitat, or null. */
+export function checkBuildRing(e: Empire, planet: number): string | null {
+  if (!empireTechs(e).includes(RING.tech)) return `Needs ${TECH_BY_ID[RING.tech].name}`;
+  const host = planetOf(e.galaxy, planet);
+  if (host && host.kind !== "rocky" && host.kind !== "moon") return "Rings are built round a planet or a moon";
+  if ((e.yards ?? []).some((y) => y.kind === "ring" && sysOf(y.planet) === sysOf(planet))) return "A ring is already being built in this system";
+  if (e.galaxy.systems[sysOf(planet)].planets.length >= 99) return "No room left in this system";
+  return yardCheck(e, planet);
+}
+/** Lay down a ring habitat at this colony's shipyard: paid from orbit like a ship, it joins the system when done. */
+export function buildRing(e: Empire, planet: number): Empire {
+  const why = checkBuildRing(e, planet);
+  if (why) throw new Error(why);
+  return pay(e, { planet, left: RING.buildMonths, kind: "ring" }, RING.cost);
+}
+
+// ------------------------------------------------------------------ mining ships (bodies.ts)
+const playerSide = (e: Empire) => ({ id: PLAYER, colonies: e.colonies, miners: e.miners });
+const allSides = (e: Empire) => [playerSide(e), ...e.rivals.map((r) => ({ id: r.id, colonies: r.colonies, miners: r.miners }))];
+/** Why this colony's shipyard can't build a mining ship now, or null. */
+export function checkBuildMiner(e: Empire, planet: number): string | null {
+  const busy = yardCheck(e, planet);
+  if (busy) return busy;
+  const short = lacks(available(e, planet), BELT.miner);
+  return short ? `Needs ${short[1]} ${short[0]} in orbit` : null;
+}
+export function buildMiner(e: Empire, planet: number): Empire {
+  const why = checkBuildMiner(e, planet);
+  if (why) throw new Error(why);
+  return pay(e, { planet, left: BELT.minerMonths, kind: "miner" }, BELT.miner);
+}
+/** Why you can't send a mining ship to this belt, or null. */
+export const checkAssignMiner = (e: Empire, belt: number) => checkAssign(e.galaxy, allSides(e), playerSide(e), e.known, belt);
+/** Send your nearest idle mining ship to this belt. */
+export function sendMiner(e: Empire, belt: number): Empire {
+  const why = checkAssignMiner(e, belt);
+  if (why) throw new Error(why);
+  return { ...e, miners: assignMiner(e.galaxy, playerSide(e), belt, e.month, e.avoid ?? []) };
+}
+/** Take one of your ships off this belt: it waits there for new orders. */
+export const recallFromBelt = (e: Empire, belt: number): Empire => ({ ...e, miners: recallMiner(playerSide(e), belt) });
+/** Who mines this belt: ships per side ("player" or a rival id). */
+export const minersAt = (e: Empire, belt: number) => minersOn(allSides(e), belt);
+/** Mining ships ship their ore; rivals add ships now and then; ring habitats keep their size on the map. */
+function bodiesMonth(e: Empire, month: number): Empire {
+  let next: Empire = (e.miners ?? []).length ? { ...e, colonies: mineMonth(e.galaxy, playerSide(e), month) as Colony[] } : e;
+  const rivals = next.rivals.map((r, i) => {
+    if (gone(r)) return r;
+    let x: Rival = (r.miners ?? []).length ? { ...r, colonies: mineMonth(next.galaxy, { id: r.id, colonies: r.colonies, miners: r.miners }, month) as Colony[] } : r;
+    const add = aiMiners(next.galaxy, allSides(next), { id: x.id, colonies: x.colonies, miners: x.miners }, x.known, month, i, x.nextId ?? 1);
+    if (add) x = { ...x, colonies: add.colonies as Colony[], miners: add.miners, nextId: (x.nextId ?? 1) + 1 };
+    return x;
+  });
+  next = { ...next, rivals };
+  // a ring that grew: its size on the system map follows its blocks
+  let galaxy = next.galaxy;
+  for (const c of next.colonies) {
+    const p = planetOf(galaxy, c.planet);
+    if (p && p.kind === "ring" && p.size !== c.state.blocks.length) {
+      const s = sysOf(c.planet), k = c.planet % 100;
+      galaxy = { ...galaxy, systems: galaxy.systems.map((x, i) => (i === s ? { ...x, planets: x.planets.map((q, j) => (j === k ? { ...q, size: c.state.blocks.length } : q)) } : x)) };
+    }
+  }
+  return galaxy === next.galaxy ? next : { ...next, galaxy };
 }
 
 /** Start a shipyard job: take what this colony's depot has now; the rest is waited for (freighters bring it from the system). */
@@ -584,6 +666,7 @@ export function tickEmpire(e: Empire): Empire {
   next = landings(next, news);
   next = researchMonth(next, news, month);
   next = withNearby(shipyards(arrivals(dispatch(withNearby(next)), news), news));
+  next = bodiesMonth(next, month);
   // a faction that is gone (no colony, no colony ship) stays gone: it plays no more turns
   const rivals = (next.rivals ?? []).map((r, i) => (gone(r) ? r : rivalTurn(next, r, i, month, news)));
   next = { ...next, rivals };

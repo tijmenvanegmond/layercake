@@ -2,7 +2,7 @@
 // Ported from the Stellaris mod's tools/generate.py (terrain, districts, buildings, terrain bonuses,
 // synergies, techs, terrain actions), with Stellaris jobs/modifiers turned into direct per-tick yields.
 import type {
-  BuildingDef, CityFocusDef, DepositDef, RuinFindDef, TroopDef, EventDef, OrbitalDef, OrbitSynergyDef, DigDef, DistrictDef, PlanetClassDef, Resource, StarDef, Stock, SynergyDef, TechBranchDef, TechDef,
+  Body, BodyDef, BuildingDef, CityFocusDef, DepositDef, RuinFindDef, TroopDef, EventDef, OrbitalDef, OrbitSynergyDef, DigDef, DistrictDef, PlanetClassDef, Resource, StarDef, Stock, SynergyDef, TechBranchDef, TechDef,
   TerrainActionDef, TerrainBonusDef, TerrainDef,
 } from "./types.ts";
 
@@ -248,6 +248,8 @@ export const TECHS: TechDef[] = [
     desc: "Survey ships cost half.", mods: { surveyCostMult: 0.5 } },
   { id: "colony_pods", name: "Colony Pods", branch: "interstellar", cost: 140, requires: ["stellar_cartography"],
     desc: "Colony ships take 2 months less at the shipyard.", mods: { colonyShipMonths: 2 } },
+  { id: "habitat_rings", name: "Habitat Rings", branch: "orbit", cost: 280, requires: ["elevator_theory"],
+    desc: "Space Shipyards can build a Ring habitat: a spinning ring you live inside, extended two segments at a time." },
   { id: "tender_fleets", name: "Tender Fleets", branch: "interstellar", cost: 220, requires: ["colony_pods", "bulk_haulers"],
     desc: "Every new colony arrives with a second freighter.", mods: { tenders: 1 } },
   // Orbit & logistics
@@ -339,6 +341,12 @@ export const PLANET_CLASSES: PlanetClassDef[] = [
   { id: "desert", name: "Desert", zone: "hot", color: "#ffb35c", desc: "Dry plains and ore, little food.", weights: { plains: 45, fertile: 8, mountain: 20, water: 5, ore: 12, geothermal: 8, crater: 6, ruins: 4, volcano: 2, chasm: 4, wreck: 2, crystal_spires: 2 } },
   { id: "volcanic", name: "Volcanic", zone: "hot", color: "#ff6a3d", desc: "Vents, peaks and live volcanoes: energy and cliffs.", weights: { plains: 20, fertile: 3, mountain: 30, water: 3, ore: 14, geothermal: 30, volcano: 16, crater: 5, chasm: 4, crystal_spires: 3 } },
   { id: "arctic", name: "Arctic", zone: "cold", color: "#bfe8ff", desc: "Frozen plains and mountains under ice sheets.", weights: { plains: 35, fertile: 8, mountain: 25, water: 15, ore: 10, geothermal: 5, ice: 22, crater: 4, ruins: 2, crystal_spires: 5, wreck: 1 } },
+  // Not planets (PlanetClassDef.body): moons, asteroid belts and ringworlds. Their zone is unused.
+  { id: "rock_moon", name: "Rocky moon", zone: "cold", body: "moon", color: "#a89c90", desc: "A small airless rock: ore, craters and cheap launches.", weights: { plains: 38, mountain: 18, ore: 16, crater: 20, ice: 4, geothermal: 3, chasm: 3, wreck: 2 } },
+  { id: "ice_moon", name: "Ice moon", zone: "cold", body: "moon", color: "#cfe8f4", desc: "An ice shell over a hidden sea: thaw it for water and food.", weights: { plains: 24, ice: 30, water: 14, mountain: 8, ore: 6, geothermal: 8, crater: 6, crystal_spires: 3 } },
+  { id: "lava_moon", name: "Tidal moon", zone: "hot", body: "moon", color: "#ff8a4a", desc: "Kneaded by its giant: vents and volcanoes everywhere, power to spare.", weights: { plains: 22, mountain: 14, ore: 12, geothermal: 30, volcano: 16, crater: 4 } },
+  { id: "asteroid", name: "Asteroid belt", zone: "cold", body: "belt", color: "#9a8a7a", desc: "Loose rock round the star: no one lives here, but mining ships can work it.", weights: { plains: 24, ore: 34, mountain: 18, crater: 18, ice: 8, crystal_spires: 3, wreck: 2 } },
+  { id: "ring_habitat", name: "Ring habitat", zone: "temperate", body: "ring", color: "#9fe0c8", desc: "A spinning ring you built, lived on from the inside. Nothing to mine: it is all made ground.", weights: { plains: 46, fertile: 30, water: 24 } },
   { id: "barren", name: "Barren", zone: "cold", color: "#b49a86", desc: "Dead rock full of ore and craters.", weights: { plains: 40, fertile: 5, mountain: 25, water: 5, ore: 15, geothermal: 10, crater: 14, ruins: 3, volcano: 3, chasm: 5, wreck: 3, crystal_spires: 2 } },
 ];
 
@@ -584,6 +592,40 @@ export const HULLS = [
   { id: "bulk", name: "Bulk Hauler", hold: 60, cost: { alloys: 60, minerals: 40 } as Partial<Stock>, buildMonths: 3, tech: "bulk_haulers" },
 ];
 
+/** Asteroid belts are mined by mining ships: built at a Space Shipyard like a freighter, then assigned to a belt, where
+ *  each ship ships `yield` (plus the belt's own `extra`, picked by its seed) to your depot in that system every month.
+ *  A belt has room for `size` ships (BODIES.belt), shared by every faction. */
+export const BELT = {
+  miner: { alloys: 50, minerals: 30 } as Partial<Stock>,
+  minerMonths: 3,
+  yield: { minerals: 4 } as Partial<Stock>,
+  /** What else a belt gives per ship, one per belt by its seed: metal-rich, icy, crystal or plain rock. */
+  extras: [{ name: "metal-rich", give: { alloys: 2 } }, { name: "icy", give: { food: 3 } }, { name: "crystalline", give: { research: 2 } }, { name: "rocky", give: { minerals: 3 } }] as { name: string; give: Partial<Stock> }[],
+  /** Ships a rival keeps per belt in a system it holds, and how often it thinks about adding one (months). */
+  aiMiners: 2, aiEvery: 6,
+};
+/** Ring habitats: built at a Space Shipyard (needs Habitat Rings), then extended two segments at a time. */
+export const RING = {
+  tech: "habitat_rings",
+  cost: { alloys: 260, minerals: 300 } as Partial<Stock>,
+  buildMonths: 10,
+  /** Extending: two new segments, paid on the surface; each extension costs `grow` more than the last. */
+  extend: { minerals: 120, alloys: 40, grow: 0.15, months: 4 },
+  /** Settlers the ring's first city starts with. */
+  pops: 3,
+};
+
+/** What kind of body a world is (PlanetClassDef.body; absent = planet). */
+export const BODIES: Record<Body, BodyDef> = {
+  planet: { name: "Planet", size: { min: 12, max: 64 }, liftPower: 1, liftUp: 0, desc: "" },
+  moon: { name: "Moon", size: { min: 6, max: 10 }, liftPower: 0.5, liftUp: 10,
+    desc: "Low gravity: launches draw half the power and 10 more go up a month" },
+  belt: { name: "Asteroid belt", size: { min: 4, max: 8 }, liftPower: 1, liftUp: 0, settle: "Asteroid belts can't be settled (yet): assign mining ships to it",
+    desc: "Loose rock round the star. Nobody can live here yet, but mining ships assigned to it ship ore to your depot in the system every month" },
+  ring: { name: "Ring habitat", size: { min: 6, max: 48 }, liftPower: 0, liftUp: 10, noMining: true, hull: true, flat: true, settle: "Ring habitats are built, not settled: build one at a shipyard",
+    desc: "A spinning ring you live inside: the ground faces in, and instead of orbit each segment has one hull slot on its outer face, where stations and docked ships sit. Its spin flings launches out for free. All made ground: nothing to mine or dig. Extend it two segments at a time" },
+};
+
 export const SYSTEM = {
   planets: { min: 4, max: 7 },
   /** Temperate band, in AU scaled by sqrt(luminosity). */
@@ -596,6 +638,10 @@ export const SYSTEM = {
   gasSize: { min: 40, max: 64 },
   /** The fallback temperate world every system gets. */
   homeSize: { min: 16, max: 22 },
+  /** Moons: chance of a first and a second moon round a gas giant, and of one round a rocky planet this big or bigger. */
+  moons: { gas: [0.85, 0.45], rocky: 0.25, rockyMin: 20 },
+  /** Chance a system has an asteroid belt (in its widest gap between planets). */
+  beltChance: 0.45,
   syllables: ["ka", "lo", "ve", "ri", "tan", "sol", "mer", "ix", "ae", "dor", "nu", "zel", "or", "phi", "ra", "the", "ul", "cy"],
 };
 

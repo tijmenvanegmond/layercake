@@ -324,6 +324,29 @@ export interface PlanetClassDef {
   color: string;
   desc: string;
   weights: Record<string, number>;
+  /** Not a planet: this class is a moon, an asteroid belt or a ringworld (BODIES), never picked for a planet. */
+  body?: Body;
+}
+export type Body = "planet" | "moon" | "belt" | "ring";
+export interface BodyDef {
+  name: string;
+  /** Blocks (rounded to even). */
+  size: { min: number; max: number };
+  /** Power per unit launched, times this (low gravity: less; a ringworld's spin flings goods out for nothing). */
+  liftPower: number;
+  /** Extra launch capacity a month. */
+  liftUp: number;
+  /** Added to the colony's base yield. */
+  base?: { energy?: number; minerals?: number; food?: number; research?: number };
+  /** Colony ships can't land here: why. */
+  settle?: string;
+  /** Made ground: no deposits, no mines, no digging or deep surveys. */
+  noMining?: boolean;
+  /** Made ground is level: every block at height 1, so no cliffs. */
+  flat?: boolean;
+  /** No orbit: one hull slot per segment (orbit layer 0) takes any orbital structure but an elevator. */
+  hull?: boolean;
+  desc: string;
 }
 
 /** A star kind: luminosity shifts where the temperate zone sits. */
@@ -341,10 +364,13 @@ export interface SystemPlanet {
   /** Orbit distance in AU. */
   orbit: number;
   zone: Zone;
-  kind: "rocky" | "gas";
+  /** rocky and gas are planets; moon, belt and ring are the other bodies (see BODIES). */
+  kind: "rocky" | "gas" | "moon" | "belt" | "ring";
   planetClass: string;
   size: number;
   seed: number;
+  /** A moon's planet (its index in the system). */
+  parent?: number;
 }
 
 export interface StarSystem {
@@ -477,4 +503,6 @@ export type Action =
   | { kind: "deep"; block: number }
   | { kind: "orbital"; id: string; block: number; layer: Layer }
   | { kind: "deorbit"; block: number; layer: Layer }
-  | { kind: "research"; id: string };
+  | { kind: "research"; id: string }
+  /** Ring habitats: add two segments (one at the middle of the block list, one at its end, so every lane keeps its pair). */
+  | { kind: "extend" };

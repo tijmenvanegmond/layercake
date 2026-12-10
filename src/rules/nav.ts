@@ -11,12 +11,18 @@ import type { ShipClass } from "./data.ts";
 import { idxOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 
+/** Log of the innermost and outermost orbits in a system (moons, belts and a ringworld come after the planets in the list). */
+export function orbitSpan(ps: readonly { orbit: number }[]): [number, number] {
+  let lo = Infinity, hi = -Infinity;
+  for (const p of ps) { const l = Math.log(p.orbit); if (l < lo) lo = l; if (l > hi) hi = l; }
+  return [lo, hi];
+}
 /** A planet's distance from its star on the system map. */
 export function orbitRadius(g: Galaxy, planet: number): number {
   const ps = g.systems[sysOf(planet)]?.planets ?? [];
   const p = ps[idxOf(planet)];
   if (!p) return NAV.typicalR;
-  const lo = Math.log(ps[0].orbit), hi = Math.log(ps[ps.length - 1].orbit);
+  const [lo, hi] = orbitSpan(ps);
   return NAV.orbitMin + (hi > lo ? (Math.log(p.orbit) - lo) / (hi - lo) : 0.5) * (NAV.orbitMax - NAV.orbitMin);
 }
 /** The direction (radians, map axes) of the jump point in system `s` that leads to system `n`. */

@@ -200,6 +200,22 @@ button.locked { opacity: .5; }
 .spin { transform-origin: 500px 500px; animation-name: spin; animation-timing-function: linear; animation-iteration-count: infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .sys-planet { cursor: pointer; }
+/* moons, asteroid belts and ring habitats */
+.moon-path { fill: none; stroke: #2a305099; stroke-width: 1; stroke-dasharray: 2 4; pointer-events: none; }
+.ring-body { fill: none; stroke-width: 3.5; }
+.belt { cursor: pointer; }
+.belt-hit { fill: none; stroke: transparent; stroke-width: 18; }
+.belt-rocks { fill: none; stroke: #9a8a7a; stroke-width: 3; stroke-dasharray: 1.5 7 3 5 1 9; opacity: .75; pointer-events: none; }
+.belt-rocks.b2 { stroke-width: 2; stroke-dasharray: 1 9 2 6; opacity: .5; }
+.belt:hover .belt-hit { stroke: #ffffff12; }
+.belt.sel .belt-hit { stroke: #7fa8ff22; }
+#planet .spoke { stroke: #3a4258; stroke-width: 7; }
+#planet .hub { fill: #2a3044; stroke: #5a6478; stroke-width: 3; }
+#planet .hub-in { fill: #141826; stroke: #9fe0c8; stroke-width: 2; stroke-dasharray: 4 5; }
+#planet .backdrop { pointer-events: none; opacity: .55; }
+#planet .backdrop.ring { opacity: .35; }
+#planet .rig text { pointer-events: none; }
+.ringline { margin: 4px 0 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .sys-planet .halo { fill: transparent; stroke: transparent; stroke-width: 2; }
 .sys-planet:hover .halo { stroke: #ffffff55; }
 .sys-planet.sel .halo { stroke: #7fa8ff; stroke-dasharray: 3 4; }

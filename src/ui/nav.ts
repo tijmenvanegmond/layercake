@@ -5,7 +5,7 @@ import { depotCapacity, depotUsed } from "../rules/engine.ts";
 import { laneNeighbours, pid, sysOf } from "../rules/galaxy.ts";
 import { ui } from "./state.ts";
 import { fleetList } from "./fleet.ts";
-import { className, planetColor, STAR_BY_ID } from "./system.ts";
+import { className, sizeText, planetColor, STAR_BY_ID } from "./system.ts";
 import { $, setHtml } from "./util.ts";
 
 const NAV_KEY = "radial-planets-nav-open";
@@ -23,7 +23,7 @@ function planetRows(s: number, skip: number | null) {
     const owner = mine ? `<span class="own you">${landed(mine) ? "🏠 yours" : "🚀 your ship"}</span>`
       : theirs ? `<span class="own" style="color:${RIVAL_BY_ID[theirs.id].color}">⚑ ${theirs.met ? RIVAL_BY_ID[theirs.id].name.split(" ")[0] : "someone"}</span>` : "";
     const stat = mine && landed(mine) ? `${mine.state.blocks.filter((b) => b.owned).length}/${mine.state.blocks.length} held · 🛰 depot ${Math.floor(depotUsed(mine.state))}/${depotCapacity(mine.state)}${mine.state.queue.length ? ` · ⚒${mine.state.queue.length}` : ""}`
-      : `${className(p)}${p.kind === "rocky" ? ` · ${p.size} blocks` : ""}`;
+      : `${className(p)}${sizeText(p, " · ")}`;
     const on = ui.view === "system" && ui.at === s && ui.selected === k;
     return `<button class="nrow ${on ? "on" : ""}" data-nav-planet="${id}"><span class="dot" style="background:${planetColor(p)}"></span><b>${p.name}</b>${owner}<small>${stat}</small></button>`;
   }).join("");

@@ -5,7 +5,7 @@
 // while it plays; Esc, Space or Skip ends it.
 import { ORBITAL_ART, SHIP_ART, spriteCanvas } from "./sprites.ts";
 import type { BattleRecord, Fighter } from "../rules/war.ts";
-import { $, ang, CX, CY, svg } from "./util.ts";
+import { $, ang, CX, CY, rad, svg } from "./util.ts";
 import { sfx } from "./fx.ts";
 
 const T_IN = 0.6, T_FIGHT = 3.2, T_OUT = 1.1; // seconds: ships glide in, the exchange, the smoke clears
@@ -48,7 +48,7 @@ function finish() {
 }
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
-const layerR = (l: number) => R0 + l * STEP;
+const layerR = (l: number) => rad(R0 + l * STEP); // ring habitats: orbit is round the hub
 
 /** Play one month's battle over the planet in view (`n` blocks on its ring). `mineColor`/`theirColor` tint the hulls. */
 export function playBattle(rec: BattleRecord, n: number, mineColor: string, theirColor: string, title: string, done: () => void) {

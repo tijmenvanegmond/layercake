@@ -5,7 +5,7 @@ import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { shipsLeft } from "../rules/empire.ts";
 import { BASE_YIELD, POP, BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN_RADIUS, SYNERGIES, TECHS, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { popGrowth, actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
+import { bodyOfClass, popGrowth, actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { GameState, Resource } from "../rules/types.ts";
@@ -22,7 +22,8 @@ import { deliveriesTo } from "../rules/logistics.ts";
 import { actionFor, clockRuns, ui } from "./state.ts";
 import type { BlockTool, SideTab, Tool } from "./state.ts";
 import { deliveryLines, hullLine, renderSystem, renderSystemSide, shipButton, systemOrbitLine } from "./system.ts";
-import { $, fmt, RES_SHORT, galaxySvg, ringZoom, setHtml, signed, svg, sysSvg } from "./util.ts";
+import { $, fmt, geo, INV, RES_SHORT, galaxySvg, ringZoom, setHtml, signed, svg, sysSvg } from "./util.ts";
+import { ringLine } from "./bodies.ts";
 
 // ------------------------------------------------------------------ render
 let lastView = "";
@@ -56,6 +57,8 @@ function draw() {
   // bigger planets draw as bigger rings: the stage (ring, pixels, effects, battles) scales with the block count
   // (the CSS `scale` property, not `transform`: screen shake animates `transform`, which would drop the zoom mid-shake)
   const zoom = ui.view === "planet" ? ringZoom(ui.state.blocks.length) : 1, sc = zoom === 1 ? "" : String(zoom);
+  // a ring habitat is drawn inside out (ground on the rim, facing in; orbit round the hub)
+  geo.inv = ui.view === "planet" && bodyOfClass(ui.state.planetClass) === "ring" ? INV : 0;
   if ($("stage").style.scale !== sc) $("stage").style.scale = sc;
   if (ui.view === "galaxy") { sysSvg.style.display = "none"; renderGalaxy(); renderGalaxySide(); renderResearch(); return; }
   if (sysView) { renderSystem(); renderSystemSide(); renderResearch(); return; }
@@ -284,7 +287,7 @@ export const TOOL_TEXT: Record<BlockTool, [string, string]> = {
 
 export function renderInfo(eco: Economy) {
   const target = ui.hover ?? ui.pinned;
-  let html = "";
+  let html = target || ui.tool ? "" : ringLine(ui.state);
   if (ui.tool) {
     const t = ui.tool;
     let name = "", desc = "";

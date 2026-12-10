@@ -105,6 +105,7 @@ export function feedback(before: GameState, after: GameState, a: Action) {
     synergyFeedback(before, after);
     return;
   }
+  if (a.kind === "extend") { sfx.build(); toast(`💍 The ring grew to ${after.blocks.length} segments`, "good"); logFeedback(before, after, false); return; }
   const [x, y] = actionFx(before, after, a);
   moneyFloats(before, after, x, y);
   gainedFeedback(before, after, a.block);
@@ -113,7 +114,7 @@ export function feedback(before: GameState, after: GameState, a: Action) {
 }
 
 /** The burst, flash and sound for an action taking effect (now, or when its construction finishes). */
-function actionFx(before: GameState, after: GameState, a: Exclude<Action, { kind: "research" }>): [number, number] {
+function actionFx(before: GameState, after: GameState, a: Exclude<Action, { kind: "research" } | { kind: "extend" }>): [number, number] {
   const i = a.block, n = after.blocks.length, b = after.blocks[i];
   let [x, y] = centerOf(i);
   switch (a.kind) {

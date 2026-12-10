@@ -7,11 +7,13 @@ export const TILE = 16;
 
 const VS = `attribute vec2 a; varying vec2 p; void main() { p = (a * vec2(0.5, -0.5) + 0.5) * 1000.0; gl_Position = vec4(a, 0.0, 1.0); }`;
 const FS = `precision highp float;
-uniform sampler2D s; uniform float n, W, H, r0, r1; varying vec2 p;
+uniform sampler2D s; uniform float n, W, H, r0, r1, k; varying vec2 p;
 void main() {
   vec2 d = p - 500.0; float r = length(d);
+  if (k > 0.0) r = k - r;
   if (r < r0 || r >= r1) discard;
   float x = mod((atan(d.y, d.x) / 6.28318530718 * n + n * 0.5 + 0.5) * ${TILE}.0, W);
+  if (k > 0.0) { float t = floor(x / ${TILE}.0); x = t * ${TILE}.0 + (${TILE}.0 - 0.001 - (x - t * ${TILE}.0)); }
   float row = floor((r - r0) / ((r1 - r0) / H));
   vec4 c = texture2D(s, vec2((floor(x) + 0.5) / W, (H - 1.0 - row + 0.5) / H));
   if (c.a == 0.0) discard;
@@ -19,6 +21,8 @@ void main() {
 }`;
 
 export interface Warp { draw(strip: Uint8Array | Uint8ClampedArray, n: number, rows: number): void; resize(size: number): void }
+/** Inside-out rings (ring habitats): radius r is drawn at inv - r, so the ground faces in. 0 = a planet. Set by the view. */
+export const warpGeo = { inv: 0 };
 
 /** A warp onto `canvas` for the ring band r0..r1 (in the 1000-unit view). */
 export function makeWarp(canvas: HTMLCanvasElement, r0: number, r1: number): Warp {
@@ -41,7 +45,7 @@ export function makeWarp(canvas: HTMLCanvasElement, r0: number, r1: number): War
     draw(strip, n, rows) {
       const W = n * TILE;
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, strip instanceof Uint8Array ? strip : new Uint8Array(strip.buffer, strip.byteOffset, strip.length));
-      gl.uniform1f(u("n"), n); gl.uniform1f(u("W"), W); gl.uniform1f(u("H"), rows);
+      gl.uniform1f(u("n"), n); gl.uniform1f(u("W"), W); gl.uniform1f(u("H"), rows); gl.uniform1f(u("k"), warpGeo.inv);
       gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     },
@@ -50,21 +54,22 @@ export function makeWarp(canvas: HTMLCanvasElement, r0: number, r1: number): War
 
 /** The same, on the CPU: a lookup table from screen pixels to strip pixels, built once per size and ring. */
 function cpuWarp(canvas: HTMLCanvasElement, r0: number, r1: number): Warp {
-  let size = 0, lut: { n: number; rows: number; dst: Uint32Array; src: Uint32Array } | null = null, img: ImageData | null = null;
+  let size = 0, lut: { n: number; rows: number; inv: number; dst: Uint32Array; src: Uint32Array } | null = null, img: ImageData | null = null;
   const g = canvas.getContext("2d")!;
   return {
     resize(s) { s = Math.min(s, 1000); if (size !== s) { size = s; canvas.width = s; canvas.height = s; lut = null; img = g.createImageData(s, s); } },
     draw(strip, n, rows) {
       if (!img) return;
-      if (!lut || lut.n !== n || lut.rows !== rows) {
+      if (!lut || lut.n !== n || lut.rows !== rows || lut.inv !== warpGeo.inv) {
         const W = n * TILE, k = size / 1000, dst: number[] = [], src: number[] = [];
         for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-          const dx = (x + 0.5) / k - 500, dy = (y + 0.5) / k - 500, r = Math.hypot(dx, dy);
+          const dx = (x + 0.5) / k - 500, dy = (y + 0.5) / k - 500, r = warpGeo.inv ? warpGeo.inv - Math.hypot(dx, dy) : Math.hypot(dx, dy);
           if (r < r0 || r >= r1) continue;
           let th = ((Math.atan2(dy, dx) / (2 * Math.PI)) * n + n / 2 + 0.5) * TILE; th = ((th % W) + W) % W;
+          if (warpGeo.inv) { const t = Math.floor(th / TILE); th = t * TILE + (TILE - 0.001 - (th - t * TILE)); }
           dst.push(y * size + x); src.push((rows - 1 - Math.min(rows - 1, (((r - r0) / (r1 - r0)) * rows) | 0)) * W + Math.min(W - 1, th | 0));
         }
-        lut = { n, rows, dst: Uint32Array.from(dst), src: Uint32Array.from(src) };
+        lut = { n, rows, inv: warpGeo.inv, dst: Uint32Array.from(dst), src: Uint32Array.from(src) };
       }
       const out = new Uint32Array(img.data.buffer), s32 = new Uint32Array(strip.buffer, strip.byteOffset, strip.length >> 2);
       out.fill(0);
