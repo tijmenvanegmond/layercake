@@ -56,7 +56,7 @@ export function renderPlanet(eco: Economy) {
     const seen = b.vision >= 1;
     const bb = bands(seen ? b.height : 1);
     const a0 = ang(n, i);
-    const fs = n > 20 ? 11 : n > 14 ? 13 : 15;
+    const fs = n > 44 ? 7 : n > 32 ? 9 : n > 20 ? 11 : n > 14 ? 13 : 15;
     const lbl = (r0: number, r1: number, text: string, col: string) => {
       const [x, y] = xy((r0 + r1) / 2, a0);
       return `<text class="${labelClass(col)}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${fs}">${text}</text>`;
@@ -102,7 +102,7 @@ export function renderPlanet(eco: Economy) {
     const i = o.action.block, bb = bands(ui.state.blocks[i].height);
     const [x, y] = xy((bb.district[0] + bb.building[1]) / 2, ang(n, i));
     out += `<g class="scaffold ${k === 0 ? "active" : ""}" data-i="${i}"><path d="${wedge(n, i, [bb.district[0], bb.building[1]])}"/>`
-      + `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 20 ? 11 : 14}">⚒${queueEta(ui.state, k)}</text></g>`;
+      + `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 40 ? 8 : n > 20 ? 11 : 14}">⚒${queueEta(ui.state, k)}</text></g>`;
   });
 
   // cliffs: a rock face along the shared edge where neighbours are 2+ levels apart (only where both are seen)
@@ -131,7 +131,7 @@ export function renderPlanet(eco: Economy) {
   if (ui.state.phase === "colony") cityPops(ui.state).forEach((p, i) => {
     if (p === null) return;
     const [x, y] = xy(DEPOSIT_BAND[0] - 14, ang(n, i));
-    out += `<text class="pop-badge" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 20 ? 10 : 12}"><title>Block ${i + 1} houses about ${p.toFixed(1)} of your pops</title>👥${Math.floor(p)}</text>`;
+    out += `<text class="pop-badge" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 40 ? 7 : n > 20 ? 10 : 12}"><title>Block ${i + 1} houses about ${p.toFixed(1)} of your pops</title>👥${Math.floor(p)}</text>`;
   });
   if (ui.colony !== null) out += groundSvg(ui.colony, shown);
   out += renderOrbit(shown, eco);
@@ -187,7 +187,7 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
       out += `<g class="pip ${q ? "queued" : "slot"} ${hov || (ui.menu?.target.block === i && ui.menu.target.level === layer) ? "hover" : ""}" data-pip="${i}-${layer}"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${q ? pr : on ? pr * 0.6 : pr * 0.25}"/>`
         + (qid ? `<g opacity=".45">${orbitalSprite(qid, x, y, scale, a)}</g>` : "")
         + `<title>${q ? `Building ${ORBITAL_BY_ID[(q.action as { id: string }).id].name}: ${eta} months` : `Build in ${LAYERS[layer].name.toLowerCase()} here`}</title>`
-        + (q || on ? `<text class="pip-lbl" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 20 ? 9 : 11}">${q ? `⚒${eta}` : "+"}</text>` : "") + `</g>`;
+        + (q || on ? `<text class="pip-lbl" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 40 ? 7 : n > 20 ? 9 : 11}">${q ? `⚒${eta}` : "+"}</text>` : "") + `</g>`;
     }
     if (!ui.art.pixel && isOrbital(shown.orbit[i][0], "elevator")) { // classic bands: a line down to the block (the pixel ring draws its own cable)
       const top = bands(shown.blocks[i].height).building[1];

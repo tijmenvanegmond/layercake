@@ -883,15 +883,18 @@ export function dropTargets(e: Empire, planet: number, by = "player"): number[] 
   const free = freeSites(en.target.state, br).filter((i) => !home || (!home.state.blocks[i].owned && !home.state.blocks[i].holder));
   return [...new Set([...dropSites(en.target.state, br), ...free, ...mine])].sort((a, b) => a - b);
 }
-/** Where a force does best to come down (rivals always drop here): on the front of a foothold (else anywhere it
- *  holds), or on enemy land as far from the defenders' cities as it gets. -1: nowhere. */
+/** Where a force does best to come down (rivals always drop here): on the front of a foothold, else on enemy land as
+ *  far from the defenders' cities as it gets, else anywhere it holds. -1: nowhere. */
 export function bestDrop(e: Empire, planet: number, by = "player"): number {
   const en = enemyOn(e, by, planet);
   if (!en) return -1;
   const hb = sideOf(e, by).find((c) => c.planet === planet)?.state.blocks ?? [], n = hb.length;
   const ours = (i: number) => !!hb[i]?.owned && !hb[i].holder;
   const front = hb.findIndex((_, i) => ours(i) && neighbours(n, i).some((j) => hb[j].holder === en.owner));
-  return front >= 0 ? front : hb.some((_, i) => ours(i)) ? hb.findIndex((_, i) => ours(i)) : landingSite(en.target.state, breaching(e, planet, by));
+  if (front >= 0) return front;
+  // a foothold cut off from the enemy (big rings: sea or open land between) lands a new front on their ground instead
+  const site = landingSite(en.target.state, breaching(e, planet, by));
+  return site >= 0 ? site : hb.findIndex((_, i) => ours(i));
 }
 export function checkDrop(e: Empire, planet: number, block: number): string | null {
   const l = landersOf(e).find((x) => x.planet === planet);

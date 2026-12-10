@@ -2,8 +2,8 @@
 import { aiLand, aiMonth } from "./ai.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activeSynergies, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, ruinFind, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, tick } from "./engine.ts";
-import { BASE_YIELD, POP, POWER, EVENTS, AUTO_LIFT, BUILD_TIME, LAUNCH, REFUND, BUILDINGS, CITY, DEEP_COST, DEPOSITS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCANS, SURVEY_COST, DIG, DISTRICTS, MAX_HEIGHT, PLANET_CLASSES, RUIN_FINDS, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
+import { activeSynergies, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, ruinFind, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
+import { BASE_YIELD, POP, POWER, EVENTS, AUTO_LIFT, BUILD_TIME, LAUNCH, REFUND, BUILDINGS, CITY, DEEP_COST, DEPOSITS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCANS, SURVEY_COST, DIG, DISTRICTS, MAX_BLOCKS, MAX_HEIGHT, MIN_BLOCKS, PLANET_CLASSES, RUIN_FINDS, SPRAWL, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
 import type { Block, GameState } from "./types.ts";
 
 /** A hand-built planet: each entry is "terrain/district/building/height/deposit" with "-" for none.
@@ -99,8 +99,8 @@ test("newGame is deterministic, even-sized, fogged, and waiting in orbit", () =>
   assert.deepEqual(a, b);
   assert.equal(a.blocks.length, 12);
   assert.equal(newGame(1, 13, "desert").blocks.length, 14);
-  assert.equal(newGame(1, 3, "desert").blocks.length, 6);
-  assert.equal(newGame(1, 99, "desert").blocks.length, 30);
+  assert.equal(newGame(1, 3, "desert").blocks.length, MIN_BLOCKS);
+  assert.equal(newGame(1, 999, "desert").blocks.length, MAX_BLOCKS);
   assert.equal(a.phase, "orbit");
   assert.equal(a.scansLeft, SCANS);
   assert.ok(a.blocks.every((x) => !x.owned && x.vision === 0 && !x.district));
@@ -439,10 +439,10 @@ test("dig lowers a block, digs out its deposit, and peaks need Deep Excavation",
   assert.match(check(s, { kind: "research", id: "deep_excavation" })!, /Needs Prospecting first/, "the tree has prerequisites");
   s = { ...s, techs: ["prospecting"] };
   s = apply(s, { kind: "research", id: "deep_excavation" });
-  assert.equal(s.stock.research, 20);
+  assert.equal(s.stock.research, 100 - techCost(["prospecting"], "deep_excavation"), "a known tech makes the next dearer");
   s = apply(s, { kind: "dig", block: 1 });
   assert.deepEqual([s.blocks[1].terrain, s.blocks[1].height], ["plains", 2]);
-  assert.equal(s.stock.research, 80, "crystals pay out research");
+  assert.equal(s.stock.research, 100 - techCost(["prospecting"], "deep_excavation") + 60, "crystals pay out research");
 });
 
 test("reclaim turns water into fertile land at height 1", () => {
@@ -543,12 +543,62 @@ test("random events are seeded, spaced out, and logged", () => {
   assert.equal(events[0].tick, 5);
 });
 
-test("a fresh game is playable: a simple greedy player makes alloys on most planets", () => {
+test("sprawl: past a few of one kind, each more costs more; orbitals by family; techs get dearer as you know more", () => {
+  const farms = (k: number) => planet(["plains/city", ...Array.from({ length: k }, () => "plains/farm"), "plains/-"]);
+  const cost = (s: GameState) => costOf(s, { kind: "district", id: "farm", block: s.blocks.length - 1 }).surface.minerals!;
+  const base = DISTRICTS.find((d) => d.id === "farm")!.cost;
+  for (let k = 0; k < SPRAWL.free; k++) assert.equal(cost(farms(k)), base, `farm ${k + 1} is at base price`);
+  assert.equal(cost(farms(SPRAWL.free)), Math.round(base * (1 + SPRAWL.step)));
+  assert.equal(cost(farms(SPRAWL.free + 3)), Math.round(base * (1 + 4 * SPRAWL.step)));
+  assert.equal(sprawl(0), 1);
+  // queued ones count too
+  let q = farms(SPRAWL.free - 1);
+  q = { ...q, blocks: [...q.blocks, { ...q.blocks[q.blocks.length - 1] }] };
+  q = order(q, { kind: "district", id: "farm", block: q.blocks.length - 2 });
+  assert.equal(cost(q), Math.round(base * (1 + SPRAWL.step)));
+  // orbitals: level-1 structures of one family, upgrades at the step's price
+  const sol = planet(Array.from({ length: 8 }, () => "plains/city"), { alloys: 1000 });
+  sol.orbit = sol.orbit.map((o, i) => (i < SPRAWL.orbitalFree ? ["solar", null, null] : o));
+  const solar = ORBITALS.find((o) => o.id === "solar")!.cost.alloys!;
+  assert.equal(costOf(sol, { kind: "orbital", id: "solar", block: 6, layer: 0 }).orbit.alloys, Math.round(solar * (1 + SPRAWL.orbitalStep)));
+  assert.equal(costOf(sol, { kind: "orbital", id: "solar2", block: 0, layer: 0 }).orbit.alloys, ORBITALS.find((o) => o.id === "solar2")!.cost.alloys);
+  // research
+  const t = TECHS.find((x) => x.id === "prospecting")!;
+  assert.equal(techCost([], t.id), t.cost);
+  assert.equal(techCost(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"], t.id), Math.round(t.cost * (1 + 10 * SPRAWL.tech)));
+});
+
+test("new blockers: cleared only with their research, each one pays or leaves something", () => {
+  const s = planet(["plains/city", "toxic_marsh/-/-/1", "crystal_spires/-/-/3", "chasm/-/-/0", "wreck", "plains"], { minerals: 1000, research: 0 });
+  assert.match(check(s, { kind: "district", id: "farm", block: 1 })!, /toxic marsh/i, "a blocker takes no district");
+  const jobs: [string, number, string][] = [["detox", 1, "bioremediation"], ["harvest_spires", 2, "resonance_cutting"], ["fill_chasm", 3, "deep_excavation"], ["salvage", 4, "salvage_rigs"]];
+  for (const [id, block, tech] of jobs) {
+    assert.match(check(s, { kind: "terrain", id, block })!, /^Needs /, `${id} needs research`);
+    assert.equal(check({ ...s, techs: [tech] }, { kind: "terrain", id, block }), null, `${id} with ${tech}`);
+  }
+  const k = { ...s, techs: jobs.map((j) => j[2]) };
+  const marsh = apply(k, { kind: "terrain", id: "detox", block: 1 });
+  assert.deepEqual([marsh.blocks[1].terrain, marsh.blocks[1].height], ["fertile", 1]);
+  const spires = apply(k, { kind: "terrain", id: "harvest_spires", block: 2 });
+  assert.deepEqual([spires.blocks[2].terrain, spires.blocks[2].deposit, spires.stock.research], ["plains", "crystals", 150]);
+  const wreck = apply(k, { kind: "terrain", id: "salvage", block: 4 });
+  assert.deepEqual([wreck.blocks[4].terrain, wreck.stock.alloys, wreck.stock.research], ["plains", 100, 50]);
+  // kept, they give something (spires: research; marsh: research, energy with Bioremediation); fumes hurt a city next door
+  const kept = economy(s), detoxed = economy(apply(k, { kind: "terrain", id: "detox", block: 1 }));
+  assert.ok(kept.net.research > economy(spires).net.research, "kept spires make research");
+  assert.ok(activeSynergies(s.blocks).some((x) => x.synergy.id === "fumes"), "fumes reach the city");
+  assert.ok(!activeSynergies(apply(k, { kind: "terrain", id: "detox", block: 1 }).blocks).some((x) => x.synergy.id === "fumes"));
+  assert.ok(detoxed);
+  // every new blocker shows up on some planet class
+  for (const t of ["toxic_marsh", "crystal_spires", "chasm", "wreck"]) assert.ok(PLANET_CLASSES.some((c) => (c.weights[t] ?? 0) > 0), t);
+});
+
+test("a fresh game is playable: a simple greedy player makes alloys on most planets, small rings to big", () => {
   for (const cls of PLANET_CLASSES) {
    let wins = 0;
    const seeds = [1, 2, 3, 4, 5, 6, 7, 8];
    for (const seed of seeds) {
-    let s = aiLand(newGame(seed, 12, cls.id));
+    let s = aiLand(newGame(seed, 12 + (seed % 3) * 10, cls.id)); // small, mid and big rings
     for (let t = 0; t < 600; t++) s = tick(aiMonth(s));
     if (s.stock.alloys > 0) wins++;
    }

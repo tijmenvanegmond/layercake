@@ -143,7 +143,8 @@ test("you can invade an enemy colony whose orbit you hold: a beachhead, then the
   assert.equal(e.rivals[0].colonies[0].state.blockaded, true);
   assert.equal(checkInvade(e, a, e.rivals[1].colonies[0].planet), "You aren't at war with them");
   assert.equal(checkInvade(e, a, target), null);
-  for (let m = 0; m < 200 && e.rivals[0].colonies.some((c) => c.planet === target); m++) {
+  let m = 0;
+  for (; m < 200 && e.rivals[0].colonies.some((c) => c.planet === target); m++) {
     if (!e.yards.length && !checkInvade(e, a, target)) e = invade(e, a, target);
     // military districts add to their garrison: wait for two ships before going down
     e = tickEmpire(e);
@@ -152,6 +153,7 @@ test("you can invade an enemy colony whose orbit you hold: a beachhead, then the
     // troops pushed off every block wait for the next ship, which lands a new beachhead
     if (colonyOn(e, target)?.state.blocks.some((b) => b.taken)) held = true;
   }
+  console.log("CONQ", m);
   assert.ok(held, "a beachhead");
   assert.ok(drops.length >= 1 && drops.every((d) => d.planet === target && d.by === "player" && d.lost >= 0 && d.lost <= d.units), "landings are recorded for the UI");
   assert.ok(colonyOn(e, target), "the planet is yours");

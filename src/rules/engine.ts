@@ -2,7 +2,7 @@
 import {
   BASE_YIELD, BUILDINGS, CITY, CLIFF, DEPOSITS, DIG, DISTRICTS, LAYERS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCAN_RADIUS, SCANS,
   SURVEY_COST, DEEP_COST, BUILD_TIME, DEPOT, LAUNCH, START_ORBIT, EVENTS, EVENTS_EVERY, MAX_BLOCKS, MIN_BLOCKS, PLANET_CLASSES, REFUND, START_STOCK, SYNERGIES, TECHS,
-  TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, AUTO_LIFT, RUIN_FINDS, POP, POWER,
+  TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, AUTO_LIFT, RUIN_FINDS, POP, POWER, SPRAWL,
 } from "./data.ts";
 import { OUTPUTS, RESOURCES } from "./types.ts";
 import type { Action, Block, Effect, GameState, Layer, Lift, LogEntry, Match, Mult, Order, OrbitalDef, OrbitSynergyDef, Output, Resource, Stock, SynergyDef, Vision, Yield } from "./types.ts";
@@ -814,17 +814,34 @@ export function actionName(a: Action): string {
   }
 }
 
+/** Research a tech costs with these techs known: each known tech makes the next a little dearer (SPRAWL.tech). */
+export const techCost = (techs: string[], id: string) => Math.round((TECH_BY_ID[id]?.cost ?? 0) * (1 + SPRAWL.tech * techs.length));
+/** How many of this district or building the colony has (on blocks it holds) or has queued. */
+export function owns(s: GameState, kind: "district" | "building", id: string): number {
+  const built = s.blocks.filter((b) => b.owned && !b.holder && (kind === "district" ? b.district : b.building) === id).length;
+  return built + (s.queue ?? []).filter((o) => o.action.kind === kind && o.action.id === id).length;
+}
+/** Sprawl: the price multiplier for one more of something the colony already has `have` of. */
+export const sprawl = (have: number, free = SPRAWL.free, step = SPRAWL.step) => 1 + step * Math.max(0, have - free + 1);
+/** Orbital structures of this family over the colony, built or queued (upgrades don't add one). */
+const ownsOrbital = (s: GameState, kind: string) => countOrbital(s, kind)
+  + (s.queue ?? []).filter((o) => o.action.kind === "orbital" && !ORBITAL_BY_ID[o.action.id].from && ORBITAL_BY_ID[o.action.id].kind === kind).length;
+const scale = (c: Partial<Stock>, k: number): Partial<Stock> => (k === 1 ? c : Object.fromEntries(Object.entries(c).map(([r, v]) => [r, Math.round(v * k)])));
+
 /** What an action costs, from which stockpile. */
 export function costOf(state: GameState, a: Action): { surface: Partial<Stock>; orbit: Partial<Stock> } {
   const surface = (c: Partial<Stock>) => ({ surface: c, orbit: {} });
   switch (a.kind) {
-    case "research": return surface({ research: TECH_BY_ID[a.id].cost });
-    case "orbital": return { surface: { ...ORBITAL_BY_ID[a.id].groundCost }, orbit: orbitalCost(state, a.id, a.block, a.layer) };
+    case "research": return surface({ research: techCost(state.techs, a.id) });
+    case "orbital": {
+      const o = ORBITAL_BY_ID[a.id], k = o.from ? 1 : sprawl(ownsOrbital(state, o.kind), SPRAWL.orbitalFree, SPRAWL.orbitalStep);
+      return { surface: scale({ ...o.groundCost }, k), orbit: scale(orbitalCost(state, a.id, a.block, a.layer), k) };
+    }
     case "upgrade": return surface({ minerals: CITY.upgradeCost[state.blocks[a.block].level + 1] });
     case "survey": return surface({ minerals: SURVEY_COST });
     case "deep": return surface({ minerals: deepCost(state) });
-    case "district": return surface({ minerals: DISTRICT_BY_ID[a.id].cost });
-    case "building": return surface({ minerals: BUILDING_BY_ID[a.id].cost });
+    case "district": return surface({ minerals: Math.round(DISTRICT_BY_ID[a.id].cost * sprawl(owns(state, "district", a.id))) });
+    case "building": return surface({ minerals: Math.round(BUILDING_BY_ID[a.id].cost * sprawl(owns(state, "building", a.id))) });
     case "terrain": return surface({ minerals: TERRAIN_ACTION_BY_ID[a.id].cost });
     case "dig": return surface({ minerals: DIG.cost });
     default: return surface({});
@@ -1089,6 +1106,7 @@ function effect(state: GameState, a: Action): GameState {
       b.terrain = t.to; stock.minerals += t.minerals;
       for (const [k, v] of Object.entries(t.gain ?? {}) as [Resource, number][]) stock[k] += v;
       if (t.height !== undefined) b.height = t.height;
+      if (t.deposit) b.deposit = t.deposit;
       if (t.find) {
         const f = ruinFind(state.seed, a.block);
         for (const [k, v] of Object.entries(f.gain) as [Resource, number][]) stock[k] += v;

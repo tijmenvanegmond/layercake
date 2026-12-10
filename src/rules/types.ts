@@ -195,6 +195,8 @@ export interface TerrainActionDef {
   clear?: boolean;
   /** Excavating ruins: pays out the block's RUIN_FINDS entry. */
   find?: boolean;
+  /** Deposit the block is left on. */
+  deposit?: string;
   desc: string;
 }
 

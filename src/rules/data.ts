@@ -36,6 +36,20 @@ export const TERRAIN: TerrainDef[] = [
   { id: "ruins", name: "Ruins", color: "#8d7f62", heights: [1, 2], deposits: { minerals: 0.1 },
     blocker: "Ruins of an older people: excavate them once for what they hold, or keep them for steady research",
     keep: [{ effect: { add: { research: 1 } }, desc: "Kept ruins: +1 research" }] },
+  // Features that need research before you can clear them: until then, keep them and live with them
+  { id: "toxic_marsh", name: "Toxic Marsh", color: "#7a8a2a", heights: [0, 1], deposits: { oil: 0.25, crystals: 0.05 },
+    blocker: "A toxic marsh: its fumes cost neighbouring cities and farms. Bioremediation turns it into fertile soil",
+    keep: [{ effect: { add: { research: 1 } }, desc: "Kept marsh: +1 research (toxin samples)" },
+      { effect: { add: { energy: 2 } }, desc: "Bioremediation: kept marsh +2 energy (digesters)", tech: "bioremediation" }] },
+  { id: "crystal_spires", name: "Crystal Spires", color: "#b48ce0", heights: [2, 3], deposits: { crystals: 0.8 },
+    blocker: "Crystal spires: they hum with research and boost labs next door. Resonance Cutting harvests them for a windfall",
+    keep: [{ effect: { add: { research: 2 } }, desc: "Kept spires: +2 research" }] },
+  { id: "chasm", name: "Chasm", color: "#3e3448", heights: [0], deposits: { minerals: 0.5, crystals: 0.1 },
+    blocker: "A chasm: a cliff to both sides. Deep Core Sensors mine its walls; Deep Excavation fills it in",
+    keep: [{ effect: { add: { minerals: 3 } }, desc: "Deep Core Sensors: kept chasm +3 minerals (exposed strata)", tech: "deep_core" }] },
+  { id: "wreck", name: "Crashed Starship", color: "#8a8e9a", heights: [1, 2], deposits: { minerals: 0.2 },
+    blocker: "A crashed starship from before your time. Salvage Rigs strip it for alloys and research",
+    keep: [{ effect: { add: { research: 1 } }, desc: "Kept wreck: +1 research (studying its drives)" }] },
 ];
 
 export const DEPOSITS: DepositDef[] = [
@@ -174,6 +188,14 @@ export const SYNERGIES: SynergyDef[] = [
     onB: { mult: { food: -0.25 } }, desc: "Ice next to a farm: farm -25% food" },
   { id: "drill_yard", name: "Drill yard", a: { district: "military" }, b: { district: "city" }, bad: true,
     onB: { add: { workers: -1 } }, desc: "Military district next to a city: city -1 worker (noise)" },
+  { id: "fumes", name: "Toxic fumes", a: { terrain: "toxic_marsh" }, b: { district: "city" }, bad: true,
+    onB: { add: { workers: -1 } }, desc: "Toxic marsh next to a city: city -1 worker" },
+  { id: "fumes_farm", name: "Tainted fields", a: { terrain: "toxic_marsh" }, b: { district: "farm" }, bad: true,
+    onB: { mult: { food: -0.25 } }, desc: "Toxic marsh next to a farm: farm -25% food" },
+  { id: "resonance", name: "Resonance", a: { terrain: "crystal_spires" }, b: { building: "lab" },
+    onB: { add: { research: 2 } }, desc: "Crystal spires next to a Research Campus: +2 research" },
+  { id: "spire_sight", name: "Spire sight", a: { terrain: "crystal_spires" }, b: { building: "observatory" },
+    onB: { add: { research: 1 } }, desc: "Crystal spires next to an Observatory: +1 research" },
   { id: "hum", name: "Grid hum", a: { district: "energy" }, b: { building: "park" }, bad: true,
     onB: { add: { workers: -1 } }, desc: "Generator next to a park: park -1 worker" },
 ];
@@ -207,6 +229,8 @@ export const TECHS: TechDef[] = [
   { id: "bulk_haulers", name: "Bulk Haulers", branch: "orbit", cost: 150, requires: ["orbital_logistics"],
     desc: "Unlocks the Bulk Hauler: a freighter with a 60-unit hold." },
   { id: "elevator_theory", name: "Elevator Theory", branch: "orbit", cost: 160, requires: ["orbital_logistics"], desc: "Unlocks the Space Elevator." },
+  { id: "salvage_rigs", name: "Salvage Rigs", branch: "orbit", cost: 110, requires: ["orbital_logistics"],
+    desc: "Crashed starships can be salvaged: +100 alloys and +50 research." },
   { id: "mass_drivers", name: "Mass Drivers", branch: "orbit", cost: 220, requires: ["elevator_theory"],
     desc: "Every colony launches 20 more units a month.", mods: { launchUp: 20 } },
   // Surface
@@ -220,6 +244,8 @@ export const TECHS: TechDef[] = [
     desc: "Clearing jungle, draining swamps and thawing ice take half as long." },
   { id: "xenobotany", name: "Xenobotany", branch: "surface", cost: 100, requires: ["soil_science"],
     desc: "Jungles you keep give +1 research." },
+  { id: "bioremediation", name: "Bioremediation", branch: "surface", cost: 150, requires: ["xenobotany", "clearing_crews"],
+    desc: "Toxic marshes can be cleaned into fertile soil; kept ones give +2 energy." },
   // Deep
   { id: "prospecting", name: "Prospecting", branch: "deep", cost: 40, desc: "Mines on mineral deposits: +1 mineral." },
   { id: "deep_excavation", name: "Deep Excavation", branch: "deep", cost: 80, requires: ["prospecting"], desc: "Mountain peaks (height 3) can be dug down." },
@@ -230,6 +256,8 @@ export const TECHS: TechDef[] = [
     desc: "Volcanoes you keep give +3 energy." },
   { id: "volcanic_drilling", name: "Volcanic Drilling", branch: "deep", cost: 200, requires: ["magma_taps", "crystal_lattices"],
     desc: "Volcanoes you keep give +2 minerals and +1 research." },
+  { id: "resonance_cutting", name: "Resonance Cutting", branch: "deep", cost: 180, requires: ["crystal_lattices"],
+    desc: "Crystal spires can be harvested: +150 research and a crystal deposit left behind." },
   { id: "core_tap", name: "Core Tap", branch: "deep", cost: 320, requires: ["geothermal_taps", "crystal_lattices"], desc: "Unlocks the Core Tap, a mine building that reaches the mantle." },
   { id: "war_orbital_defence", name: "Orbital Defence", branch: "military", cost: 120,
     desc: "Unlocks Defence Platforms, the Orbital Cannon (on a military district) and the Shield Dome." },
@@ -257,6 +285,14 @@ export const TERRAIN_ACTIONS: TerrainActionDef[] = [
     desc: "Level the crater into plains at height 1" },
   { id: "excavate", name: "Excavate ruins", from: "ruins", to: "plains", cost: 30, minerals: 0, months: 4, find: true,
     desc: "Dig the ruins out once for what they hold (a deep survey shows what), leaving plains" },
+  { id: "detox", name: "Clean marsh", from: "toxic_marsh", to: "fertile", tech: "bioremediation", cost: 90, minerals: 0, height: 1, months: 6, clear: true,
+    desc: "Clean the marsh into fertile soil at height 1. Slow: 6 months" },
+  { id: "harvest_spires", name: "Harvest spires", from: "crystal_spires", to: "plains", tech: "resonance_cutting", cost: 60, minerals: 0, height: 2, months: 4,
+    gain: { research: 150 }, deposit: "crystals", desc: "Cut the spires down (+150 research), leaving plains on a crystal deposit" },
+  { id: "fill_chasm", name: "Fill chasm", from: "chasm", to: "plains", tech: "deep_excavation", cost: 120, minerals: 0, height: 1, months: 5,
+    desc: "Fill the chasm into plains at height 1. Slow: 5 months" },
+  { id: "salvage", name: "Salvage wreck", from: "wreck", to: "plains", tech: "salvage_rigs", cost: 40, minerals: 40, months: 4,
+    gain: { alloys: 100, research: 50 }, desc: "Strip the wreck: +100 alloys, +50 research, +40 minerals of scrap, leaving plains" },
 ];
 
 /** Dig: lower an empty block by one level. Mountains and ore veins become plains; any deposit is dug out for a one-off payout. */
@@ -268,13 +304,13 @@ export const DIG: DigDef = {
 };
 
 export const PLANET_CLASSES: PlanetClassDef[] = [
-  { id: "continental", name: "Continental", zone: "temperate", color: "#4f9cff", desc: "Balanced land and sea.", weights: { plains: 30, fertile: 20, mountain: 10, water: 35, ore: 5, geothermal: 3, jungle: 5, swamp: 4, ruins: 2, crater: 2, volcano: 1 } },
-  { id: "ocean", name: "Ocean", zone: "temperate", color: "#2f7fd8", desc: "Mostly sea with scattered islands. Rich in oil, hungry for Ocean Platforms.", weights: { plains: 14, fertile: 12, mountain: 4, water: 65, ore: 2, geothermal: 3, swamp: 5, ruins: 2, volcano: 2 } },
-  { id: "tropical", name: "Tropical", zone: "temperate", color: "#4fcf7a", desc: "Lush and fertile, few minerals. Jungle everywhere: clear it or live off it.", weights: { plains: 20, fertile: 40, mountain: 8, water: 25, ore: 2, geothermal: 5, jungle: 22, swamp: 8, ruins: 3, volcano: 2 } },
-  { id: "desert", name: "Desert", zone: "hot", color: "#ffb35c", desc: "Dry plains and ore, little food.", weights: { plains: 45, fertile: 8, mountain: 20, water: 5, ore: 12, geothermal: 8, crater: 6, ruins: 4, volcano: 2 } },
-  { id: "volcanic", name: "Volcanic", zone: "hot", color: "#ff6a3d", desc: "Vents, peaks and live volcanoes: energy and cliffs.", weights: { plains: 20, fertile: 3, mountain: 30, water: 3, ore: 14, geothermal: 30, volcano: 16, crater: 5 } },
-  { id: "arctic", name: "Arctic", zone: "cold", color: "#bfe8ff", desc: "Frozen plains and mountains under ice sheets.", weights: { plains: 35, fertile: 8, mountain: 25, water: 15, ore: 10, geothermal: 5, ice: 22, crater: 4, ruins: 2 } },
-  { id: "barren", name: "Barren", zone: "cold", color: "#b49a86", desc: "Dead rock full of ore and craters.", weights: { plains: 40, fertile: 5, mountain: 25, water: 5, ore: 15, geothermal: 10, crater: 14, ruins: 3, volcano: 3 } },
+  { id: "continental", name: "Continental", zone: "temperate", color: "#4f9cff", desc: "Balanced land and sea.", weights: { plains: 30, fertile: 20, mountain: 10, water: 35, ore: 5, geothermal: 3, jungle: 5, swamp: 4, ruins: 2, crater: 2, volcano: 1, chasm: 1, wreck: 1 } },
+  { id: "ocean", name: "Ocean", zone: "temperate", color: "#2f7fd8", desc: "Mostly sea with scattered islands. Rich in oil, hungry for Ocean Platforms.", weights: { plains: 14, fertile: 12, mountain: 4, water: 65, ore: 2, geothermal: 3, swamp: 5, ruins: 2, volcano: 2, toxic_marsh: 3 } },
+  { id: "tropical", name: "Tropical", zone: "temperate", color: "#4fcf7a", desc: "Lush and fertile, few minerals. Jungle everywhere: clear it or live off it.", weights: { plains: 20, fertile: 40, mountain: 8, water: 25, ore: 2, geothermal: 5, jungle: 22, swamp: 8, ruins: 3, volcano: 2, toxic_marsh: 6 } },
+  { id: "desert", name: "Desert", zone: "hot", color: "#ffb35c", desc: "Dry plains and ore, little food.", weights: { plains: 45, fertile: 8, mountain: 20, water: 5, ore: 12, geothermal: 8, crater: 6, ruins: 4, volcano: 2, chasm: 4, wreck: 2, crystal_spires: 2 } },
+  { id: "volcanic", name: "Volcanic", zone: "hot", color: "#ff6a3d", desc: "Vents, peaks and live volcanoes: energy and cliffs.", weights: { plains: 20, fertile: 3, mountain: 30, water: 3, ore: 14, geothermal: 30, volcano: 16, crater: 5, chasm: 4, crystal_spires: 3 } },
+  { id: "arctic", name: "Arctic", zone: "cold", color: "#bfe8ff", desc: "Frozen plains and mountains under ice sheets.", weights: { plains: 35, fertile: 8, mountain: 25, water: 15, ore: 10, geothermal: 5, ice: 22, crater: 4, ruins: 2, crystal_spires: 5, wreck: 1 } },
+  { id: "barren", name: "Barren", zone: "cold", color: "#b49a86", desc: "Dead rock full of ore and craters.", weights: { plains: 40, fertile: 5, mountain: 25, water: 5, ore: 15, geothermal: 10, crater: 14, ruins: 3, volcano: 3, chasm: 5, wreck: 3, crystal_spires: 2 } },
 ];
 
 /** Star kinds. Luminosity scales where the temperate band sits (in AU, ~0.75-1.6 x sqrt(L)). */
@@ -516,7 +552,11 @@ export const SYSTEM = {
   /** Beyond this (scaled AU) bodies are mostly gas giants. */
   frostLine: 2.7,
   gasChance: 0.7,
-  rockySize: { min: 8, max: 24 },
+  rockySize: { min: 12, max: 32 },
+  /** Gas giants: big rings (up to MAX_BLOCKS). */
+  gasSize: { min: 40, max: 64 },
+  /** The fallback temperate world every system gets. */
+  homeSize: { min: 16, max: 22 },
   syllables: ["ka", "lo", "ve", "ri", "tan", "sol", "mer", "ix", "ae", "dor", "nu", "zel", "or", "phi", "ra", "the", "ul", "cy"],
 };
 
@@ -685,8 +725,13 @@ export const DEFENCE = { repair: 10 };
 /** The colony itself: a small base yield so a bad start never softlocks. */
 export const BASE_YIELD = { minerals: 2, energy: 2, food: 2, research: 1 };
 /** Sizes are rounded to even numbers so the orbit lane's two ends both sit over a block. */
-export const MIN_BLOCKS = 6;
-export const MAX_BLOCKS = 30;
+export const MIN_BLOCKS = 12;
+/** The biggest gas giants. */
+export const MAX_BLOCKS = 64;
+/** Bigger rings mean more room, so more of the same costs more: past `free` of one district or building on a colony,
+ *  each one more costs `step` more (built and queued count). Orbital structures of one family likewise. Research gets
+ *  dearer as you know more: every tech known adds `tech` to the cost of the next. */
+export const SPRAWL = { free: 4, step: 0.12, orbitalFree: 3, orbitalStep: 0.1, tech: 0.03 };
 /** Fraction of the mineral cost returned on demolish. */
 export const REFUND = 0.5;
 /** Win: hold every block and have at least one structure in every lane (any layer). */

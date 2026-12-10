@@ -183,11 +183,12 @@ export function landingSite(enemyView: GameState, breach = false): number {
   const far = (i: number) => Math.min(...cs.map((c) => ringDist(n, i, c)), n);
   return [...dropSites(enemyView, breach)].sort((a, b) => far(b) - far(a) || a - b)[0] ?? -1;
 }
-/** Enemy blocks troops can drop onto: theirs, not a city, not water, not under a Shield Dome (unless `breach`: warships
- *  in low orbit hold the domes down). */
+/** Enemy blocks troops can drop onto: theirs, not a city, not open water (an ocean platform takes pods), not under a
+ *  Shield Dome (unless `breach`: warships in low orbit hold the domes down). */
 export function dropSites(enemyView: GameState, breach = false): number[] {
   const bs = enemyView.blocks, shielded = breach ? () => false : shieldedBy(enemyView);
-  return bs.map((_, i) => i).filter((i) => own(bs[i]) && bs[i].district !== "city" && bs[i].terrain !== "water" && !shielded(i));
+  // open water takes no pods, but an ocean platform (a district on water) does: else a city ringed by sea can't be reached
+  return bs.map((_, i) => i).filter((i) => own(bs[i]) && bs[i].district !== "city" && (bs[i].terrain !== "water" || !!bs[i].district) && !shielded(i));
 }
 const shieldedBy = (view: GameState) => {
   const n = view.blocks.length, bs = view.blocks;

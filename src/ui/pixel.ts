@@ -29,6 +29,8 @@ const P = {
   water: "#3a80c8", water2: "#2a5c98", foam: "#a8d8ff", ore_t: "#b0603e", ore2: "#80483a", geo: "#d0802e", geothermal2: "#8a5028",
   volcano: "#6a3a2e", volcano2: "#4a2a24", jungle: "#3a7a38", jungle2: "#2a5a2a", ice: "#d8eef8", ice2: "#a0c8e0", swamp: "#4e6034", swamp2: "#2e4a3a",
   crater: "#7a6a58", crater2: "#5a4c40", ruins: "#a89a78", ruins2: "#7a6c58",
+  toxic_marsh: "#6a7a24", toxic_marsh2: "#3e4a1c", tox: "#b8e030", tox2: "#7aa020", crystal_spires: "#8a78a8", crystal_spires2: "#5e4e78",
+  chasm: "#2a2234", chasm2: "#3a3048", wreck: "#8a7a64", wreck2: "#6a5c4c", hull: "#8a90a0", hull2: "#5a6070",
   wall: "#d8d0c0", wall2: "#b0a898", wall3: "#c4c8d4", win: "#3a4a78", lit: "#ffd060", red: "#ff4848", green: "#58e070", off: "#2a2a3a",
   roof: "#a84432", roof2: "#7a2e24", silo: "#e0d8c0", steel: "#b8bcc8", steel2: "#7c8090", dark: "#4a4e5c", brick: "#b8503a", brick2: "#883828",
   smoke: "#c8ccd6", steam: "#eef0f6", ash: "#6a6070", lava: "#ff7a2a", lava2: "#ffd060", glass: "#90d8ff", glass2: "#4a8ab8",
@@ -272,6 +274,26 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       for (const [x, h] of [[3, 6], [7, 3], [12, 8]]) { rect(x, s, 1, h, P.ruins); px(x - 1, s + h, P.ruins); px(x + 1, s + h, P.ruins2); }
       rect(3, s + 6, 4, 1, P.ruins); px(9, s, P.ruins2); px(10, s, P.ruins2); px(10, s + 1, P.ruins2);
       glow(12, s + 9, P.glass, cf % 3 === 0);
+    }
+    if (t === "toxic_marsh") {
+      for (let x = 0; x < TILE; x++) px(x, s - 1, (x + bf) % 5 === 0 ? P.tox : P.tox2);
+      for (const x of [2, 9, 13]) { px(x, s, P.trunk); px(x, s + 1, P.dark); }
+      const b1 = (bf + i) % 6, b2 = (bf + i + 3) % 6;
+      if (b1 < 4) glow(5, s + b1, P.tox, true);
+      if (b2 < 4) glow(11, s + b2, P.tox, true);
+    }
+    if (t === "crystal_spires") for (const [x, h, w] of [[3, 7, 1], [7, 12, 2], [12, 9, 1]]) {
+      for (let r = 0; r < h; r++) for (let dx = 0; dx < w; dx++) glow(x + dx, s + r, r === h - 1 ? P.cryHi : dx ? P.cry : P.crystal_spires);
+      if ((bf + x) % 7 === 0) glow(x, s + h, "#ffffff");
+    }
+    if (t === "chasm") {
+      for (let x = 2; x < 14; x++) { const d = Math.min(6, 2 + Math.round(4 - Math.abs(x - 7.5))); for (let r = 1; r <= d; r++) px(x, s - r, r === d ? P.crack : P.chasm); }
+      if ((bf + i) % 4 === 0) glow(7, s - 5, P.ember, true);
+    }
+    if (t === "wreck") {
+      for (let x = 1; x < 14; x++) { const h = x < 4 ? x - 0 : x > 11 ? 14 - x : 4; for (let r = 0; r < h; r++) px(x, s + r, r === h - 1 ? P.hull : P.hull2); }
+      rect(5, s + 4, 4, 2, P.hull2); px(6, s + 6, P.hull); px(12, s + 3, P.dark); px(13, s + 2, P.dark);
+      glow(4, s + 2, P.red, cf % 6 === 0); puff(10, s + 4, "smoke", 1);
     }
     if (t === "crater" && !built) { for (let x = 3; x < 13; x++) { const d = Math.round(2 - Math.abs(x - 8) / 3); for (let r = 1; r <= d; r++) px(x, s - r, P.crater2); } px(2, s, P.crater); px(13, s, P.crater); }
 
