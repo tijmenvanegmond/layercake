@@ -233,8 +233,10 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     }
     // a ring habitat stands on its hull: plates and ribs under a few rows of made soil, running lights on the outer skin
     if (body === "ring") for (let x = 0; x < TILE; x++) for (let r = s - HULL; r < s - 3; r++) {
-      if (r < s - HULL + 2) { if (r === 1 && (X(x) % 16 === 8)) glow(x, r, (frame + i) % 6 < 3 ? P.lit : P.off, (frame + i) % 6 < 3); else px(x, r, P.dark); continue; }
-      px(x, r, X(x) % 8 === 0 || r % 5 === 2 ? P.dark : (X(x) + r) % 11 === 0 ? P.grey : r % 5 < 2 ? P.steel2 : P.steel);
+      // one hull segment per tile: seams on the tile's edges, a rib across its middle, rivets by the seams
+      const rel = r - (s - HULL), edge = x === 0 || x === TILE - 1;
+      if (rel < 2) { if (rel === 1 && x === 8) glow(x, r, (frame + i) % 6 < 3 ? P.lit : P.off, (frame + i) % 6 < 3); else px(x, r, edge ? P.crust : P.dark); continue; }
+      px(x, r, edge ? (x === 0 ? P.dark : P.steel2) : rel === 4 ? P.dark : (x === 2 || x === TILE - 3) && (rel === 3 || rel === 5) ? P.grey : rel < 4 ? P.steel2 : P.steel);
     }
     // what the deposit seam holds, once deep-surveyed: ore veins, crystal clusters or oil pockets
     if (seen && b.vision >= 2) {

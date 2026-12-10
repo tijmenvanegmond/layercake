@@ -44,7 +44,7 @@ export function renderPlanet(eco: Economy) {
   if (body === "planet") out += `<circle class="atmos" cx="${CX}" cy="${CY}" r="470" fill="url(#atmos)"/>`;
   // the focused block's orbit lane: it runs across the planet to the opposite block (on a ring habitat, across the hub)
   if (focus !== null && mate !== null && body !== "belt") out += `<path class="lane" d="M${pt(ORBIT_R0 + 2 * ORBIT_STEP, ang(n, focus))} L${pt(ORBIT_R0 + 2 * ORBIT_STEP, ang(n, mate))}"/>`;
-  out += core(body);
+  out += core(body, n);
   const title = ui.colony !== null ? planetOf(ui.empire.galaxy, ui.colony)!.name : cls.name;
   out += `<text class="core-text" x="${CX}" y="${CY - 18}" font-size="${body === "ring" ? 20 : 24}" font-weight="700">${title}</text>`;
   out += `<text class="core-text" x="${CX}" y="${CY + 8}" font-size="14" fill-opacity=".7">${cls.name} · ${n} ${body === "belt" ? "chunks" : body === "ring" ? "segments" : "blocks"}</text>`;
@@ -152,12 +152,14 @@ export function renderPlanet(eco: Economy) {
 /** The star's colour in the viewed system (a belt circles it: it sits in the middle of the belt's view). */
 const starColor = () => STARS.find((x) => x.id === ui.sys.star)?.color ?? "#ffe27a";
 /** What is in the middle of the ring: a planet's core, the star inside a belt, a ring habitat's hub and spokes. */
-function core(body: string): string {
+function core(body: string, n: number): string {
   if (body === "belt") return `<circle cx="${CX}" cy="${CY}" r="120" fill="url(#starglow)" opacity=".9"/><circle cx="${CX}" cy="${CY}" r="34" fill="${starColor()}"/>`;
   if (body === "ring") {
-    // the hub: a docking drum on spokes out to the rim (drawn behind the ground, so the spokes meet it)
+    // the hub: a docking drum on spokes out to the rim (they end where the hull starts)
     let o = "";
-    for (let k = 0; k < 6; k++) { const a = (k * Math.PI) / 3 + 0.2; o += `<path class="spoke" d="M${CX + 70 * Math.cos(a)},${CY + 70 * Math.sin(a)} L${CX + 488 * Math.cos(a)},${CY + 488 * Math.sin(a)}"/>`; }
+    // spokes meet the rim on the seams between segments, spaced evenly round the ring
+    const d = [8, 7, 6, 5, 4, 3, 2].find((x) => n % x === 0 && n / x >= 2) ?? 2;
+    for (let k = 0; k < d; k++) { const a = ang(n, (k * n) / d) - Math.PI / n; o += `<path class="spoke" d="M${CX + 70 * Math.cos(a)},${CY + 70 * Math.sin(a)} L${CX + 458 * Math.cos(a)},${CY + 458 * Math.sin(a)}"/>`; }
     return o + `<circle class="hub" cx="${CX}" cy="${CY}" r="72"/><circle class="hub-in" cx="${CX}" cy="${CY}" r="40"/>`;
   }
   return `<circle cx="${CX}" cy="${CY}" r="146" fill="url(#core)" stroke="#2a3050" stroke-width="2"/>`;
