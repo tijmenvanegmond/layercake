@@ -90,7 +90,7 @@ test("the system's goods are one inventory: an orbital ordered where the goods a
   e = withNearby(e);
   const sb = colonyOn(e, b)!.state;
   assert.ok(nearbyFor(e, b).alloys >= 30, "b can count on a's alloys");
-  const blk = sb.blocks.findIndex((x) => x.owned);
+  const blk = sb.blocks.findIndex((x, i) => x.owned && !sb.orbit[i][0]);
   e = withColony(e, b, order(sb, { kind: "orbital", id: "solar", block: blk, layer: 0 }));
   const q = colonyOn(e, b)!.state.queue[0];
   assert.deepEqual(q.waiting, { alloys: 30 }, "waits for the alloys to arrive");

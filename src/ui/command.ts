@@ -101,7 +101,7 @@ export function commandTo(s: number, planet: number | undefined, layer: Layer | 
   const why = checkSendFleet(ui.empire, f.id, s, queue);
   if (why) { sfx.error(); toast(why, "bad"); return true; }
   const eta = etaTo(ui.empire, f.id, s, queue);
-  ui.empire = queue ? queueFleet(ui.empire, f.id, s, planet, layer ?? 2) : sendFleet(ui.empire, f.id, s, planet, layer ?? 2);
+  ui.empire = queue ? queueFleet(ui.empire, f.id, s, planet, layer ?? 1) : sendFleet(ui.empire, f.id, s, planet, layer ?? 1);
   save(); planet !== undefined && sysOf(planet) === s && eta === 0 ? sfx.orbit() : sfx.click();
   const where = planet !== undefined ? `${pname(planet)}${layer !== undefined ? `, ${LAYERS[layer].short.toLowerCase()} orbit` : ""}` : sname(s);
   if (eta > 0 || queue) toast(`${queue ? "Waypoint" : "➤"} ${f.name} → ${where}${eta ? ` · ${months(eta)}` : ""}`, "info");

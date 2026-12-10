@@ -92,7 +92,7 @@ export const fleetMix = (ws: readonly Warship[]) => {
 };
 
 /** Send ships (all parked in one system) to another system, to park over `dest` in `layer`; inside a system it is instant. */
-export function sendShips(g: Galaxy, ws: Warship[], ids: Set<number>, to: number, month: number, dest?: number, layer: Layer = 2): Warship[] {
+export function sendShips(g: Galaxy, ws: Warship[], ids: Set<number>, to: number, month: number, dest?: number, layer: Layer = 1): Warship[] {
   const group = ws.filter((w) => ids.has(w.id) && !flying(w));
   // the whole group sets off at the pace of its slowest ship and the distance its first ship has to go
   const lead = group[0], start = lead ? overPlanet(lead) : undefined, target = dest ?? (lead && lead.at === to ? lead.planet ?? anchorFallback(to) : undefined);
@@ -176,7 +176,7 @@ export function checkSendFleet(e: Empire, id: number, to: number, queue = false)
 /** Fly a fleet to a system (to park over `planet`, default your colony there, in `layer`): it then holds there.
  *  Inside its own system the move is instant. A fleet under way finishes its current leg first. Clears its queued
  *  moves and standing order, and cancels repairs (your call). */
-export function sendFleet(e: Empire, id: number, to: number, planet?: number, layer: Layer = 2): Empire {
+export function sendFleet(e: Empire, id: number, to: number, planet?: number, layer: Layer = 1): Empire {
   const why = checkSendFleet(e, id, to);
   if (why) throw new Error(why);
   const ws = e.warships ?? [], ms = members(ws, id), ids = new Set(ms.map((w) => w.id));
@@ -185,7 +185,7 @@ export function sendFleet(e: Empire, id: number, to: number, planet?: number, la
   return { ...patch(e, id, { order: { kind: "hold" }, repairing: false, route: undefined }), warships: sendShips(e.galaxy, ws, ids, to, e.month, dest, layer) };
 }
 /** Queue a move after the fleet's other moves (shift-click). A parked fleet with nothing queued goes at once. */
-export function queueFleet(e: Empire, id: number, to: number, planet?: number, layer: Layer = 2): Empire {
+export function queueFleet(e: Empire, id: number, to: number, planet?: number, layer: Layer = 1): Empire {
   const why = checkSendFleet(e, id, to, true);
   if (why) throw new Error(why);
   const f = fleetIn(e, id)!, ms = members(e.warships ?? [], id);
@@ -242,7 +242,7 @@ export function returnToBase(e: Empire, id: number): Empire {
   const why = checkReturn(e, id);
   if (why) throw new Error(why);
   const home = homeBase(e, id)!;
-  return sendFleet(e, id, home, landedIn(e.colonies).find((c) => sysOf(c.planet) === home)!.planet, 2);
+  return sendFleet(e, id, home, landedIn(e.colonies).find((c) => sysOf(c.planet) === home)!.planet, 1);
 }
 /** Other fleets of yours parked in the same system as this one. */
 export function fleetsBeside(e: Empire, id: number): Fleet[] {
@@ -372,7 +372,7 @@ function steer(g: Galaxy, ws: Warship[], f: Fleet, own: readonly Colony[], enemy
     let out = ws;
     while (route.length) {
       const st = route.shift()!;
-      const planet = st.planet ?? anchorIn(st.system, own, enemyCols), layer = st.layer ?? 2;
+      const planet = st.planet ?? anchorIn(st.system, own, enemyCols), layer = st.layer ?? 1;
       if (st.system !== at && !pathBetween(g, at, st.system).length) continue;
       out = sendShips(g, out, ids, st.system, month, planet, layer);
       if (st.system !== at) break;
@@ -384,22 +384,22 @@ function steer(g: Galaxy, ws: Warship[], f: Fleet, own: readonly Colony[], enemy
     const them = targets(o.side, o.fleet);
     if (!them.length) return { ws, order: { kind: "hold" } };
     const t = them[0];
-    if (flying(t)) return { ws: t.to === at ? ws : go(t.to!, t.dest ?? anchorIn(t.to!, own, enemyCols), 2), order: o };
+    if (flying(t)) return { ws: t.to === at ? ws : go(t.to!, t.dest ?? anchorIn(t.to!, own, enemyCols), 1), order: o };
     return { ws: go(t.at, overPlanet(t), layerOf(t)), order: o };
   }
   // an aggressive fleet goes for enemy warships parked elsewhere in its system (not off a blockade)
   if (stanceOf(f) === "aggressive" && o.kind !== "blockade" && !over(enemy, overPlanet(ms[0])).length) {
     const prey = enemy.filter((w) => !flying(w) && w.at === at).sort((a, b) => overPlanet(a) - overPlanet(b))[0];
-    if (prey) return { ws: go(at, overPlanet(prey), 2), order: o };
+    if (prey) return { ws: go(at, overPlanet(prey), 1), order: o };
   }
   if (o.kind === "blockade") return { ws: go(sysOf(o.planet), o.planet, 0), order: o };
   if (o.kind === "patrol") {
     const stop = o.systems[o.leg % o.systems.length];
-    if (at !== stop) return { ws: go(stop, anchorIn(stop, own, enemyCols), 2), order: { ...o, since: undefined } };
-    if (o.since === undefined) return { ws: go(stop, anchorIn(stop, own, enemyCols), 2), order: { ...o, since: month } };
+    if (at !== stop) return { ws: go(stop, anchorIn(stop, own, enemyCols), 1), order: { ...o, since: undefined } };
+    if (o.since === undefined) return { ws: go(stop, anchorIn(stop, own, enemyCols), 1), order: { ...o, since: month } };
     if (month - o.since < FLEET.patrolStay) return { ws, order: o };
     const leg = (o.leg + 1) % o.systems.length, next = o.systems[leg];
-    return { ws: go(next, anchorIn(next, own, enemyCols), 2), order: { ...o, leg, since: undefined } };
+    return { ws: go(next, anchorIn(next, own, enemyCols), 1), order: { ...o, leg, since: undefined } };
   }
   if (o.kind === "guard") {
     const homes = new Set(landedIn(own).map((c) => sysOf(c.planet)));
@@ -412,9 +412,9 @@ function steer(g: Galaxy, ws: Warship[], f: Fleet, own: readonly Colony[], enemy
       // over the colony of yours that the enemy sits over (else your first one there), in high orbit
       const cs = landedIn(own).filter((c) => sysOf(c.planet) === s);
       const p = (cs.find((c) => over(enemy, c.planet).length) ?? cs[0]).planet;
-      return { ws: go(s, p, 2), order: o };
+      return { ws: go(s, p, 1), order: o };
     }
-    if (at !== o.system) return { ws: go(o.system, anchorIn(o.system, own, enemyCols), 2), order: o };
+    if (at !== o.system) return { ws: go(o.system, anchorIn(o.system, own, enemyCols), 1), order: o };
     return { ws, order: o };
   }
   return { ws, order: o };
@@ -441,7 +441,7 @@ function withdraw(g: Galaxy, ws: Warship[], f: Fleet, own: readonly Colony[], ow
   if (!to) return null;
   // ships joining from the same spot go too
   const ids = new Set(shipsOf(ws, f.id).filter((w) => !flying(w) && w.at === at).map((w) => w.id));
-  return sendShips(g, ws, ids, sysOf(to.planet), month, to.planet, 2);
+  return sendShips(g, ws, ids, sysOf(to.planet), month, to.planet, 1);
 }
 
 /** One side's fleets for a month: organise new ships, bring joiners in, pull back fleets that withdraw, finish

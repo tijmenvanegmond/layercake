@@ -55,7 +55,7 @@ test("a version 16 save loads: survey satellites still up come down, the rest of
   const s = migrate(old)!;
   assert.equal(s.version, SAVE_VERSION);
   const o = s.empire.colonies[0].state;
-  assert.deepEqual(o.orbit[0], ["depot", null, "solar"]);
+  assert.deepEqual(o.orbit[0], ["depot", "solar"], "and (v21) the empty mid slot goes");
   assert.equal(o.orbitStock.minerals, m + 50);
 });
 
@@ -104,4 +104,44 @@ test("a version 19 save loads: districts keep one building slot, and stray upgra
   const blocks = s.empire.colonies[0].state.blocks;
   assert.ok(blocks.every((b) => !b.slots && !b.focus && !b.building2));
   assert.equal(blocks.filter((b) => b.district).length, e.colonies[0].state.blocks.filter((b) => b.district).length);
+});
+
+test("a version 20 save loses mid orbit: stations move to a free low or high slot or are refunded, ships drop to low", () => {
+  let e = newEmpire(5);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const old = JSON.parse(JSON.stringify({ version: 20, empire: e, colony: a }));
+  const st = old.empire.colonies[0].state;
+  st.orbit = st.orbit.map(() => [null, null, null]);
+  st.orbit[0] = ["depot", "shipyard", null];
+  st.orbit[1] = [null, "habitat", "defence"];
+  st.orbit[2] = ["elevator", "shipyard2", "solar"];
+  st.orbitDamage = { "1-2": 7, "0-1": 3 };
+  st.siege = 1; st.blockaded = true;
+  st.queue = [
+    { action: { kind: "orbital", id: "solar", block: 3, layer: 1 }, left: 2, total: 6, paid: { surface: {}, orbit: { alloys: 37 } } },
+    { action: { kind: "orbital", id: "depot", block: 4, layer: 2 }, left: 2, total: 6, paid: { surface: {}, orbit: {} } },
+    { action: { kind: "orbital", id: "depot", block: 4, layer: 1 }, left: 2, total: 6, paid: { surface: {}, orbit: {} } },
+    { action: { kind: "orbital", id: "zero_g", block: 4, layer: 1 }, left: 2, total: 6, paid: { surface: {}, orbit: { alloys: 60 } } },
+  ];
+  const s0 = Math.floor(a / 100);
+  old.empire.warships = [{ id: 1, at: s0, hp: 30, planet: a, layer: 1 }, { id: 2, at: s0, hp: 30, planet: a, layer: 2 }, { id: 3, at: s0, hp: 30, planet: a, layer: 0 }];
+  old.empire.navy = [{ id: 1, name: "1st Fleet", order: { kind: "hold" }, stance: "evasive", route: [{ system: s0, layer: 2 }, { system: s0, layer: 1 }] }];
+  const alloys = st.orbitStock.alloys, minerals = st.orbitStock.minerals;
+  const s = migrate(old)!;
+  assert.equal(s.version, SAVE_VERSION);
+  const c = s.empire.colonies[0].state;
+  assert.deepEqual(c.orbit[0], ["depot", "shipyard"], "low taken: the shipyard goes high");
+  assert.deepEqual(c.orbit[1], ["habitat", "defence"], "the habitat goes low");
+  assert.deepEqual(c.orbit[2], ["elevator", "solar"], "no room: the Drydock is scrapped");
+  assert.ok(c.orbit.every((o) => o.length === 2));
+  // the Drydock (shipyard 80m + 10a, drydock 60m + 60a) is refunded at the old mid price (x1.25), plus the refunded orders
+  assert.equal(c.orbitStock.minerals, minerals + Math.round(80 * 1.25) + Math.round(60 * 1.25));
+  assert.equal(c.orbitStock.alloys, alloys + Math.round(10 * 1.25) + Math.round(60 * 1.25) + 60);
+  assert.deepEqual(c.orbitDamage, { "1-1": 7, "0-1": 3 });
+  assert.equal(c.siege, 0, "a mid-orbit siege stopped the yards: low does that now");
+  assert.deepEqual(c.queue.map((o) => [o.action.kind === "orbital" ? o.action.id : "", (o.action as { layer: number }).layer]),
+    [["solar", 1], ["depot", 1], ["depot", 0]], "the zero-g order found no slot left and was refunded");
+  assert.deepEqual(s.empire.warships!.map((w) => w.layer), [0, 1, 0]);
+  assert.deepEqual(s.empire.navy![0].route!.map((x) => x.layer), [1, 0]);
 });

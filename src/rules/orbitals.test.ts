@@ -74,8 +74,8 @@ test("cruisers need a Drydock, are tougher, and slow their fleet down", () => {
   let { e, a } = richColony();
   assert.match(checkBuildWarship(e, a, "cruiser")!, /Drydock/);
   const s = colony(e, a);
-  const yard = s.orbit.findIndex((o) => o[1] === "shipyard");
-  e = withColony(e, a, apply({ ...s, orbitStock: { ...s.orbitStock, alloys: 1000, minerals: 1000 } }, { kind: "orbital", id: "shipyard2", block: yard, layer: 1 }));
+  const yard = s.orbit.findIndex((o) => o[0] === "shipyard");
+  e = withColony(e, a, apply({ ...s, orbitStock: { ...s.orbitStock, alloys: 1000, minerals: 1000 } }, { kind: "orbital", id: "shipyard2", block: yard, layer: 0 }));
   assert.equal(checkBuildWarship(e, a, "cruiser"), null);
   e = build(buildWarship(e, a, "cruiser"));
   const c = e.warships!.find((w) => w.cls === "cruiser")!;
@@ -85,7 +85,7 @@ test("cruisers need a Drydock, are tougher, and slow their fleet down", () => {
   const g = e.galaxy, far = g.systems.findIndex((_, i) => pathBetween(g, 0, i).length === 3);
   assert.ok(fleetTime(g, 0, far, [newWarship(1, 0), c]) > fleetTime(g, 0, far, [newWarship(1, 0)]));
   // in battle a cruiser outlasts a frigate and hits harder
-  const r = battle([{ ...newWarship(1, 5, undefined, 2, "cruiser") }], [newWarship(2, 5)], new Set(), new Set());
+  const r = battle([{ ...newWarship(1, 5, undefined, 1, "cruiser") }], [newWarship(2, 5)], new Set(), new Set());
   assert.equal(r.b[0].hp, SHIP_CLASSES.frigate.hp - SHIP_CLASSES.cruiser.attack);
   assert.equal(r.a[0].hp, SHIP_CLASSES.cruiser.hp - SHIP_CLASSES.frigate.attack);
 });
@@ -97,7 +97,7 @@ test("an upgraded defence platform fights with its level's guns", () => {
   s = apply(apply(s, { kind: "orbital", id: "defence", ...at }), { kind: "orbital", id: "defence2", ...at });
   let x = withColony(e, a, s);
   x = declareWar({ ...x, rivals: x.rivals.map((r, i) => (i === 0 ? { ...r, met: true } : r)) }, x.rivals[0].id);
-  const raider = { ...newWarship(900, sysOf(a), a, 2), fleet: undefined };
+  const raider = { ...newWarship(900, sysOf(a), a, 1), fleet: undefined };
   x = { ...x, rivals: x.rivals.map((r, i) => (i === 0 ? { ...r, warships: [raider] } : r)) };
   x = tickEmpire(x);
   const rec = (x.battles ?? []).find((b) => b.planet === a);

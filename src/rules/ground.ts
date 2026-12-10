@@ -68,7 +68,7 @@ export function flakLosses(defender: GameState, infantry: number, troops: Troops
 
 /** How much your warships in low orbit (their summed attack) cut the share of a drop that gets shot down. */
 export const coverOf = (attack: number) => Math.min(GROUND.coverMax, (attack / 10) * GROUND.cover);
-/** The share of a drop shot down: the ground's flak, plus every enemy warship or platform in mid or low orbit the pods
+/** The share of a drop shot down: the ground's flak, plus every enemy warship or platform in low orbit the pods
  *  fall past (`passing`), less the cover of your own warships in low orbit (`coverAttack`). Staging in high orbit is
  *  out of reach of all of it. */
 export const dropShare = (defender: GameState, passing: number, coverAttack: number) =>

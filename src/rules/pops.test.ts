@@ -18,7 +18,7 @@ function colony(spec: string[], pops: number | undefined, food = 500): GameState
   const blocks: Block[] = spec.map((d) => ({ terrain: "plains", height: 1, deposit: "none", district: d === "-" ? null : d, building: null,
     level: d === "city" ? 1 : 0, border: d === "city" ? 9 : 0, growth: 0, owned: true, vision: 2 as const }));
   return { seed: 0, planetClass: "barren", phase: "colony", scansLeft: 0, blocks, techs: [], tick: 0, log: [], nextEvent: 1e9,
-    orbit: blocks.map(() => [null, null, null]), lifts: [], queue: [], pops,
+    orbit: blocks.map(() => [null, null]), lifts: [], queue: [], pops,
     stock: { minerals: 500, food, alloys: 0, research: 0 }, orbitStock: { minerals: 0, food: 0, alloys: 0, research: 0 } };
 }
 

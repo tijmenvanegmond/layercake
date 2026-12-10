@@ -158,6 +158,14 @@ Tijmen didn't describe the feel yet, so this follows the default plan: war grows
 - Planet ring: enemy blocks get a hatched overlay, active fronts a dashed line with muzzle flashes, the block being taken fills with progress, and garrison pips sit by each side's cities.
 - Turning points (war declared, peace, a city or colony taken or lost) get a banner, a horn and screen shake. Reduced-motion turns the animations off.
 
+## Two orbit layers (2026-12-10, Tijmen: "lets take out mid-orbit")
+
+- **Low and high only**: a planet of n blocks has 2n slots. Layer ids are 0 low and 1 high; high costs 50% more and takes 4 months longer (the old high-orbit price, now one step up).
+- **Low orbit is the hold**: warships there cover drop pods, hold Shield Domes down and now also bombard the ground (mid's old job). A blockade from low orbit also stops the shipyards (mid's old step), launches and raids; high still cuts freight and interdicts the system.
+- **Structures**: Space Shipyards fit low or high (low first: cheaper and screened). Depots, foundries and habitats low or high; solar and satellites high or low (a satellite surveys one block further from high); Defence Platforms high or low (low ones shoot drop pods); elevator and cannon low only.
+- **Saves v21**: high (2) becomes 1; whatever sat in mid orbit moves to the free slot over its block that fits it (low first, else high), else it is scrapped with everything paid refunded at the old mid price; queued mid orders do the same; warships and fleet waypoints in mid drop to low; a mid siege becomes a low one.
+- **Art**: the two rings sit 60 px apart (was 46 for three), so the layers read clearly.
+
 ## Orbit in three layers (2026-12-07, Tijmen: "lets not make orbit infinite but give it 3 layers, choosing a layer where you build", plus space elevators, fleets in orbit and space shipyards; all reversible)
 
 - **Three layers, one slot per block each.** Low, mid and high orbit replace the unlimited stack, so a planet of n blocks has 3n slots. Cost rises 25% a layer (it was 50% a level) and build time 2 months a layer. Lane rules stay (a block and its opposite share a lane, synergies work across any layer of the lane). On shared planets you can't build over a block another faction holds, so two factions never claim one slot.

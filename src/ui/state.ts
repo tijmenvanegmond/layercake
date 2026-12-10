@@ -6,7 +6,7 @@ import { nearbyFor } from "../rules/logistics.ts";
 import { groupLoose } from "../rules/navy.ts";
 import type { Empire } from "../rules/empire.ts";
 import { generateGalaxy, idxOf, sysOf } from "../rules/galaxy.ts";
-import { batteryCapacity, economy, goalReached, layerStacks, newGame, ORBITAL_BY_ID, refund } from "../rules/engine.ts";
+import { batteryCapacity, economy, goalReached, layerStacks, newGame, ORBITAL_BY_ID, orbitalSpent, refund } from "../rules/engine.ts";
 import { FREIGHT, FREIGHTER, MARKET, START_ORBIT } from "../rules/data.ts";
 import type { Action, GameState, Layer, StarSystem } from "../rules/types.ts";
 
@@ -15,12 +15,12 @@ export type Tool =
   | { kind: "district" | "building" | "terrain" | "orbital"; id: string }
   | { kind: BlockTool }
   | null;
-/** A block, or an orbit slot over a block (`level`: its layer, 0 low .. 2 high). */
+/** A block, or an orbit slot over a block (`level`: its layer, 0 low, 1 high). */
 export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 20;
+export const SAVE_VERSION = 21;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -82,7 +82,9 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   10: (s) => {
     const colony = (c: any) => {
       if (!c.state?.orbit) return c;
-      const { orbit, dropped } = layerStacks(c.state.orbit);
+      // layerStacks fits today's two layers; spread them back out to the three layers (low, mid, high) of v11-v20
+      const fit = layerStacks(c.state.orbit), dropped = fit.dropped;
+      const orbit = fit.orbit.map((o) => [o[0], null, o[1]]);
       const orbitStock = { ...c.state.orbitStock };
       for (const id of dropped) for (const [k, v] of Object.entries(ORBITAL_BY_ID[id]?.cost ?? {})) orbitStock[k] = (orbitStock[k] ?? 0) + (v as number);
       let state = { ...c.state, orbit, orbitStock };
@@ -91,10 +93,10 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
       const queue: any[] = [];
       for (const o of state.queue ?? []) {
         if (o.action.kind !== "orbital" || o.action.layer !== undefined) { queue.push(o); continue; }
-        const layer = (ORBITAL_BY_ID[o.action.id]?.layers ?? []).find((l) => !orbit[o.action.block][l] && !taken.has(`${o.action.block}-${l}`));
+        const layer = (ORBITAL_BY_ID[o.action.id]?.layers ?? []).find((l) => !orbit[o.action.block][l === 1 ? 2 : 0] && !taken.has(`${o.action.block}-${l}`));
         if (layer === undefined) { state = refund(state, o); continue; }
         taken.add(`${o.action.block}-${layer}`);
-        queue.push({ ...o, action: { ...o.action, layer } });
+        queue.push({ ...o, action: { ...o.action, layer: layer === 1 ? 2 : 0 } });
       }
       state = { ...state, queue };
       if (state.phase === "colony") {
@@ -173,7 +175,61 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
     return { ...s, version: 20, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
       rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
   },
+  // v20 -> v21: mid orbit is gone (Tijmen 2026-12-10), orbit is low (0) and high (1). See noMidOrbit.
+  20: (s) => ({ ...s, version: 21, empire: noMidOrbit(s.empire) }),
 };
+
+/** v20 -> v21: old layer 2 (high) becomes 1; a warship in mid orbit drops to low (where bombardment now is); a
+ *  structure in mid orbit moves to the free slot over its block that fits it, low first, else high, else it is
+ *  scrapped with everything paid for it refunded to the depot. Queued mid-orbit orders do the same, refunded if no
+ *  slot is left. A siege from mid orbit becomes a low one (it stopped the shipyards, which low does now). */
+export function noMidOrbit(empire: any): any {
+  const down = (l: any) => (l === 2 ? 1 : l === 1 ? 0 : l);
+  const ship = (w: any) => ({ ...w, ...(w.layer !== undefined ? { layer: down(w.layer) } : {}), ...(w.destLayer !== undefined ? { destLayer: down(w.destLayer) } : {}) });
+  const fleet = (f: any) => (f.route ? { ...f, route: f.route.map((st: any) => (st.layer !== undefined ? { ...st, layer: down(st.layer) } : st)) } : f);
+  const colony = (c: any) => {
+    const st = c.state;
+    if (!st?.orbit) return c;
+    const orbitStock = { ...st.orbitStock }, damage: Record<string, number> = {}, midAt = new Map<number, number>();
+    const fits = (id: string, o: (string | null)[], taken = (_l: number) => false) => (ORBITAL_BY_ID[id]?.layers ?? []).find((l) => !o[l] && !taken(l));
+    const orbit = st.orbit.map((old: (string | null)[], block: number) => {
+      if (old.length < 3) return old; // already two layers (a hand-made or dev save)
+      const o: (string | null)[] = [old[0] ?? null, old[2] ?? null];
+      for (const [from, to] of [[0, 0], [2, 1]]) if (st.orbitDamage?.[`${block}-${from}`]) damage[`${block}-${to}`] = st.orbitDamage[`${block}-${from}`];
+      const mid = old[1];
+      if (!mid) return o;
+      const at = fits(mid, o);
+      if (at !== undefined) {
+        o[at] = mid; midAt.set(block, at);
+        if (st.orbitDamage?.[`${block}-1`]) damage[`${block}-${at}`] = st.orbitDamage[`${block}-1`];
+        // what mid orbit cost: x1.25 (the old ORBIT_COST_STEP 0.25), which is half today's high-orbit step
+      } else for (const [k, v] of Object.entries(orbitalSpent(st, mid, block, 0.5))) orbitStock[k] = (orbitStock[k] ?? 0) + (v as number);
+      return o;
+    });
+    let state = { ...st, orbit, orbitStock, orbitDamage: damage };
+    if (!Object.keys(damage).length) delete state.orbitDamage;
+    // slots already promised to queued low and high orders
+    const taken = new Set<string>((st.queue ?? []).filter((o: any) => o.action.kind === "orbital" && (o.action.layer === 0 || o.action.layer === 2))
+      .map((o: any) => `${o.action.block}-${down(o.action.layer)}`));
+    const queue: any[] = [];
+    for (const o of st.queue ?? []) {
+      const a = o.action;
+      if ((a.kind !== "orbital" && a.kind !== "deorbit") || a.layer !== 1) { queue.push(a.layer === undefined || (a.kind !== "orbital" && a.kind !== "deorbit") ? o : { ...o, action: { ...a, layer: down(a.layer) } }); continue; }
+      // an order on a mid slot: a deorbit or upgrade follows the structure to where it moved; a new one looks for room
+      const onBuilt = a.kind === "deorbit" || !!ORBITAL_BY_ID[a.id]?.from;
+      const layer = onBuilt ? midAt.get(a.block) : fits(a.id, orbit[a.block], (l) => taken.has(`${a.block}-${l}`));
+      if (layer === undefined) { state = refund(state, o); continue; }
+      taken.add(`${a.block}-${layer}`);
+      queue.push({ ...o, action: { ...a, layer } });
+    }
+    state = { ...state, queue };
+    if (state.siege !== undefined) state.siege = down(state.siege);
+    return { ...c, state };
+  };
+  const side = (x: any) => ({ ...x, colonies: (x.colonies ?? []).map(colony), ...(x.warships ? { warships: x.warships.map(ship) } : {}), ...(x.navy ? { navy: x.navy.map(fleet) } : {}) });
+  const battles = (empire.battles ?? []).map((b: any) => ({ ...b, mine: b.mine.map(ship), theirs: b.theirs.map(ship) }));
+  return { ...side(empire), ...(empire.battles ? { battles } : {}), rivals: (empire.rivals ?? []).map(side) };
+}
 
 /** v17 -> v18: charge each colony's batteries from its old energy stock, then strip energy from everything. */
 function noEnergy(empire: any): any {
