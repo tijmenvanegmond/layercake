@@ -1,11 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FLEET, WARSHIP } from "./data.ts";
-import { buildWarship, colonyOn, tickEmpire } from "./empire.ts";
+import { buildWarship, checkDisband, checkMoveArmy, checkRaiseArmy, colonyOn, disbandArmy, landersOf, moveArmy, raiseArmy, tickEmpire } from "./empire.ts";
 import type { Empire, Rival } from "./empire.ts";
 import { laneNeighbours, pathBetween, sysOf } from "./galaxy.ts";
-import { checkMerge, checkOrder, checkSendFleet, checkSplit, groupLoose, members, mergeFleets, orderFleet, renameFleet, sendFleet, setStance, splitFleet } from "./navy.ts";
-import { newWarship } from "./war.ts";
+import { checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, fleetPower, fleetStatus, fleetUpkeep, groupLoose, members, mergeFleets, mergeHere, orderFleet, plannedLegs, queueFleet, renameFleet, returnToBase, sendFleet, setStance, splitFleet, stanceOf } from "./navy.ts";
+import type { Fleet } from "./navy.ts";
+import { pid } from "./galaxy.ts";
+import { fleetTime, newWarship } from "./war.ts";
+import { navSegs, orbitRadius } from "./nav.ts";
 import type { Warship } from "./war.ts";
 import { build, richColony } from "./testkit.ts";
 
@@ -26,7 +29,7 @@ test("new warships form a fleet; the first fleet takes the reinforcements", () =
   const f = e.navy![0];
   assert.equal(f.name, "1st Fleet");
   assert.equal(f.reinforce, true);
-  assert.equal(f.stance, "withdraw");
+  assert.equal(f.stance, "evasive");
   assert.equal(e.warships![0].fleet, f.id);
   e = build(buildWarship(e, a));
   assert.equal(e.navy!.length, 1, "the second ship joins the first fleet");
@@ -70,11 +73,12 @@ test("a fleet flies on its own; ships merged from afar fly over to join", () => 
   e = sendFleet(e, one, next);
   assert.ok(members(e.warships!, one).every((w) => w.to === next));
   assert.ok(members(e.warships!, two).every((w) => w.to === undefined), "the other fleet stays");
-  assert.match(checkSendFleet(e, one, home)!, /under way/);
+  const back = sendFleet(e, one, home);
+  assert.deepEqual(back.navy!.find((f) => f.id === one)!.route, [{ system: home, layer: 2 }], "under way: the new move waits for this leg to end");
   e = arrived(e, one);
   assert.deepEqual(parkedAt(members(e.warships!, one)), [next]);
   // merging the home fleet into the one next door: its ship flies over and joins
-  e = { ...e, navy: e.navy!.map((f) => ({ ...f, stance: "hold" as const })) };
+  e = { ...e, navy: e.navy!.map((f) => ({ ...f, stance: "aggressive" as const })) };
   e = mergeFleets(e, one, two);
   assert.deepEqual(ids(e), [one]);
   assert.ok(e.warships!.find((w) => w.id === 10)!.joining);
@@ -104,7 +108,7 @@ test("guard: answers an enemy fleet at a colony system near its post, then goes 
   const home = sysOf(a), post = laneNeighbours(e.galaxy, home)[0];
   e = fleetAt(e, 4, a);
   const id = e.navy![0].id;
-  e = setStance(e, id, "hold");
+  e = setStance(e, id, "aggressive");
   e = orderFleet(e, id, { kind: "guard", system: post });
   e = arrived(e, id);
   assert.deepEqual(parkedAt(members(e.warships!, id)), [post]);
@@ -154,4 +158,183 @@ test("old ships with no fleet are grouped by where they are", () => {
   // the first fleet takes the reinforcements, so the low-orbit ship joins it once in the same system
   assert.equal(g.navy!.length, 1);
   assert.ok(g.warships!.every((w) => w.fleet === g.navy![0].id));
+});
+
+// ------------------------------------------------------------------ command: queued moves, attack orders, stances, armies
+/** Two lanes out from home, along a line: [home, next, far]. */
+function line(e: Empire, home: number): [number, number, number] {
+  for (const n of laneNeighbours(e.galaxy, home)) {
+    const f = laneNeighbours(e.galaxy, n).find((x) => x !== home && !laneNeighbours(e.galaxy, home).includes(x));
+    if (f !== undefined) return [home, n, f];
+  }
+  throw new Error("no line");
+}
+
+test("queued moves: shift-click adds stops, the fleet flies them in turn and then holds", () => {
+  let { e, a } = richColony();
+  e = allKnown(e);
+  const [home, next, far] = line(e, sysOf(a));
+  e = fleetAt(e, 2, a);
+  const id = e.navy![0].id;
+  e = queueFleet(e, id, next);
+  assert.ok(members(e.warships!, id).every((w) => w.to === next), "the first stop starts at once");
+  e = queueFleet(e, id, far);
+  e = queueFleet(e, id, home);
+  assert.equal(e.navy![0].route!.length, 2);
+  const legs = plannedLegs(e, id);
+  assert.deepEqual(legs.map((l) => l.to), [next, far, home]);
+  assert.ok(legs[0].arrive < legs[1].arrive && legs[1].arrive < legs[2].arrive, "ETAs add up");
+  const seen: number[] = [home];
+  for (let k = 0; k < 40; k++) { e = tickEmpire(e); const at = members(e.warships!, id)[0].at; if (seen.at(-1) !== at) seen.push(at); }
+  assert.deepEqual(seen, [home, next, far, home]);
+  assert.equal(e.navy![0].route, undefined);
+  assert.equal(fleetStatus(e, id), "idle");
+  // a plain move clears the queue
+  e = queueFleet(queueFleet(e, id, next), id, far);
+  e = sendFleet(e, id, next);
+  assert.deepEqual(e.navy![0].route, [{ system: next, layer: 2 }]);
+});
+
+test("attack order: hunt an enemy fleet down; at peace it is refused", () => {
+  let { e, a } = richColony();
+  e = allKnown(e);
+  const [, next] = line(e, sysOf(a));
+  e = fleetAt(e, 4, a);
+  const id = e.navy![0].id;
+  e = setStance(e, id, "aggressive");
+  const prey = groupLoose(e.galaxy, { ...e.rivals[0], warships: [newWarship(900, next, pid(next, 0), 2)] }, true);
+  e = withRival(e, { warships: prey.warships, navy: prey.navy, relation: -80 });
+  const target = { kind: "attack" as const, side: e.rivals[0].id, fleet: prey.navy![0].id };
+  assert.match(checkOrder(e, id, target)!, /war/);
+  e = withRival(e, { war: { since: 0 } });
+  e = orderFleet(e, id, target);
+  assert.ok(members(e.warships!, id).every((w) => w.to === next), "it goes for the enemy");
+  assert.equal(fleetStatus(e, id), "attack");
+  for (let k = 0; k < 20 && e.navy![0].order.kind === "attack"; k++) e = tickEmpire(e);
+  assert.equal(e.navy![0].order.kind, "hold", "the hunt ends once the enemy fleet is gone");
+  assert.ok(!e.rivals[0].warships!.some((w) => w.id === 900));
+});
+
+test("stances: passive pulls back from any armed enemy; aggressive goes for enemies elsewhere in its system", () => {
+  let { e, a } = richColony();
+  e = allKnown(e);
+  const [home, next] = line(e, sysOf(a));
+  e = fleetAt(e, 3, pid(next, 0));
+  const id = e.navy![0].id;
+  e = withRival(e, { war: { since: 0 }, relation: -80, warships: [newWarship(901, next, pid(next, 0), 2, "cruiser")] });
+  const evasive = months(e, 1);
+  assert.ok(!evasive.navy![0].repairing, "evasive stays: it is not outgunned");
+  e = months(setStance(e, id, "passive"), 1);
+  assert.equal(e.navy![0].repairing, true, "passive pulls back");
+  assert.ok(members(e.warships!, id).every((w) => w.to === home));
+  // aggressive: an enemy over another planet of the system draws it in
+  let g = richColony().e;
+  g = allKnown(g);
+  const other = g.galaxy.systems[sysOf(a)].planets.findIndex((_, k) => pid(sysOf(a), k) !== a);
+  g = fleetAt(g, 3, a);
+  g = withRival(g, { war: { since: 0 }, relation: -80, warships: [newWarship(902, sysOf(a), pid(sysOf(a), other), 2)] });
+  const stay = months(g, 1);
+  assert.ok(members(stay.warships!, id).every((w) => w.planet === a), "evasive keeps its post");
+  g = months(setStance(g, id, "aggressive"), 1);
+  assert.ok(members(g.warships!, id).every((w) => w.planet === pid(sysOf(a), other)), "aggressive engages");
+  assert.equal(stanceOf({ stance: "hold" } as unknown as Fleet), "aggressive", "old saves' stances read right");
+});
+
+test("fleet panel: power, upkeep, return to base, merge everything here", () => {
+  let { e, a } = richColony();
+  e = allKnown(e);
+  const [home, next] = line(e, sysOf(a));
+  e = fleetAt(e, 2, a);
+  e = fleetAt({ ...e, navy: e.navy!.map((f) => ({ ...f, reinforce: false })) }, 1, a, 10);
+  const [one, two] = ids(e);
+  assert.equal(fleetPower(members(e.warships!, one)), Math.round(2 * Math.sqrt(WARSHIP.attack * WARSHIP.hp)));
+  assert.ok(fleetUpkeep(members(e.warships!, one)) > 0);
+  e = mergeHere(e, one);
+  assert.deepEqual(ids(e), [one]);
+  assert.match(checkReturn(e, one)!, /Already/);
+  e = arrived(sendFleet(e, one, next), one);
+  e = returnToBase(e, one);
+  assert.ok(members(e.warships!, one).every((w) => w.to === home));
+  void two;
+});
+
+test("armies: raised at home, moved alone or aboard an escort, stood down into the garrison", () => {
+  let { e, a } = richColony();
+  e = allKnown(e);
+  const [, next] = line(e, sysOf(a));
+  assert.equal(checkRaiseArmy(e, a), null);
+  e = build(raiseArmy(e, a));
+  for (let k = 0; k < 3 && !landersOf(e).length; k++) e = tickEmpire(e);
+  assert.equal(landersOf(e).length, 1, "it waits in high orbit over the colony");
+  const units = landersOf(e)[0].units;
+  e = months(e, 2);
+  assert.equal(landersOf(e)[0].units, units, "and keeps waiting (no war, nothing happens)");
+  // alone: a troop flight
+  const dest = pid(next, 0);
+  const alone = moveArmy(e, a, dest);
+  assert.equal(landersOf(alone).length, 0);
+  assert.ok(alone.fleet.some((f) => f.kind === "troops" && f.to === dest));
+  // aboard an escort: it rides with the fleet and unloads when the fleet gets there
+  e = fleetAt(e, 2, a);
+  const id = e.navy![0].id;
+  assert.match(checkMoveArmy(e, a, dest, 999)!, /No such fleet/);
+  e = moveArmy(e, a, dest, id);
+  assert.equal(e.navy![0].army!.to, dest);
+  assert.ok(members(e.warships!, id).every((w) => w.to === next));
+  assert.match(checkMerge(e, 99, id) ?? "", /fleet|army/);
+  e = arrived(e, id);
+  assert.equal(e.navy![0].army, undefined, "unloaded");
+  assert.equal(landersOf(e).find((l) => l.planet === dest)?.units, units);
+  // back home and down into the garrison
+  e = arrived(moveArmy(e, dest, a, id), id);
+  assert.ok(landersOf(e).some((l) => l.planet === a));
+  assert.equal(checkDisband(e, dest), "No army waiting there");
+  const g0 = colonyOn(e, a)!.state.units ?? 0;
+  e = disbandArmy(e, a);
+  assert.equal(landersOf(e).length, 0);
+  assert.ok((colonyOn(e, a)!.state.units ?? 0) >= g0 + units - 1e-9);
+});
+
+// ------------------------------------------------------------------ system navigation
+test("system navigation: out to the jump point, along the lane, across each system on the way, in to the planet", () => {
+  const { e, a } = richColony();
+  const [home, next, far] = line(e, sysOf(a));
+  const { segs, total } = navSegs(e.galaxy, [home, next, far], a, pid(far, 0));
+  assert.deepEqual(segs.map((s) => s.sys), [home, null, next, null, far]);
+  assert.equal(segs[2].a.kind, "jump");
+  assert.ok(segs[2].t1 > segs[2].t0, "crossing the middle system takes time");
+  assert.ok(Math.abs(total - segs[segs.length - 1].t1) < 1e-9);
+  // a cruiser is slower than a frigate on the same trip
+  assert.ok(navSegs(e.galaxy, [home, next], a, undefined, [{ cls: "cruiser" }]).total > navSegs(e.galaxy, [home, next], a).total);
+  // inside one system: a short hop is instant, the far side of the system takes a month
+  const ps = e.galaxy.systems[home].planets.map((_, k) => pid(home, k));
+  const near = [...ps].sort((x, y) => Math.abs(orbitRadius(e.galaxy, x) - orbitRadius(e.galaxy, a)) - Math.abs(orbitRadius(e.galaxy, y) - orbitRadius(e.galaxy, a)))[1];
+  const outer = ps[ps.length - 1], inner = ps[0];
+  assert.equal(fleetTime(e.galaxy, home, home, [], inner, inner), 0);
+  assert.ok(fleetTime(e.galaxy, home, home, [], inner, outer) >= 1, "across the whole system");
+  void near;
+  let f = fleetAt(allKnown(e), 2, inner);
+  const id = f.navy![0].id;
+  f = sendFleet(f, id, home, outer);
+  assert.ok(members(f.warships!, id).every((w) => w.to === home), "flying across its own system");
+  f = arrived(f, id);
+  assert.ok(members(f.warships!, id).every((w) => w.planet === outer));
+});
+
+test("system navigation: an enemy fleet holding a system on the way stops you there, and you fight your way on", () => {
+  let { e, a } = richColony();
+  e = allKnown(e);
+  const [, next, far] = line(e, sysOf(a));
+  e = fleetAt(e, 5, a);
+  const id = e.navy![0].id;
+  e = setStance(e, id, "aggressive");
+  e = withRival(e, { war: { since: 0 }, relation: -80, warships: [newWarship(950, next, pid(next, 0), 2)] });
+  e = sendFleet(e, id, far);
+  let stopped = false;
+  for (let k = 0; k < 12 && !stopped; k++) { e = tickEmpire(e); stopped = e.news.some((n) => /stopped in/.test(n.text)); }
+  assert.ok(stopped, "stopped in the held system");
+  assert.ok(!e.rivals[0].warships!.some((w) => w.id === 950) || members(e.warships!, id).some((w) => w.at === next), "it fought there");
+  e = arrived(months(e, 1), id);
+  for (let k = 0; k < 20 && !members(e.warships!, id).every((w) => w.at === far && w.to === undefined); k++) e = tickEmpire(e);
+  assert.ok(members(e.warships!, id).every((w) => w.at === far && w.to === undefined), "and went on to where it was going");
 });

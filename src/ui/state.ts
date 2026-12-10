@@ -20,7 +20,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 18;
+export const SAVE_VERSION = 20;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -157,6 +157,22 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   // v17 -> v18: power grid. Energy is no longer a good: stored energy charges the batteries (up to what they hold), and
   // every other trace of it goes (stock keys, lifts, routes, waiting goods, cargo, deals)
   17: (s) => ({ ...s, version: 18, empire: noEnergy(s.empire) }),
+  // v18 -> v19: fleet stances are aggressive / evasive / passive ("hold" was aggressive, "withdraw" evasive)
+  18: (s) => {
+    const navy = (n: any[] | undefined) => n?.map((f: any) => ({ ...f, stance: f.stance === "hold" ? "aggressive" : f.stance === "withdraw" ? "evasive" : f.stance ?? "evasive" }));
+    return { ...s, version: 19, empire: { ...s.empire, navy: navy(s.empire.navy), rivals: s.empire.rivals.map((r: any) => ({ ...r, navy: navy(r.navy) })) } };
+  },
+  // v19 -> v20: districts can be upgraded to two building slots, and upgraded cities take a focus. Every district in an
+  // old save has one slot and no focus (cleared, in case a dev build left any on a block without a district).
+  19: (s) => {
+    const block = (b: any) => {
+      const { slots, building2, focus, ...rest } = b;
+      return rest.district ? { ...rest, ...(slots === 2 ? { slots, building2: building2 ?? null } : {}), ...(slots === 2 && focus && rest.district === "city" ? { focus } : {}) } : rest;
+    };
+    const colony = (c: any) => (c.state?.blocks ? { ...c, state: { ...c.state, blocks: c.state.blocks.map(block) } } : c);
+    return { ...s, version: 20, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
+      rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
+  },
 };
 
 /** v17 -> v18: charge each colony's batteries from its old energy stock, then strip energy from everything. */
@@ -203,6 +219,9 @@ const placeholder = (x: StarSystem) => { const p = firstRocky(x); return newGame
 const saved = load();
 let spare: GameState | null = null;
 
+/** How far the clock is into the current month (0..1), for things that glide between months (movers.ts). */
+export const clock = { phase: 0 };
+
 export const ui = {
   empire: saved?.empire ?? newEmpire(Date.now() % 100000),
   /** The galaxy-wide planet id whose colony is being viewed, or null before any ship has gone out. */
@@ -235,8 +254,17 @@ export const ui = {
   selected: null as number | null,
   /** System picked on the galaxy map. */
   gsel: null as number | null,
-  /** The fleet picked in the fleet list: order buttons on the maps are for it. */
+  /** The fleet picked in the outliner: right-clicks on the maps give it orders. */
   fleet: null as number | null,
+  /** The army picked in the outliner (the planet it waits over): right-clicks send it there. */
+  army: null as number | null,
+  /** The army's escort: a fleet id, -1 for none, null to take the strongest fleet beside it. */
+  escort: null as number | null,
+  /** The outliner is folded away. */
+  outlinerShut: false,
+  /** The system under the mouse on the galaxy map (for the move preview), and whether Shift is down (queue). */
+  hoverSys: null as number | null,
+  shift: false,
   tool: null as Tool,
   /** The open context menu: what it is for and where it was clicked (screen px). */
   menu: null as { target: Target; x: number; y: number } | null,

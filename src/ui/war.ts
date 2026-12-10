@@ -1,11 +1,11 @@
 // War in the UI: warship lines on colony panels, fleets on the galaxy map, and the fleet orders on the galaxy panel.
 // The rules live in ../rules/war.ts; this only draws them and offers the buttons (handled in input.ts).
-import { GROUND, LAYERS, POP, SHARED, SHIP_CLASSES } from "../rules/data.ts";
+import { BUILDINGS, GROUND, LAYERS, POP, SHARED, SHIP_CLASSES } from "../rules/data.ts";
 import type { ShipClass } from "../rules/data.ts";
 import { draftable, flakLosses, flakShare, fronts, garrisonCap, strength } from "../rules/ground.ts";
 import { neighbours } from "../rules/engine.ts";
 import type { Troops } from "../rules/types.ts";
-import { bombarding, dropOdds, exposedAt, landersOf, checkBuildWarship, warshipMonths, checkInvade, colonyOn, landed, othersOn, over, RIVAL_BY_ID, rivalOn, shipyardsAt, stationed, travelTime } from "../rules/empire.ts";
+import { checkRaiseArmy, bombarding, breaching, dropOdds, exposedAt, landersOf, checkBuildWarship, warshipMonths, checkInvade, colonyOn, landed, othersOn, over, RIVAL_BY_ID, rivalOn, shipyardsAt, stationed, travelTime } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { classOf, layerOf, maxHp, overPlanet } from "../rules/war.ts";
@@ -18,6 +18,7 @@ import { nextTarget } from "../rules/ground.ts";
 import type { GameState } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { blockadeOrders, layerOrders } from "./navy.ts";
+import { systemSpot } from "./movers.ts";
 import { RES_SHORT } from "./util.ts";
 
 const YOU = "#ffd36b";
@@ -79,6 +80,9 @@ export function groundLine(k: number) {
   if (!s || s.phase !== "colony") return "";
   const spare = draftable(s);
   let html = `<div class="hulls" title="Cities raise ${GROUND.raise} infantry a month per level, up to ${GROUND.cap} per level (Barracks hold more). Every recruit is drafted from your pops: ${POP.infantry} pop per infantry, ${POP.specialist} per specialist, and never below ${POP.reserve} pops. War Factories, Barracks and Commando Schools train the specialists; they ride along on troop ships from here, and troop ships take their infantry from the garrison first.">🪖 Garrison ${units(s.units ?? 0)}/${units(garrisonCap(s))} infantry${mix(s.troops)}${spare < 1 ? ` <span class="neg">· no pops to draft</span>` : ""}</div>`;
+  const army = landersOf(ui.empire).find((l) => l.planet === k), raise = checkRaiseArmy(ui.empire, k);
+  html += `<div class="row"><button data-raisearmy="${k}" ${raise ? `disabled title="${raise}"` : `title="A troop ship (${GROUND.troopShip.units} infantry from the garrison, then pops, plus the specialists here) that waits in high orbit as an army: pick it in the outliner and right-click where it should go"`}>🪖 Raise an army <small>${Object.entries(GROUND.troopShip.cost).map(([r, v]) => `${v}${RES_SHORT[r as Resource]}`).join(" ")}🛰</small></button>`
+    + (army ? `<button data-armycard="${k}" title="Pick it">🪖 ${units(army.units)} waiting in orbit</button>` : "") + `</div>`;
   html += `<button data-levy="${s.levy ? "off" : "on"}" class="${s.levy ? "on" : ""}" title="${s.levy ? `Stand the levy down: infantry over the normal cap go home and work again` : `Levy: cities raise infantry ${POP.levy.raise}x as fast and keep ${POP.levy.cap}x the garrison, drafting more of your pops`}">${s.levy ? "📯 Levy on: stand down" : "📯 Call a levy"}</button>`;
   for (const o of othersOn(ui.empire, k)) {
     const r = ui.empire.rivals.find((x) => x.id === o.by)!, held = s.blocks.filter((b) => b.holder === o.by).length;
@@ -115,11 +119,12 @@ export function invadePanel(planet: number) {
   let html = `<h3 style="margin-top:10px">Invasion</h3>`;
   // the three layers, top down: where your troop ships wait, who bombards, who covers the pods
   const odds = dropOdds(ui.empire, planet), myShips = ui.empire.warships ?? [];
+  const domes = s.blocks.some((b) => b.owned && !b.holder && b.building && BUILDINGS.find((d) => d.id === b.building)?.shield !== undefined);
   const midAttack = over(myShips, planet, 1).reduce((t, w) => t + classOf(w).attack, 0);
   html += `<div class="inv-layers">`
     + `<div><b>High</b> ${exposedAt(ui.empire, planet) ? `<span class="neg">enemy guns here: waiting troop ships get hit</span>` : `<span class="pos">safe to wait</span>`}</div>`
     + `<div><b>Mid</b> ${bombarding(ui.empire, planet) ? `<span class="pos">bombarding: their troops lose ${(midAttack * GROUND.bombard).toFixed(1)} a month</span>` : over(myShips, planet, 1).length ? `<span class="zero">enemy in mid orbit: no bombardment</span>` : `<span class="zero">warships here bombard their troops</span>`}</div>`
-    + `<div><b>Low</b> ${odds.cover ? `<span class="pos">your warships cover the pods: ${Math.round(odds.cover * 100)}% fewer shot down</span>` : `<span class="zero">warships here cover the drop</span>`}</div></div>`;
+    + `<div><b>Low</b> ${odds.cover ? `<span class="pos">your warships cover the pods: ${Math.round(odds.cover * 100)}% fewer shot down${domes ? breaching(ui.empire, planet) ? ", shield domes down" : " (enemy here: domes still up)" : ""}</span>` : `<span class="zero">warships here cover the drop${domes ? " and hold the shield domes down" : ""}</span>`}</div></div>`;
   html += `<div style="font-size:12px">Their troops: about ${units(strength(s))}${mix(s.troops)}. Pods shot down: about ${Math.round(odds.share * 100)}% (flak ${Math.round(odds.flak * 100)}%${odds.passing ? `, ${odds.passing} enemy ship${odds.passing > 1 ? "s" : ""} or platform${odds.passing > 1 ? "s" : ""} below high orbit` : ""}).</div>`;
   if (mine) html += `<div class="hulls">🪖 You hold ${mine.blocks.filter((b) => b.owned && !b.holder).length} of ${mine.blocks.length} blocks here with strength ${units(strength(mine))}${mix(mine.troops)}.</div>`;
   const l = landersOf(ui.empire).find((x) => x.planet === planet);
@@ -181,24 +186,15 @@ export function orbitFleetLine(k: number) {
 /** A warship silhouette pointing right (+x), about 20 units long. */
 const SHIP = "M11 0 L-4 -6 L-2 -2 L-9 -2.6 L-9 2.6 L-2 2 L-4 6 Z";
 /** A fleet: up to three silhouettes in a V, turned toward `deg`, with a count badge for bigger fleets. */
-export function fleetGlyph(x: number, y: number, deg: number, n: number, color: string, title: string, scale = 1) {
+export function fleetGlyph(x: number, y: number, deg: number, n: number, color: string, title: string, scale = 1, attrs = "") {
   const slots = [[0, 0], [-11, -9], [-11, 9]].slice(0, Math.min(3, n));
   const ships = slots.map(([dx, dy]) => `<g transform="translate(${dx} ${dy})"><circle class="engine" cx="-10" r="2.4" fill="${color}"/><path d="${SHIP}" fill="${color}" stroke="#070a14" stroke-width="1.2"/></g>`).join("");
-  return `<g class="fleet"><title>${title}</title><g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${deg.toFixed(0)}) scale(${scale})">${ships}</g>`
+  return `<g class="fleet${attrs ? " enemy" : ""}" ${attrs}><title>${title}</title><g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${deg.toFixed(0)}) scale(${scale})">${ships}</g>`
     + (n > 1 ? `<text class="fleet-n" x="${(x + 15 * scale).toFixed(1)}" y="${(y - 13 * scale).toFixed(1)}" fill="${color}">${n}</text>` : "") + `</g>`;
 }
-/** " (1st Fleet, Home Guard)": the names of your fleets among these ships. */
-const names = (sd: { id: string }, list: Warship[]) => {
-  if (sd.id !== "player") return "";
-  const ids = new Set(list.map((w) => w.fleet));
-  const n = (ui.empire.navy ?? []).filter((f) => ids.has(f.id)).map((f) => f.name);
-  return n.length ? ` (${n.join(", ")})` : "";
-};
-const toward = (p: [number, number], q: [number, number]) => (Math.atan2(q[1] - p[1], q[0] - p[0]) * 180) / Math.PI;
 type Side = { id: string; color: string; name: string; ws: Warship[] };
 const sidesSeen = (): Side[] => [{ id: "player", color: YOU, name: "You", ws: ui.empire.warships ?? [] },
   ...ui.empire.rivals.map((r) => ({ id: r.id, color: RIVAL_BY_ID[r.id].color, name: RIVAL_BY_ID[r.id].name, ws: r.warships ?? [] }))];
-const canSee = (sd: Side, s: number) => sd.id === "player" || ui.empire.known.includes(s);
 /** Colonies (any side) blockaded in a system, with who holds their orbit. */
 function blockadesIn(s: number) {
   const out: { planet: number; color: string }[] = [];
@@ -210,10 +206,9 @@ function blockadesIn(s: number) {
   return out;
 }
 
-/** Fleets on the galaxy map: stacks parked at systems and in flight, and pulsing rings where an orbit is held. */
+/** Pulsing rings on the galaxy map where an orbit is held (the fleets themselves: movers.ts). */
 export function galaxyFleets() {
   let out = "";
-  const sides = sidesSeen();
   ui.empire.galaxy.systems.forEach((_, s) => {
     if (!ui.empire.known.includes(s)) return;
     const b = blockadesIn(s);
@@ -221,50 +216,26 @@ export function galaxyFleets() {
     const [x, y] = systemXY(s);
     out += `<circle class="blockade-ring" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="34" stroke="${b[0].color}"><title>An orbit here is blockaded</title></circle>`;
   });
-  sides.forEach((sd, k) => {
-    const at = new Map<number, Warship[]>();
-    for (const w of sd.ws) if (w.to === undefined) at.set(w.at, [...(at.get(w.at) ?? []), w]);
-    for (const [s, list] of at) {
-      if (!canSee(sd, s)) continue;
-      const [x, y] = systemXY(s), a = -2.3 + k * 1.6;
-      out += fleetGlyph(x + Math.cos(a) * 30, y + Math.sin(a) * 30, -90, list.length, sd.color, `${sd.name}${names(sd, list)}: ${list.length} warship${list.length === 1 ? "" : "s"} at ${sname(s)}, hull ${hull(list)}`, 0.8);
-    }
-    const flying = new Map<string, Warship[]>();
-    for (const w of sd.ws) if (w.to !== undefined) { const key = `${w.at}-${w.to}-${w.arrive}`; flying.set(key, [...(flying.get(key) ?? []), w]); }
-    for (const list of flying.values()) {
-      const w = list[0];
-      if (!canSee(sd, w.at) && !canSee(sd, w.to!)) continue;
-      const p = systemXY(w.at), q = systemXY(w.to!);
-      const t = Math.min(1, Math.max(0, (ui.empire.month - w.depart!) / Math.max(1, w.arrive! - w.depart!)));
-      out += `<path class="flight-line war" d="M${p[0].toFixed(1)} ${p[1].toFixed(1)} L${q[0].toFixed(1)} ${q[1].toFixed(1)}" stroke="${sd.color}"/>`
-        + fleetGlyph(p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, toward(p, q), list.length, sd.color, `${sd.name}${names(sd, list)}: ${list.length} warship${list.length === 1 ? "" : "s"} → ${sname(w.to!)}, ${Math.max(0, w.arrive! - ui.empire.month)} months`, 0.8);
-    }
-  });
   return out;
 }
 
-/** Where a side's parked fleet sits on a system map: over the enemy colony it blockades, else over its own colony, else near the edge. */
+/** Where a side's parked fleet sits on a system map: over the enemy colony it blockades, else over its own colony, else its first ship. */
 export function fleetAnchor(sideId: string, s: number, k: number): [number, number] {
   const held = blockadesIn(s).filter((b) => (sideId === "player") === (b.color === YOU));
-  const own = (sideId === "player" ? ui.empire.colonies : ui.empire.rivals.find((r) => r.id === sideId)?.colonies ?? []).find((c) => sysOf(c.planet) === s);
-  const p = held[0]?.planet ?? own?.planet;
-  if (p !== undefined) { const [x, y] = planetPos(idxOf(p)); return [x + (k ? 30 : -30), y - 34]; }
+  const sd = sidesSeen().find((x) => x.id === sideId);
+  const ship = stationed(sd?.ws ?? [], s)[0];
+  const p = held[0]?.planet ?? (ship ? overPlanet(ship) : undefined);
+  if (p !== undefined) return systemSpot(p, k);
   const a = -2.4 + k * 1.2;
   return [CX + Math.cos(a) * 440, CY + Math.sin(a) * 440];
 }
-/** Fleets and blockade rings on a system map. */
+/** Blockade rings on a system map (the fleets themselves: movers.ts). */
 export function systemFleets(s: number) {
   let out = "";
   for (const b of blockadesIn(s)) {
     const [x, y] = planetPos(idxOf(b.planet));
     out += `<circle class="blockade-ring" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="30" stroke="${b.color}"><title>Blockaded: no launches, no freight, depot raided</title></circle>`;
   }
-  sidesSeen().forEach((sd, k) => {
-    const here = stationed(sd.ws, s);
-    if (!here.length || !canSee(sd, s)) return;
-    const [x, y] = fleetAnchor(sd.id, s, k);
-    out += `<g class="hover-bob">${fleetGlyph(x, y, k ? 200 : -20, here.length, sd.color, `${sd.name}: ${here.length} warship${here.length === 1 ? "" : "s"}, hull ${hull(here)}`, 1.1)}</g>`;
-  });
   return out;
 }
 

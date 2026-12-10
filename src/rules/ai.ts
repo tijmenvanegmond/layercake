@@ -1,8 +1,9 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
-import { DISTRICTS, FREIGHTER, MARKET, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
-import { apply, check, countOrbital, orbitals, economy, launchCapacity, LIFTABLE, order, setLift, waitingFor } from "./engine.ts";
-import type { GameState, Resource, Stock } from "./types.ts";
+import { CITY_FOCI, DISTRICTS, FREIGHTER, MARKET, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
+import { apply, check, countOrbital, orbitals, costOf, economy, freeSurface, launchCapacity, LIFTABLE, order, preview, setLift, waitingFor } from "./engine.ts";
+import type { Economy } from "./engine.ts";
+import type { Action, GameState, Resource, Stock } from "./types.ts";
 import { demobilise } from "./ground.ts";
 import { sysOf, travelTime } from "./galaxy.ts";
 import { addRoute, checkRoute, hullsAt } from "./logistics.ts";
@@ -20,6 +21,8 @@ export function aiLand(s: GameState): GameState {
   return best >= 0 && sites[best] >= 0 ? apply(s, { kind: "land", block: best }) : s;
 }
 
+/** Military districts a rival lays down for them at most. */
+const MILITARY_MAX = 3;
 /** Defences and barracks a colony at war (or arming for one) puts up, in this order, one at a time. */
 const DEFENCES = ["bunker", "flak_battery", "war_factory", "barracks", "shield_dome", "commando_school"];
 
@@ -30,12 +33,25 @@ export function aiMonth(s: GameState, armed = false): GameState {
   // a levy while at war (or arming) drafts more infantry; in peace they go back to work
   if (armed && !s.levy && s.pops !== undefined) s = { ...s, levy: true };
   else if (!armed && s.levy) s = demobilise(s);
-  if (armed && !s.queue.some((o) => o.action.kind === "building" && DEFENCES.includes(o.action.id))) {
+  if (armed && !s.queue.some((o) => (o.action.kind === "building" && DEFENCES.includes(o.action.id)) || (o.action.kind === "district" && o.action.id === "military"))) {
     const have = new Set(s.blocks.filter((b) => b.owned && !b.holder).map((b) => b.building));
-    for (const id of DEFENCES.filter((x) => !have.has(x))) {
+    const todo = DEFENCES.filter((x) => !have.has(x));
+    let placed = false;
+    for (const id of todo) {
       const k = s.blocks.findIndex((_, block) => !check(s, { kind: "building", id, block }));
-      if (k >= 0) { s = order(s, { kind: "building", id, block: k }); break; }
+      if (k >= 0) { s = order(s, { kind: "building", id, block: k }); placed = true; break; }
     }
+    // defences only go on military districts: lay one down when every one has its building (a few at most)
+    const bare = s.blocks.some((b) => b.owned && !b.holder && b.district === "military" && !b.building);
+    if (!placed && todo.length && !bare && s.blocks.filter((b) => b.district === "military").length < MILITARY_MAX) {
+      const k = s.blocks.findIndex((_, block) => !check(s, { kind: "district", id: "military", block }));
+      if (k >= 0) s = order(s, { kind: "district", id: "military", block: k });
+    }
+  }
+  // an orbital cannon over a military district, once it knows how
+  if (armed && !countOrbital(s, "cannon") && !s.queue.some((o) => o.action.kind === "orbital" && o.action.id === "cannon")) {
+    const k = s.blocks.findIndex((_, block) => !check(s, { kind: "orbital", id: "cannon", block, layer: 0 }));
+    if (k >= 0) s = order(s, { kind: "orbital", id: "cannon", block: k, layer: 0 });
   }
   const e = economy(s);
   // housing first (pops grow into it), then food (growth eats it), then what the economy lacks
@@ -64,6 +80,7 @@ export function aiMonth(s: GameState, armed = false): GameState {
     if (k >= 0) s = order(apply(s, { kind: "demolish", block: k }), { kind: "district", id: "industry", block: k });
   }
   for (const t of TECHS) if (!check(s, { kind: "research", id: t.id })) s = apply(s, { kind: "research", id: t.id });
+  s = aiDevelop(s, e, armed);
   const rich = { ...s, stock: { ...s.stock, minerals: 1e9 } };
   const free = s.blocks.some((_, k) => !check(rich, { kind: "district", id: want, block: k }));
   if (free) return s;
@@ -84,6 +101,56 @@ export function aiMonth(s: GameState, armed = false): GameState {
   if (best > 0) return order(s, { kind: "district", id: "city", block: gains.indexOf(best) });
   const city = s.blocks.findIndex((_, k) => !check(s, { kind: "upgrade", block: k }));
   return city >= 0 ? order(s, { kind: "upgrade", block: city }) : s;
+}
+
+/** Buildings the AI puts on free slots for its economy (defences go up in aiMonth's armed step). */
+const ECONOMY_BUILDINGS = ["foundry", "smelter", "refinery", "recycler", "hydroponics", "purifier", "power_plant", "lab", "observatory", "arcology", "park", "vertical_farm", "core_tap"];
+/** What a month's change in goods (and spare power, and credits) is worth to a colony with this economy. */
+function worth(d: Record<string, number>, e: Economy, credits = 0) {
+  const spare = e.power.supply - e.power.demand, hungry = e.net.food < 2;
+  return (d.alloys ?? 0) * 2 + (d.research ?? 0) * 1.5 + (d.minerals ?? 0) + (d.food ?? 0) * (hungry ? 2 : 0.7)
+    + (d.energy ?? 0) * (spare < 2 ? 1.5 : 0.4) + credits * 0.8;
+}
+/** Once there is minerals to spare (every 3 months, a short queue): the best economy building on a free slot; with no
+ *  free slot, upgrade a built-up district to two slots; an upgraded city gets a focus (a Citadel when armed, else
+ *  whichever pays most where it stands). */
+export function aiDevelop(s: GameState, e: Economy = economy(s), armed = false): GameState {
+  if (s.tick % 3 !== 0 || s.queue.length >= 2) return s;
+  const own = (k: number) => s.blocks[k].owned && !s.blocks[k].holder;
+  // a focus first: it is cheap and the upgrade is wasted without one
+  const city = s.blocks.findIndex((b, k) => own(k) && b.district === "city" && (b.slots ?? 1) > 1 && !b.focus);
+  if (city >= 0) {
+    const score = (id: string) => {
+      const a = { kind: "focus" as const, id, block: city };
+      if (check(s, a)) return -Infinity;
+      if (id === "citadel") return armed ? Infinity : -1;
+      const d = preview(s, a)!;
+      return worth(d, e, economy(apply(s, a)).credits - e.credits);
+    };
+    const best = CITY_FOCI.map((f) => f.id).sort((x, y) => score(y) - score(x))[0];
+    if (score(best) > -Infinity) return order(s, { kind: "focus", id: best, block: city });
+  }
+  // only what leaves a little over (districts come first: aiMonth saves up for what it wants)
+  const spare = (a: Action) => freeSurface(s, "minerals") - (costOf(s, a).surface.minerals ?? 0) >= 60;
+  let pick: { id: string; block: number; v: number } | null = null;
+  for (const id of ECONOMY_BUILDINGS) {
+    const block = s.blocks.findIndex((_, k) => own(k) && !check(s, { kind: "building", id, block: k }));
+    if (block < 0 || !spare({ kind: "building", id, block })) continue;
+    const v = worth(preview(s, { kind: "building", id, block })!, e);
+    if (v > 0.5 && (!pick || v > pick.v)) pick = { id, block, v };
+  }
+  if (pick) return order(s, { kind: "building", id: pick.id, block: pick.block });
+  // no slot worth filling: upgrade a district that already has its building (cities first, then industry)
+  const rank = (d: string | null) => ["city", "industry", "mine", "farm", "energy"].indexOf(d ?? "");
+  const up = s.blocks.map((b, k) => k).filter((k) => own(k) && s.blocks[k].building && rank(s.blocks[k].district) >= 0 && !check(s, { kind: "expand", block: k }))
+    .sort((x, y) => rank(s.blocks[x].district) - rank(s.blocks[y].district));
+  // ...and only where the second slot would hold something worth having
+  const worthIt = (k: number) => {
+    const t = apply({ ...s, stock: { ...s.stock, minerals: 1e6 } }, { kind: "expand", block: k });
+    return ECONOMY_BUILDINGS.some((id) => !check(t, { kind: "building", id, block: k }) && worth(preview(t, { kind: "building", id, block: k })!, e) > 0.5);
+  };
+  const k = up.slice(0, 4).find(worthIt);
+  return k !== undefined && spare({ kind: "expand", block: k }) ? order(s, { kind: "expand", block: k }) : s;
 }
 
 /** No shipyard yet (built or queued): order one in mid orbit over the first block that takes it. Goods missing in

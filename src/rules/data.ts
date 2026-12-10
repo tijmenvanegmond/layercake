@@ -2,7 +2,7 @@
 // Ported from the Stellaris mod's tools/generate.py (terrain, districts, buildings, terrain bonuses,
 // synergies, techs, terrain actions), with Stellaris jobs/modifiers turned into direct per-tick yields.
 import type {
-  BuildingDef, DepositDef, RuinFindDef, TroopDef, EventDef, OrbitalDef, OrbitSynergyDef, DigDef, DistrictDef, PlanetClassDef, Resource, StarDef, Stock, SynergyDef, TechBranchDef, TechDef,
+  BuildingDef, CityFocusDef, DepositDef, RuinFindDef, TroopDef, EventDef, OrbitalDef, OrbitSynergyDef, DigDef, DistrictDef, PlanetClassDef, Resource, StarDef, Stock, SynergyDef, TechBranchDef, TechDef,
   TerrainActionDef, TerrainBonusDef, TerrainDef,
 } from "./types.ts";
 
@@ -36,6 +36,20 @@ export const TERRAIN: TerrainDef[] = [
   { id: "ruins", name: "Ruins", color: "#8d7f62", heights: [1, 2], deposits: { minerals: 0.1 },
     blocker: "Ruins of an older people: excavate them once for what they hold, or keep them for steady research",
     keep: [{ effect: { add: { research: 1 } }, desc: "Kept ruins: +1 research" }] },
+  // Features that need research before you can clear them: until then, keep them and live with them
+  { id: "toxic_marsh", name: "Toxic Marsh", color: "#7a8a2a", heights: [0, 1], deposits: { oil: 0.25, crystals: 0.05 },
+    blocker: "A toxic marsh: its fumes cost neighbouring cities and farms. Bioremediation turns it into fertile soil",
+    keep: [{ effect: { add: { research: 1 } }, desc: "Kept marsh: +1 research (toxin samples)" },
+      { effect: { add: { energy: 2 } }, desc: "Bioremediation: kept marsh +2 energy (digesters)", tech: "bioremediation" }] },
+  { id: "crystal_spires", name: "Crystal Spires", color: "#b48ce0", heights: [2, 3], deposits: { crystals: 0.8 },
+    blocker: "Crystal spires: they hum with research and boost labs next door. Resonance Cutting harvests them for a windfall",
+    keep: [{ effect: { add: { research: 2 } }, desc: "Kept spires: +2 research" }] },
+  { id: "chasm", name: "Chasm", color: "#3e3448", heights: [0], deposits: { minerals: 0.5, crystals: 0.1 },
+    blocker: "A chasm: a cliff to both sides. Deep Core Sensors mine its walls; Deep Excavation fills it in",
+    keep: [{ effect: { add: { minerals: 3 } }, desc: "Deep Core Sensors: kept chasm +3 minerals (exposed strata)", tech: "deep_core" }] },
+  { id: "wreck", name: "Crashed Starship", color: "#8a8e9a", heights: [1, 2], deposits: { minerals: 0.2 },
+    blocker: "A crashed starship from before your time. Salvage Rigs strip it for alloys and research",
+    keep: [{ effect: { add: { research: 1 } }, desc: "Kept wreck: +1 research (studying its drives)" }] },
 ];
 
 export const DEPOSITS: DepositDef[] = [
@@ -56,6 +70,10 @@ export const DISTRICTS: DistrictDef[] = [
     yield: { workers: -2, minerals: 4, energy: -1 } },
   { id: "energy", name: "Generator", short: "En", color: "#e8c33a", terrain: ["plains", "mountain", "geothermal", "water"], cost: 100,
     yield: { workers: -2, energy: 4 } },
+  // Military (Tijmen 2026-12-10): barracks, bunkers, flak, domes and the orbital cannon go here and nowhere else.
+  // A bare one still holds 2 more infantry and takes the enemy a month longer.
+  { id: "military", name: "Military", short: "Mil", color: "#8a6a5a", terrain: ["plains", "fertile", "mountain", "ore", "crater"], cost: 100,
+    yield: { workers: -1, energy: -1 }, garrison: 2, fort: 1 },
 ];
 
 export const BUILDINGS: BuildingDef[] = [
@@ -89,20 +107,37 @@ export const BUILDINGS: BuildingDef[] = [
     effect: { add: { food: 3, energy: -1 } }, desc: "+3 food in the city" },
   { id: "core_tap", name: "Core Tap", short: "Tap", districts: ["mine"], cost: 300, tech: "core_tap",
     effect: { add: { energy: 6, minerals: 2 } }, desc: "+6 power, +2 minerals from the mantle" },
-  // defences and barracks (ground war, ground.ts)
-  { id: "flak_battery", name: "Flak Battery", short: "Flk", districts: ["city", "energy", "industry"], cost: 120, flak: 0.08,
+  // defences and barracks (ground war, ground.ts): military districts only
+  { id: "flak_battery", name: "Flak Battery", short: "Flk", districts: ["military"], cost: 120, flak: 0.08,
     effect: { add: { energy: -1 } }, desc: "Shoots down 8% more of every landing on this planet" },
-  { id: "bunker", name: "Bunker", short: "Bnk", districts: ["city", "farm", "mine", "energy", "industry"], cost: 100, fort: 2,
+  { id: "bunker", name: "Bunker", short: "Bnk", districts: ["military"], cost: 100, fort: 2,
     effect: {}, desc: "The enemy needs 2 months more to take this block" },
-  { id: "shield_dome", name: "Shield Dome", short: "Shd", districts: ["city"], cost: 220, tech: "war_orbital_defence", shield: 1,
+  { id: "shield_dome", name: "Shield Dome", short: "Shd", districts: ["military"], cost: 220, tech: "war_orbital_defence", shield: 1,
     effect: { add: { energy: -2 } }, desc: "No landings on this block or next to it, and the enemy needs a month more to take them" },
-  { id: "barracks", name: "Barracks", short: "Brk", districts: ["city"], cost: 120, garrison: 3, trains: { troop: "engineer", every: 3, max: 2 },
+  { id: "barracks", name: "Barracks", short: "Brk", districts: ["military"], cost: 120, garrison: 3, trains: { troop: "engineer", every: 3, max: 2 },
     effect: { add: { food: -1 } }, desc: "+3 infantry in the garrison; trains an engineer every 3 months (up to 2)" },
-  { id: "war_factory", name: "War Factory", short: "WF", districts: ["industry"], cost: 200, trains: { troop: "armor", every: 4, max: 2 },
+  { id: "war_factory", name: "War Factory", short: "WF", districts: ["military"], cost: 200, trains: { troop: "armor", every: 4, max: 2 },
     effect: { add: { alloys: -1 } }, desc: "Builds a tank every 4 months (up to 2)" },
-  { id: "commando_school", name: "Commando School", short: "Cmd", districts: ["city"], cost: 180, tech: "war_ground_forces", trains: { troop: "commando", every: 4, max: 2 },
+  { id: "commando_school", name: "Commando School", short: "Cmd", districts: ["military"], cost: 180, tech: "war_ground_forces", trains: { troop: "commando", every: 4, max: 2 },
     effect: { add: { energy: -1 } }, desc: "Trains a commando every 4 months (up to 2)" },
 ];
+
+/** City focus (Tijmen 2026-12-10, "maybe city specialisations"): an upgraded city (two building slots) picks one. The
+ *  effect is on the city itself; each focus also has neighbour synergies below (Match.focus), so placement matters. */
+export const CITY_FOCI: CityFocusDef[] = [
+  { id: "forge", name: "Forge City", short: "Frg", color: "#e0703a", desc: "+2 alloys from 1 mineral; neighbouring industry +50% alloys",
+    effect: { add: { alloys: 2, minerals: -1, energy: -1 } } },
+  { id: "academy", name: "Academy City", short: "Acd", color: "#6fa8e8", desc: "+3 research; +2 more next to a mine (core samples)",
+    effect: { add: { research: 3, energy: -1 } } },
+  { id: "market", name: "Market City", short: "Mkt", color: "#e8c95a", desc: "+3 credits a month; +2 next to a farm, +1 next to industry",
+    effect: {}, credits: 3 },
+  { id: "citadel", name: "Citadel", short: "Cit", color: "#b08070", desc: "+4 infantry, 2 months more to take, flak; +2 infantry next to a military district",
+    effect: { add: { workers: -1 } }, garrison: 4, fort: 2, flak: 0.04 },
+];
+/** Upgrading a district to two building slots: cost = district cost * mult, and sprawl on how many the colony has
+ *  upgraded (built or queued) past `free`, a steeper ramp than districts so it can't snowball. Cities must be cityLevel first.
+ *  A focus costs focusCost minerals (also to change it). */
+export const EXPAND = { mult: 1.5, free: 1, step: 0.25, tech: "dense_zoning", cityLevel: 2, focusCost: 120 };
 
 /** Excavating ruins pays out one of these (seeded per block: a deep survey shows which). */
 export const RUIN_FINDS: RuinFindDef[] = [
@@ -168,6 +203,27 @@ export const SYNERGIES: SynergyDef[] = [
     onB: { add: { workers: -1 } }, desc: "Swamp next to a city: city -1 worker" },
   { id: "cold_snap", name: "Cold snap", a: { terrain: "ice" }, b: { district: "farm" }, bad: true,
     onB: { mult: { food: -0.25 } }, desc: "Ice next to a farm: farm -25% food" },
+  { id: "drill_yard", name: "Drill yard", a: { district: "military" }, b: { district: "city" }, bad: true,
+    onB: { add: { workers: -1 } }, desc: "Military district next to a city: city -1 worker (noise)" },
+  { id: "fumes", name: "Toxic fumes", a: { terrain: "toxic_marsh" }, b: { district: "city" }, bad: true,
+    onB: { add: { workers: -1 } }, desc: "Toxic marsh next to a city: city -1 worker" },
+  { id: "fumes_farm", name: "Tainted fields", a: { terrain: "toxic_marsh" }, b: { district: "farm" }, bad: true,
+    onB: { mult: { food: -0.25 } }, desc: "Toxic marsh next to a farm: farm -25% food" },
+  { id: "resonance", name: "Resonance", a: { terrain: "crystal_spires" }, b: { building: "lab" },
+    onB: { add: { research: 2 } }, desc: "Crystal spires next to a Research Campus: +2 research" },
+  { id: "spire_sight", name: "Spire sight", a: { terrain: "crystal_spires" }, b: { building: "observatory" },
+    onB: { add: { research: 1 } }, desc: "Crystal spires next to an Observatory: +1 research" },
+  // city foci (CITY_FOCI)
+  { id: "factory_town", name: "Factory town", a: { focus: "forge" }, b: { district: "industry" },
+    onB: { mult: { alloys: 0.5 } }, desc: "Forge City next to industry: +50% alloys there" },
+  { id: "core_samples", name: "Core samples", a: { focus: "academy" }, b: { district: "mine" },
+    onA: { add: { research: 2 } }, desc: "Academy City next to a mine: +2 research" },
+  { id: "market_days", name: "Market days", a: { focus: "market" }, b: { district: "farm" }, credits: 2,
+    desc: "Market City next to a farm: +2 credits" },
+  { id: "wholesale", name: "Wholesale", a: { focus: "market" }, b: { district: "industry" }, credits: 1,
+    desc: "Market City next to industry: +1 credit" },
+  { id: "bastion", name: "Bastion", a: { focus: "citadel" }, b: { district: "military" }, garrison: 2,
+    onA: { add: { workers: 1 } }, desc: "Citadel next to a military district: +2 infantry, the drill yard's noise is muffled" },
   { id: "hum", name: "Grid hum", a: { district: "energy" }, b: { building: "park" }, bad: true,
     onB: { add: { workers: -1 } }, desc: "Generator next to a park: park -1 worker" },
 ];
@@ -201,12 +257,15 @@ export const TECHS: TechDef[] = [
   { id: "bulk_haulers", name: "Bulk Haulers", branch: "orbit", cost: 150, requires: ["orbital_logistics"],
     desc: "Unlocks the Bulk Hauler: a freighter with a 60-unit hold." },
   { id: "elevator_theory", name: "Elevator Theory", branch: "orbit", cost: 160, requires: ["orbital_logistics"], desc: "Unlocks the Space Elevator." },
+  { id: "salvage_rigs", name: "Salvage Rigs", branch: "orbit", cost: 110, requires: ["orbital_logistics"],
+    desc: "Crashed starships can be salvaged: +100 alloys and +50 research." },
   { id: "mass_drivers", name: "Mass Drivers", branch: "orbit", cost: 220, requires: ["elevator_theory"],
     desc: "Every colony launches 20 more units a month.", mods: { launchUp: 20 } },
   // Surface
   { id: "ocean_platforms", name: "Ocean Platforms", branch: "surface", cost: 40, desc: "Districts can be built on water." },
   { id: "soil_science", name: "Soil Science", branch: "surface", cost: 50, desc: "Farms on fertile soil: +1 food." },
   { id: "arcology_project", name: "Arcology Project", branch: "surface", cost: 60, desc: "Unlocks the Arcology." },
+  { id: "dense_zoning", name: "Dense Zoning", branch: "surface", cost: 80, requires: ["arcology_project"], desc: "Districts can be upgraded to two building slots; upgraded cities pick a focus." },
   { id: "land_reclamation", name: "Land Reclamation", branch: "surface", cost: 120, requires: ["ocean_platforms"], desc: "Empty water can be drained into fertile soil." },
   { id: "vertical_farms", name: "Vertical Farms", branch: "surface", cost: 130, requires: ["soil_science", "arcology_project"], desc: "Unlocks the Vertical Farm, a city building." },
   { id: "dense_living", name: "Dense Living", branch: "surface", cost: 200, requires: ["arcology_project"], desc: "Arcologies: +2 workers." },
@@ -214,6 +273,8 @@ export const TECHS: TechDef[] = [
     desc: "Clearing jungle, draining swamps and thawing ice take half as long." },
   { id: "xenobotany", name: "Xenobotany", branch: "surface", cost: 100, requires: ["soil_science"],
     desc: "Jungles you keep give +1 research." },
+  { id: "bioremediation", name: "Bioremediation", branch: "surface", cost: 150, requires: ["xenobotany", "clearing_crews"],
+    desc: "Toxic marshes can be cleaned into fertile soil; kept ones give +2 energy." },
   // Deep
   { id: "prospecting", name: "Prospecting", branch: "deep", cost: 40, desc: "Mines on mineral deposits: +1 mineral." },
   { id: "deep_excavation", name: "Deep Excavation", branch: "deep", cost: 80, requires: ["prospecting"], desc: "Mountain peaks (height 3) can be dug down." },
@@ -224,11 +285,13 @@ export const TECHS: TechDef[] = [
     desc: "Volcanoes you keep give +3 energy." },
   { id: "volcanic_drilling", name: "Volcanic Drilling", branch: "deep", cost: 200, requires: ["magma_taps", "crystal_lattices"],
     desc: "Volcanoes you keep give +2 minerals and +1 research." },
+  { id: "resonance_cutting", name: "Resonance Cutting", branch: "deep", cost: 180, requires: ["crystal_lattices"],
+    desc: "Crystal spires can be harvested: +150 research and a crystal deposit left behind." },
   { id: "core_tap", name: "Core Tap", branch: "deep", cost: 320, requires: ["geothermal_taps", "crystal_lattices"], desc: "Unlocks the Core Tap, a mine building that reaches the mantle." },
   { id: "war_orbital_defence", name: "Orbital Defence", branch: "military", cost: 120,
-    desc: "Unlocks Defence Platforms: they fight enemy warships over your colonies and stop blockades, and the Shield Dome." },
+    desc: "Unlocks Defence Platforms, the Orbital Cannon (on a military district) and the Shield Dome." },
   { id: "war_siege", name: "Siege Doctrine", branch: "military", cost: 200, requires: ["war_orbital_defence"], mods: { warshipMonths: 1 },
-    desc: "Warships come off the slipway a month sooner (3 months instead of 4)." },
+    desc: "Warships come off the slipway a month sooner (3 months instead of 4), and the Siege Cannon." },
   { id: "war_ground_forces", name: "Ground Forces", branch: "military", cost: 200, requires: ["war_orbital_defence"], mods: { troopUnits: 5 },
     desc: "Troop ships carry 15 infantry instead of 10, and unlocks the Commando School." },
   // PLACEHOLDER(trade): filled in by the rival-trade feature. Change desc, cost and requires freely; keep the ids stable.
@@ -251,6 +314,14 @@ export const TERRAIN_ACTIONS: TerrainActionDef[] = [
     desc: "Level the crater into plains at height 1" },
   { id: "excavate", name: "Excavate ruins", from: "ruins", to: "plains", cost: 30, minerals: 0, months: 4, find: true,
     desc: "Dig the ruins out once for what they hold (a deep survey shows what), leaving plains" },
+  { id: "detox", name: "Clean marsh", from: "toxic_marsh", to: "fertile", tech: "bioremediation", cost: 90, minerals: 0, height: 1, months: 6, clear: true,
+    desc: "Clean the marsh into fertile soil at height 1. Slow: 6 months" },
+  { id: "harvest_spires", name: "Harvest spires", from: "crystal_spires", to: "plains", tech: "resonance_cutting", cost: 60, minerals: 0, height: 2, months: 4,
+    gain: { research: 150 }, deposit: "crystals", desc: "Cut the spires down (+150 research), leaving plains on a crystal deposit" },
+  { id: "fill_chasm", name: "Fill chasm", from: "chasm", to: "plains", tech: "deep_excavation", cost: 120, minerals: 0, height: 1, months: 5,
+    desc: "Fill the chasm into plains at height 1. Slow: 5 months" },
+  { id: "salvage", name: "Salvage wreck", from: "wreck", to: "plains", tech: "salvage_rigs", cost: 40, minerals: 40, months: 4,
+    gain: { alloys: 100, research: 50 }, desc: "Strip the wreck: +100 alloys, +50 research, +40 minerals of scrap, leaving plains" },
 ];
 
 /** Dig: lower an empty block by one level. Mountains and ore veins become plains; any deposit is dug out for a one-off payout. */
@@ -262,13 +333,13 @@ export const DIG: DigDef = {
 };
 
 export const PLANET_CLASSES: PlanetClassDef[] = [
-  { id: "continental", name: "Continental", zone: "temperate", color: "#4f9cff", desc: "Balanced land and sea.", weights: { plains: 30, fertile: 20, mountain: 10, water: 35, ore: 5, geothermal: 3, jungle: 5, swamp: 4, ruins: 2, crater: 2, volcano: 1 } },
-  { id: "ocean", name: "Ocean", zone: "temperate", color: "#2f7fd8", desc: "Mostly sea with scattered islands. Rich in oil, hungry for Ocean Platforms.", weights: { plains: 14, fertile: 12, mountain: 4, water: 65, ore: 2, geothermal: 3, swamp: 5, ruins: 2, volcano: 2 } },
-  { id: "tropical", name: "Tropical", zone: "temperate", color: "#4fcf7a", desc: "Lush and fertile, few minerals. Jungle everywhere: clear it or live off it.", weights: { plains: 20, fertile: 40, mountain: 8, water: 25, ore: 2, geothermal: 5, jungle: 22, swamp: 8, ruins: 3, volcano: 2 } },
-  { id: "desert", name: "Desert", zone: "hot", color: "#ffb35c", desc: "Dry plains and ore, little food.", weights: { plains: 45, fertile: 8, mountain: 20, water: 5, ore: 12, geothermal: 8, crater: 6, ruins: 4, volcano: 2 } },
-  { id: "volcanic", name: "Volcanic", zone: "hot", color: "#ff6a3d", desc: "Vents, peaks and live volcanoes: energy and cliffs.", weights: { plains: 20, fertile: 3, mountain: 30, water: 3, ore: 14, geothermal: 30, volcano: 16, crater: 5 } },
-  { id: "arctic", name: "Arctic", zone: "cold", color: "#bfe8ff", desc: "Frozen plains and mountains under ice sheets.", weights: { plains: 35, fertile: 8, mountain: 25, water: 15, ore: 10, geothermal: 5, ice: 22, crater: 4, ruins: 2 } },
-  { id: "barren", name: "Barren", zone: "cold", color: "#b49a86", desc: "Dead rock full of ore and craters.", weights: { plains: 40, fertile: 5, mountain: 25, water: 5, ore: 15, geothermal: 10, crater: 14, ruins: 3, volcano: 3 } },
+  { id: "continental", name: "Continental", zone: "temperate", color: "#4f9cff", desc: "Balanced land and sea.", weights: { plains: 30, fertile: 20, mountain: 10, water: 35, ore: 5, geothermal: 3, jungle: 5, swamp: 4, ruins: 2, crater: 2, volcano: 1, chasm: 1, wreck: 1 } },
+  { id: "ocean", name: "Ocean", zone: "temperate", color: "#2f7fd8", desc: "Mostly sea with scattered islands. Rich in oil, hungry for Ocean Platforms.", weights: { plains: 14, fertile: 12, mountain: 4, water: 65, ore: 2, geothermal: 3, swamp: 5, ruins: 2, volcano: 2, toxic_marsh: 3 } },
+  { id: "tropical", name: "Tropical", zone: "temperate", color: "#4fcf7a", desc: "Lush and fertile, few minerals. Jungle everywhere: clear it or live off it.", weights: { plains: 20, fertile: 40, mountain: 8, water: 25, ore: 2, geothermal: 5, jungle: 22, swamp: 8, ruins: 3, volcano: 2, toxic_marsh: 6 } },
+  { id: "desert", name: "Desert", zone: "hot", color: "#ffb35c", desc: "Dry plains and ore, little food.", weights: { plains: 45, fertile: 8, mountain: 20, water: 5, ore: 12, geothermal: 8, crater: 6, ruins: 4, volcano: 2, chasm: 4, wreck: 2, crystal_spires: 2 } },
+  { id: "volcanic", name: "Volcanic", zone: "hot", color: "#ff6a3d", desc: "Vents, peaks and live volcanoes: energy and cliffs.", weights: { plains: 20, fertile: 3, mountain: 30, water: 3, ore: 14, geothermal: 30, volcano: 16, crater: 5, chasm: 4, crystal_spires: 3 } },
+  { id: "arctic", name: "Arctic", zone: "cold", color: "#bfe8ff", desc: "Frozen plains and mountains under ice sheets.", weights: { plains: 35, fertile: 8, mountain: 25, water: 15, ore: 10, geothermal: 5, ice: 22, crater: 4, ruins: 2, crystal_spires: 5, wreck: 1 } },
+  { id: "barren", name: "Barren", zone: "cold", color: "#b49a86", desc: "Dead rock full of ore and craters.", weights: { plains: 40, fertile: 5, mountain: 25, water: 5, ore: 15, geothermal: 10, crater: 14, ruins: 3, volcano: 3, chasm: 5, wreck: 3, crystal_spires: 2 } },
 ];
 
 /** Star kinds. Luminosity scales where the temperate band sits (in AU, ~0.75-1.6 x sqrt(L)). */
@@ -289,6 +360,19 @@ export const COLONY_SHIP = {
 };
 /** Flight times in months: a base, plus distance from the star (in AU) to fly in and out of a system, plus each FTL lane hop. */
 export const TRAVEL = { base: 1, perAU: 0.6, perHop: 4 };
+/** Moving through a system (src/rules/nav.ts). Distances are in system-map units: planets orbit 110-470 out from the
+ *  star (log scale of their AU), and every lane ends at a jump point on the system's edge (jumpR), toward the system it
+ *  leads to. Warships fly from their planet out to the jump point, along the lane (SHIP_CLASSES perHop months), and in
+ *  from the far jump point to their planet; passing through a system means crossing it from one jump point to the next. */
+export const NAV = {
+  orbitMin: 110, orbitMax: 470, jumpR: 490,
+  /** Months a frigate takes to cross a system's whole width (2 x jumpR); slower classes scale with their perHop. */
+  cross: 1.5,
+  /** A move inside a system shorter than this (months) is instant: changing layer, or hopping to a near planet. */
+  instant: 0.34,
+  /** Where an unknown planet counts as orbiting (estimates by system only). */
+  typicalR: 300,
+};
 /** The galaxy: systems spaced around a ring, joined to their ring neighbours plus a few long FTL lanes across. */
 export const GALAXY = { systems: 12, chords: 3, minChordGap: 3 };
 /** A survey ship reveals one unknown system on an FTL lane from a system you know. */
@@ -358,9 +442,9 @@ export interface ShipClassDef {
   upkeep: Partial<Stock>; repair: number; desc: string; cruisers?: boolean;
 }
 export const SHIP_CLASSES: Record<ShipClass, ShipClassDef> = {
-  frigate: { id: "frigate", name: "Frigate", cost: WARSHIP.cost, buildMonths: WARSHIP.buildMonths, hp: WARSHIP.hp, attack: WARSHIP.attack, perHop: 2,
+  frigate: { id: "frigate", name: "Frigate", cost: WARSHIP.cost, buildMonths: WARSHIP.buildMonths, hp: WARSHIP.hp, attack: WARSHIP.attack, perHop: 1.5,
     upkeep: WARSHIP.upkeep, repair: WARSHIP.repair, desc: "Cheap and fast: raids, pickets and blockades" },
-  cruiser: { id: "cruiser", name: "Cruiser", cost: { alloys: 140, minerals: 80 }, buildMonths: 7, hp: 90, attack: 25, perHop: 4,
+  cruiser: { id: "cruiser", name: "Cruiser", cost: { alloys: 140, minerals: 80 }, buildMonths: 7, hp: 90, attack: 25, perHop: 3,
     upkeep: { alloys: 2 }, repair: 8, desc: "Line ship: heavy hull and guns, slow. Needs a Drydock", cruisers: true },
 };
 /** Fleets: named groups of warships with standing orders (src/rules/navy.ts). */
@@ -497,7 +581,11 @@ export const SYSTEM = {
   /** Beyond this (scaled AU) bodies are mostly gas giants. */
   frostLine: 2.7,
   gasChance: 0.7,
-  rockySize: { min: 8, max: 24 },
+  rockySize: { min: 12, max: 32 },
+  /** Gas giants: big rings (up to MAX_BLOCKS). */
+  gasSize: { min: 40, max: 64 },
+  /** The fallback temperate world every system gets. */
+  homeSize: { min: 16, max: 22 },
   syllables: ["ka", "lo", "ve", "ri", "tan", "sol", "mer", "ix", "ae", "dor", "nu", "zel", "or", "phi", "ra", "the", "ul", "cy"],
 };
 
@@ -517,7 +605,7 @@ export const POWER = {
   /** Credits per unit of spare power a month. */
   creditsPerSpare: 0.5,
   /** Which blocks go dark first when power runs short (lower first); orbital structures under "orbit". */
-  shed: { orbit: 0, industry: 1, mine: 2, energy: 2, farm: 3, city: 4 } as Record<string, number>,
+  shed: { orbit: 0, industry: 1, mine: 2, energy: 2, military: 3, farm: 3, city: 4 } as Record<string, number>,
   /** A solar flare: generators make this share of their power. */
   flare: 0.5,
 };
@@ -554,6 +642,8 @@ export const BUILD_TIME = {
   district: 3, city: 4, building: 4, terrain: 3, dig: 2,
   /** City growth: base + the new level. */
   upgrade: 2,
+  /** Upgrading a district to two building slots, and giving a city its focus. */
+  expand: 4, focus: 2,
   /** Orbital: base + perLevel x the layer (0 low .. 2 high; higher is slower). */
   orbital: 4, orbitalPerLevel: 2,
   /** Orders waiting at once. */
@@ -647,6 +737,14 @@ export const ORBITALS: OrbitalDef[] = [
     guns: { hp: 110, attack: 18 }, desc: "110 hull, hits almost like two frigates" },
   { id: "defence3", kind: "defence", level: 3, from: "defence2", name: "Bastion", short: "Def", cost: { alloys: 120, minerals: 60 }, tech: "war_siege", effect: { add: { energy: -3 } }, layers: [2, 1],
     guns: { hp: 180, attack: 28 }, desc: "180 hull, hits like a cruiser" },
+  // Ground-based guns: they stand on a military district and fire up through every layer. Low orbit is screened by the
+  // layers above, so a cannon is the last gun to fall; it also shoots at enemy drop pods coming down past it.
+  { id: "cannon", kind: "cannon", level: 1, name: "Orbital Cannon", short: "Can", cost: { alloys: 50, minerals: 30 }, groundCost: { minerals: 80 }, tech: "war_orbital_defence",
+    effect: { add: { energy: -2 } }, layers: [0], onDistrict: "military", guns: { hp: 90, attack: 16 },
+    desc: "Low orbit over a military district you hold: fires at enemy ships over this planet (90 hull, hits hard) and at drop pods; screened by the layers above" },
+  { id: "cannon2", kind: "cannon", level: 2, from: "cannon", name: "Siege Cannon", short: "Can", cost: { alloys: 90, minerals: 40 }, groundCost: { minerals: 60 }, tech: "war_siege",
+    effect: { add: { energy: -3 } }, layers: [0], onDistrict: "military", guns: { hp: 150, attack: 30 },
+    desc: "150 hull, hits harder than a cruiser" },
 ];
 export const ORBIT_SYNERGIES: OrbitSynergyDef[] = [
   { id: "freight", name: "Freight line", a: "elevator", b: "zero_g", onB: { add: { alloys: 2 } }, desc: "Zero-G Foundry in the same lane as an Elevator: +2 alloys" },
@@ -658,8 +756,13 @@ export const DEFENCE = { repair: 10 };
 /** The colony itself: a small base yield so a bad start never softlocks. */
 export const BASE_YIELD = { minerals: 2, energy: 2, food: 2, research: 1 };
 /** Sizes are rounded to even numbers so the orbit lane's two ends both sit over a block. */
-export const MIN_BLOCKS = 6;
-export const MAX_BLOCKS = 30;
+export const MIN_BLOCKS = 12;
+/** The biggest gas giants. */
+export const MAX_BLOCKS = 64;
+/** Bigger rings mean more room, so more of the same costs more: past `free` of one district or building on a colony,
+ *  each one more costs `step` more (built and queued count). Orbital structures of one family likewise. Research gets
+ *  dearer as you know more: every tech known adds `tech` to the cost of the next. */
+export const SPRAWL = { free: 4, step: 0.12, orbitalFree: 3, orbitalStep: 0.1, tech: 0.03 };
 /** Fraction of the mineral cost returned on demolish. */
 export const REFUND = 0.5;
 /** Win: hold every block and have at least one structure in every lane (any layer). */

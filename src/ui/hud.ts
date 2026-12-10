@@ -1,10 +1,9 @@
 // The heads-up layer over every view: breadcrumbs (galaxy › system › planet), the alerts tray, the fleet bar and the
 // keys overlay. Everything here only draws; clicks go through input.ts like every other button.
 import { planetOf, sysOf } from "../rules/galaxy.ts";
-import { hullShare, leadOf, shipsOf } from "../rules/navy.ts";
 import { alerts } from "./alerts.ts";
 import { toastLog } from "./fx.ts";
-import { doing, hullPips } from "./navy.ts";
+import { renderOutliner } from "./command.ts";
 import { ui } from "./state.ts";
 import { $, setHtml } from "./util.ts";
 
@@ -41,26 +40,13 @@ export function renderTray() {
     + `<h3>Recent</h3>${log || `<div class="zero hint">Nothing yet.</div>`}`);
 }
 
-/** Fleets as cards along the top of the map, on every view. Click one to command it on the galaxy map. */
-export function renderFleetbar() {
-  const ws = ui.empire.warships ?? [];
-  const list = (ui.empire.navy ?? []).filter((f) => shipsOf(ws, f.id).length);
-  if (!list.length) { setHtml("fleetbar", ""); return; }
-  const cards = list.map((f) => {
-    const ships = shipsOf(ws, f.id), lead = leadOf(ws, f.id);
-    const where = lead ? (lead.to !== undefined ? `→ ${ui.empire.galaxy.systems[lead.to].name}` : ui.empire.galaxy.systems[lead.at].name) : "";
-    return `<button class="fcard ${ui.fleet === f.id ? "on" : ""} ${f.repairing ? "hurt" : ""}" data-fleetcard="${f.id}" title="${esc(f.name)}: ${doing(f).replace(/<[^>]+>/g, "")}">`
-      + `<span class="fn">${esc(f.name)}</span><span class="fs">⚔${ships.length} ${hullPips(hullShare(ships))}</span><small>${esc(where)}</small></button>`;
-  }).join("");
-  const picked = list.find((f) => f.id === ui.fleet);
-  const hint = picked ? `<div class="fhint-bar">${ui.view === "galaxy" ? `Right-click a system to send <b>${esc(picked.name)}</b> · click one for guard and patrol` : `Open the galaxy map to give <b>${esc(picked.name)}</b> orders`} · Esc to let go</div>` : "";
-  setHtml("fleetbar", `<div class="fcards">${cards}</div>${hint}`);
-}
+/** The outliner over the map, on every view: every fleet and army, and the picked one's panel (see command.ts). */
+export function renderFleetbar() { renderOutliner(); }
 
 const KEYS: [string, string][] = [
-  ["Space", "pause / play"], ["Tab", "next colony, system, galaxy"], ["Esc", "back out: menu, fleet, view"],
+  ["Space", "pause / play"], ["Tab", "next colony, system, galaxy"], ["Esc", "back out: menu, fleet or army, view"],
   ["Q W E R", "side tabs (colony and galaxy views)"], ["T", "research tree"], ["N", "alerts and recent events"],
-  ["F", "pick the next fleet"], ["1-5", "district tools"], ["G S V D X", "grow, scan, deep survey, dig, demolish"],
+  ["F", "pick the next fleet"], ["Shift", "held on a right-click: add a waypoint"], ["1-5", "district tools"], ["G S V D X", "grow, scan, deep survey, dig, demolish"],
   ["M", "sound"], ["?", "this list"],
 ];
 export function renderHelp() {
@@ -68,6 +54,6 @@ export function renderHelp() {
   el.hidden = !ui.help;
   if (!ui.help) return;
   setHtml("help", `<h3>Keys</h3><table class="keys">${KEYS.map(([k, v]) => `<tr><td><kbd>${k}</kbd></td><td>${v}</td></tr>`).join("")}</table>`
-    + `<h3>Mouse</h3><table class="keys"><tr><td>Click</td><td>a block or orbit slot: what can go there</td></tr><tr><td>Right-click</td><td>drop the tool; with a fleet picked, send it to a system</td></tr><tr><td>Double-click</td><td>open a planet or system</td></tr></table>`
+    + `<h3>Mouse</h3><table class="keys"><tr><td>Click</td><td>a block or orbit slot: what can go there</td></tr><tr><td>Right-click</td><td>drop the tool; with a fleet or army picked (in the outliner): send it to a system, planet or orbit layer, or attack an enemy fleet</td></tr><tr><td>Double-click</td><td>open a planet or system</td></tr></table>`
     + `<button data-help class="big">Got it</button>`);
 }

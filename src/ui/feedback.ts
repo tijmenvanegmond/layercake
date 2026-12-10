@@ -1,5 +1,5 @@
 // Turns state changes into juice: bursts, floating numbers, toasts and sounds.
-import { activeSynergies, DEPOSIT_BY_ID, DISTRICT_BY_ID, economy, goalReached, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { activeSynergies, DEPOSIT_BY_ID, DISTRICT_BY_ID, economy, FOCUS_BY_ID, goalReached, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { ActiveSynergy } from "../rules/engine.ts";
 import { RESOURCES } from "../rules/types.ts";
 import type { Action, GameState, Resource } from "../rules/types.ts";
@@ -171,6 +171,16 @@ function actionFx(before: GameState, after: GameState, a: Exclude<Action, { kind
       ring(x, y, "#fff", 160, 6, 900); setTimeout(() => ring(x, y, "#ffd36b", 220, 4, 1100), 150); setTimeout(() => ring(x, y, "#7fa8ff", 300, 3, 1300), 300);
       burst(x, y, "#ffd36b", 34, 110); shake(10); sfx.land();
       break;
+    case "expand":
+      [x, y] = centerOf(i, "building");
+      flashPath(bandPath(i, "building"), "#cfe0ff"); burst(x, y, "#cfe0ff", 18, 60); ring(x, y, "#cfe0ff", 70, 4); sfx.building();
+      break;
+    case "focus": {
+      const f = FOCUS_BY_ID[a.id];
+      flashPath(bandPath(i, "district"), f.color); burst(x, y, f.color, 22, 70); ring(x, y, f.color, 80, 4); sfx.building();
+      floatText(x, y - 26, f.name, f.color, { size: 20 });
+      break;
+    }
     case "upgrade":
       flashPath(bandPath(i, "district"), "#ffd36b"); burst(x, y, "#ffd36b", 22, 70); ring(x, y, "#ffd36b", 80, 4); sfx.building();
       floatText(x, y - 26, `City level ${b.level}!`, "#ffd36b", { size: 22 });

@@ -8,7 +8,8 @@ import { checkWin, tickFeedback } from "./feedback.ts";
 import { warFeedback } from "./warfx.ts";
 import { initFx, setClock, sfx, toast } from "./fx.ts";
 import { render, renderNewGame } from "./render.ts";
-import { autosave, checkpoint, clockRuns, SAVE_KEY, ui } from "./state.ts";
+import { autosave, checkpoint, clock, clockRuns, SAVE_KEY, ui } from "./state.ts";
+import { renderMovers } from "./movers.ts";
 import { loadHistory, recordHistory } from "./history.ts";
 import { $ } from "./util.ts";
 
@@ -47,10 +48,12 @@ function newsFromElsewhere(was: Empire) {
 /** The longest stretch of real time one frame may count. A hidden tab gets no frames at all: without this, coming
  *  back after twenty minutes ran thousands of months in a single frame (the page froze, then the game had raced on). */
 const MAX_STEP = 0.25;
-let last = performance.now(), acc = 0;
+let last = performance.now(), acc = 0, lastMovers = 0;
 function frame(now: number) {
   acc += ui.speed && clockRuns() && !showing() && !ui.over ? Math.min(MAX_STEP, (now - last) / 1000) * ui.speed : 0;
   last = now;
+  clock.phase = Math.min(0.999, acc);
+  if (now - lastMovers > 90) { lastMovers = now; renderMovers(); }
   if (acc >= 1) {
     const before = ui.state, was = ui.empire;
     while (acc >= 1) { ui.empire = tickEmpire(ui.empire); recordHistory(ui.empire); acc -= 1; }

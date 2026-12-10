@@ -280,3 +280,40 @@ Tijmen: build up an invasion force in high orbit (outside defence range), send i
 - A waiting force with enemy warships or platforms in high orbit and none of yours loses a third a month. Peace (or no enemy left) brings it down on your own land, or home.
 - Rivals use the same forces and drop as soon as they blockade the planet, where they do best.
 - No save bump: landers are optional fields; troop ships already in flight join a force when they arrive.
+
+## Fleet and army command, Stellaris-style (2026-12-08, Tijmen: "make fleets & armies movement/management a little bit more like stellaris"; all reversible)
+- The feel, not the content: pick in an outliner, right-click to order. The outliner (top right on every view, foldable) lists every fleet (ships, power, hull, status: idle, moving with ETA, in combat, repairing, merging, patrol, guard, blockade, hunting) and every army (waiting, flying, aboard a fleet). Click picks; a second click goes there on the galaxy map.
+- Right-click a system (galaxy map), a planet (system map) or an orbit layer (planet view: the ring under the mouse) to move; Shift queues it as a waypoint (Fleet.route). A move given to a fleet under way waits for its current leg (no mid-lane turns). The picked fleet's path is drawn with an ETA at each stop, and the mouse previews where a move would go and how long it takes (red with the reason when it can't).
+- Right-click an enemy fleet glyph: an attack order. The fleet follows it (to where it sits, or to where it is flying) until it is gone, then holds.
+- Stances: aggressive (was "fight on": fights to the last, and goes for enemy fleets anywhere in its system), evasive (was "withdraw", the default), passive (pulls back from any armed enemy). Save v19 renames the old values.
+- Fleet panel: composition, power (each ship √(attack × hull left)), upkeep, hull, path, army aboard; Merge (every fleet parked beside it), Split, Reinforce, Return (nearest unblockaded home system), Stop.
+- Armies are your troop ships waiting in high orbit (still one force per planet). Raise one at any colony with a shipyard (it waits over the colony instead of flying straight to a target). Move it like a fleet: alone (a troop flight; enemy fleets holding a system on the way destroy it) or aboard an escort (default: the strongest fleet of yours parked in its system; pick another or none in the army panel). Aboard, it unloads over the target once the fleet is in that system and dies with the fleet. Over an enemy colony it drops where you pick; over your own it can stand down into the garrison. Your armies no longer come down on their own when a war ends; they wait for orders.
+- Rivals are unchanged (their fleets are evasive, their troop ships fly straight to targets and come down when there is no war).
+
+## System navigation (2026-12-09, Tijmen: "introduce system navigation, moving through a system to the next lane"; all reversible)
+- Every lane ends at a jump point on a system's rim, toward the system it leads to (drawn on the system map; right-click one with a fleet or army picked to go there, double-click to open that system).
+- Warships fly out from their planet to the jump point, along the lane, across every system on the way (jump point to jump point) and in to their planet (src/rules/nav.ts). Distances are the system map's: planets 110-470 out (log of AU), jump points at 490. A frigate crosses a whole system in 1.5 months; lanes are 1.5 months for frigates and 3 for cruisers (were 2 and 4, so trips stay about as long). Long hops inside a system (inner planet to outer) take a month; short ones and layer changes stay instant.
+- An enemy fleet holding a system (alone in high orbit) stops warships passing through it: they park there, fight, and fly on to where they were going once they get away (your fleets keep the rest of their trip as a waypoint). Where they left from and where they are going don't count. Rivals' ships are stopped by yours the same way.
+- Ships under way glide on both maps between months (redrawn about ten times a second); civilian ships keep their own travel times and are drawn along the same routes.
+
+## Drops on free land (Tijmen 2026-12-10: "allow invasion on non-occupied tiles")
+- A waiting force can drop on nobody's land on a planet with an enemy colony (freeSites in ground.ts): not water, not a feature that takes no landing, not under the defender's Shield Dome. Flak works as for any drop.
+- It lands as a beachhead (or more land for a foothold) that sits out of the fighting until the fronts meet. Rivals still drop on enemy land (bestDrop unchanged).
+- Shield Domes (Tijmen 2026-12-10, "uninvadable planets"): your warships in low orbit with no enemy ship or platform there hold the domes down (breaching in empire.ts), so drops may land under them. The dome's ground defence bonus still counts. So low orbit covers pods and breaks shields, and mid orbit bombards troops.
+
+## Military districts (Tijmen 2026-12-10: "allow military building only in military districts (+ orbital cannons)")
+- New Military district (plains, fertile, mountain, ore, crater; 100 minerals): -1 worker, -1 power, +2 garrison, +1 month to take the block; next to a city it costs that city a worker (Drill yard).
+- Flak Battery, Bunker, Shield Dome, Barracks, War Factory and Commando School build only there. Ones already standing elsewhere in old saves stay.
+- Orbital Cannon (Orbital Defence) and Siege Cannon (Siege Doctrine): low orbit over a military district you hold, guns 90/16 and 150/30. A district with a cannon over it can't be demolished first. Enemy guns in low orbit also stop the low-orbit shield breach.
+- Rivals at war lay down up to 3 military districts before fortifying and build one cannon. Taken from the planet-size thread's draft.
+
+## Two-building districts and city foci (Tijmen 2026-12-10: "allow upgrading of districts to 2 buildings per district, maybe city specialisations"; calls below are mine, all reversible)
+- Any district can be upgraded to two building slots ("expand" order, 4 months) once Dense Zoning is known (surface branch, 80 research, after Arcology Project). Cities need level 2 first.
+- Cost: the district's own cost x 1.5, then sprawl on upgrades the colony already has (first one free of sprawl, then +25% each, steeper than districts' +12%). The second building counts toward its own building sprawl as usual. No extra upkeep: the building brings its own.
+- A block can't hold the same building twice. Demolish takes the second building, then the first, then the district (the upgrade and focus go with it). A space elevator's foot still takes the first slot; the second stays free.
+- City foci (an upgraded city picks one, 120 minerals, 2 months; changing it costs the same): Forge City (+2 alloys from 1 mineral; industry next door +50% alloys), Academy City (+3 research; +2 next to a mine, which offsets the mine's dust), Market City (+3 credits a month; +2 next to a farm, +1 next to industry), Citadel (+4 infantry, +2 months to take, +4% flak, -1 worker; +2 infantry next to a military district, which also cancels the drill-yard noise).
+- Credits from Market Cities are Economy.credits, paid with power sales each month (empire.powerSales). Garrison from synergies is SynergyDef.garrison.
+- Art: the second building stands on the first on a steel deck (an empty deck while the slot is free); a focused city flies a pennant in its focus colour. Classic bands show "Frg3+" and "Fnd/Rcy".
+- AI (aiDevelop, every 3 months with a short queue and minerals to spare): a focus first (Citadel when armed, else the best by preview), then the best economy building on a free slot, then upgrades a built-up district where the second slot would hold something worth having. Rivals didn't build economy buildings before; they do now, so they're a bit stronger.
+- Also: a building's check now says the district mismatch before a missing tech, so the menu stops listing other districts' buildings as "Needs X".
+- Save v20 (v19 saves load: every district keeps one slot).

@@ -23,6 +23,7 @@ import { DEFENCE, DIPLOMACY, LAYERS, RIVALS, SHIP_CLASSES, WAR, WARSHIP } from "
 import type { ShipClass } from "./data.ts";
 import { LIFTABLE, ORBITAL_BY_ID, orbitals } from "./engine.ts";
 import { laneNeighbours, pathBetween, pid, planetOf, sysOf } from "./galaxy.ts";
+import { navAt, navMonths, navSegs } from "./nav.ts";
 import type { Galaxy } from "./galaxy.ts";
 import type { Colony, Empire, Flight, Rival } from "./empire.ts";
 import type { Hull } from "./logistics.ts";
@@ -44,6 +45,8 @@ export interface Warship {
   path?: number[];
   dest?: number;
   destLayer?: Layer;
+  /** While flying: the planet it left from (for where it is inside a system, see nav.ts). */
+  from?: number;
   /** The fleet it belongs to (navy.ts), and whether it is still on its way to join it. */
   fleet?: number;
   joining?: boolean;
@@ -77,10 +80,25 @@ export const atWar = (r: Rival) => !!r.war;
 const nameOf = (g: Galaxy, s: number) => g.systems[s]?.name ?? "?";
 
 // ------------------------------------------------------------------ moving fleets
-/** Months for a fleet to fly between two systems (0 in place). */
-/** Months for ships to fly between two systems (0 in place): they keep together, at the slowest one's pace. */
-export const fleetTime = (g: Galaxy, a: number, b: number, ships: readonly { cls?: ShipClass }[] = []) =>
-  (a === b ? 0 : Math.max(1, Math.max(SHIP_CLASSES.frigate.perHop, ...ships.map((w) => classOf(w).perHop)) * (pathBetween(g, a, b).length - 1)));
+/** Months for ships to fly between two systems, from planet `from` to planet `to` when known (out to the jump point,
+ *  along the lanes and across the systems on the way, in to the planet; see nav.ts). Inside one system: 0 for a short
+ *  hop, else the months to cross. They keep together, at the slowest one's pace. */
+export function fleetTime(g: Galaxy, a: number, b: number, ships: readonly { cls?: ShipClass }[] = [], from?: number, to?: number): number {
+  if (a === b && (from === undefined || to === undefined || from === to)) return 0;
+  const path = a === b ? [a] : pathBetween(g, a, b);
+  if (!path.length) return 0;
+  return navMonths(navSegs(g, path, from, to, ships).total, a === b);
+}
+/** A flying warship's trip, and where it is now: the system it is inside (null: on a lane). */
+export function tripOf(g: Galaxy, w: Warship, ships: readonly { cls?: ShipClass }[] = [w]) {
+  const path = w.path?.length ? w.path : w.at === w.to ? [w.at] : pathBetween(g, w.at, w.to!);
+  return navSegs(g, path, w.from, w.dest, ships);
+}
+export function systemNow(g: Galaxy, w: Warship, month: number): number | null {
+  if (!flying(w)) return w.at;
+  const at = navAt(tripOf(g, w), month - (w.depart ?? month), Math.max(1, (w.arrive ?? month) - (w.depart ?? month)));
+  return at ? at.seg.sys : null;
+}
 
 /** Where a side's unplaced ships park in a system: over its own colony there, else an enemy colony, else the first planet. */
 export function anchorIn(s: number, own: readonly Colony[], enemy: readonly Colony[]): number {
@@ -120,11 +138,12 @@ export function moveFleet(e: Empire, from: number, to: number, planet?: number):
 }
 function sendStack(g: Galaxy, ws: Warship[], from: number, to: number, month: number, dest?: number, destLayer?: Layer): Warship[] {
   if (from === to) return ws.map((w) => (!flying(w) && w.at === from ? { ...w, planet: dest ?? w.planet, layer: destLayer ?? layerOf(w) } : w));
-  const path = pathBetween(g, from, to), months = fleetTime(g, from, to, ws.filter((w) => !flying(w) && w.at === from));
+  const group = ws.filter((w) => !flying(w) && w.at === from), start = group[0] ? overPlanet(group[0]) : undefined;
+  const path = pathBetween(g, from, to), months = fleetTime(g, from, to, group, start, dest);
   return ws.map((w) => {
     if (flying(w) || w.at !== from) return w;
     const { planet: _p, layer: _l, ...rest } = w;
-    const out: Warship = { ...rest, to, depart: month, arrive: month + months, path };
+    const out: Warship = { ...rest, to, depart: month, arrive: month + months, path, from: overPlanet(w) };
     if (dest !== undefined) out.dest = dest;
     if (destLayer !== undefined) out.destLayer = destLayer;
     return out;
@@ -333,6 +352,13 @@ export function warMonth(e: Empire, news: LogEntry[]): Empire {
   const enemyCols = rivals.filter(atWar).flatMap((r) => r.colonies);
   mine = placed(mine, e.colonies, enemyCols);
   rivals = rivals.map((r) => ({ ...r, warships: placed(r.warships, r.colonies, atWar(r) ? e.colonies : []) }));
+  // warships passing through a system an enemy fleet holds are stopped there, and fight before they fly on
+  const enemyShipsOfMine = rivals.filter(atWar).flatMap((r) => r.warships);
+  const hunted = intercept(g, mine, heldAgainst(mine, enemyShipsOfMine), e.colonies, enemyCols, month);
+  mine = hunted.ws;
+  for (const s of hunted.at) news.push({ tick: month, text: `Your warships were stopped in ${nameOf(g, s)} by an enemy fleet holding it`, kind: "bad" });
+  rivals = rivals.map((r) => (atWar(r) ? { ...r, warships: intercept(g, r.warships, heldAgainst(r.warships, mine), r.colonies, e.colonies, month).ws } : r));
+  const resume = hunted.resume;
   const homeOf = (cols: readonly Colony[]) => new Set(landedIn(cols).map((c) => c.planet));
   let myCols = e.colonies;
   const fought = new Set<number>();
@@ -367,7 +393,30 @@ export function warMonth(e: Empire, news: LogEntry[]): Empire {
     const forage = new Set(atWar(r) ? [...mySiege].filter(([p, l]) => l === 0 && over(r.warships, p, 0).length).map(([p]) => p) : []);
     return sideMonth(g, r, held.get(r.id) ?? new Set(), theirSiege.get(r.id) ?? new Map(), forage, month, false, news);
   });
-  return { ...me, rivals, battles: battles.length ? battles : undefined };
+  // your fleets that were stopped pick up their trip where it was cut, once they get away
+  const navy = resume.size ? (me.navy ?? []).map((f) => (resume.has(f.id) ? { ...f, route: [resume.get(f.id)!, ...(f.route ?? [])] } : f)) : me.navy;
+  return { ...me, navy, rivals, battles: battles.length ? battles : undefined };
+}
+
+/** Flying warships inside a system in `held` (not where they left from or are going) stop there, in high orbit over
+ *  their side's colony there (else the enemy's, else the first planet). Returns the ships, the systems, and for each
+ *  fleet stopped where it was going. */
+function intercept(g: Galaxy, ws: Warship[], held: Set<number>, own: readonly Colony[], enemy: readonly Colony[], month: number) {
+  const at = new Set<number>(), resume = new Map<number, { system: number; planet?: number; layer?: Layer }>();
+  if (!held.size) return { ws, at, resume };
+  const out = ws.map((w) => {
+    if (!flying(w) || w.to === w.at) return w;
+    const s = systemNow(g, w, month);
+    if (s === null || s === w.at || s === w.to || !held.has(s)) return w;
+    at.add(s);
+    if (w.fleet !== undefined && !w.joining && !resume.has(w.fleet)) resume.set(w.fleet, { system: w.to!, ...(w.dest !== undefined ? { planet: w.dest } : {}), layer: w.destLayer ?? 2 });
+    const p: Warship = { id: w.id, at: s, hp: w.hp, planet: anchorIn(s, own, enemy), layer: 2 };
+    if (w.cls) p.cls = w.cls;
+    if (w.fleet !== undefined) p.fleet = w.fleet;
+    if (w.joining) p.joining = true;
+    return p;
+  });
+  return { ws: out, at, resume };
 }
 
 // ------------------------------------------------------------------ declaring war and peace

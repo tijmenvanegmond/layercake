@@ -48,6 +48,8 @@ export const T_STEP = 16;
 export const D_W = 50;
 export const B_W = 46;
 export const GAP = 4;
+/** How big a ring of n blocks draws, relative to the biggest (32+ blocks fill the view): a 12-block world is 60%. */
+export const ringZoom = (n: number) => Math.min(1, 0.6 + (0.4 * Math.max(0, n - 12)) / 20);
 export const ORBIT_R0 = 402;
 export const ORBIT_STEP = 46;
 export const ORBIT_SHOWN = 4;
@@ -67,7 +69,7 @@ export function wedge(n: number, i: number, [r0, r1]: readonly [number, number])
     + `L${pt(r0, a + half - g0)} A${r0},${r0} 0 0 0 ${pt(r0, a - half + g0)} Z`;
 }
 
-export const layerOf = (m: Match): Layer => (m.building ? "building" : m.district ? "district" : "terrain");
+export const layerOf = (m: Match): Layer => (m.building ? "building" : m.district || m.focus ? "district" : "terrain");
 
 /** Arc across the shared edge of two neighbouring blocks, in the layer the synergy cares about. */
 export function link(n: number, blocks: Block[], s: ActiveSynergy, k: number, cls: string): string {

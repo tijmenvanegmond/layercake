@@ -122,7 +122,8 @@ test("fleets fly along lanes and park at their target", () => {
   assert.equal(checkMove(e, home, home), "Already there");
   e = moveFleet(e, home, next);
   assert.ok(e.warships!.every((w) => w.to === next));
-  e = months(e, fleetTime(e.galaxy, home, next));
+  assert.ok(Math.abs(e.warships![0].arrive! - e.month - fleetTime(e.galaxy, home, next)) <= 1, "about the estimate (the real trip knows its planets)");
+  e = months(e, e.warships![0].arrive! - e.month);
   assert.ok(e.warships!.every((w) => w.at === next && w.to === undefined));
 });
 
@@ -167,7 +168,7 @@ test("supply: warships pay upkeep and repair at home, and wither far away", () =
   const home = sysOf(a), far = farFrom(e, home);
   // two fleets that fight to the last (no pulling back home)
   e = { ...e, warships: [{ ...newWarship(1, home), hp: 10, fleet: 1 }, { ...newWarship(2, far), fleet: 2 }],
-    navy: [1, 2].map((id) => ({ id, name: `${id}`, order: { kind: "hold" as const }, stance: "hold" as const })) };
+    navy: [1, 2].map((id) => ({ id, name: `${id}`, order: { kind: "hold" as const }, stance: "aggressive" as const })) };
   const alloys = colonyOn(e, a)!.state.orbitStock.alloys;
   e = tickEmpire(e);
   const [h, f] = e.warships!;

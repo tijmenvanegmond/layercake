@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GROUND, SHARED } from "./data.ts";
-import { check, economy, newGame, settle } from "./engine.ts";
-import { bombarding, checkDrop, checkInvade, checkSend, colonyOn, dropOdds, dropTargets, exposedAt, invade, landersOf, orderDrop, othersOn, sendShip, tickEmpire, withColony } from "./empire.ts";
+import { check, economy, newGame, settle, TERRAIN_BY_ID } from "./engine.ts";
+import { bombarding, breaching, checkDrop, checkInvade, checkSend, colonyOn, dropOdds, dropTargets, exposedAt, invade, landersOf, orderDrop, othersOn, sendShip, tickEmpire, withColony } from "./empire.ts";
 import type { Drop, Empire } from "./empire.ts";
 import { sysOf } from "./galaxy.ts";
-import { beaten, fight, flakLosses, garrisonCap, nextTarget, raise, stepCost, strength, takeLosses } from "./ground.ts";
+import { beaten, fight, flakLosses, freeSites, garrisonCap, nextTarget, raise, stepCost, strength, takeLosses } from "./ground.ts";
 import { borders, freeLand, holders, syncRing } from "./shared.ts";
 import type { GameState } from "./types.ts";
 import { newWarship } from "./war.ts";
@@ -143,13 +143,17 @@ test("you can invade an enemy colony whose orbit you hold: a beachhead, then the
   assert.equal(e.rivals[0].colonies[0].state.blockaded, true);
   assert.equal(checkInvade(e, a, e.rivals[1].colonies[0].planet), "You aren't at war with them");
   assert.equal(checkInvade(e, a, target), null);
-  for (let m = 0; m < 200 && e.rivals[0].colonies.some((c) => c.planet === target); m++) {
+  let m = 0;
+  for (; m < 200 && e.rivals[0].colonies.some((c) => c.planet === target); m++) {
     if (!e.yards.length && !checkInvade(e, a, target)) e = invade(e, a, target);
-    e = dropAll(tickEmpire(e));
+    // military districts add to their garrison: wait for two ships before going down
+    e = tickEmpire(e);
+    if ((e.landers ?? []).some((l) => l.units >= 20)) e = dropAll(e);
     drops.push(...(e.drops ?? []));
     // troops pushed off every block wait for the next ship, which lands a new beachhead
     if (colonyOn(e, target)?.state.blocks.some((b) => b.taken)) held = true;
   }
+  console.log("CONQ", m);
   assert.ok(held, "a beachhead");
   assert.ok(drops.length >= 1 && drops.every((d) => d.planet === target && d.by === "player" && d.lost >= 0 && d.lost <= d.units), "landings are recorded for the UI");
   assert.ok(colonyOn(e, target), "the planet is yours");
@@ -209,7 +213,7 @@ test("troop types: strength, losses infantry first, armor pushes, engineers cros
 test("rivals at war fortify: defences and barracks go up", () => {
   let { e } = siege();
   const DEF = ["bunker", "flak_battery", "war_factory", "barracks", "shield_dome", "commando_school"];
-  const fortified = (x: Empire) => x.rivals[0].colonies.some((c) => c.state.blocks.some((b) => b.building && DEF.includes(b.building)) || c.state.queue.some((o) => o.action.kind === "building" && DEF.includes(o.action.id)));
+  const fortified = (x: Empire) => x.rivals[0].colonies.some((c) => c.state.blocks.some((b) => b.building && DEF.includes(b.building)) || c.state.queue.some((o) => (o.action.kind === "building" && DEF.includes(o.action.id)) || (o.action.kind === "district" && o.action.id === "military")));
   for (let m = 0; m < 24 && !fortified(e); m++) e = tickEmpire(e);
   assert.ok(fortified(e));
 });
@@ -334,4 +338,37 @@ test("troop ships wait in high orbit until you pick a block; low-orbit cover, mi
   assert.ok(exposedAt(x, target));
   x = tickEmpire(x);
   assert.ok((landersOf(x)[0]?.units ?? 0) < 30, "exposed forces lose ships");
+});
+
+test("troops can drop on free land beside an enemy colony, not on water or blocked ground", () => {
+  let { e, target } = siege();
+  const theirs = () => e.rivals[0].colonies.find((c) => c.planet === target)!.state;
+  e = { ...e, landers: [{ planet: target, units: 30, troops: {} }] };
+  const free = freeSites(theirs());
+  assert.ok(free.length, "the siege planet has free land");
+  for (const i of free) assert.ok(!theirs().blocks[i].owned && theirs().blocks[i].terrain !== "water");
+  const water = theirs().blocks.findIndex((b) => !b.owned && !b.holder && b.terrain === "water");
+  if (water >= 0) assert.ok(checkDrop(e, target, water));
+  const pick = free[0];
+  assert.ok(dropTargets(e, target).includes(pick));
+  assert.equal(checkDrop(e, target, pick), null);
+  e = tickEmpire(orderDrop(e, target, pick));
+  assert.ok(colonyOn(e, target)?.state.blocks[pick].owned, "a beachhead on the free block");
+  assert.equal(theirs().blocks[pick].holder, "player", "they see it as yours");
+});
+
+test("warships in low orbit hold Shield Domes down, so drops can land under them", () => {
+  let { e, target } = siege();
+  const st = e.rivals[0].colonies.find((c) => c.planet === target)!.state;
+  const city = st.blocks.findIndex((b) => b.owned && b.district === "city");
+  e = withRival(e, target, { ...st, blocks: st.blocks.map((b, i) => (i === city ? { ...b, building: "shield_dome" } : b)) });
+  e = { ...e, landers: [{ planet: target, units: 30, troops: {} }] };
+  const n = st.blocks.length, beside = [(city + 1) % n, (city + n - 1) % n].filter((i) => st.blocks[i].terrain !== "water" && !TERRAIN_BY_ID[st.blocks[i].terrain].blocker);
+  assert.ok(beside.length, "land beside the city");
+  const high: Empire = { ...e, warships: e.warships!.map((w) => ({ ...w, layer: 2 as const })) };
+  assert.ok(!breaching(high, target) && breaching(e, target));
+  for (const i of beside) {
+    assert.ok(!dropTargets(high, target).includes(i), "dome up: no drop beside the city");
+    assert.ok(dropTargets(e, target).includes(i), "dome held down from low orbit");
+  }
 });

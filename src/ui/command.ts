@@ -1,0 +1,295 @@
+// Commanding fleets and armies, the way a grand-strategy player expects: pick one in the outliner (every fleet and
+// army, with what it is doing), then right-click on the maps. Right-click a system, a planet or an orbit layer to move
+// there (Shift adds a waypoint after the others), right-click an enemy fleet to hunt it down. The picked fleet's path
+// is drawn with an ETA at each stop, and the mouse shows where a move would go and how long it takes.
+// The rules live in ../rules/navy.ts (fleets) and ../rules/empire.ts (armies); buttons are handled in input.ts.
+import { GROUND } from "../rules/data.ts";
+import { checkDisband, checkMoveArmy, checkRaiseArmy, colonyOn, exposedAt, landed, landersOf, moveArmy, RIVAL_BY_ID, rivalOn, travelTime } from "../rules/empire.ts";
+import type { Lander } from "../rules/empire.ts";
+import { idxOf, pathBetween, pid, planetOf, sysOf } from "../rules/galaxy.ts";
+import { strength } from "../rules/ground.ts";
+import { checkOrder, checkReturn, checkSendFleet, checkSplit, endOf, etaTo, fleetMix, fleetPower, fleetsBeside, fleetStatus, fleetUpkeep, hullShare, leadOf, members, orderFleet, plannedLegs, queueFleet, sendFleet, shipsOf, STANCES, stanceOf } from "../rules/navy.ts";
+import type { Fleet, FleetStatus, Stance } from "../rules/navy.ts";
+import { FLEET, LAYERS, SHIP_CLASSES } from "../rules/data.ts";
+import type { ShipClass } from "../rules/data.ts";
+import type { Layer, Resource, Troops } from "../rules/types.ts";
+import { overPlanet, layerOf, flying } from "../rules/war.ts";
+import { systemXY } from "./galaxy.ts";
+import { planetPos } from "./system.ts";
+import { hullPips } from "./navy.ts";
+import { jumpXY, spots } from "./movers.ts";
+import { save, ui } from "./state.ts";
+import { sfx, toast } from "./fx.ts";
+import { CX, CY, RES_SHORT, setHtml } from "./util.ts";
+
+const YOU = "#ffd36b";
+const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+const sname = (s: number) => ui.empire.galaxy.systems[s]?.name ?? "?";
+const pname = (p: number) => planetOf(ui.empire.galaxy, p)?.name ?? "?";
+const ws = () => ui.empire.warships ?? [];
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+/** Your fleets that still have ships. */
+export const navy = () => (ui.empire.navy ?? []).filter((f) => shipsOf(ws(), f.id).length);
+const fleetById = (id: number | null) => (id === null ? undefined : navy().find((f) => f.id === id));
+const months = (m: number) => `${Math.max(0, m)} mo`;
+
+export const STANCE_TEXT: Record<Stance, { icon: string; name: string; tip: string }> = {
+  aggressive: { icon: "⚔", name: "Aggressive", tip: "Fights to the last ship, and goes for enemy fleets anywhere in its system" },
+  evasive: { icon: "↩", name: "Evasive", tip: `Pulls back to repair when outgunned or below ${Math.round(FLEET.withdrawHull * 100)}% hull, then goes back to its orders` },
+  passive: { icon: "☮", name: "Passive", tip: "Avoids battle: pulls back from any armed enemy over its planet" },
+};
+
+// ------------------------------------------------------------------ armies
+/** Every army of yours: waiting in high orbit over a planet, flying alone, or aboard a fleet. */
+export interface ArmyRow { kind: "waiting" | "flying" | "aboard"; planet: number; units: number; troops: Troops; fleet?: Fleet; arrive?: number; lander?: Lander }
+export function armies(): ArmyRow[] {
+  const out: ArmyRow[] = landersOf(ui.empire).map((l) => ({ kind: "waiting", planet: l.planet, units: l.units, troops: l.troops, lander: l }));
+  for (const f of ui.empire.fleet ?? []) if (f.kind === "troops") out.push({ kind: "flying", planet: f.to, units: f.units ?? 0, troops: f.troops ?? {}, arrive: f.arrive });
+  for (const f of navy()) if (f.army) out.push({ kind: "aboard", planet: f.army.to, units: f.army.units, troops: f.army.troops, fleet: f });
+  return out;
+}
+const pods = (a: { units: number; troops: Troops }) => Math.round(a.units + Object.values(a.troops).reduce((t, v) => t + (v ?? 0), 0));
+const troopMix = (t: Troops) => Object.entries(t).filter(([, v]) => (v ?? 0) > 0).map(([k, v]) => ` · ${v} ${k}`).join("");
+/** Is this planet an enemy colony you are at war with? */
+const enemyColony = (p: number) => { const r = rivalOn(ui.empire, p); return !!r?.war && r.colonies.some((c) => c.planet === p && c.state.phase === "colony"); };
+const ownColony = (p: number) => { const c = colonyOn(ui.empire, p); return !!c && landed(c); };
+/** Where an army sent to a system goes: an enemy colony there, else your colony, else the first planet. */
+function armyTarget(s: number): number {
+  const ps = ui.empire.galaxy.systems[s].planets.map((_, k) => pid(s, k));
+  return ps.find(enemyColony) ?? ps.find(ownColony) ?? ps.find((p) => rivalOn(ui.empire, p)) ?? ps[0];
+}
+/** The fleet that would carry the picked army: the one you chose, else the strongest one parked beside it (none if
+ *  you said so, or there is none). */
+export function escortFor(planet: number): Fleet | null {
+  if (ui.escort === -1) return null;
+  const here = navy().filter((f) => !f.army && (() => { const ms = members(ws(), f.id); return ms.length && ms.every((w) => !flying(w) && w.at === sysOf(planet)); })());
+  return here.find((f) => f.id === ui.escort) ?? here.sort((a, b) => fleetPower(members(ws(), b.id)) - fleetPower(members(ws(), a.id)))[0] ?? null;
+}
+const escortsAt = (planet: number) => navy().filter((f) => !f.army && (() => { const ms = members(ws(), f.id); return ms.length && ms.every((w) => !flying(w) && w.at === sysOf(planet)); })());
+
+// ------------------------------------------------------------------ orders from the maps
+/** Pick a fleet (or nothing). */
+export function pickFleet(id: number | null) {
+  ui.fleet = id; ui.army = null;
+  if (id === null) return;
+  const lead = leadOf(ws(), id);
+  if (lead && ui.view === "galaxy") ui.gsel = lead.to ?? lead.at;
+  if (lead && ui.view === "system" && !flying(lead) && lead.at !== ui.at) { ui.at = lead.at; ui.selected = null; }
+}
+export function pickArmy(planet: number | null) {
+  ui.army = planet; ui.fleet = null; ui.escort = null;
+  if (planet !== null && ui.view === "galaxy") ui.gsel = sysOf(planet);
+}
+
+/** A right-click on a map: send the picked fleet or army to a system (to a planet and layer in it, if given).
+ *  Returns false when nothing is picked. */
+export function commandTo(s: number, planet: number | undefined, layer: Layer | undefined, queue: boolean): boolean {
+  if (ui.army !== null) {
+    const from = ui.army, to = planet ?? armyTarget(s), esc = escortFor(from);
+    const why = checkMoveArmy(ui.empire, from, to, esc?.id);
+    if (why) { sfx.error(); toast(why, "bad"); return true; }
+    ui.empire = moveArmy(ui.empire, from, to, esc?.id);
+    save(); sfx.click();
+    const left = landersOf(ui.empire).some((l) => l.planet === to);
+    toast(esc ? `🪖 Army aboard ${esc.name} → ${pname(to)}${left ? " (unloaded)" : `, ${months(etaTo(ui.empire, esc.id, sysOf(to)) || 0)}`}` : `🪖 Army flying alone to ${pname(to)}: enemy fleets holding a system on the way destroy it`, esc ? "good" : "info");
+    // keep following it: aboard, pick the fleet; landed over the target at once, pick it there
+    if (esc && !left) pickFleet(esc.id); else ui.army = left ? to : null;
+    return true;
+  }
+  const f = fleetById(ui.fleet);
+  if (!f) return false;
+  const why = checkSendFleet(ui.empire, f.id, s, queue);
+  if (why) { sfx.error(); toast(why, "bad"); return true; }
+  const eta = etaTo(ui.empire, f.id, s, queue);
+  ui.empire = queue ? queueFleet(ui.empire, f.id, s, planet, layer ?? 2) : sendFleet(ui.empire, f.id, s, planet, layer ?? 2);
+  save(); planet !== undefined && sysOf(planet) === s && eta === 0 ? sfx.orbit() : sfx.click();
+  const where = planet !== undefined ? `${pname(planet)}${layer !== undefined ? `, ${LAYERS[layer].short.toLowerCase()} orbit` : ""}` : sname(s);
+  if (eta > 0 || queue) toast(`${queue ? "Waypoint" : "➤"} ${f.name} → ${where}${eta ? ` · ${months(eta)}` : ""}`, "info");
+  return true;
+}
+/** Right-click on an enemy fleet with a fleet picked: hunt it. */
+export function attackFleet(side: string, fleet: number): boolean {
+  const f = fleetById(ui.fleet);
+  if (!f) return false;
+  const o = { kind: "attack" as const, side, fleet };
+  const why = checkOrder(ui.empire, f.id, o);
+  if (why) { sfx.error(); toast(why, "bad"); return true; }
+  ui.empire = orderFleet(ui.empire, f.id, o);
+  save(); sfx.click();
+  toast(`⚔ ${f.name} hunts the ${RIVAL_BY_ID[side]?.name ?? "enemy"} fleet`, "info");
+  return true;
+}
+
+// ------------------------------------------------------------------ the outliner
+const STATUS: Record<FleetStatus, [string, string]> = {
+  combat: ["⚔ In combat", "bad"], moving: ["➤ Moving", ""], repairing: ["✚ Repairing", "warn"], merging: ["⇢ Merging", ""],
+  idle: ["Idle", "dim"], patrol: ["⟲ Patrol", ""], guard: ["🛡 Guard", ""], blockade: ["⛔ Blockade", "good"], attack: ["⚔ Hunting", "bad"],
+};
+/** What a fleet is doing, short: status, and where. */
+export function statusLine(f: Fleet) {
+  const st = fleetStatus(ui.empire, f.id), lead = leadOf(ws(), f.id), legs = plannedLegs(ui.empire, f.id);
+  if (!lead) return "";
+  const where = legs.length ? `${sname(legs[legs.length - 1].to)} · ${months(legs[legs.length - 1].arrive - ui.empire.month)}` : `${sname(lead.at)}`;
+  const o = f.order;
+  const more = st === "guard" && o.kind === "guard" ? sname(o.system) : st === "blockade" && o.kind === "blockade" ? pname(o.planet)
+    : st === "attack" && o.kind === "attack" ? (RIVAL_BY_ID[o.side]?.name.split(" ")[0] ?? "enemy") : st === "patrol" && o.kind === "patrol" ? o.systems.map(sname).join("↔") : where;
+  const [label, cls] = STATUS[st];
+  return `<span class="st ${cls}">${label}</span> <span class="where">${esc(more)}</span>`;
+}
+
+export function renderOutliner() {
+  const fleets = navy(), arms = armies();
+  if (!fleets.length && !arms.length) { setHtml("fleetbar", ""); return; }
+  let html = `<div class="outliner"><div class="ohead"><b>Outliner</b><span class="zero">⚔${fleets.length} 🪖${arms.length}</span><button class="ib" data-outliner title="${ui.outlinerShut ? "Show" : "Fold"} the outliner">${ui.outlinerShut ? "▸" : "▾"}</button></div>`;
+  if (!ui.outlinerShut) {
+    if (fleets.length) {
+      html += `<div class="osec">Fleets</div>`;
+      for (const f of fleets) {
+        const ms = shipsOf(ws(), f.id);
+        html += `<button class="orow ${ui.fleet === f.id ? "on" : ""} ${f.repairing ? "hurt" : ""}" data-fleetcard="${f.id}" title="Pick ${esc(f.name)}: right-click the maps to give it orders">`
+          + `<span class="on">${esc(f.name)}${f.army ? " 🪖" : ""}</span><span class="os">⚔${ms.length} ◆${fleetPower(ms)}</span>`
+          + `<span class="ol">${statusLine(f)}</span>${hullPips(hullShare(ms))}</button>`;
+      }
+    }
+    if (arms.length) {
+      html += `<div class="osec">Armies</div>`;
+      for (const a of arms) {
+        const n = Math.floor(a.units);
+        if (a.kind === "waiting") {
+          const st = a.lander!.drop !== undefined ? `<span class="st bad">⬇ Dropping</span>` : exposedAt(ui.empire, a.planet) ? `<span class="st bad">⚠ Under fire</span>`
+            : enemyColony(a.planet) ? `<span class="st warn">Ready to drop</span>` : `<span class="st dim">Waiting</span>`;
+          html += `<button class="orow army ${ui.army === a.planet ? "on" : ""}" data-armycard="${a.planet}" title="Pick this army: right-click a planet or system to send it">`
+            + `<span class="on">Army · ${esc(pname(a.planet))}</span><span class="os">🪖${n}</span><span class="ol">${st} <span class="where">high orbit</span></span></button>`;
+        } else if (a.kind === "flying") {
+          html += `<div class="orow army ro"><span class="on">Troop ship</span><span class="os">🪖${n}</span><span class="ol"><span class="st">➤ Flying</span> <span class="where">${esc(pname(a.planet))} · ${months((a.arrive ?? 0) - ui.empire.month)}</span></span></div>`;
+        } else {
+          html += `<button class="orow army" data-fleetcard="${a.fleet!.id}" title="Aboard ${esc(a.fleet!.name)}: it unloads over ${esc(pname(a.planet))}"><span class="on">Army aboard</span><span class="os">🪖${n}</span><span class="ol"><span class="st">⛴ ${esc(a.fleet!.name)}</span> <span class="where">→ ${esc(pname(a.planet))}</span></span></button>`;
+        }
+      }
+    }
+  }
+  html += `</div>`;
+  const f = fleetById(ui.fleet);
+  if (f) html += fleetPanel(f);
+  else if (ui.army !== null) {
+    const a = arms.find((x) => x.kind === "waiting" && x.planet === ui.army);
+    if (a) html += armyPanel(a); else ui.army = null;
+  }
+  setHtml("fleetbar", html);
+}
+
+/** The picked fleet: what it is made of, what it costs, its stance, its path, and the quick buttons. */
+function fleetPanel(f: Fleet) {
+  const ships = shipsOf(ws(), f.id), ms = members(ws(), f.id), lead = ms[0] ?? ships[0];
+  const mix = fleetMix(ships).map(([c, n]) => `${n}× ${SHIP_CLASSES[c as ShipClass].name}`).join(" · ");
+  const stance = stanceOf(f), beside = fleetsBeside(ui.empire, f.id), split = checkSplit(ui.empire, f.id), ret = checkReturn(ui.empire, f.id);
+  const legs = plannedLegs(ui.empire, f.id);
+  const where = lead ? (flying(lead) ? `flying ${sname(lead.at)} → ${sname(lead.to!)}` : `${pname(overPlanet(lead))}, ${LAYERS[layerOf(lead)].short.toLowerCase()} orbit`) : "";
+  const btn = (attr: string, label: string, why: string | null, tip: string, on = false) => `<button ${attr} class="${on ? "on" : ""}" ${why ? `disabled title="${why}"` : `title="${tip}"`}>${label}</button>`;
+  let html = `<div class="opanel">`
+    + `<div class="row ptitle"><input id="fn-op-${f.id}" class="fname" data-fleetname="${f.id}" value="${esc(f.name)}" maxlength="${FLEET.nameMax}" title="Rename">`
+    + `<button class="ib" data-fleetjump="${f.id}" title="Show it on the system map">⌖</button><button class="ib" data-unpick title="Let go (Esc)">✕</button></div>`
+    + `<div class="fmix">${mix}${ships.length > ms.length ? ` <small class="zero">(${ships.length - ms.length} joining)</small>` : ""}</div>`
+    + `<div class="fstats"><span title="Fighting strength: each ship counts √(guns × hull left)">◆ ${fleetPower(ships)}</span><span title="Upkeep a month, from a depot in its system or one lane away">⚙ ${fleetUpkeep(ships)}/mo</span>${hullPips(hullShare(ships))}</div>`
+    + `<div class="fwhere">${statusLine(f)}<br><small class="zero">${where}</small></div>`;
+  if (legs.length) html += `<div class="froute">${legs.map((l, i) => `<span>${i ? "→" : "➤"} ${esc(sname(l.to))} <small>${months(l.arrive - ui.empire.month)}</small></span>`).join(" ")}</div>`;
+  if (f.army) html += `<div class="fcargo">🪖 Army aboard: ${Math.floor(f.army.units)} infantry${troopMix(f.army.troops)} → unloads over ${esc(pname(f.army.to))}</div>`;
+  html += `<div class="row stances">${STANCES.map((s) => btn(`data-fleetstance="${f.id}" data-stance="${s}"`, `${STANCE_TEXT[s].icon} ${STANCE_TEXT[s].name}`, null, STANCE_TEXT[s].tip, stance === s)).join("")}</div>`
+    + `<div class="row fbtns">`
+    + btn(`data-fleetmergehere="${f.id}"`, `⇉ Merge${beside.length ? ` ${beside.length}` : ""}`, beside.length ? null : "No other fleet of yours parked in this system", `Merge ${beside.map((b) => b.name).join(", ")} into this fleet`)
+    + btn(`data-fleetsplit="${f.id}"`, "✂ Split", split, "Split off the most damaged half as a new fleet")
+    + btn(`data-fleetreinforce="${f.id}"`, "＋ Reinforce", null, f.reinforce ? "New warships join this fleet. Click to stop" : "New warships join this fleet", !!f.reinforce)
+    + btn(`data-fleetreturn="${f.id}"`, "⌂ Return", ret, "Back to the nearest home system to repair, and hold there")
+    + btn(`data-fleetstop="${f.id}"`, "■ Stop", f.order.kind === "hold" && !(f.route ?? []).length ? "Nothing to stop" : null, "Drop its orders and waypoints: it holds once this leg is over")
+    + `</div><div class="fhint">Right-click a system, planet or orbit: move · Shift: add a waypoint · Right-click an enemy fleet: attack</div></div>`;
+  return html;
+}
+
+/** The picked army: its troops, where it waits, its escort, and what it can do there. */
+function armyPanel(a: ArmyRow) {
+  const l = a.lander!, p = a.planet, esc0 = escortFor(p), escorts = escortsAt(p);
+  let html = `<div class="opanel"><div class="row ptitle"><b>🪖 Army over ${esc(pname(p))}</b><button class="ib" data-unpick title="Let go (Esc)">✕</button></div>`
+    + `<div class="fmix">${Math.floor(l.units)} infantry${troopMix(l.troops)}</div>`
+    + `<div class="fstats"><span title="Ground strength">◆ ${Math.round(strength(l))}</span><span>${pods(l)} pods</span></div>`;
+  if (exposedAt(ui.empire, p)) html += `<div class="neg" style="font-size:12px">Enemy guns in high orbit and no escort here: it loses ${Math.round(GROUND.exposed * 100)}% a month</div>`;
+  if (enemyColony(p)) {
+    html += l.drop !== undefined ? `<div class="row"><b class="neg">Dropping on block ${l.drop + 1} next month</b> <button data-dropcancel="${p}">Call off</button></div>`
+      : `<button data-droppick="${p}" class="big ${ui.drop === p ? "on" : ""}">${ui.drop === p ? "Click a block on the ring (Esc to stop)" : "⬇ Pick where to drop"}</button>`;
+  }
+  if (ownColony(p)) {
+    const why = checkDisband(ui.empire, p), raise = checkRaiseArmy(ui.empire, p);
+    const cost = Object.entries(GROUND.troopShip.cost).map(([k, v]) => `${v}${RES_SHORT[k as Resource]}`).join(" ");
+    html += `<div class="row fbtns"><button data-armydisband="${p}" ${why ? `disabled title="${why}"` : `title="Bring it down into the garrison here"`}>⬇ Stand down</button>`
+      + `<button data-raisearmy="${p}" ${raise ? `disabled title="${raise}"` : `title="Another troop ship joins this army (${cost}, ${GROUND.troopShip.buildMonths} mo)"`}>＋ Troop ship</button></div>`;
+  }
+  html += `<div class="row escort">Escort <select id="escort-sel" data-escort>`
+    + escorts.map((f) => `<option value="${f.id}" ${esc0?.id === f.id ? "selected" : ""}>${esc(f.name)} (◆${fleetPower(members(ws(), f.id))})</option>`).join("")
+    + `<option value="-1" ${!esc0 ? "selected" : ""}>${escorts.length ? "None: fly alone" : "No fleet here: flies alone"}</option></select></div>`
+    + `<div class="fhint">Right-click a planet or system: send it there${esc0 ? ` aboard ${esc(esc0.name)}` : ", alone (enemy fleets holding a system on the way destroy it)"}</div></div>`;
+  return html;
+}
+
+// ------------------------------------------------------------------ paths on the maps
+const at = (s: number) => systemXY(s);
+const d = (pts: [number, number][]) => pts.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
+const label = ([x, y]: [number, number], text: string, cls = "") => `<g class="plan-tag ${cls}"><rect x="${(x - 4 - text.length * 3.6).toFixed(1)}" y="${(y - 30).toFixed(1)}" width="${(8 + text.length * 7.2).toFixed(1)}" height="16" rx="2"/><text x="${x.toFixed(1)}" y="${(y - 18).toFixed(1)}">${esc(text)}</text></g>`;
+/** The galaxy map's command layer: the picked fleet's path with ETAs, and a preview of the move under the mouse. */
+export function galaxyPlan() {
+  let out = "";
+  const f = fleetById(ui.fleet);
+  if (f) {
+    const here = spots.get(f.id);
+    const lead = members(ws(), f.id)[0];
+    plannedLegs(ui.empire, f.id).forEach((l, i) => {
+      const pts = l.path.map(at);
+      if (i === 0 && lead && flying(lead) && here) pts.splice(0, 1, here);
+      // a tick at each system passed on the way, the stop itself a ring with the ETA
+      out += `<path class="plan-line" d="${d(pts)}"/>` + l.path.slice(1, -1).map((p) => `<circle class="plan-tick" cx="${at(p)[0].toFixed(1)}" cy="${at(p)[1].toFixed(1)}" r="4"/>`).join("") + `<circle class="plan-stop" cx="${pts[pts.length - 1][0].toFixed(1)}" cy="${pts[pts.length - 1][1].toFixed(1)}" r="6"/>`
+        + label(at(l.to), months(l.arrive - ui.empire.month));
+    });
+    const h = ui.hoverSys;
+    if (h !== null && ui.empire.known.includes(h)) {
+      const from = ui.shift ? endOf(ui.empire, f.id) : (lead?.to ?? lead?.at ?? h);
+      const why = checkSendFleet(ui.empire, f.id, h, ui.shift);
+      if (h !== from) {
+        const path = pathBetween(ui.empire.galaxy, from, h);
+        if (path.length) out += `<path class="plan-ghost ${why ? "bad" : ""}" d="${d(path.map(at))}"/>`;
+        out += label(at(h), why ? why : `${ui.shift ? "+ " : ""}${months(etaTo(ui.empire, f.id, h, ui.shift))}`, why ? "bad" : "ghost");
+      }
+    }
+  } else if (ui.army !== null) {
+    const p = ui.army, h = ui.hoverSys;
+    const [x, y] = at(sysOf(p));
+    out += `<circle class="sel-ring army" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="34"/>`;
+    if (h !== null && h !== sysOf(p) && ui.empire.known.includes(h)) {
+      const to = armyTarget(h), e0 = escortFor(p), why = checkMoveArmy(ui.empire, p, to, e0?.id);
+      const path = pathBetween(ui.empire.galaxy, sysOf(p), h, e0 ? [] : ui.empire.avoid ?? []);
+      if (path.length) out += `<path class="plan-ghost ${why ? "bad" : ""}" d="${d(path.map(at))}"/>`;
+      out += label(at(h), why ?? `🪖 ${pname(to)} · ${months(e0 ? etaTo(ui.empire, e0.id, h) : travelTime(ui.empire.galaxy, p, to, ui.empire.avoid ?? []))}${e0 ? "" : " alone"}`, why ? "bad" : "ghost");
+    }
+  }
+  return out;
+}
+
+/** The system map's command layer: the picked fleet, and where it is headed out of the system. */
+export function systemPlan(s: number) {
+  const f = fleetById(ui.fleet);
+  if (!f) return "";
+  const lead = members(ws(), f.id)[0];
+  if (!lead) return "";
+  let out = "";
+  const leg = plannedLegs(ui.empire, f.id).find((l) => l.path.includes(s) && l.path[l.path.length - 1] !== s);
+  if (leg) {
+    const next = leg.path[leg.path.indexOf(s) + 1], edge = jumpXY(s, next);
+    const from: [number, number] = spots.get(f.id) ?? (!flying(lead) && lead.at === s ? planetPos(idxOf(overPlanet(lead))) : [CX, CY]);
+    out += `<path class="plan-line" d="${d([from, edge])}"/>` + label(edge, `→ ${sname(leg.to)} · ${months(leg.arrive - ui.empire.month)}`);
+  }
+  return out;
+}
+/** Redraw just the command layer of the map in view (on mouse moves and with the movers, without a full render). */
+export function refreshPlan() {
+  const g = document.getElementById(ui.view === "galaxy" ? "gplan" : "splan");
+  if (!g) return;
+  const html = ui.view === "galaxy" ? galaxyPlan() : systemPlan(ui.at);
+  if (g.getAttribute("data-html") !== html) { g.innerHTML = html; g.setAttribute("data-html", html); }
+}
