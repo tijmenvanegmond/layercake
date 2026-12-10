@@ -309,7 +309,7 @@ test("system navigation: out to the jump point, along the lane, across each syst
   // inside one system: a short hop is instant, the far side of the system takes a month
   const ps = e.galaxy.systems[home].planets.map((_, k) => pid(home, k));
   const near = [...ps].sort((x, y) => Math.abs(orbitRadius(e.galaxy, x) - orbitRadius(e.galaxy, a)) - Math.abs(orbitRadius(e.galaxy, y) - orbitRadius(e.galaxy, a)))[1];
-  const outer = ps[ps.length - 1], inner = ps[0];
+  const byOrbit = [...ps].sort((x, y) => orbitRadius(e.galaxy, x) - orbitRadius(e.galaxy, y)), outer = byOrbit[byOrbit.length - 1], inner = byOrbit[0];
   assert.equal(fleetTime(e.galaxy, home, home, [], inner, inner), 0);
   assert.ok(fleetTime(e.galaxy, home, home, [], inner, outer) >= 1, "across the whole system");
   void near;

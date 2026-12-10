@@ -1,9 +1,9 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
-import { COLONY_SHIP, FREIGHTER, SCAN_RADIUS, TERRAIN_ACTIONS, WARSHIP } from "../rules/data.ts";
+import { RING, COLONY_SHIP, FREIGHTER, SCAN_RADIUS, TERRAIN_ACTIONS, WARSHIP } from "../rules/data.ts";
 import { actionName, cancelOrder, order, setLift, setPower, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
 import type { Order, Stance } from "../rules/navy.ts";
-import { checkDisband, checkRaiseArmy, disbandArmy, raiseArmy } from "../rules/empire.ts";
+import { buildRig, buildRing, checkBuildRig, checkBuildRing, scrapRig, checkDisband, checkRaiseArmy, disbandArmy, raiseArmy } from "../rules/empire.ts";
 import { attackFleet, commandTo, pickArmy, pickFleet, refreshPlan } from "./command.ts";
 import { buildWarship, warshipMonths, checkBuildWarship, checkDeclare, checkDrop, checkInvade, checkPeace, declareWar, dropOdds, invade, offerPeace, orderDrop } from "../rules/empire.ts";
 import { addRoute, buildShip, colonyOn, rivalOn, landed, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID, shipMonths } from "../rules/empire.ts";
@@ -28,7 +28,7 @@ import { tipProvider } from "./tip.ts";
 import { holderName } from "./war.ts";
 import { economy } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
-import { $, CX, CY, galaxySvg, ORBIT_R0, ORBIT_STEP, RES_SHORT, signed, svg, sysSvg } from "./util.ts";
+import { $, CX, CY, rad, galaxySvg, ORBIT_R0, ORBIT_STEP, RES_SHORT, signed, svg, sysSvg } from "./util.ts";
 
 // ------------------------------------------------------------------ tooltip
 export function toolName(t: NonNullable<Tool>) {
@@ -135,7 +135,7 @@ svg.addEventListener("click", (e) => {
     else { ui.empire = orderDrop(ui.empire, ui.drop, t.block); ui.drop = null; save(); sfx.build(); toast(`⬇ Troops drop on block ${t.block + 1} next month`, "good"); }
     render(); return;
   }
-  if (ui.foreign) { ui.pinned = t; render(); return; } // a rival's planet: look only
+  if (ui.foreign || ui.belt) { ui.pinned = t.level === undefined ? t : null; render(); return; } // a rival's planet: look only; a belt: pick a chunk
   if (!ui.tool && ui.state.phase === "colony") {
     // no tool armed: open the context menu for this block or orbit slot (a second click on the same spot closes it)
     if (ui.menu && sameTarget(ui.menu.target, t)) closeMenu(); else { openMenu(t, e.clientX, e.clientY); sfx.click(); }
@@ -154,7 +154,7 @@ svg.addEventListener("contextmenu", (e) => {
   // under the mouse, high orbit when on the ground)
   if (!ui.tool && ui.drop === null && !ui.menu && ui.colony !== null && (ui.fleet !== null || ui.army !== null)) {
     const m = svg.getScreenCTM(), p = m ? new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()) : null;
-    const r = p ? Math.hypot(p.x - CX, p.y - CY) : 0;
+    const r = p ? rad(Math.hypot(p.x - CX, p.y - CY)) : 0; // (rad undoes the inside-out drawing of ring habitats)
     const layer = (r >= ORBIT_R0 - ORBIT_STEP / 2 ? Math.max(0, Math.min(2, Math.round((r - ORBIT_R0) / ORBIT_STEP))) : 2) as Layer;
     commandTo(sysOf(ui.colony), ui.colony, layer, e.shiftKey);
     render();
@@ -308,6 +308,22 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.planet) { pickPlanet(Number(el.dataset.planet)); return; }
   else if (el.dataset.colonize !== undefined && ui.selected !== null) colonize(ui.selected);
   else if (el.dataset.goto !== undefined) { viewColony(pid(ui.at, ui.selected!)); sfx.click(); }
+  else if (el.dataset.rig || el.dataset.unrig) {
+    const [belt, chunk] = (el.dataset.rig ?? el.dataset.unrig)!.split(":").map(Number);
+    const why = el.dataset.rig ? checkBuildRig(ui.empire, belt, chunk) : null;
+    if (why) { sfx.error(); toast(why, "bad"); }
+    else if (el.dataset.rig) { ui.empire = buildRig(ui.empire, belt, chunk); save(); sfx.build(); toast(`⛏ Mining rig on chunk ${chunk + 1}: it ships its rock to your depot every month`, "good"); }
+    else { ui.empire = scrapRig(ui.empire, belt, chunk); save(); sfx.click(); }
+  }
+  else if (el.dataset.extend !== undefined) {
+    const why = check(ui.state, { kind: "extend" });
+    if (why) { sfx.error(); toast(why, "bad"); } else { ui.state = order(ui.state, { kind: "extend" }); save(); sfx.build(); }
+  }
+  else if (el.dataset.buildring) {
+    const k = Number(el.dataset.buildring), why = checkBuildRing(ui.empire, k);
+    if (why) { sfx.error(); toast(why, "bad"); }
+    else { ui.empire = buildRing(ui.empire, k); save(); sfx.land(); shake(4); toast(`💍 Ring habitat on the slipway: ready in ${RING.buildMonths} months`, "good"); }
+  }
   else if (el.dataset.buildship) {
     const k = Number(el.dataset.buildship), why = checkBuildShip(ui.empire, k);
     if (why) { sfx.error(); toast(why, "bad"); }
@@ -576,8 +592,8 @@ function cycleFleet() {
 function viewColony(k: number) {
   closeMenu();
   ui.colony = k; ui.at = sysOf(k); ui.selected = idxOf(k); ui.view = "planet"; ui.pinned = null; ui.hover = null;
-  ui.tool = ui.state.phase === "orbit" && !ui.foreign ? { kind: "scan" } : null;
-  ui.won = !ui.foreign && goalReached(ui.state);
+  ui.tool = ui.state.phase === "orbit" && !ui.foreign && !ui.belt ? { kind: "scan" } : null;
+  ui.won = !ui.foreign && !ui.belt && goalReached(ui.state);
 }
 /** Tab: each colony in turn → its system map → the galaxy → the first colony again. */
 function cycleView() {

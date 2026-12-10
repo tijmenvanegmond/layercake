@@ -2,6 +2,7 @@
 import type { ActiveSynergy } from "../rules/engine.ts";
 import type { Block, Match, Output } from "../rules/types.ts";
 import { px } from "./icons.ts";
+import { warpGeo } from "./warp.ts";
 
 /** Labels for goods and for power (energy is a flow, not a good, but yields and previews still show it). */
 export const RES_SHORT: Record<Output, string> = { minerals: "⛏", energy: "⚡", food: "🌾", alloys: "⚙", research: "🔬" };
@@ -48,8 +49,16 @@ export const T_STEP = 16;
 export const D_W = 50;
 export const B_W = 46;
 export const GAP = 4;
-/** How big a ring of n blocks draws, relative to the biggest (32+ blocks fill the view): a 12-block world is 60%. */
-export const ringZoom = (n: number) => Math.min(1, 0.6 + (0.4 * Math.max(0, n - 12)) / 20);
+/** How big a ring of n blocks draws, relative to the biggest (32+ blocks fill the view): a 12-block world is 60%,
+ *  a 6-block moon 48%. */
+export const ringZoom = (n: number) => (n < 12 ? 0.6 - 0.02 * (12 - n) : Math.min(1, 0.6 + (0.4 * (n - 12)) / 20));
+/** Ring habitats are drawn inside out: radius r goes to INV - r, so the ground is the outer rim and faces in, and
+ *  orbit (the hub) is in the middle. Everything radial goes through xy/pt/wedge/rad, so the whole view follows. */
+export const INV = 640;
+export { warpGeo as geo } from "./warp.ts";
+export const rad = (r: number) => (warpGeo.inv ? warpGeo.inv - r : r);
+/** Degrees to turn a sprite at ring angle `a` so its top faces away from the ground. */
+export const upright = (a: number) => ((a * 180) / Math.PI + (warpGeo.inv ? -90 : 90)).toFixed(1);
 export const ORBIT_R0 = 402;
 export const ORBIT_STEP = 46;
 export const ORBIT_SHOWN = 4;
@@ -59,14 +68,14 @@ export function bands(height: number): Record<Layer, [number, number]> {
   return { terrain: [T0, t1], district: [t1 + GAP, d1], building: [d1 + GAP, d1 + GAP + B_W] };
 }
 export const ang = (n: number, i: number) => Math.PI + (2 * Math.PI * i) / n;
-export const xy = (r: number, a: number): [number, number] => [CX + r * Math.cos(a), CY + r * Math.sin(a)];
+export const xy = (r: number, a: number): [number, number] => [CX + rad(r) * Math.cos(a), CY + rad(r) * Math.sin(a)];
 export const pt = (r: number, a: number) => xy(r, a).map((v) => v.toFixed(1)).join(",");
 
 export function wedge(n: number, i: number, [r0, r1]: readonly [number, number]): string {
   const half = Math.PI / n, a = ang(n, i);
   const g0 = 2 / r0, g1 = 2 / r1; // ~2px gap between wedges at either edge
-  return `M${pt(r1, a - half + g1)} A${r1},${r1} 0 0 1 ${pt(r1, a + half - g1)} `
-    + `L${pt(r0, a + half - g0)} A${r0},${r0} 0 0 0 ${pt(r0, a - half + g0)} Z`;
+  return `M${pt(r1, a - half + g1)} A${rad(r1)},${rad(r1)} 0 0 1 ${pt(r1, a + half - g1)} `
+    + `L${pt(r0, a + half - g0)} A${rad(r0)},${rad(r0)} 0 0 0 ${pt(r0, a - half + g0)} Z`;
 }
 
 export const layerOf = (m: Match): Layer => (m.building ? "building" : m.district || m.focus ? "district" : "terrain");
@@ -80,7 +89,7 @@ export function link(n: number, blocks: Block[], s: ActiveSynergy, k: number, cl
   if (Math.abs(a1 - a0) > Math.PI) { if (a0 < a1) a0 += 2 * Math.PI; else a1 += 2 * Math.PI; }
   const [from, to] = a0 < a1 ? [a0, a1] : [a1, a0];
   const span = (to - from) * 0.3, mid = (from + to) / 2;
-  return `<path class="link ${s.synergy.bad ? "bad" : "good"} ${cls}" d="M${pt(r, mid - span)} A${r},${r} 0 0 1 ${pt(r, mid + span)}"><title>${s.synergy.desc}</title></path>`;
+  return `<path class="link ${s.synergy.bad ? "bad" : "good"} ${cls}" d="M${pt(r, mid - span)} A${rad(r)},${rad(r)} 0 0 1 ${pt(r, mid + span)}"><title>${s.synergy.desc}</title></path>`;
 }
 
 export function labelClass(hex: string) {

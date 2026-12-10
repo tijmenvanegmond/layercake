@@ -674,7 +674,7 @@ test("the AI fills free building slots, upgrades districts and gives its upgrade
 });
 
 test("a fresh game is playable: a simple greedy player makes alloys on most planets, small rings to big", () => {
-  for (const cls of PLANET_CLASSES) {
+  for (const cls of PLANET_CLASSES.filter((c) => c.body !== "belt")) { // belts are mined, not settled
    let wins = 0;
    const seeds = [1, 2, 3, 4, 5, 6, 7, 8];
    for (const seed of seeds) {

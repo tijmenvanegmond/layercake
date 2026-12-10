@@ -320,6 +320,27 @@ export interface PlanetClassDef {
   color: string;
   desc: string;
   weights: Record<string, number>;
+  /** Not a planet: this class is a moon, an asteroid belt or a ringworld (BODIES), never picked for a planet. */
+  body?: Body;
+}
+export type Body = "planet" | "moon" | "belt" | "ring";
+export interface BodyDef {
+  name: string;
+  /** Blocks (rounded to even). */
+  size: { min: number; max: number };
+  /** Power per unit launched, times this (low gravity: less; a ringworld's spin flings goods out for nothing). */
+  liftPower: number;
+  /** Extra launch capacity a month. */
+  liftUp: number;
+  /** Added to the colony's base yield. */
+  base?: { energy?: number; minerals?: number; food?: number; research?: number };
+  /** Asteroid belts: chunks of 1..max blocks with empty gaps between them. */
+  chunk?: number;
+  /** Colony ships can't land here: why. */
+  settle?: string;
+  /** Made ground: no deposits, no mines, no digging or deep surveys. */
+  noMining?: boolean;
+  desc: string;
 }
 
 /** A star kind: luminosity shifts where the temperate zone sits. */
@@ -337,10 +358,13 @@ export interface SystemPlanet {
   /** Orbit distance in AU. */
   orbit: number;
   zone: Zone;
-  kind: "rocky" | "gas";
+  /** rocky and gas are planets; moon, belt and ring are the other bodies (see BODIES). */
+  kind: "rocky" | "gas" | "moon" | "belt" | "ring";
   planetClass: string;
   size: number;
   seed: number;
+  /** A moon's planet (its index in the system). */
+  parent?: number;
 }
 
 export interface StarSystem {
@@ -358,6 +382,9 @@ export interface Block {
   deposit: string;
   district: string | null;
   building: string | null;
+  /** Asteroid belts: empty space between this block and the next. Nothing links across it (like a cliff), and borders
+   *  cross it like a cliff. */
+  gap?: boolean;
   /** Building slots the district has: absent = 1; 2 once upgraded (an "expand" action). */
   slots?: number;
   /** The second building, on an upgraded district. */
@@ -471,4 +498,6 @@ export type Action =
   | { kind: "deep"; block: number }
   | { kind: "orbital"; id: string; block: number; layer: Layer }
   | { kind: "deorbit"; block: number; layer: Layer }
-  | { kind: "research"; id: string };
+  | { kind: "research"; id: string }
+  /** Ring habitats: add two segments (one at the middle of the block list, one at its end, so every lane keeps its pair). */
+  | { kind: "extend" };
