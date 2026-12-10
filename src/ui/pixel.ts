@@ -90,14 +90,14 @@ const DISTRICT: Record<string, Sprite> = {
     "bYbbYbbY",
     "bbbbbbbb",
     "bbiibbbb"], smoke: [[4, 8, "smoke"], [7, 8, "smoke"]] },
-  // a walled compound: flag mast with a blinking beacon, bunker roof, gate
+  // a walled compound under a radar dish (feed horn, blinking beacon on the mast)
   military: { rows: [
-    ".L......",
-    ".sRR....",
-    ".sRR....",
-    ".s......",
-    "kskkkkk.",
-    "kSSSSSSk",
+    "h.....L.",
+    "hh..e.s.",
+    ".hhs..s.",
+    "..hhh.s.",
+    "...s..s.",
+    "kkkskkkk",
     "kShYhShk",
     "SSSkkSSS"] },
 };
