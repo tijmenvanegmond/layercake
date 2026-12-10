@@ -22,7 +22,7 @@ import { deliveriesTo } from "../rules/logistics.ts";
 import { actionFor, clockRuns, ui } from "./state.ts";
 import type { BlockTool, SideTab, Tool } from "./state.ts";
 import { deliveryLines, hullLine, renderSystem, renderSystemSide, shipButton, systemOrbitLine } from "./system.ts";
-import { $, fmt, RES_SHORT, galaxySvg, setHtml, signed, svg, sysSvg } from "./util.ts";
+import { $, fmt, RES_SHORT, galaxySvg, ringZoom, setHtml, signed, svg, sysSvg } from "./util.ts";
 
 // ------------------------------------------------------------------ render
 let lastView = "";
@@ -53,6 +53,9 @@ function draw() {
   renderNav();
   if (ui.view !== "planet") renderMenu();
   galaxySvg.style.display = ui.view === "galaxy" ? "" : "none";
+  // bigger planets draw as bigger rings: the stage (ring, pixels, effects, battles) scales with the block count
+  const zoom = ui.view === "planet" ? ringZoom(ui.state.blocks.length) : 1, tf = zoom === 1 ? "" : `scale(${zoom})`;
+  if ($("stage").style.transform !== tf) $("stage").style.transform = tf;
   if (ui.view === "galaxy") { sysSvg.style.display = "none"; renderGalaxy(); renderGalaxySide(); renderResearch(); return; }
   if (sysView) { renderSystem(); renderSystemSide(); renderResearch(); return; }
   renderPlanet(eco);

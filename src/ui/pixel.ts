@@ -395,7 +395,7 @@ export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = []
 }
 
 let box = { w: 0, h: 0 }, measured = 0;
-const measure = () => { const r = svg.getBoundingClientRect(); box = { w: r.width, h: r.height }; measured = performance.now(); };
+const measure = () => { box = { w: svg.clientWidth, h: svg.clientHeight }; measured = performance.now(); };
 window.addEventListener("resize", () => { measure(); shown = ""; draw(); });
 
 function draw() {
