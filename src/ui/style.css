@@ -649,3 +649,11 @@ table.over-stats td:last-child { text-align: right; color: var(--gold); font-var
 .ghit { fill: transparent; stroke: none; cursor: pointer; }
 .ghit:hover { fill: #ffd36b; fill-opacity: .12; stroke: #ffd36b88; stroke-width: 1.5; }
 .ghit.sel { fill: #ffd36b; fill-opacity: .16; stroke: #ffd36b; stroke-width: 2; }
+/* orbit slots: a glowing see-through section of the orbit band over each block (Tijmen 2026-12-10, replaced the orbs) */
+.pip .seg { fill: #7fa8ff; fill-opacity: .06; stroke: #9fc0ff; stroke-opacity: .16; stroke-width: 1; transition: fill-opacity .12s, stroke-opacity .12s; }
+.pip.slot .seg.on { fill-opacity: .16; stroke-opacity: .45; }
+.pip.slot:hover .seg, .pip.slot.hover .seg { fill: #a9c4ff; fill-opacity: .3; stroke: #e6ebff; stroke-opacity: .9; filter: drop-shadow(0 0 6px #7fa8ffcc); }
+.pip .seg.hit { fill-opacity: .02; stroke-opacity: .07; }
+.pip.hover .seg.hit, .pip:hover .seg.hit { fill-opacity: .1; stroke-opacity: .4; }
+.pip.syn .seg.hit { stroke: var(--good); stroke-opacity: .35; }
+.pip.queued .seg { fill: #ffd36b; fill-opacity: .12; stroke: #ffd36b; stroke-opacity: .5; stroke-dasharray: 4 3; }
