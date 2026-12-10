@@ -2,7 +2,7 @@
 // Draws every side's stacks as chips over their blocks, your orders as paths along the ring, and the panel rows to
 // muster, pick, stop and stand down. The rules are ../rules/ground.ts (march, orderMove, muster, standDown).
 import { othersOn, colonyOn, RIVAL_BY_ID } from "../rules/empire.ts";
-import { armyStrength, checkMove, checkMuster, musterSite, routeOf, stacksOf, stepCost, strength, walkCost } from "../rules/ground.ts";
+import { armyStrength, checkMove, checkMuster, fightMods, musterSite, routeOf, stacksOf, stepCost, strength, walkCost } from "../rules/ground.ts";
 import type { GameState, Stack, Troops } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { landingBlock } from "./arcade.ts";
@@ -46,9 +46,13 @@ export function moveHint(k: number): { ok: boolean; html: string } {
   if (clash < 0) return { ok: true, html: `<div class="pos">➜ March here: about ${months} month${months === 1 ? "" : "s"}</div>` };
   const j = path[clash], h = holderAt(s, j), f = foes.find((o) => o.by === h) ?? foes.find((o) => stacksOf(o.state).some((y) => y.block === j));
   const def = (f ? stacksOf(f.state).filter((y) => y.block === j).reduce((t, y) => t + strength(y), 0) + (h === f.by ? strength(f.state) : 0) : 0);
-  const cost = h && h !== "player" ? stepCost(s.blocks, clash ? path[clash - 1] : x.block, j, eng) : 1;
-  const odds = strength(x) > def ? "pos" : "neg";
-  return { ok: true, html: `<div>${months ? `${months} mo to the fight at block ${j + 1}, then ` : ""}<span class="${odds}">⚔ attack: your ${Math.round(strength(x))} against about ${Math.round(def)}</span>, ${cost} month${cost === 1 ? "" : "s"} of winning to take it</div>` };
+  const prev = clash ? path[clash - 1] : x.block, home = !!h && h !== "player";
+  const cost = home ? stepCost(s.blocks, prev, j, eng) : 1;
+  // terrain: forts, domes, cities, height, cliffs, the sea (fightMods)
+  const m = fightMods(s.blocks, prev, j, home, eng);
+  const atk = strength(x) * m.atk, held = def * m.def, odds = atk > held ? "pos" : "neg";
+  const mods = m.why.map((w) => `<div class="${(w.side === "atk") === (w.pct > 0) ? "pos" : "neg"}">${w.pct > 0 ? "+" : ""}${Math.round(w.pct * 100)}% ${w.side === "atk" ? "you" : "them"}: ${w.what}</div>`).join("");
+  return { ok: true, html: `<div>${months ? `${months} mo to the fight at block ${j + 1}, then ` : ""}<span class="${odds}">⚔ attack: your ${Math.round(atk)} against about ${Math.round(held)}</span>, ${cost} month${cost === 1 ? "" : "s"} of winning to take it</div>${mods}` };
 }
 
 /** The chips, paths and progress for every stack on the ring in view, and the picked stack's preview path. */
