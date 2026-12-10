@@ -5,7 +5,7 @@ import { check, economy, newGame, settle, TERRAIN_BY_ID } from "./engine.ts";
 import { bombarding, breaching, checkDrop, checkInvade, checkSend, colonyOn, dropOdds, dropTargets, exposedAt, invade, landersOf, orderDrop, othersOn, sendShip, tickEmpire, withColony } from "./empire.ts";
 import type { Drop, Empire } from "./empire.ts";
 import { sysOf } from "./galaxy.ts";
-import { armyStrength, beaten, checkMove, flakLosses, freeSites, garrisonCap, groundOrders, march, muster, musterSite, nextTarget, orderMove, raise, routeOf, standDown, stepCost, strength, takeLosses, walkCost } from "./ground.ts";
+import { armyStrength, beaten, checkMove, fightMods, flakLosses, freeSites, garrisonCap, groundOrders, march, muster, musterSite, nextTarget, orderMove, raise, routeOf, standDown, stepCost, strength, takeLosses, walkCost } from "./ground.ts";
 import type { GroundEvent } from "./ground.ts";
 import { borders, freeLand, holders, syncRing } from "./shared.ts";
 import type { GameState } from "./types.ts";
@@ -112,6 +112,53 @@ test("ground stacks: a weaker stack is held off by the garrison; enemy stacks me
   assert.deepEqual(routeOf(sea.blocks, 0, 4), [9, 8, 7, 6, 5, 4], "three blocks of sea: round the other way");
   assert.equal(checkMove(sea, sea.stacks![0].id, 2), null, "troops may wade out onto the sea");
   assert.equal(walkCost(wet.blocks, 0, 9), 1);
+});
+
+test("regression: a stack worn below one whole soldier is gone, not left as a 0 on the ring", () => {
+  let [you, them] = pair();
+  // a big garrison holds block 3: your small stack bleeds until nothing whole is left
+  you = { ...you, stacks: [{ id: 1, block: 2, units: 2, troops: {}, to: 3 }] }; them = { ...them, units: 40 };
+  for (let m = 0; m < 6 && you.stacks; m++) [you, them] = month(you, them);
+  assert.equal(you.stacks, undefined, "no stack left");
+  assert.ok(armyStrength(you) < 1);
+});
+
+test("terrain in ground fights: forts, domes and cities hold; high ground and cliffs help the defender; the sea hurts the attacker", () => {
+  const flat = ring([0]).blocks;
+  assert.deepEqual(fightMods(flat, 2, 3, true).why, [], "flat open ground: even");
+  const T = GROUND.terrain;
+  const bunker = flat.map((b, i) => (i === 3 ? { ...b, district: "military", building: "bunker" } : b));
+  const fort = fightMods(bunker, 2, 3, true);
+  assert.equal(Math.round(fort.def * 100), Math.round((1 + 3 * T.fort) * 100), "military district 1 + bunker 2");
+  assert.ok(fightMods(bunker, 2, 3, true, true).def < fort.def, "engineers breach half of it");
+  assert.equal(fightMods(bunker, 2, 3, false).def, 1, "forts only count for the side that holds the block");
+  const hill = flat.map((b, i) => (i === 3 ? { ...b, height: 3 } : b));
+  const up = fightMods(hill, 2, 3, false);
+  assert.ok(up.def > 1 + T.heightMax, "high ground and a cliff");
+  assert.ok(up.why.some((w) => w.what === "Up a cliff"));
+  assert.ok(fightMods(hill, 3, 2, false).atk > 1, "attacking downhill helps");
+  const sea = flat.map((b, i) => (i === 2 ? { ...b, terrain: "water", district: null } : b));
+  assert.equal(fightMods(sea, 2, 3, false).atk, T.water, "out of the sea");
+  // the same 12 take open ground against 10, but not a bunker
+  const go = (fix: (b: (typeof flat)[number]) => (typeof flat)[number]) => {
+    let [you, them] = pair();
+    const at3 = (st: GameState) => ({ ...st, blocks: st.blocks.map((b, i) => (i === 3 ? fix(b) : b)) });
+    you = { ...at3(you), stacks: [{ id: 1, block: 2, units: 12, troops: {}, to: 3 }] }; them = { ...at3(them), units: 10 };
+    for (let m = 0; m < 8; m++) [you, them] = month(you, them);
+    return you.blocks[3].owned;
+  };
+  assert.ok(go((b) => b), "open ground falls");
+  assert.ok(!go((b) => ({ ...b, height: 3, district: "military", building: "bunker" })), "a bunker on a cliff holds");
+});
+
+test("stacks still walk on a ring you hold alone", () => {
+  let { e, a } = richColony();
+  let s: GameState = { ...colonyOn(e, a)!.state, units: 8 };
+  s = muster(s, 4);
+  const at = s.stacks![0].block, n = s.blocks.length, to = (at + 2) % n;
+  e = withColony(e, a, orderMove(s, s.stacks![0].id, to));
+  for (let m = 0; m < 12; m++) e = tickEmpire(e);
+  assert.equal(colonyOn(e, a)!.state.stacks?.[0].block, to);
 });
 
 test("rival ground orders: they muster part of the garrison and only attack with the edge", () => {

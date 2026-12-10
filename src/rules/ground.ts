@@ -212,12 +212,14 @@ const addT = (a: Troops, b: Troops): Troops => {
   for (const [k, v] of Object.entries(b) as [TroopId, number][]) if (v) o[k] = (o[k] ?? 0) + v;
   return o;
 };
+/** Whole soldiers in a stack: infantry rounded down, plus specialists. */
+const whole = (x: { units: number; troops: Troops }) => Math.floor(x.units + 1e-9) + Object.values(x.troops).reduce((t: number, v) => t + (v ?? 0), 0);
 const nextId = (s: GameState) => (s.stacks ?? []).reduce((m, x) => Math.max(m, x.id), 0) + 1;
 /** Drop empty stacks and merge a side's stacks standing on one block with the same order. */
 function tidy(s: GameState): GameState {
   const out: Stack[] = [];
   for (const x of s.stacks ?? []) {
-    if (strength(x) < 0.5 && heads(x) < 1) continue;
+    if (whole(x) < 1) continue; // less than one whole soldier left: the stack is gone (no "0" chips lingering)
     const same = out.find((y) => y.block === x.block && y.to === x.to);
     if (same) Object.assign(same, { units: r2(same.units + x.units), troops: addT(same.troops, x.troops), push: Math.max(same.push ?? 0, x.push ?? 0) || undefined });
     else out.push({ ...x });
@@ -308,6 +310,24 @@ export function hitArmy(s: GameState, power: number): GameState {
   return tidy({ ...s, stacks });
 }
 
+/** Terrain in a fight for block `to`, attacked from block `from` next door: multipliers on each side's strength, and
+ *  what makes them (for the tooltip). `home`: the defender holds the block (its forts, dome and city count). */
+export function fightMods(blocks: Block[], from: number, to: number, home: boolean, engineers = false): { atk: number; def: number; why: { what: string; side: "atk" | "def"; pct: number }[] } {
+  const T = GROUND.terrain, a = blocks[from], b = blocks[to], n = blocks.length, why: { what: string; side: "atk" | "def"; pct: number }[] = [];
+  if (home) {
+    const fort = defenceOf(b).fort + (b.district ? DISTRICT[b.district]?.fort ?? 0 : 0);
+    if (fort) why.push({ what: engineers ? "Fortified (engineers breach half)" : "Fortified", side: "def", pct: fort * T.fort * (engineers ? 0.5 : 1) });
+    if (blocks.some((x, k) => defenceOf(x).shield >= ringDist(n, k, to) && x.holder === b.holder && x.owned === b.owned)) why.push({ what: "Under a Shield Dome", side: "def", pct: T.dome });
+    if (b.district === "city" && b.level) why.push({ what: "Street fighting", side: "def", pct: b.level * T.city });
+  }
+  const d = b.height - a.height;
+  if (d) why.push({ what: d > 0 ? "Holding the high ground" : "Attacking downhill", side: d > 0 ? "def" : "atk", pct: Math.min(T.heightMax, Math.abs(d) * T.height) });
+  if (d >= CLIFF && !engineers) why.push({ what: "Up a cliff", side: "def", pct: T.cliff });
+  if (!passable(a)) why.push({ what: "Attacking from the sea", side: "atk", pct: T.water - 1 });
+  const mul = (side: "atk" | "def") => why.filter((w) => w.side === side).reduce((m, w) => m * (1 + w.pct), 1);
+  return { atk: mul("atk"), def: mul("def"), why };
+}
+
 /** One faction's view of a planet, as the empire hands them to march(). */
 export interface GroundView { by: string; state: GameState }
 /** A fight or a capture this month, for the news and the effects (blocks are ring indices). */
@@ -361,8 +381,10 @@ export function march(views: GroundView[], atWar: (a: string, b: string) => bool
       const guard = stackAt(sy, k), home = h === Y;
       const A = movers.reduce((t, y) => t + strength(y), 0);
       const D = guard.reduce((t, y) => t + strength(y), 0) + (home ? strength(sy) : 0);
-      const hitA = spread(movers, D * GROUND.attrition);
-      let left = A * GROUND.attrition;
+      // terrain: each side hits (and holds) as hard as its strength times its multiplier
+      const m = fightMods(sx.blocks, from, k, home, eng);
+      const hitA = spread(movers, D * m.def * GROUND.attrition);
+      let left = A * m.atk * GROUND.attrition;
       const gp = guard.reduce((t, y) => t + strength(y), 0);
       const hitG = spread(guard, Math.min(left, gp)); left -= Math.min(left, gp);
       if (home && left > 0) sy = takeLosses(sy, left);
@@ -371,7 +393,7 @@ export function march(views: GroundView[], atWar: (a: string, b: string) => bool
       sy = { ...sy, stacks: stacksOf(sy).map((y) => (y.block === k ? after(hitG, y.id) : y)) };
       const a2 = hitA.reduce((t, y) => t + strength(y), 0), d2 = hitG.reduce((t, y) => t + strength(y), 0) + (home ? strength(sy) : 0);
       const ev: GroundEvent = { by: X, foe: Y, from, block: k, lost: r2(A - a2 + D - d2) };
-      if (a2 > d2 && a2 >= 0.5) {
+      if (a2 * m.atk > d2 * m.def && a2 >= 1) {
         const p = Math.max(...movers.map((y) => y.push ?? 0)) + (movers.some((y) => (y.troops.armor ?? 0) > 0) ? 2 : 1);
         const cost = home ? stepCost(sx.blocks, from, k, eng) : walkCost(sx.blocks, from, k, eng);
         if (p >= cost) {
@@ -408,13 +430,14 @@ export function groundOrders(views: GroundView[], by: string, atWar: (a: string,
     const f = enemyAt(k)!, h = holderIn(me, k);
     return stackAt(f.state, k).reduce((t, y) => t + strength(y), 0) + (h === f.by ? strength(f.state) : 0);
   };
+  const edge = (x: Stack, k: number) => { const md = fightMods(s.blocks, x.block, k, holderIn(me, k) !== null, (x.troops.engineer ?? 0) > 0); return strength(x) * md.atk >= defence(k) * md.def * GROUND.aiEdge; };
   for (const x of stacksOf(s)) {
     if (x.to !== undefined) continue;
     const reach = targets.map((k) => ({ k, path: routeOf(s.blocks, x.block, k) })).filter((t) => t.path).sort((a, b) => a.path!.length - b.path!.length || a.k - b.k);
     const t = reach[0];
     if (!t) continue;
     // next door: only go in with the edge; further off: close in (the march stops at the fight, not before)
-    if (t.path!.length > 1 || strength(x) >= defence(t.k) * GROUND.aiEdge) s = orderMove(s, x.id, t.path!.length > 1 ? t.path![t.path!.length - 2] : t.k);
+    if (t.path!.length > 1 || edge(x, t.k)) s = orderMove(s, x.id, t.path!.length > 1 ? t.path![t.path!.length - 2] : t.k);
   }
   return s;
 }
