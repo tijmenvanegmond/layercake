@@ -183,7 +183,7 @@ function frame(now: number) {
 }
 
 function draw(s: Show) {
-  const cv = canvas!, box = svg.getBoundingClientRect(), side = Math.min(box.width, box.height);
+  const cv = canvas!, box = { width: svg.clientWidth, height: svg.clientHeight }, side = Math.min(box.width, box.height);
   if (side <= 0) return;
   const size = Math.min(1400, Math.round(side * (window.devicePixelRatio || 1)));
   Object.assign(cv.style, { width: `${side}px`, height: `${side}px`, left: `${(box.width - side) / 2}px`, top: `${(box.height - side) / 2}px` });
