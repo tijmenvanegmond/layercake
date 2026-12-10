@@ -300,3 +300,9 @@ Tijmen: build up an invasion force in high orbit (outside defence range), send i
 - A waiting force can drop on nobody's land on a planet with an enemy colony (freeSites in ground.ts): not water, not a feature that takes no landing, not under the defender's Shield Dome. Flak works as for any drop.
 - It lands as a beachhead (or more land for a foothold) that sits out of the fighting until the fronts meet. Rivals still drop on enemy land (bestDrop unchanged).
 - Shield Domes (Tijmen 2026-12-10, "uninvadable planets"): your warships in low orbit with no enemy ship or platform there hold the domes down (breaching in empire.ts), so drops may land under them. The dome's ground defence bonus still counts. So low orbit covers pods and breaks shields, and mid orbit bombards troops.
+
+## Military districts (Tijmen 2026-12-10: "allow military building only in military districts (+ orbital cannons)")
+- New Military district (plains, fertile, mountain, ore, crater; 100 minerals): -1 worker, -1 power, +2 garrison, +1 month to take the block; next to a city it costs that city a worker (Drill yard).
+- Flak Battery, Bunker, Shield Dome, Barracks, War Factory and Commando School build only there. Ones already standing elsewhere in old saves stay.
+- Orbital Cannon (Orbital Defence) and Siege Cannon (Siege Doctrine): low orbit over a military district you hold, guns 90/16 and 150/30. A district with a cannon over it can't be demolished first. Enemy guns in low orbit also stop the low-orbit shield breach.
+- Rivals at war lay down up to 3 military districts before fortifying and build one cannon. Taken from the planet-size thread's draft.

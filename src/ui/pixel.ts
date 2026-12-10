@@ -90,6 +90,16 @@ const DISTRICT: Record<string, Sprite> = {
     "bYbbYbbY",
     "bbbbbbbb",
     "bbiibbbb"], smoke: [[4, 8, "smoke"], [7, 8, "smoke"]] },
+  // a walled compound: flag mast with a blinking beacon, bunker roof, gate
+  military: { rows: [
+    ".L......",
+    ".sRR....",
+    ".sRR....",
+    ".s......",
+    "kskkkkk.",
+    "kSSSSSSk",
+    "kShYhShk",
+    "SSSkkSSS"] },
 };
 const BUILDING: Record<string, Sprite> = {
   observatory: { rows: ["..s..", ".vvv.", "vvSvv", "vvvvv", ".uWu.", ".uuu."] },

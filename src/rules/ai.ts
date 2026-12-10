@@ -20,6 +20,8 @@ export function aiLand(s: GameState): GameState {
   return best >= 0 && sites[best] >= 0 ? apply(s, { kind: "land", block: best }) : s;
 }
 
+/** Military districts a rival lays down for them at most. */
+const MILITARY_MAX = 3;
 /** Defences and barracks a colony at war (or arming for one) puts up, in this order, one at a time. */
 const DEFENCES = ["bunker", "flak_battery", "war_factory", "barracks", "shield_dome", "commando_school"];
 
@@ -30,12 +32,25 @@ export function aiMonth(s: GameState, armed = false): GameState {
   // a levy while at war (or arming) drafts more infantry; in peace they go back to work
   if (armed && !s.levy && s.pops !== undefined) s = { ...s, levy: true };
   else if (!armed && s.levy) s = demobilise(s);
-  if (armed && !s.queue.some((o) => o.action.kind === "building" && DEFENCES.includes(o.action.id))) {
+  if (armed && !s.queue.some((o) => (o.action.kind === "building" && DEFENCES.includes(o.action.id)) || (o.action.kind === "district" && o.action.id === "military"))) {
     const have = new Set(s.blocks.filter((b) => b.owned && !b.holder).map((b) => b.building));
-    for (const id of DEFENCES.filter((x) => !have.has(x))) {
+    const todo = DEFENCES.filter((x) => !have.has(x));
+    let placed = false;
+    for (const id of todo) {
       const k = s.blocks.findIndex((_, block) => !check(s, { kind: "building", id, block }));
-      if (k >= 0) { s = order(s, { kind: "building", id, block: k }); break; }
+      if (k >= 0) { s = order(s, { kind: "building", id, block: k }); placed = true; break; }
     }
+    // defences only go on military districts: lay one down when every one has its building (a few at most)
+    const bare = s.blocks.some((b) => b.owned && !b.holder && b.district === "military" && !b.building);
+    if (!placed && todo.length && !bare && s.blocks.filter((b) => b.district === "military").length < MILITARY_MAX) {
+      const k = s.blocks.findIndex((_, block) => !check(s, { kind: "district", id: "military", block }));
+      if (k >= 0) s = order(s, { kind: "district", id: "military", block: k });
+    }
+  }
+  // an orbital cannon over a military district, once it knows how
+  if (armed && !countOrbital(s, "cannon") && !s.queue.some((o) => o.action.kind === "orbital" && o.action.id === "cannon")) {
+    const k = s.blocks.findIndex((_, block) => !check(s, { kind: "orbital", id: "cannon", block, layer: 0 }));
+    if (k >= 0) s = order(s, { kind: "orbital", id: "cannon", block: k, layer: 0 });
   }
   const e = economy(s);
   // housing first (pops grow into it), then food (growth eats it), then what the economy lacks

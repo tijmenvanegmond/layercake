@@ -14,10 +14,11 @@
 // - A colony with no city and no strength left falls: its blocks go to the side that beat it.
 import { BUILDINGS, CITY, CLIFF, DISTRICTS, GROUND, POP, TROOPS } from "./data.ts";
 import { economy, neighbours, ringDist, settle, TERRAIN_BY_ID } from "./engine.ts";
-import type { Block, BuildingDef, GameState, TroopId, Troops } from "./types.ts";
+import type { Block, BuildingDef, DistrictDef, GameState, TroopId, Troops } from "./types.ts";
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
 const own = (b: Block) => b.owned && !b.holder;
+const DISTRICT = Object.fromEntries(DISTRICTS.map((d) => [d.id, d])) as Record<string, DistrictDef>;
 const BUILDING = Object.fromEntries(BUILDINGS.map((b) => [b.id, b])) as Record<string, BuildingDef>;
 const SPECIALISTS: TroopId[] = ["engineer", "commando", "armor"]; // the order they are lost in, after infantry
 export const POWER = Object.fromEntries(TROOPS.map((t) => [t.id, t.power])) as Record<TroopId | "infantry", number>;
@@ -25,7 +26,9 @@ const cityLevels = (s: GameState) => s.blocks.reduce((t, b) => t + (b.district =
 /** The buildings standing on a colony's own blocks. */
 const buildings = (s: GameState) => s.blocks.flatMap((b) => (own(b) && b.building && BUILDING[b.building] ? [BUILDING[b.building]] : []));
 /** Most infantry a colony's cities (and barracks) raise (troop ships can land more); a levy keeps more. */
-export const garrisonCap = (s: GameState) => (cityLevels(s) * GROUND.cap + buildings(s).reduce((t, b) => t + (b.garrison ?? 0), 0)) * (s.levy ? POP.levy.cap : 1);
+/** Garrison room from districts (military districts) on blocks you hold. */
+const districtGarrison = (s: GameState) => s.blocks.reduce((t, b) => t + (own(b) && b.district ? DISTRICT[b.district]?.garrison ?? 0 : 0), 0);
+export const garrisonCap = (s: GameState) => (cityLevels(s) * GROUND.cap + districtGarrison(s) + buildings(s).reduce((t, b) => t + (b.garrison ?? 0), 0)) * (s.levy ? POP.levy.cap : 1);
 /** Pops a colony can draft: everything above the reserve (states without pops tracking draft freely). */
 export const draftable = (s: GameState) => (s.pops === undefined ? Infinity : Math.max(0, s.pops - POP.reserve));
 /** Take pops for recruits (no-op for states without pops tracking). */
@@ -100,7 +103,7 @@ export function demobilise(s: GameState): GameState {
 /** Months of winning it takes to take block j from next door i (engineers ignore cliffs and forts). */
 export function stepCost(blocks: Block[], i: number, j: number, engineers = false) {
   const b = blocks[j], n = blocks.length;
-  const fort = b.building ? BUILDING[b.building]?.fort ?? 0 : 0;
+  const fort = (b.building ? BUILDING[b.building]?.fort ?? 0 : 0) + (b.district ? DISTRICT[b.district]?.fort ?? 0 : 0);
   const shielded = blocks.some((x, k) => x.building && (BUILDING[x.building]?.shield ?? -1) >= ringDist(n, k, j) && x.holder === b.holder);
   return 1 + (!engineers && Math.abs(blocks[i].height - b.height) >= CLIFF ? GROUND.cliffExtra : 0) + (b.district === "city" ? b.level : 0)
     + (engineers ? 0 : fort) + (shielded ? 1 : 0);

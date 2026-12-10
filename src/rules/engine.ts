@@ -929,6 +929,7 @@ export function check(state: GameState, a: Action): string | null {
     const mate = state.blocks[mateOf(n, a.block)];
     // over your own block, or over the block opposite yours when nobody holds it
     if (!b.owned && (b.holder || !mate.owned)) return b.holder ? "Another faction holds the block below" : `Hold this block or block ${mateOf(n, a.block) + 1} opposite it`;
+    if (o.onDistrict && (!b.owned || b.holder || b.district !== o.onDistrict)) return `${o.name} stands over a ${DISTRICT_BY_ID[o.onDistrict].name.toLowerCase()} district you hold`;
     if (!o.layers.includes(a.layer)) return `${o.name} goes in ${o.layers.map((l) => LAYERS[l].name.toLowerCase()).join(" or ")}`;
     const here = state.orbit[a.block][a.layer];
     if (o.from) {
@@ -1005,8 +1006,11 @@ export function check(state: GameState, a: Action): string | null {
       if (t.tech && !state.techs.includes(t.tech)) return `Needs ${TECH_BY_ID[t.tech].name}`;
       return afford(state, a);
     }
-    case "demolish":
-      return b.district ? null : "Nothing to demolish";
+    case "demolish": {
+      if (!b.district) return "Nothing to demolish";
+      const over = !b.building && state.orbit[a.block]?.find((id) => id && ORBITAL_BY_ID[id].onDistrict);
+      return over ? `Scrap the ${ORBITAL_BY_ID[over].name} above first` : null;
+    }
     case "dig":
       if (b.height <= 0) return "Already at sea level";
       if (b.district) return "Clear the block first";

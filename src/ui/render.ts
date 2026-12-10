@@ -146,7 +146,7 @@ function renderTabs(eco: Economy) {
 }
 
 export const HOTKEYS: Record<string, string> = {
-  "district:city": "1", "district:farm": "2", "district:mine": "3", "district:energy": "4", "district:industry": "5",
+  "district:city": "1", "district:farm": "2", "district:mine": "3", "district:energy": "4", "district:industry": "5", "district:military": "6",
   upgrade: "G", survey: "S", deep: "V", dig: "D", demolish: "X", scan: "S", land: "L",
 };
 export const toolKey = (t: NonNullable<Tool>) => ("id" in t ? `${t.kind}:${t.id}` : t.kind);

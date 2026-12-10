@@ -145,7 +145,9 @@ test("you can invade an enemy colony whose orbit you hold: a beachhead, then the
   assert.equal(checkInvade(e, a, target), null);
   for (let m = 0; m < 200 && e.rivals[0].colonies.some((c) => c.planet === target); m++) {
     if (!e.yards.length && !checkInvade(e, a, target)) e = invade(e, a, target);
-    e = dropAll(tickEmpire(e));
+    // military districts add to their garrison: wait for two ships before going down
+    e = tickEmpire(e);
+    if ((e.landers ?? []).some((l) => l.units >= 20)) e = dropAll(e);
     drops.push(...(e.drops ?? []));
     // troops pushed off every block wait for the next ship, which lands a new beachhead
     if (colonyOn(e, target)?.state.blocks.some((b) => b.taken)) held = true;
@@ -209,7 +211,7 @@ test("troop types: strength, losses infantry first, armor pushes, engineers cros
 test("rivals at war fortify: defences and barracks go up", () => {
   let { e } = siege();
   const DEF = ["bunker", "flak_battery", "war_factory", "barracks", "shield_dome", "commando_school"];
-  const fortified = (x: Empire) => x.rivals[0].colonies.some((c) => c.state.blocks.some((b) => b.building && DEF.includes(b.building)) || c.state.queue.some((o) => o.action.kind === "building" && DEF.includes(o.action.id)));
+  const fortified = (x: Empire) => x.rivals[0].colonies.some((c) => c.state.blocks.some((b) => b.building && DEF.includes(b.building)) || c.state.queue.some((o) => (o.action.kind === "building" && DEF.includes(o.action.id)) || (o.action.kind === "district" && o.action.id === "military")));
   for (let m = 0; m < 24 && !fortified(e); m++) e = tickEmpire(e);
   assert.ok(fortified(e));
 });

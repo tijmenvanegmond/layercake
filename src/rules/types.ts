@@ -39,6 +39,9 @@ export interface TerrainDef {
 export interface RuinFindDef { id: string; weight: number; gain: Partial<Stock>; text: string }
 
 export interface DistrictDef {
+  /** Ground war: more infantry the colony keeps, and months more the enemy needs to take this block. */
+  garrison?: number;
+  fort?: number;
   id: string;
   name: string;
   short: string;
@@ -214,6 +217,8 @@ export interface DigDef {
 }
 
 export interface OrbitalDef {
+  /** Needs the block below held by you with this district (orbital cannons stand over a military district). */
+  onDistrict?: string;
   id: string;
   /** Structure family (the level 1 id); `level` 1-3 within it. */
   kind: string;

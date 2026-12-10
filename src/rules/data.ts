@@ -56,6 +56,10 @@ export const DISTRICTS: DistrictDef[] = [
     yield: { workers: -2, minerals: 4, energy: -1 } },
   { id: "energy", name: "Generator", short: "En", color: "#e8c33a", terrain: ["plains", "mountain", "geothermal", "water"], cost: 100,
     yield: { workers: -2, energy: 4 } },
+  // Military (Tijmen 2026-12-10): barracks, bunkers, flak, domes and the orbital cannon go here and nowhere else.
+  // A bare one still holds 2 more infantry and takes the enemy a month longer.
+  { id: "military", name: "Military", short: "Mil", color: "#8a6a5a", terrain: ["plains", "fertile", "mountain", "ore", "crater"], cost: 100,
+    yield: { workers: -1, energy: -1 }, garrison: 2, fort: 1 },
 ];
 
 export const BUILDINGS: BuildingDef[] = [
@@ -89,18 +93,18 @@ export const BUILDINGS: BuildingDef[] = [
     effect: { add: { food: 3, energy: -1 } }, desc: "+3 food in the city" },
   { id: "core_tap", name: "Core Tap", short: "Tap", districts: ["mine"], cost: 300, tech: "core_tap",
     effect: { add: { energy: 6, minerals: 2 } }, desc: "+6 power, +2 minerals from the mantle" },
-  // defences and barracks (ground war, ground.ts)
-  { id: "flak_battery", name: "Flak Battery", short: "Flk", districts: ["city", "energy", "industry"], cost: 120, flak: 0.08,
+  // defences and barracks (ground war, ground.ts): military districts only
+  { id: "flak_battery", name: "Flak Battery", short: "Flk", districts: ["military"], cost: 120, flak: 0.08,
     effect: { add: { energy: -1 } }, desc: "Shoots down 8% more of every landing on this planet" },
-  { id: "bunker", name: "Bunker", short: "Bnk", districts: ["city", "farm", "mine", "energy", "industry"], cost: 100, fort: 2,
+  { id: "bunker", name: "Bunker", short: "Bnk", districts: ["military"], cost: 100, fort: 2,
     effect: {}, desc: "The enemy needs 2 months more to take this block" },
-  { id: "shield_dome", name: "Shield Dome", short: "Shd", districts: ["city"], cost: 220, tech: "war_orbital_defence", shield: 1,
+  { id: "shield_dome", name: "Shield Dome", short: "Shd", districts: ["military"], cost: 220, tech: "war_orbital_defence", shield: 1,
     effect: { add: { energy: -2 } }, desc: "No landings on this block or next to it, and the enemy needs a month more to take them" },
-  { id: "barracks", name: "Barracks", short: "Brk", districts: ["city"], cost: 120, garrison: 3, trains: { troop: "engineer", every: 3, max: 2 },
+  { id: "barracks", name: "Barracks", short: "Brk", districts: ["military"], cost: 120, garrison: 3, trains: { troop: "engineer", every: 3, max: 2 },
     effect: { add: { food: -1 } }, desc: "+3 infantry in the garrison; trains an engineer every 3 months (up to 2)" },
-  { id: "war_factory", name: "War Factory", short: "WF", districts: ["industry"], cost: 200, trains: { troop: "armor", every: 4, max: 2 },
+  { id: "war_factory", name: "War Factory", short: "WF", districts: ["military"], cost: 200, trains: { troop: "armor", every: 4, max: 2 },
     effect: { add: { alloys: -1 } }, desc: "Builds a tank every 4 months (up to 2)" },
-  { id: "commando_school", name: "Commando School", short: "Cmd", districts: ["city"], cost: 180, tech: "war_ground_forces", trains: { troop: "commando", every: 4, max: 2 },
+  { id: "commando_school", name: "Commando School", short: "Cmd", districts: ["military"], cost: 180, tech: "war_ground_forces", trains: { troop: "commando", every: 4, max: 2 },
     effect: { add: { energy: -1 } }, desc: "Trains a commando every 4 months (up to 2)" },
 ];
 
@@ -168,6 +172,8 @@ export const SYNERGIES: SynergyDef[] = [
     onB: { add: { workers: -1 } }, desc: "Swamp next to a city: city -1 worker" },
   { id: "cold_snap", name: "Cold snap", a: { terrain: "ice" }, b: { district: "farm" }, bad: true,
     onB: { mult: { food: -0.25 } }, desc: "Ice next to a farm: farm -25% food" },
+  { id: "drill_yard", name: "Drill yard", a: { district: "military" }, b: { district: "city" }, bad: true,
+    onB: { add: { workers: -1 } }, desc: "Military district next to a city: city -1 worker (noise)" },
   { id: "hum", name: "Grid hum", a: { district: "energy" }, b: { building: "park" }, bad: true,
     onB: { add: { workers: -1 } }, desc: "Generator next to a park: park -1 worker" },
 ];
@@ -226,9 +232,9 @@ export const TECHS: TechDef[] = [
     desc: "Volcanoes you keep give +2 minerals and +1 research." },
   { id: "core_tap", name: "Core Tap", branch: "deep", cost: 320, requires: ["geothermal_taps", "crystal_lattices"], desc: "Unlocks the Core Tap, a mine building that reaches the mantle." },
   { id: "war_orbital_defence", name: "Orbital Defence", branch: "military", cost: 120,
-    desc: "Unlocks Defence Platforms: they fight enemy warships over your colonies and stop blockades, and the Shield Dome." },
+    desc: "Unlocks Defence Platforms, the Orbital Cannon (on a military district) and the Shield Dome." },
   { id: "war_siege", name: "Siege Doctrine", branch: "military", cost: 200, requires: ["war_orbital_defence"], mods: { warshipMonths: 1 },
-    desc: "Warships come off the slipway a month sooner (3 months instead of 4)." },
+    desc: "Warships come off the slipway a month sooner (3 months instead of 4), and the Siege Cannon." },
   { id: "war_ground_forces", name: "Ground Forces", branch: "military", cost: 200, requires: ["war_orbital_defence"], mods: { troopUnits: 5 },
     desc: "Troop ships carry 15 infantry instead of 10, and unlocks the Commando School." },
   // PLACEHOLDER(trade): filled in by the rival-trade feature. Change desc, cost and requires freely; keep the ids stable.
@@ -530,7 +536,7 @@ export const POWER = {
   /** Credits per unit of spare power a month. */
   creditsPerSpare: 0.5,
   /** Which blocks go dark first when power runs short (lower first); orbital structures under "orbit". */
-  shed: { orbit: 0, industry: 1, mine: 2, energy: 2, farm: 3, city: 4 } as Record<string, number>,
+  shed: { orbit: 0, industry: 1, mine: 2, energy: 2, military: 3, farm: 3, city: 4 } as Record<string, number>,
   /** A solar flare: generators make this share of their power. */
   flare: 0.5,
 };
@@ -660,6 +666,14 @@ export const ORBITALS: OrbitalDef[] = [
     guns: { hp: 110, attack: 18 }, desc: "110 hull, hits almost like two frigates" },
   { id: "defence3", kind: "defence", level: 3, from: "defence2", name: "Bastion", short: "Def", cost: { alloys: 120, minerals: 60 }, tech: "war_siege", effect: { add: { energy: -3 } }, layers: [2, 1],
     guns: { hp: 180, attack: 28 }, desc: "180 hull, hits like a cruiser" },
+  // Ground-based guns: they stand on a military district and fire up through every layer. Low orbit is screened by the
+  // layers above, so a cannon is the last gun to fall; it also shoots at enemy drop pods coming down past it.
+  { id: "cannon", kind: "cannon", level: 1, name: "Orbital Cannon", short: "Can", cost: { alloys: 50, minerals: 30 }, groundCost: { minerals: 80 }, tech: "war_orbital_defence",
+    effect: { add: { energy: -2 } }, layers: [0], onDistrict: "military", guns: { hp: 90, attack: 16 },
+    desc: "Low orbit over a military district you hold: fires at enemy ships over this planet (90 hull, hits hard) and at drop pods; screened by the layers above" },
+  { id: "cannon2", kind: "cannon", level: 2, from: "cannon", name: "Siege Cannon", short: "Can", cost: { alloys: 90, minerals: 40 }, groundCost: { minerals: 60 }, tech: "war_siege",
+    effect: { add: { energy: -3 } }, layers: [0], onDistrict: "military", guns: { hp: 150, attack: 30 },
+    desc: "150 hull, hits harder than a cruiser" },
 ];
 export const ORBIT_SYNERGIES: OrbitSynergyDef[] = [
   { id: "freight", name: "Freight line", a: "elevator", b: "zero_g", onB: { add: { alloys: 2 } }, desc: "Zero-G Foundry in the same lane as an Elevator: +2 alloys" },
