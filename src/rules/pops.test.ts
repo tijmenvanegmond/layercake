@@ -6,7 +6,7 @@ import { apply, check, economy, newGame, popGrowth, settle, tick } from "./engin
 import type { Empire } from "./empire.ts";
 import { buildShip, checkBuildShip, checkInvade, colonyOn, crewFrom, invade, tickEmpire, troopShipUnits, withColony } from "./empire.ts";
 import { sysOf } from "./galaxy.ts";
-import { demobilise, fight, garrisonCap, raise } from "./ground.ts";
+import { demobilise, garrisonCap, march, raise } from "./ground.ts";
 import { migrate, pull, push } from "./pops.ts";
 import { syncRing } from "./shared.ts";
 import type { Block, GameState } from "./types.ts";
@@ -119,12 +119,12 @@ test("taking a city in ground war kills some of its people; the rest join the ta
     const s = colony(Array.from({ length: 6 }, (_, i) => (i === city ? "city" : "-")), pops);
     return settle({ ...s, blocks: s.blocks.map((b) => ({ ...b, owned: false, border: 1 })) });
   };
-  let [a, b] = syncRing([{ by: "player", state: { ...ring(0, 4), units: 200 } }, { by: "veyl", state: { ...ring(3, 4), units: 0 } }]);
+  let [a, b] = syncRing([{ by: "player", state: { ...ring(0, 4), stacks: [{ id: 1, block: 0, units: 200, troops: {}, to: 3 }] } }, { by: "veyl", state: { ...ring(3, 4), units: 0 } }]);
   let took = false;
   for (let m = 0; m < 30 && !took; m++) {
-    const f = fight(a, "player", b, "veyl");
-    a = f.a; b = f.b;
-    if (f.took?.city) took = true;
+    const f = march([{ by: "player", state: a }, { by: "veyl", state: b }], () => true);
+    a = f.views[0].state; b = f.views[1].state;
+    if (f.events.some((x) => x.took && x.city)) took = true;
     [a, b] = syncRing([{ by: "player", state: a }, { by: "veyl", state: b }]);
   }
   assert.ok(took, "the city fell");
