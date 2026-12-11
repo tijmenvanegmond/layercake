@@ -4,7 +4,7 @@ import { planetOf, sysOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { shipsLeft } from "../rules/empire.ts";
-import { BASE_YIELD, POP, BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN_RADIUS, SYNERGIES, TECHS, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { BASE_YIELD, POP, BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN_RADIUS, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
 import { bodyOfClass, popGrowth, actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
@@ -123,7 +123,7 @@ export function renderBar(eco: Economy, st: GameState = ui.state) {
     setHtml("bar", `<span class="logo">LAYERCAKE</span><span class="goal">${msg}</span><span class="spacer"></span>${clockRuns() ? `<span class="speed">${sp}</span>` : ""}${nav}${research}${opts}`);
     return;
   }
-  const cr = `<span class="res" data-tipk="credits">💰<span class="v"><span><b>${fmt(ui.empire.credits ?? 0)}</b></span></span></span>`;
+  const cr = `<span class="res" data-tipk="credits">💰<span class="v"><span><b>${fmt(ui.empire.credits)}</b></span></span></span>`;
   setHtml("bar", `<span class="chips">${res}${w}${cr}</span><span class="spacer"></span>${goal}${time}${nav}${research}${opts}`);
 }
 

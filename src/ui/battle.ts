@@ -5,8 +5,9 @@
 // while it plays; Esc, Space or Skip ends it.
 import { ORBITAL_ART, SHIP_ART, spriteCanvas } from "./sprites.ts";
 import type { BattleRecord, Fighter } from "../rules/war.ts";
-import { $, ang, CX, CY, orbitRadius, rad, svg } from "./util.ts";
+import { ang, CX, CY, orbitRadius, rad, svg } from "./util.ts";
 import { sfx } from "./fx.ts";
+import { hideOverlay, makeOverlay } from "./overlay.ts";
 
 const T_IN = 0.6, T_FIGHT = 3.2, T_OUT = 1.1; // seconds: ships glide in, the exchange, the smoke clears
 const MAX_SIDE = 24; // units drawn per side at most (the destroyed ones always among them)
@@ -30,18 +31,12 @@ export function skipBattle() { if (show) finish(); }
 
 function ensure() {
   if (canvas) return;
-  canvas = document.createElement("canvas"); canvas.id = "battle";
-  $("stage").insertBefore(canvas, $("fx"));
-  hud = document.createElement("div"); hud.id = "battle-hud";
-  $("stage").appendChild(hud);
-  hud.addEventListener("click", (e) => { if ((e.target as HTMLElement).closest("button")) skipBattle(); });
-  document.addEventListener("keydown", (e) => { if (show && (e.key === "Escape" || e.key === " ")) { e.preventDefault(); e.stopImmediatePropagation(); skipBattle(); } }, true);
+  ({ canvas, hud } = makeOverlay("battle", () => show !== null, skipBattle));
 }
 
 function finish() {
   const s = show!; show = null;
-  if (canvas) canvas.style.display = "none";
-  if (hud) hud.style.display = "none";
+  hideOverlay({ canvas, hud });
   s.done();
   for (const fn of ends) fn();
 }

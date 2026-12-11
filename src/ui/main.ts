@@ -1,7 +1,7 @@
 // Browser entry: wires up effects, then runs the game clock.
 import { afterShow, flushLater, showing } from "./arcade.ts";
 import { onBattleEnd } from "./battle.ts";
-import { colonyOn, gameOver, landed, tickEmpire } from "../rules/empire.ts";
+import { colonyOn, gameOver, tickEmpire } from "../rules/empire.ts";
 import type { Empire } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { checkWin, tickFeedback } from "./feedback.ts";

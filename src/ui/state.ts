@@ -1,6 +1,6 @@
 // UI state: one mutable store shared by every UI module, plus versioned saves.
 // The rules in ../rules stay pure; everything here is what the browser remembers between clicks.
-import { colonyOn, gameOver, newEmpire, rivalOn, spawnRivals, withColony } from "../rules/empire.ts";
+import { colonyOn, gameOver, newEmpire, newFaction, rivalOn, spawnRivals, withColony } from "../rules/empire.ts";
 import type { Outcome } from "../rules/empire.ts";
 import { nearbyFor } from "../rules/logistics.ts";
 import { musterSite } from "../rules/ground.ts";
@@ -21,7 +21,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 22;
+export const SAVE_VERSION = 23;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -181,7 +181,16 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   // v21 -> v22: ground stacks (Tijmen 2026-12-10: pods land on a tile, you move the troops; no automatic front). A
   // garrison never attacks now, so a foothold's troops (it has no city to defend) step out onto its land as a stack.
   21: (s) => ({ ...s, version: 22, empire: footholdStacks(s.empire) }),
+  // v22 -> v23: you and the rivals share one Faction shape, every field present (before, many were optional and the
+  // rules read them with ?? fallbacks). Missing ones get what the fallbacks gave.
+  22: (s) => ({ ...s, version: 23, empire: allFields(s.empire) }),
 };
+
+/** v22 -> v23: fill in every Faction field (and a rival's war and partners) the save left out. */
+export function allFields(empire: any): any {
+  const fill = (f: any) => { const out = { ...f }; for (const [k, v] of Object.entries(newFaction())) if (out[k] === undefined) out[k] = v; return out; };
+  return { ...fill(empire), rivals: (empire.rivals ?? []).map((r: any) => ({ ...fill(r), war: r.war ?? null, partners: r.partners ?? [] })) };
+}
 
 /** v20 -> v21: old layer 2 (high) becomes 1; a warship in mid orbit drops to low (where bombardment now is); a
  *  structure in mid orbit moves to the free slot over its block that fits it, low first, else high, else it is

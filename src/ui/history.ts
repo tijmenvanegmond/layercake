@@ -34,7 +34,7 @@ export function recordHistory(e: Empire) {
     const last = rows[rows.length - 1];
     if (last && last.month === c.state.tick) continue;
     if (last && last.month > c.state.tick) rows.length = 0;
-    rows.push({ month: c.state.tick, stock: { ...c.state.stock }, orbit: { ...(c.state.orbitStock ?? c.state.stock) }, pops: c.state.pops ?? 0, credits: e.credits ?? 0, charge: c.state.charge ?? 0 });
+    rows.push({ month: c.state.tick, stock: { ...c.state.stock }, orbit: { ...(c.state.orbitStock ?? c.state.stock) }, pops: c.state.pops ?? 0, credits: e.credits, charge: c.state.charge ?? 0 });
     if (rows.length > HISTORY_MONTHS + 1) rows.splice(0, rows.length - HISTORY_MONTHS - 1);
     hist.set(c.planet, rows);
     changed = true;

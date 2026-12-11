@@ -1,6 +1,6 @@
 // Shared helpers for the rule tests (not a test file itself).
 import { COLONY_SHIP } from "./data.ts";
-import { apply, check, economy } from "./engine.ts";
+import { apply, check, economy, settle } from "./engine.ts";
 import { atWarWith, bestDrop, colonyOn, newEmpire, orderDrop, othersOn, sendShip, tickEmpire, withColony } from "./empire.ts";
 import { groundOrders } from "./ground.ts";
 import type { Empire } from "./empire.ts";
@@ -45,8 +45,17 @@ export function withShipyard(s: GameState): GameState {
   return { ...s, orbit: s.orbit.map((o, i) => (i === k ? ["shipyard", o[1]] : o)) };
 }
 
+/** A flat, fully scanned ring of n blocks with a level-1 city at each of `cities` (for shared-ring and ground tests). */
+export function flatRing(cities: number[], n = 10): GameState {
+  const { e, a } = richColony();
+  const s = colonyOn(e, a)!.state;
+  const blocks = s.blocks.slice(0, n).map((b, i) => ({ ...b, terrain: "plains", height: 1, vision: 2 as const, owned: false, holder: undefined, taken: undefined,
+    district: cities.includes(i) ? "city" : null, building: null, level: cities.includes(i) ? 1 : 0, border: 3, growth: 0 }));
+  return settle({ ...s, blocks, orbit: blocks.map(() => [null, null]), queue: [], units: 0 });
+}
+
 /** Your forces waiting in high orbit go down where they do best next month (what a player would pick). */
-export const dropAll = (e: Empire): Empire => (e.landers ?? []).reduce((x, l) => (l.drop === undefined && bestDrop(x, l.planet) >= 0 ? orderDrop(x, l.planet, bestDrop(x, l.planet)) : x), e);
+export const dropAll = (e: Empire): Empire => e.landers.reduce((x, l) => (l.drop === undefined && bestDrop(x, l.planet) >= 0 ? orderDrop(x, l.planet, bestDrop(x, l.planet)) : x), e);
 /** `units` of your infantry in high orbit over `target`, ordered down next month. */
 export const troopsDown = (e: Empire, target: number, units: number): Empire => ({ ...e, landers: [{ planet: target, units, troops: {}, drop: bestDrop(e, target) }] });
 

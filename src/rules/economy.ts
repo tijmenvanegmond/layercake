@@ -1,0 +1,503 @@
+// A colony's economy: synergies, yields, staffing, power, launches and food. economy() is memoised per state.
+import { AUTO_LIFT, CITY, DEPOT, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SYNERGIES, TERRAIN_BONUSES } from "./data.ts";
+import { actionName, baseYield, bodyOf, BUILDING_BY_ID, buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, hasBuilding, isCliff, isOrbital, matches, mateOf, ORBITAL_BY_ID, orbitals, techSum, TERRAIN_BY_ID, waitingFor } from "./ring.ts";
+import { OUTPUTS, RESOURCES } from "./types.ts";
+import type { Block, Effect, GameState, Layer, Lift, Mult, OrbitSynergyDef, Resource, Stock, SynergyDef, Yield } from "./types.ts";
+
+export interface ActiveSynergy { synergy: SynergyDef; a: number; b: number }
+
+/** Every synergy firing on the ring. Each neighbour pair fires a synergy at most once; cliffs block them. */
+export function activeSynergies(blocks: Block[]): ActiveSynergy[] {
+  const out: ActiveSynergy[] = [];
+  const n = blocks.length;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    if (isCliff(blocks, i)) continue;
+    for (const s of SYNERGIES) {
+      if (matches(blocks[i], s.a) && matches(blocks[j], s.b)) out.push({ synergy: s, a: i, b: j });
+      else if (matches(blocks[j], s.a) && matches(blocks[i], s.b)) out.push({ synergy: s, a: j, b: i });
+    }
+  }
+  return out;
+}
+
+export interface BlockEconomy {
+  /** Final per-tick yield after multipliers, staffing and shortages. */
+  yield: Yield;
+  /** Human-readable lines explaining where the yield comes from. */
+  sources: string[];
+  /** 0..1: how much of this block's work actually happens. */
+  efficiency: number;
+  /** No power: the block does nothing (a city houses half) and draws nothing. */
+  dark?: boolean;
+}
+
+/** The colony's grid this month (one pool per colony). */
+export interface Power {
+  /** Power made (generators, orbital solar, the colony's base) and drawn by lit blocks and structures. */
+  supply: number;
+  load: number;
+  /** What everything not switched off would draw if it were all lit (load before shedding). */
+  demand: number;
+  /** Drawn by this month's launches. */
+  launch: number;
+  /** Supply - load - launch: positive charges the batteries (then sells), negative drains them. */
+  net: number;
+  /** Battery charge after this month, and how much the colony can store. */
+  charge: number;
+  capacity: number;
+  /** Credits earned this month from spare power once the batteries are full. */
+  sold: number;
+  /** Blocks without power this month (switched off by hand, or shed), and orbital slots ([block, layer]). */
+  dark: number[];
+  orbitDark: [number, Layer][];
+  /** Blocks that went dark because power ran short (not switched off). */
+  shed: number[];
+  flare: boolean;
+}
+
+export interface Economy {
+  blocks: BlockEconomy[];
+  /** [block][layer], same shape as state.orbit (null for an empty slot). */
+  orbit: (BlockEconomy | null)[][];
+  orbitSynergies: ActiveOrbitSynergy[];
+  /** Surface stock change per month, launches included. */
+  net: Record<Resource, number>;
+  /** Orbital stock change per month, launches included. */
+  orbitNet: Record<Resource, number>;
+  orbitShortages: Resource[];
+  launch: Launch;
+  /** Pops at work (all the colony's pops) and jobs; staffing = min(1, pops / jobs). */
+  workersSupply: number;
+  workersDemand: number;
+  staffing: number;
+  /** Room for pops: what blocks that give workers (cities) provide. */
+  housing: number;
+  pops: number;
+  /** Food eaten a month by the pops and by the garrison (already in net.food). */
+  upkeep: { pops: number; troops: number };
+  shortages: Resource[];
+  synergies: ActiveSynergy[];
+  power: Power;
+  /** Credits a month from Market Cities and their neighbours (lit blocks only); empire.ts adds them to the treasury. */
+  credits: number;
+}
+
+function addInto(t: Yield, y: Yield | undefined, k = 1) {
+  if (!y) return;
+  for (const [key, v] of Object.entries(y) as [keyof Yield, number][]) t[key] = (t[key] ?? 0) + v * k;
+}
+function multInto(t: Mult, m: Mult | undefined) {
+  if (!m) return;
+  for (const [key, v] of Object.entries(m) as [Resource, number][]) t[key] = (t[key] ?? 0) + v;
+}
+
+/** A structure's place: over which block, at which level. */
+/** A slot in orbit: the block it is over and its layer (`level`: 0 low, 1 high). */
+export interface OrbitPos { block: number; level: number }
+export interface ActiveOrbitSynergy { synergy: OrbitSynergyDef; a: OrbitPos; b: OrbitPos }
+
+/** Orbit synergies: every pair of structures in the same lane (over a block or over its opposite). */
+export function orbitSynergies(orbit: (string | null)[][]): ActiveOrbitSynergy[] {
+  const out: ActiveOrbitSynergy[] = [];
+  const n = orbit.length;
+  for (let lane = 0; lane < n / 2; lane++) {
+    const all: OrbitPos[] = [lane, mateOf(n, lane)].flatMap((block) => orbit[block].flatMap((id, level) => (id ? [{ block, level }] : [])));
+    const id = (p: OrbitPos) => orbit[p.block][p.level];
+    for (const a of all) for (const b of all) {
+      if (a === b) continue;
+      for (const s of ORBIT_SYNERGIES) if (isOrbital(id(a), s.a) && isOrbital(id(b), s.b)) out.push({ synergy: s, a, b });
+    }
+  }
+  return out;
+}
+/** Index of each orbit structure in the flat list rawYields returns after the blocks. */
+function orbitIndex(orbit: (string | null)[][]): (p: OrbitPos) => number {
+  const start: number[] = [];
+  let k = orbit.length;
+  for (const o of orbit) { start.push(k); k += o.length; }
+  return (p) => start[p.block] + p.level;
+}
+
+/** Raw yield of each block (district + building + terrain bonus + synergies), then each orbit slot
+ *  (end 0 levels, then end 1 levels), before staffing and shortages. */
+export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], syn = activeSynergies(blocks), techs: string[] = []): { add: Yield; mult: Mult; sources: string[] }[] {
+  const out = [...blocks, ...orbit.flat()].map(() => ({ add: {} as Yield, mult: {} as Mult, sources: [] as string[] }));
+  const apply = (i: number, e: Effect | undefined, why: string) => {
+    if (!e) return;
+    addInto(out[i].add, e.add); multInto(out[i].mult, e.mult); out[i].sources.push(why);
+  };
+  blocks.forEach((b, i) => {
+    // a held feature left standing (jungle, ruins) gives its "keep" yield
+    if (!b.district && b.owned) for (const k of TERRAIN_BY_ID[b.terrain].keep ?? []) if (!k.tech || techs.includes(k.tech)) apply(i, k.effect, k.desc);
+    if (!b.district) return;
+    const d = DISTRICT_BY_ID[b.district];
+    apply(i, { add: d.yield }, `${d.name} district`);
+    for (const id of buildingsOn(b)) { const bd = BUILDING_BY_ID[id]; apply(i, bd.effect, `${bd.name}: ${bd.desc}`); }
+    if (b.district === "city" && b.focus && FOCUS_BY_ID[b.focus]) { const f = FOCUS_BY_ID[b.focus]; apply(i, f.effect, `${f.name}: ${f.desc}`); }
+    if (b.district === "city" && b.level > 1) {
+      const per = CITY.perLevel as Yield, add: Yield = {};
+      for (const [k, v] of Object.entries(per) as [keyof Yield, number][]) add[k] = v * (b.level - 1);
+      apply(i, { add }, `City level ${b.level}`);
+    }
+    for (const tb of TERRAIN_BONUSES) {
+      if (tb.tech && !techs.includes(tb.tech)) continue;
+      if (tb.district !== b.district || (tb.terrain && tb.terrain !== b.terrain) || (tb.deposit && tb.deposit !== b.deposit)
+        || (tb.building && !hasBuilding(b, tb.building))) continue;
+      const levels = tb.minHeight === undefined ? 1 : b.height < tb.minHeight ? 0 : tb.perLevel ? b.height - tb.minHeight + 1 : 1;
+      for (let k = 0; k < levels; k++) apply(i, tb.effect, tb.desc);
+    }
+  });
+  for (const s of syn) {
+    apply(s.a, s.synergy.onA, `${s.synergy.name}: ${s.synergy.desc}`);
+    apply(s.b, s.synergy.onB, `${s.synergy.name}: ${s.synergy.desc}`);
+  }
+  const at = orbitIndex(orbit);
+  orbit.forEach((stack, block) => stack.forEach((id, level) => {
+    if (!id) return;
+    const o = ORBITAL_BY_ID[id];
+    apply(at({ block, level }), o.effect, `${o.name}: ${o.desc}`);
+    if (o.anchor && blocks[block].district) apply(block, o.anchor, `${o.name} overhead: ${o.desc}`);
+  }));
+  for (const s of orbitSynergies(orbit)) {
+    apply(at(s.a), s.synergy.onA, `${s.synergy.name}: ${s.synergy.desc}`);
+    apply(at(s.b), s.synergy.onB, `${s.synergy.name}: ${s.synergy.desc}`);
+  }
+  return out;
+}
+
+function finish(raw: ReturnType<typeof rawYields>, eff: (i: number, y: Yield) => number): Yield[] {
+  return raw.map((r, i) => {
+    const y: Yield = { ...r.add };
+    for (const k of OUTPUTS) {
+      const v = y[k];
+      if (v !== undefined && v > 0 && r.mult[k]) y[k] = v * Math.max(0, 1 + r.mult[k]!);
+    }
+    const e = eff(i, y);
+    if (e < 1) for (const k of OUTPUTS) if (y[k] !== undefined) y[k] = y[k]! * e;
+    return y;
+  });
+}
+
+export const r2 = (x: number) => Math.round(x * 100) / 100;
+
+/** Goods that can be launched (research is data: it is always on the surface). */
+export const LIFTABLE: Resource[] = RESOURCES.filter((k) => k !== "research");
+export const zero = () => Object.fromEntries(RESOURCES.map((k) => [k, 0])) as Record<Resource, number>;
+
+/** Launch capacity per month (units up, units down). Capacity comes in tiers, cheapest first: elevators, spaceports,
+ *  shuttles; `energyPerUnit` is the power the first unit up draws, and `tiers` lists [units, power each].
+ *  Dark spaceports and elevators (no power) lift nothing. */
+export function launchCapacity(s: GameState, power?: Pick<Power, "dark" | "orbitDark">) {
+  const dark = new Set(power?.dark ?? []), darkUp = new Set((power?.orbitDark ?? []).filter(([, l]) => l === 0).map(([b]) => b));
+  const ports = s.blocks.filter((b, i) => hasBuilding(b, "spaceport") && !b.holder && !dark.has(i)).length;
+  const elevators = s.orbit.reduce((t, o, i) => t + (o[0] && !darkUp.has(i) ? ORBITAL_BY_ID[o[0]]?.lift ?? 0 : 0), 0);
+  const body = bodyOf(s), k = body.liftPower; // low gravity (or a ringworld's spin) makes every launch cheaper
+  const tiers: [number, number][] = [[LAUNCH.elevator * elevators, LAUNCH.elevatorEnergy * k], [LAUNCH.spaceport * ports, LAUNCH.spaceportEnergy * k], [LAUNCH.base + body.liftUp + techSum(s.techs, "launchUp"), LAUNCH.upEnergy * k]];
+  const live = tiers.filter(([u]) => u > 0);
+  const up = live.reduce((t, [u]) => t + u, 0);
+  return { up, down: up * LAUNCH.downMult, energyPerUnit: live[0][1], tiers: live, ports, elevators };
+}
+/** Power to lift `amt` more units when `used` units already went up this month. */
+export function liftEnergy(tiers: [number, number][], used: number, amt: number): number {
+  let e = 0, at = 0;
+  for (const [u, per] of tiers) {
+    const lo = Math.max(used, at), hi = Math.min(used + amt, at + u);
+    if (hi > lo) e += (hi - lo) * per;
+    at += u;
+  }
+  return e;
+}
+/** A blockade this deep stops launches (and raids the depot): an enemy fleet in low orbit. */
+export const launchesBlocked = (s: GameState) => !!s.blockaded && (s.siege ?? 0) === 0;
+/** A blockade this deep stops the shipyards: an enemy fleet in low orbit. */
+export const yardsBlocked = (s: GameState) => !!s.blockaded && (s.siege ?? 0) === 0;
+export interface Launch {
+  capUp: number; capDown: number; usedUp: number; usedDown: number; energyPerUnit: number;
+  /** Units actually moved per order this month (same order as state.lifts); positive = up. */
+  moved: number[];
+  energy: number;
+  /** Goods sent down by themselves this month to keep the depot within capacity or make room for launches up. */
+  cleared: Partial<Stock>;
+  /** Goods lifted by themselves this month, and why (a build, "ships, upkeep and routes", or the depot buffer). */
+  auto: { resource: Resource; amount: number; why: string }[];
+  /** What orbit still waits for after this month's launches: short of launch capacity, or not on the surface either. */
+  short: { capacity: Partial<Stock>; surface: Partial<Stock> };
+}
+
+/**
+ * The planet's economy this tick.
+ * Surface blocks (and the colony's base yield) feed the surface stock; orbital structures feed the orbital stock.
+ * Staffing: blocks with jobs (negative workers) run at supply/demand when there are too few workers (shared by both).
+ * Shortage: when a stockpile would go below zero, everything in that pool that consumes the resource runs at half.
+ * Launch orders then move goods between the pools, within capacity and what is there.
+ */
+// States are never changed in place (every rule returns a new one), so a state's economy can be kept with it.
+// The month's rules ask for the same colony's economy many times (markets, depots, power sales, the AI): this made it
+// the bulk of a late game's tick. Nothing may change a state or an Economy in place after this.
+const economyMemo = new WeakMap<GameState, Economy>();
+export function economy(state: GameState): Economy {
+  let eco = economyMemo.get(state);
+  if (!eco) { eco = economyOf(state); economyMemo.set(state, eco); }
+  return eco;
+}
+function economyOf(state: GameState): Economy {
+  // blocks enemy troops hold produce nothing for you (and their cities house none of your workers)
+  const mine = state.blocks.some((b) => b.holder) ? state.blocks.map((b) => (b.holder ? { ...b, district: null, building: null, building2: null, focus: undefined } : b)) : state.blocks;
+  const syn = activeSynergies(mine);
+  const raw = rawYields(mine, state.orbit, syn, state.techs);
+  const n = state.blocks.length;
+  const orbitStock = state.orbitStock ?? zero();
+  /** Housing (positive workers) and jobs; a dark block offers no jobs and houses half. */
+  const people = (dark: Set<number>) => {
+    let housing = 0, demand = 0;
+    raw.forEach((r, i) => {
+      const w = r.add.workers ?? 0;
+      if (w > 0) housing += dark.has(i) ? Math.floor(w / 2) : w;
+      else if (!dark.has(i)) demand -= w;
+    });
+    const pops = state.pops ?? housing;
+    return { housing, demand, pops, staffing: demand > 0 ? Math.min(1, pops / demand) : 1 };
+  };
+  const staffedBy = (staffing: number) => (i: number) => ((raw[i].add.workers ?? 0) < 0 ? staffing : 1);
+  // the grid: a solar flare halves generators; a dark block's yield is gone but for half its housing
+  const flare = (state.flare ?? 0) > 0;
+  const lit = (ys: Yield[], dark: Set<number>) => ys.map((y, i) => {
+    if (dark.has(i)) { const w = raw[i].add.workers ?? 0; return w > 0 ? { workers: Math.floor(w / 2) } : {}; }
+    return flare && (y.energy ?? 0) > 0 ? { ...y, energy: y.energy! * POWER.flare } : y;
+  });
+  const capacity = batteryCapacity(state);
+  const charge = Math.min(capacity, Math.max(0, state.charge ?? capacity));
+  const own = baseYield(state);
+  const base = (own.energy ?? 0) * (flare ? POWER.flare : 1);
+  const dark = new Set<number>();
+  for (const i of state.off ?? []) if (i >= 0 && i < n) dark.add(i);
+  const shed: number[] = [];
+  let powerWanted = 0;
+  {
+    const first = people(dark);
+    const ys0 = lit(finish(raw, staffedBy(first.staffing)), dark);
+    let supply = base, load = 0;
+    for (const y of ys0) { const e = y.energy ?? 0; if (e > 0) supply += e; else load -= e; }
+    powerWanted = load;
+    if (load > supply + charge + 1e-9) {
+      // shed the lowest priority first (orbit, industry, mines ... cities last), the biggest draw first among equals
+      const at = orbitIndex(state.orbit);
+      const rank = new Map<number, number>();
+      state.orbit.forEach((stack, block) => stack.forEach((id, level) => { if (id) rank.set(at({ block, level }), POWER.shed.orbit); }));
+      const draw = (i: number) => -(ys0[i].energy ?? 0);
+      const order = ys0.map((_, i) => i).filter((i) => draw(i) > 0)
+        .sort((x, y) => (rank.get(x) ?? POWER.shed[mine[x]?.district ?? ""] ?? 0) - (rank.get(y) ?? POWER.shed[mine[y]?.district ?? ""] ?? 0) || draw(y) - draw(x) || x - y);
+      for (const i of order) { if (load <= supply + charge + 1e-9) break; shed.push(i); load -= draw(i); }
+      // then switch back on whatever still fits, cities and farms first
+      for (const i of [...shed].reverse()) if (load + draw(i) <= supply + charge + 1e-9) { load += draw(i); shed.splice(shed.indexOf(i), 1); }
+      for (const i of shed) dark.add(i);
+    }
+  }
+  const { housing, demand, pops, staffing } = people(dark);
+  const supply = pops;
+  const upkeep = foodUpkeep(state, pops);
+  const staffed = staffedBy(staffing);
+
+  /** Sum yields into [surface, orbit]; research made in orbit is beamed down. */
+  const split = (ys: Yield[]) => {
+    const surf = zero(), orb = zero();
+    ys.forEach((y, i) => { for (const k of RESOURCES) (i < n || k === "research" ? surf : orb)[k] += y[k] ?? 0; });
+    for (const k of RESOURCES) surf[k] += own[k] ?? 0;
+    surf.food -= upkeep.pops + upkeep.troops; // people eat: pops per head, soldiers as the pops they were drafted from
+    return [surf, orb];
+  };
+  const [s1, o1] = split(lit(finish(raw, staffed), dark));
+  const shortages = RESOURCES.filter((k) => state.stock[k] + s1[k] < 0);
+  const orbitShortages = RESOURCES.filter((k) => orbitStock[k] + o1[k] < 0);
+  const effs: number[] = [];
+  const ys = lit(finish(raw, (i, y) => {
+    const short = i < n ? shortages : orbitShortages;
+    return (effs[i] = dark.has(i) ? 0 : staffed(i) * (short.some((k) => (y[k] ?? 0) < 0) ? 0.5 : 1));
+  }), dark);
+  const [net, orbitNet] = split(ys);
+  let gridSupply = base, gridLoad = 0;
+  for (const y of ys) { const e = y.energy ?? 0; if (e > 0) gridSupply += e; else gridLoad -= e; }
+  const orbitDark: [number, Layer][] = [];
+  { const at = orbitIndex(state.orbit); state.orbit.forEach((stack, block) => stack.forEach((id, level) => { if (id && dark.has(at({ block, level }))) orbitDark.push([block, level as Layer]); })); }
+  const darkBlocks = [...dark].filter((i) => i < n).sort((x, y) => x - y);
+
+  // launches: work on running totals so an order can't move goods that aren't there
+  const cap = launchCapacity(state, { dark: darkBlocks, orbitDark });
+  // launches run on spare power, and may dip into the batteries only down to half (the rest is kept for shortfalls)
+  const powerLeft = () => Math.max(0, gridSupply - gridLoad + Math.max(0, charge - capacity / 2) - launch.energy);
+  const launch: Launch = { capUp: cap.up, capDown: cap.down, usedUp: 0, usedDown: 0, energyPerUnit: cap.energyPerUnit, moved: [], energy: 0, cleared: {}, auto: [], short: { capacity: {}, surface: {} } };
+  const sur = Object.fromEntries(RESOURCES.map((k) => [k, state.stock[k] + net[k]])) as Record<Resource, number>;
+  const orb = Object.fromEntries(RESOURCES.map((k) => [k, orbitStock[k] + orbitNet[k]])) as Record<Resource, number>;
+  const lifts = state.phase === "colony" && !launchesBlocked(state) ? state.lifts ?? [] : []; // a low-orbit blockade stops every launch
+  const room = depotCapacity(state);
+  const used = () => LIFTABLE.reduce((t, r) => t + Math.max(0, orb[r]), 0);
+  const wants: Partial<Stock> = { ...waitingFor(state) }; // orders placed since the empire last set state.wants count too
+  for (const [k, v] of Object.entries(state.wants ?? {}) as [Resource, number][]) wants[k] = Math.max(v, wants[k] ?? 0);
+  const liftedUp = new Set(lifts.filter((l) => l.up && l.amount > 0).map((l) => l.resource));
+  /** Keep the depot from jamming: send down up to n units of goods nobody waits for, the most plentiful first.
+   *  Goods with a launch order up are only cleared when `any` (the depot is over capacity). Down launches are free. */
+  const clear = (n: number, any: boolean) => {
+    while (n >= 1 && cap.down - launch.usedDown >= 1) {
+      const spare = (k: Resource) => (any || !liftedUp.has(k) ? Math.floor(orb[k] - Math.max(wants[k] ?? 0, AUTO_LIFT.buffer[k] ?? 0)) : 0);
+      const k = [...LIFTABLE].sort((a, b) => spare(b) - spare(a))[0];
+      const amt = Math.min(n, spare(k), Math.floor(cap.down - launch.usedDown));
+      if (amt < 1) return;
+      orb[k] -= amt; sur[k] += amt; launch.usedDown += amt; n -= amt;
+      launch.cleared[k] = (launch.cleared[k] ?? 0) + amt;
+    }
+  };
+  if (state.phase === "colony" && !launchesBlocked(state)) { clear(used() - room, false); clear(used() - room, true); }
+  const blocked = state.phase !== "colony" || launchesBlocked(state);
+  /** Lift up to n of k if capacity, surface stock (above `keep`), power and depot room allow; returns what went up. */
+  const up = (k: Resource, n: number, keep = 0, makeRoom: "any" | "free" | "none" = "free") => {
+    if (blocked) return 0;
+    const fare = (x: number) => liftEnergy(cap.tiers, launch.usedUp, x);
+    const can = () => {
+      let x = Math.floor(Math.min(n, cap.up - launch.usedUp, sur[k] - keep));
+      while (x > 0 && fare(x) > powerLeft() + 1e-9) x--;
+      return Math.max(0, x);
+    };
+    // room: send down goods nobody waits for; what orbit waits for may also push out goods only a manual order brought up
+    if (makeRoom !== "none" && can() >= 1 && room - used() < can()) {
+      clear(Math.ceil(can() - (room - used())), false);
+      if (makeRoom === "any" && room - used() < can()) clear(Math.ceil(can() - (room - used())), true);
+    }
+    const amt = Math.max(0, Math.floor(Math.min(can(), room - used())));
+    const e = liftEnergy(cap.tiers, launch.usedUp, amt);
+    sur[k] -= amt; orb[k] += amt;
+    launch.usedUp += amt; launch.energy += e;
+    return amt;
+  };
+  // 1. automatic launches: what orbit waits for, the oldest build first, then ships, upkeep and routes
+  const demands: { k: Resource; n: number; why: string }[] = [];
+  for (const o of state.queue ?? []) for (const [k, v] of Object.entries(o.waiting ?? {}) as [Resource, number][]) if (v > 0) demands.push({ k, n: v, why: actionName(o.action) });
+  const queued = waitingFor(state);
+  for (const k of LIFTABLE) { const more = (state.wants?.[k] ?? 0) - (queued[k] ?? 0); if (more >= 1) demands.push({ k, n: more, why: "ships, upkeep and routes" }); }
+  const covered = Object.fromEntries(RESOURCES.map((k) => [k, orb[k] + (state.nearby?.[k] ?? 0)])) as Record<Resource, number>;
+  const asked = Object.fromEntries(RESOURCES.map((k) => [k, 0])) as Record<Resource, number>;
+  const note = (k: Resource, amount: number, why: string) => { if (amount >= 1) launch.auto.push({ resource: k, amount, why }); };
+  for (const d of demands) {
+    asked[d.k] += d.n;
+    const gap = Math.ceil(asked[d.k] - covered[d.k]);
+    if (gap < 1) continue;
+    const got = up(d.k, gap, 0, "any");
+    covered[d.k] += got; note(d.k, got, d.why);
+  }
+  for (const k of LIFTABLE) {
+    const left = Math.floor(asked[k] - covered[k]);
+    if (left < 1) continue;
+    if (Math.floor(sur[k]) >= 1) launch.short.capacity[k] = left; else launch.short.surface[k] = left;
+  }
+  // 2. manual launch orders (overrides), goods that builds wait for first
+  const short = (k: Resource) => (wants[k] ?? 0) > orb[k];
+  const seq = lifts.map((_, i) => i).sort((a, b) => Number(short(lifts[b].resource)) - Number(short(lifts[a].resource)));
+  launch.moved = lifts.map(() => 0);
+  for (const i of seq) {
+    const l = lifts[i], k = l.resource;
+    let amt = 0;
+    if (l.up) {
+      amt = up(k, l.amount);
+    } else {
+      amt = Math.max(0, Math.floor(Math.min(l.amount, cap.down - launch.usedDown, orb[k])));
+      orb[k] -= amt; sur[k] += amt; launch.usedDown += amt;
+    }
+    launch.moved[i] = l.up ? amt : -amt;
+  }
+  // 3. spare capacity tops up a small buffer, so a new build doesn't always wait a month (never makes room for it)
+  for (const [k, b] of Object.entries(AUTO_LIFT.buffer) as [Resource, number][]) {
+    if (orb[k] >= b) continue;
+    note(k, up(k, Math.ceil(b - orb[k]), AUTO_LIFT.keepSurface, "none"), "depot buffer");
+  }
+  for (const k of RESOURCES) {
+    net[k] = r2(sur[k] - state.stock[k]);
+    orbitNet[k] = r2(orb[k] - orbitStock[k]);
+  }
+  launch.energy = r2(launch.energy);
+  const flow = gridSupply - gridLoad - launch.energy;
+  const landed = state.phase === "colony";
+  const power: Power = {
+    supply: r2(gridSupply), load: r2(gridLoad), demand: r2(Math.max(powerWanted, gridLoad)), launch: launch.energy, net: r2(flow),
+    charge: landed ? r2(Math.min(capacity, Math.max(0, charge + flow))) : charge, capacity,
+    sold: landed ? r2(Math.max(0, charge + flow - capacity) * POWER.creditsPerSpare) : 0,
+    dark: darkBlocks, orbitDark, shed: shed.filter((i) => i < n).sort((x, y) => x - y), flare,
+  };
+  const all = ys.map((y, i) => ({ yield: y, sources: raw[i].sources, efficiency: effs[i] ?? 1, ...(dark.has(i) ? { dark: true } : {}) }));
+  const at = orbitIndex(state.orbit);
+  return {
+    blocks: all.slice(0, n),
+    orbit: state.orbit.map((stack, block) => stack.map((id, level) => (id ? all[at({ block, level })] : null))),
+    orbitSynergies: orbitSynergies(state.orbit),
+    net, orbitNet, orbitShortages, launch, workersSupply: r2(supply), workersDemand: demand, staffing, housing, pops, upkeep, shortages, synergies: syn, power,
+    credits: landed ? focusCredits(mine, syn, new Set(darkBlocks)) : 0,
+  };
+}
+
+/** Credits a month from Market Cities (CityFocusDef.credits) and the synergies that pay credits, on lit blocks. */
+function focusCredits(blocks: Block[], syn: ActiveSynergy[], dark: Set<number>): number {
+  let c = 0;
+  blocks.forEach((b, i) => { if (b.district === "city" && b.focus && !dark.has(i)) c += FOCUS_BY_ID[b.focus]?.credits ?? 0; });
+  for (const s of syn) if (s.synergy.credits && !dark.has(s.a)) c += s.synergy.credits;
+  return r2(c);
+}
+
+/** Power the colony can store: the landing craft's cells plus every Battery Bank you hold. */
+export function batteryCapacity(s: GameState): number {
+  return POWER.baseBattery + s.blocks.reduce((t, b) => t + (b.holder ? 0 : buildingsOn(b).reduce((u, x) => u + (BUILDING_BY_ID[x].battery ?? 0), 0)), 0);
+}
+
+/** Switch a block off by hand (it draws no power and does nothing, housing halved) or back on. */
+export function checkPower(s: GameState, block: number): string | null {
+  const b = s.blocks[block];
+  if (!b || s.phase !== "colony") return "Land first";
+  if (!b.owned || b.holder || !b.district) return "Nothing of yours to switch here";
+  return null;
+}
+export function setPower(s: GameState, block: number, on: boolean): GameState {
+  const why = checkPower(s, block);
+  if (why && !on) throw new Error(why);
+  const rest = (s.off ?? []).filter((i) => i !== block);
+  return { ...s, off: on ? rest : [...rest, block].sort((a, b) => a - b) };
+}
+
+/** Set (or with amount 0, cancel) the standing launch order for one resource and direction. */
+export function setLift(state: GameState, l: Lift): GameState {
+  if (!LIFTABLE.includes(l.resource)) throw new Error(`${l.resource} can't be launched`);
+  const rest = (state.lifts ?? []).filter((x) => !(x.resource === l.resource && x.up === l.up));
+  return { ...state, lifts: l.amount > 0 ? [...rest, l] : rest };
+}
+
+/** Food a colony's people eat a month: POP.food per pop, and per soldier as many pops as drafting them took. */
+export function foodUpkeep(s: GameState, pops = s.pops ?? 0): { pops: number; troops: number } {
+  if (s.phase !== "colony") return { pops: 0, troops: 0 };
+  // the garrison and every stack on the ring eat alike
+  const all = [s, ...(s.stacks ?? [])];
+  const units = all.reduce((t, x) => t + (x.units ?? 0), 0);
+  const specialists = all.reduce((t, x) => t + Object.values(x.troops ?? {}).reduce((u: number, v) => u + (v ?? 0), 0), 0);
+  return { pops: r2(pops * POP.food), troops: r2((units * POP.infantry + specialists * POP.specialist) * POP.food) };
+}
+
+/** This month's change in pops and the food it eats: growth with room and food, starvation, or overcrowding. */
+export function popGrowth(state: GameState, eco: Economy = economy(state)): { change: number; food: number; why: string } {
+  const pops = eco.pops, housing = eco.housing;
+  if (state.pops === undefined || state.phase !== "colony") return { change: 0, food: 0, why: "" };
+  if (eco.shortages.includes("food")) return { change: -r2(Math.min(pops, Math.max(0.1, pops * POP.starve))), food: 0, why: "starving" };
+  if (pops > housing + 1e-9) return { change: -r2(Math.max(Math.min(0.1, pops - housing), (pops - housing) * POP.overcrowd)), food: 0, why: "not enough housing" };
+  const room = housing - pops;
+  if (room <= 0) return { change: 0, food: 0, why: "housing full" };
+  let g = POP.base + POP.rate * pops * (room / housing);
+  const why: string[] = [];
+  if (pops - eco.workersDemand > POP.idle) { g *= POP.jobless; why.push("jobless"); }
+  if (eco.net.food <= 0) { g *= POP.noSurplus; why.push("no food surplus"); }
+  if (state.blockaded) { g *= POP.blockade; why.push("blockade"); }
+  const food = state.stock.food + eco.net.food;
+  g = Math.max(0, Math.min(g, room, food / POP.foodPerPop));
+  if (g <= 0) return { change: 0, food: 0, why: "no food in store" };
+  return { change: r2(g), food: r2(g * POP.foodPerPop), why: why.join(", ") || "growing" };
+}
+
+/** The orbit here is a depot: how many units it holds at most (all goods together). */
+export function depotCapacity(s: GameState) {
+  return Math.round((DEPOT.base + orbitals(s.orbit).reduce((t, o) => t + (ORBITAL_BY_ID[o.id]?.storage ?? 0), 0)) * (1 + techSum(s.techs, "depotMult")));
+}
+export const depotUsed = (s: GameState) => LIFTABLE.reduce((t, k) => t + Math.max(0, s.orbitStock[k]), 0);

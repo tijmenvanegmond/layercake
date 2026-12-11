@@ -93,7 +93,7 @@ function popsTip(): string {
 }
 
 function creditsTip(): string {
-  const h = historyOf(barColony().planet), c = ui.empire.credits ?? 0;
+  const h = historyOf(barColony().planet), c = ui.empire.credits;
   const d = h.length >= 2 ? h[h.length - 1].credits - h[h.length - 2].credits : 0;
   const markets = ui.empire.colonies.reduce((t, x) => t + (x.state.phase === "colony" ? economy(x.state).credits : 0), 0);
   return `<div class="th"><span>💰 Credits</span><span><b>${fmt(c)}</b>${d ? ` ${signed(d)} last mo` : ""}</span></div>` + spark(h.map((x) => x.credits), "#ffd36b")

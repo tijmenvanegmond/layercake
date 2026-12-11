@@ -9,6 +9,7 @@ import type { TechDef } from "../rules/types.ts";
 import { sfx, toast } from "./fx.ts";
 import { save, ui } from "./state.ts";
 import { $, fmt, setHtml } from "./util.ts";
+import { esc } from "./esc.ts";
 
 // ------------------------------------------------------------------ layout (fixed: the tree is data, not state)
 const COL = 230, NODE_W = 188, NODE_H = 58, ROW = 72, BAND_PAD = 16, LEFT = 215, TOP = 20;
@@ -71,7 +72,6 @@ export function openResearch(open = !ui.research) {
 }
 
 const STATUS_TEXT: Record<TechStatus, string> = { known: "Researched", queued: "Queued", available: "Available", locked: "Locked", soon: "Coming later" };
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 
 export function renderResearch() {
   if (!ui.research) return;

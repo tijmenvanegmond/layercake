@@ -24,7 +24,7 @@ export function renderOver() {
     ["🪐 Most colonies", best.colonies],
     ["👥 Most pops", best.pops],
     ["🔬 Techs", knownTechs(e).length],
-    ["⚔ Warships", (e.warships ?? []).length],
+    ["⚔ Warships", e.warships.length],
     [won ? "🌌 Rivals left" : "🌌 Still out there", won ? "none" : left.join(", ") || "nobody"],
   ];
   setHtml("over", `<div class="over-title ${won ? "won" : "lost"}">${won ? "GALAXY HELD" : "GAME OVER"}</div>`

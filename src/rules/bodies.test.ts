@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BELT, BODIES, RING } from "./data.ts";
 import { beltYield, minerIncome } from "./bodies.ts";
-import { activeSynergies, apply, check, economy, extendCost, isCliff, launchCapacity, mateOf, newGame, order, territory } from "./engine.ts";
+import { apply, check, economy, extendCost, launchCapacity, mateOf, newGame, order } from "./engine.ts";
 import { buildMiner, buildRing, checkAssignMiner, checkBuildMiner, checkBuildRing, checkSend, colonyOn, minersAt, newEmpire, recallFromBelt, sendMiner, tickEmpire, withColony } from "./empire.ts";
 import type { Empire } from "./empire.ts";
 import { pid, planetOf } from "./galaxy.ts";
@@ -53,22 +53,22 @@ test("mining ships: built at a shipyard, assigned to a belt, ship its ore to the
   e = buildMiner(e, a);
   assert.equal(colonyOn(e, a)!.state.orbitStock.alloys, before - BELT.miner.alloys!);
   e = build(e);
-  assert.deepEqual((e.miners ?? []).map((m) => m.belt), [undefined], "one idle ship");
+  assert.deepEqual(e.miners.map((m) => m.belt), [undefined], "one idle ship");
   assert.equal(checkAssignMiner(e, belt), null);
   e = sendMiner(e, belt);
-  const m = e.miners![0];
+  const m = e.miners[0];
   assert.equal(m.belt, belt);
   assert.ok((m.arrive ?? 0) > e.month, "it has to fly there");
   // on the way it ships nothing; once there, the belt's yield lands in the depot each month
   while (e.month < m.arrive!) e = tickEmpire(e);
   const y = beltYield(body);
-  assert.deepEqual(minerIncome(e.galaxy, e.miners!, e.month), y);
+  assert.deepEqual(minerIncome(e.galaxy, e.miners, e.month), y);
   const m0 = colonyOn(e, a)!.state, eco = economy(m0);
   const m1 = colonyOn(tickEmpire(e), a)!.state;
   assert.ok(Math.abs(m1.orbitStock.minerals + m1.stock.minerals - (m0.orbitStock.minerals + m0.stock.minerals + eco.net.minerals + eco.orbitNet.minerals + y.minerals!)) < 1.5);
   // recalled, it waits at the belt, idle
   e = recallFromBelt(e, belt);
-  assert.deepEqual(e.miners![0], { id: m.id, at: belt });
+  assert.deepEqual(e.miners[0], { id: m.id, at: belt });
 });
 
 test("belt berths are shared by every faction", () => {
@@ -86,7 +86,7 @@ test("rivals put mining ships on belts in systems they hold", () => {
   ({ e } = addBelt(e, home, 6, 9));
   e = { ...e, rivals: e.rivals.map((x, i) => (i === 0 ? { ...x, colonies: x.colonies.map((c) => ({ ...c, state: { ...c.state, orbitStock: { ...c.state.orbitStock, alloys: 500, minerals: 500 } } })) } : x)) };
   for (let k = 0; k < 14; k++) e = tickEmpire(e);
-  assert.ok((e.rivals[0].miners ?? []).length >= 1, "it bought a mining ship");
+  assert.ok(e.rivals[0].miners.length >= 1, "it bought a mining ship");
 });
 
 const withTech = (e: Empire, a: number, techs: string[]) => withColony(e, a, { ...colonyOn(e, a)!.state, techs: [...colonyOn(e, a)!.state.techs, ...techs] });

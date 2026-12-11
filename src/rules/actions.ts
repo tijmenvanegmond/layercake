@@ -1,0 +1,453 @@
+// Actions on a ring: what they cost and take, whether they're allowed (check), ordering them into the build queue, and applying them.
+import { BUILD_TIME, CITY, DIG, EXPAND, LAYERS, ORBIT_COST_STEP, POP, REFUND, RING, SCAN_RADIUS, SPRAWL, SURVEY_COST } from "./data.ts";
+import { economy, LIFTABLE, r2 } from "./economy.ts";
+import { actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, deepCost, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ringDist, ruinFind, see, settle, slotsOf, TECH_BY_ID, techBlocked, techMult, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, touchesOwned, waitingFor } from "./ring.ts";
+import { RESOURCES } from "./types.ts";
+import type { Action, Block, GameState, OrbitalDef, Order, Output, Resource, Stock } from "./types.ts";
+
+/** Orbital cost of structure `id` over block i in a layer (rises with the layer; a Spaceport below takes a share off). */
+export function orbitalCost(s: GameState, id: string, i: number, layer: number = ORBITAL_BY_ID[id].layers[0]): Partial<Record<Resource, number>> {
+  const b = s.blocks[i], disc = b ? Math.max(0, ...buildingsOn(b).map((x) => BUILDING_BY_ID[x].orbitDiscount ?? 0)) : 0;
+  const k = (1 + ORBIT_COST_STEP * layer) * (1 - disc);
+  return Object.fromEntries(Object.entries(ORBITAL_BY_ID[id].cost).map(([r, v]) => [r, Math.round(v * k)]));
+}
+/** Everything paid for a station so far: each level's step over its slot. */
+export function orbitalSpent(s: GameState, id: string, block: number, layer: number): Partial<Record<Resource, number>> {
+  const out: Partial<Record<Resource, number>> = {};
+  for (let d: OrbitalDef | undefined = ORBITAL_BY_ID[id]; d; d = d.from ? ORBITAL_BY_ID[d.from] : undefined)
+    for (const [k, v] of Object.entries(orbitalCost(s, d.id, block, layer)) as [Resource, number][]) out[k] = (out[k] ?? 0) + v;
+  return out;
+}
+/** The builder works one month on the first order; a finished order takes effect (or is refunded if it no longer fits). */
+export function build(s: GameState): GameState {
+  const q = s.queue ?? [];
+  if (!q.length) return s;
+  // goods still on their way: take what has arrived at this depot; no work until all of it is here
+  if (q[0].waiting && Object.values(q[0].waiting).some((v) => (v ?? 0) > 0)) {
+    const filled = fill(s.orbitStock, q[0]);
+    s = { ...s, orbitStock: filled.stock, queue: [filled.order, ...q.slice(1)] };
+    if (Object.values(filled.order.waiting ?? {}).some((v) => (v ?? 0) > 0)) return s;
+    return { ...s, queue: [{ ...filled.order, waiting: undefined }, ...q.slice(1)] };
+  }
+  const head = { ...q[0], left: q[0].left - 1 };
+  if (head.left > 0) return { ...s, queue: [head, ...q.slice(1)] };
+  const rest = { ...s, queue: q.slice(1) };
+  const what = actionName(head.action);
+  const why = check(rich(rest), head.action);
+  if (why) return logged(refund(rest, head), { tick: s.tick, text: `${what} cancelled (${why}); costs refunded`, kind: "bad" });
+  return logged(effect(rest, head.action), { tick: s.tick, text: `${what} finished${"block" in head.action ? ` on block ${head.action.block + 1}` : ""}`, kind: "good" });
+}
+const rich = (s: GameState): GameState => {
+  const lots = Object.fromEntries(RESOURCES.map((k) => [k, 1e9])) as Stock;
+  return { ...s, stock: lots, orbitStock: lots };
+};
+/** Move what an order is waiting for out of the depot into the order. */
+export function fill(depot: Stock, o: Order): { stock: Stock; order: Order } {
+  const stock = { ...depot }, waiting = { ...o.waiting }, paid = { ...o.paid.orbit };
+  for (const [k, v] of Object.entries(waiting) as [Resource, number][]) {
+    const take = Math.min(v, stock[k]);
+    if (take <= 0) continue;
+    stock[k] = r2(stock[k] - take); waiting[k] = r2(v - take); paid[k] = r2((paid[k] ?? 0) + take);
+  }
+  return { stock, order: { ...o, waiting, paid: { ...o.paid, orbit: paid } } };
+}
+export function refund(s: GameState, o: Order): GameState {
+  const stock = { ...s.stock }, orbitStock = { ...s.orbitStock };
+  for (const [k, v] of Object.entries(o.paid.surface) as [Resource, number][]) stock[k] += v;
+  for (const [k, v] of Object.entries(o.paid.orbit) as [Resource, number][]) orbitStock[k] += v;
+  return { ...s, stock, orbitStock };
+}
+
+/** Research a tech costs with these techs known: each known tech makes the next a little dearer (SPRAWL.tech). */
+export const techCost = (techs: string[], id: string) => Math.round((TECH_BY_ID[id]?.cost ?? 0) * (1 + SPRAWL.tech * techs.length));
+/** How many of this district or building the colony has (on blocks it holds) or has queued. */
+export function owns(s: GameState, kind: "district" | "building", id: string): number {
+  const built = s.blocks.reduce((t, b) => t + (!b.owned || b.holder ? 0 : kind === "district" ? +(b.district === id) : +(b.building === id) + +(b.building2 === id)), 0);
+  return built + (s.queue ?? []).filter((o) => o.action.kind === kind && o.action.id === id).length;
+}
+/** Districts the colony has upgraded to two building slots, built or queued. */
+export const expanded = (s: GameState) => s.blocks.filter((b) => b.owned && !b.holder && slotsOf(b) > 1).length
+  + (s.queue ?? []).filter((o) => o.action.kind === "expand").length;
+/** Sprawl: the price multiplier for one more of something the colony already has `have` of. */
+export const sprawl = (have: number, free = SPRAWL.free, step = SPRAWL.step) => 1 + step * Math.max(0, have - free + 1);
+/** Orbital structures of this family over the colony, built or queued (upgrades don't add one). */
+const ownsOrbital = (s: GameState, kind: string) => countOrbital(s, kind)
+  + (s.queue ?? []).filter((o) => o.action.kind === "orbital" && !ORBITAL_BY_ID[o.action.id].from && ORBITAL_BY_ID[o.action.id].kind === kind).length;
+const scale = (c: Partial<Stock>, k: number): Partial<Stock> => (k === 1 ? c : Object.fromEntries(Object.entries(c).map(([r, v]) => [r, Math.round(v * k)])));
+
+/** What an action costs, from which stockpile. */
+export function costOf(state: GameState, a: Action): { surface: Partial<Stock>; orbit: Partial<Stock> } {
+  const surface = (c: Partial<Stock>) => ({ surface: c, orbit: {} });
+  switch (a.kind) {
+    case "research": return surface({ research: techCost(state.techs, a.id) });
+    case "orbital": {
+      const o = ORBITAL_BY_ID[a.id], k = o.from ? 1 : sprawl(ownsOrbital(state, o.kind), SPRAWL.orbitalFree, SPRAWL.orbitalStep);
+      return { surface: scale({ ...o.groundCost }, k), orbit: scale(orbitalCost(state, a.id, a.block, a.layer), k) };
+    }
+    case "upgrade": return surface({ minerals: CITY.upgradeCost[state.blocks[a.block].level + 1] });
+    case "expand": {
+      const d = DISTRICT_BY_ID[state.blocks[a.block].district ?? ""];
+      return surface({ minerals: Math.round((d?.cost ?? 0) * EXPAND.mult * sprawl(expanded(state), EXPAND.free, EXPAND.step)) });
+    }
+    case "focus": return surface({ minerals: EXPAND.focusCost });
+    case "survey": return surface({ minerals: SURVEY_COST });
+    case "deep": return surface({ minerals: deepCost(state) });
+    case "district": return surface({ minerals: Math.round(DISTRICT_BY_ID[a.id].cost * sprawl(owns(state, "district", a.id))) });
+    case "building": return surface({ minerals: Math.round(BUILDING_BY_ID[a.id].cost * sprawl(owns(state, "building", a.id))) });
+    case "terrain": return surface({ minerals: TERRAIN_ACTION_BY_ID[a.id].cost });
+    case "dig": return surface({ minerals: DIG.cost });
+    case "extend": return surface(extendCost(state));
+    default: return surface({});
+  }
+}
+/** Months of construction an action takes (0 = instant). */
+export function buildTime(state: GameState, a: Action): number {
+  switch (a.kind) {
+    case "district": return a.id === "city" ? BUILD_TIME.city : BUILD_TIME.district;
+    case "building": return BUILD_TIME.building;
+    case "terrain": {
+      const t = TERRAIN_ACTION_BY_ID[a.id], m = t.months ?? BUILD_TIME.terrain;
+      return t.clear ? Math.max(1, Math.ceil(m * techMult(state.techs, "clearMult"))) : m;
+    }
+    case "dig": return BUILD_TIME.dig;
+    case "upgrade": return BUILD_TIME.upgrade + state.blocks[a.block].level + 1;
+    case "expand": return BUILD_TIME.expand;
+    case "focus": return BUILD_TIME.focus;
+    case "extend": return RING.extend.months;
+    case "orbital": return BUILD_TIME.orbital + BUILD_TIME.orbitalPerLevel * a.layer;
+    default: return 0;
+  }
+}
+/** Months until order k in the queue is done (the builder does them in order). */
+export const queueEta = (s: GameState, k: number) => (s.queue ?? []).slice(0, k + 1).reduce((t, o) => t + o.left, 0);
+/** The queued order on this block's ground, or (with a layer) in that orbit slot over it, if any. */
+export const queuedOn = (s: GameState, block: number, layer?: number) =>
+  (s.queue ?? []).find((o) => "block" in o.action && o.action.block === block
+    && (layer === undefined ? o.action.kind !== "orbital" : o.action.kind === "orbital" && o.action.layer === layer));
+/** A grounded structure (the elevator's foot) on this block, built or queued. */
+const footOn = (s: GameState, block: number) => {
+  const low = s.orbit[block]?.[0];
+  if (low && ORBITAL_BY_ID[low].grounded) return ORBITAL_BY_ID[low];
+  const q = queuedOn(s, block, 0);
+  return q && q.action.kind === "orbital" && ORBITAL_BY_ID[q.action.id].grounded ? ORBITAL_BY_ID[q.action.id] : null;
+};
+
+/** Pay for an action and queue it (or do it now, if it takes no time). Throws if `check` says no. */
+export function order(state: GameState, a: Action): GameState {
+  const why = check(state, a);
+  if (why) throw new Error(why);
+  const t = buildTime(state, a);
+  if (!t) return apply(state, a);
+  // orbital goods: take what this depot has now; the rest is waited for (freighters bring it from the system's other depots)
+  const c = costOf(state, a), orbitStock = { ...state.orbitStock }, taken: Partial<Stock> = {}, waiting: Partial<Stock> = {};
+  for (const [k, v] of Object.entries(c.orbit) as [Resource, number][]) {
+    taken[k] = Math.min(v, Math.max(0, orbitStock[k])); orbitStock[k] = r2(orbitStock[k] - taken[k]!);
+    if (v - taken[k]! > 0) waiting[k] = r2(v - taken[k]!);
+  }
+  const stock = { ...state.stock };
+  for (const [k, v] of Object.entries(c.surface) as [Resource, number][]) stock[k] -= v;
+  const o: Order = { action: a, left: t, total: t, paid: { surface: c.surface, orbit: taken } };
+  if (Object.keys(waiting).length) o.waiting = waiting;
+  return { ...state, stock, orbitStock, queue: [...(state.queue ?? []), o] };
+}
+/** Cancel queued order k: everything paid comes back. */
+export function cancelOrder(state: GameState, k: number): GameState {
+  const o = state.queue[k];
+  if (!o) return state;
+  return refund({ ...state, queue: state.queue.filter((_, j) => j !== k) }, o);
+}
+
+const queueFull = (s: GameState) => ((s.queue ?? []).length >= BUILD_TIME.queueMax ? `Build queue full (${BUILD_TIME.queueMax})` : null);
+/** Under construction, or the queue is full (for actions that take time). */
+const busy = (s: GameState, block: number) => (queuedOn(s, block) ? "Under construction" : queueFull(s));
+/** "Needs ..." if either stockpile is short of the action's cost. */
+/** Surface goods already promised to orbit: what queued builds wait for beyond what the system's depots hold.
+ *  Launches bring these up by themselves, so they can't be spent on the surface meanwhile. */
+export function promised(s: GameState): Partial<Stock> {
+  const out: Partial<Stock> = {};
+  for (const [k, v] of Object.entries(waitingFor(s)) as [Resource, number][]) {
+    const gap = v - (s.orbitStock?.[k] ?? 0) - (s.nearby?.[k] ?? 0);
+    if (gap > 0) out[k] = Math.min(gap, s.stock[k]);
+  }
+  return out;
+}
+/** Surface goods free to spend or send up. */
+export const freeSurface = (s: GameState, k: Resource) => Math.max(0, s.stock[k] - (promised(s)[k] ?? 0));
+function afford(s: GameState, a: Action): string | null {
+  const c = costOf(s, a);
+  for (const [k, v] of Object.entries(c.surface) as [Resource, number][]) if (freeSurface(s, k) < v) return `Needs ${v} ${k}`;
+  // orbital goods: the system's depots, plus what launches can bring up from this surface (whatever isn't spent on the surface part)
+  for (const [k, v] of Object.entries(c.orbit) as [Resource, number][]) {
+    const lift = s.phase === "colony" && LIFTABLE.includes(k) ? Math.max(0, freeSurface(s, k) - (c.surface[k] ?? 0)) : 0;
+    if ((s.orbitStock?.[k] ?? 0) + (s.nearby?.[k] ?? 0) + lift < v) return `Needs ${v} ${k} in orbit or on the surface`;
+  }
+  return null;
+}
+
+/** Two more segments for a ring habitat: dearer each time it has grown. */
+export function extendCost(s: GameState): Partial<Stock> {
+  const k = 1 + RING.extend.grow * Math.max(0, (s.blocks.length - bodyOf(s).size.min) / 2);
+  return { minerals: Math.round(RING.extend.minerals * k), alloys: Math.round(RING.extend.alloys * k) };
+}
+/** Why an action can't be done right now, or null if it can. */
+export function check(state: GameState, a: Action): string | null {
+  const body = bodyOf(state);
+  if (a.kind === "extend") {
+    if (bodyOfClass(state.planetClass) !== "ring") return "Only ring habitats can be extended";
+    if (state.phase !== "colony") return "Land first";
+    if (state.blocks.length + 2 > body.size.max) return `Already the biggest ring (${body.size.max} segments)`;
+    if ((state.queue ?? []).some((o) => o.action.kind === "extend")) return "Already extending";
+    return queueFull(state) ?? afford(state, a);
+  }
+  if (body.noMining && (a.kind === "dig" || a.kind === "deep" || (a.kind === "district" && a.id === "mine"))) return "Made ground: nothing to mine or dig";
+  if (a.kind === "research") {
+    return techBlocked(state.techs, a.id) ?? afford(state, a);
+  }
+  if (a.kind === "orbital" || a.kind === "deorbit") {
+    if (state.phase !== "colony") return "Land first";
+    const n = state.blocks.length, b = state.blocks[a.block];
+    if (!b || !ORBIT_LAYERS.includes(a.layer)) return "No such slot";
+    const name = LAYERS[a.layer].name;
+    if (queuedOn(state, a.block, a.layer)) return "Already building in this slot";
+    if (a.kind === "deorbit") return state.orbit[a.block][a.layer] ? null : "Nothing there to scrap";
+    const o = ORBITAL_BY_ID[a.id];
+    if (!o) return "Unknown structure";
+    if (o.tech && !state.techs.includes(o.tech)) return `Needs ${TECH_BY_ID[o.tech].name}`;
+    const mate = state.blocks[mateOf(n, a.block)];
+    // over your own block, or over the block opposite yours when nobody holds it
+    if (!b.owned && (b.holder || !mate.owned)) return b.holder ? "Another faction holds the block below" : `Hold this block or block ${mateOf(n, a.block) + 1} opposite it`;
+    if (o.onDistrict && (!b.owned || b.holder || b.district !== o.onDistrict)) return `${o.name} stands over a ${DISTRICT_BY_ID[o.onDistrict].name.toLowerCase()} district you hold`;
+    if (bodyOf(state).hull && o.grounded) return "No elevators on a ring: launches are free";
+    if (!o.layers.includes(a.layer)) return `${o.name} goes in ${o.layers.map((l) => LAYERS[l].name.toLowerCase()).join(" or ")}`;
+    const here = state.orbit[a.block][a.layer];
+    if (o.from) {
+      if (here !== o.from) return `Upgrades a built ${ORBITAL_BY_ID[o.from].name}`;
+    } else if (here) return `${name} over this block is taken`;
+    if (o.grounded && !o.from) {
+      if (!b.owned) return `${o.name} stands on the block below: hold it`;
+      if (b.building) return `${o.name} needs the building slot below free`;
+      if (queuedOn(state, a.block)) return "Under construction below";
+    }
+    return queueFull(state) ?? afford(state, a);
+  }
+  const b = state.blocks[a.block];
+  if (!b) return "No such block";
+  if (b.holder) return "Held by enemy troops";
+  if (state.phase === "orbit") {
+    if (a.kind === "scan") return state.scansLeft > 0 ? null : "No scans left: pick a landing site";
+    if (a.kind === "land") {
+      if (b.vision < 1) return "Scan this area first";
+      if (b.terrain === "water") return "Can't land on water";
+      if (TERRAIN_BY_ID[b.terrain].blocker) return `Can't land on ${TERRAIN_BY_ID[b.terrain].name.toLowerCase()}`;
+      return null;
+    }
+    return "Land the colony ship first";
+  }
+  if (a.kind === "scan" || a.kind === "land") return "Already landed";
+  if (a.kind === "upgrade") {
+    if (b.district !== "city") return "Only cities grow";
+    if (b.level >= CITY.maxLevel) return "Already the biggest city";
+    return busy(state, a.block) ?? afford(state, a);
+  }
+  if (a.kind === "expand") {
+    if (!b.district || !b.owned) return "Needs a district you hold";
+    if (slotsOf(b) > 1) return "Already upgraded";
+    if (!state.techs.includes(EXPAND.tech)) return `Needs ${TECH_BY_ID[EXPAND.tech].name}`;
+    if (b.district === "city" && b.level < EXPAND.cityLevel) return `Grow the city to level ${EXPAND.cityLevel} first`;
+    return busy(state, a.block) ?? afford(state, a);
+  }
+  if (a.kind === "focus") {
+    if (!FOCUS_BY_ID[a.id]) return "Unknown focus";
+    if (b.district !== "city" || !b.owned) return "Only cities take a focus";
+    if (slotsOf(b) < 2) return "Upgrade the city first";
+    if (b.focus === a.id) return "Already its focus";
+    return busy(state, a.block) ?? afford(state, a);
+  }
+  if (a.kind === "survey") {
+    if (b.vision >= 1) return "Already scanned";
+    if (!touchesOwned(state, a.block)) return "Only next to blocks you hold";
+    return afford(state, a);
+  }
+  if (a.kind === "deep") {
+    if (b.vision < 1) return "Surface-scan it first";
+    if (b.vision >= 2) return "Already surveyed";
+    return afford(state, a);
+  }
+  const under = busy(state, a.block);
+  if (under) return under;  // outposts: a new city may go on any scanned land beyond your borders; everything else needs held land
+  const outpost = a.kind === "district" && a.id === "city" && b.vision >= 1;
+  if (!b.owned && !outpost) return b.vision >= 1 ? "Outside your borders: only a new city can go here" : "Outside your borders: scan it first";
+  switch (a.kind) {
+    case "district": {
+      const d = DISTRICT_BY_ID[a.id];
+      if (!d) return "Unknown district";
+      if (b.district) return "Block already has a district";
+      if (d.tech && !state.techs.includes(d.tech)) return `Needs ${TECH_BY_ID[d.tech].name}`;
+      { const blocker = TERRAIN_BY_ID[b.terrain].blocker; if (blocker) return blocker; }
+      const onDeposit = d.anyDeposit && b.deposit !== "none" && b.vision >= 2;
+      if (!d.terrain.includes(b.terrain) && !onDeposit) return `Can't build ${d.name} on ${TERRAIN_BY_ID[b.terrain].name}${d.anyDeposit ? " without a deposit" : ""}`;
+      const need = TERRAIN_BY_ID[b.terrain].needsTech;
+      if (need && !state.techs.includes(need)) return `Needs ${TECH_BY_ID[need].name}`;
+      return afford(state, a);
+    }
+    case "building": {
+      const bd = BUILDING_BY_ID[a.id];
+      if (!bd) return "Unknown building";
+      if (!b.district) return "Build a district first";
+      if (!bd.districts.includes(b.district)) return `${bd.name} needs ${bd.districts.map((d) => DISTRICT_BY_ID[d].name).join(" or ")}`;
+      { const foot = footOn(state, a.block), first = !b.building && !foot, second = slotsOf(b) > 1 && !b.building2;
+        if (!first && !second) return foot && slotsOf(b) < 2 ? `The ${foot.name}'s foot takes this building slot` : slotsOf(b) < 2 ? "Block already has a building (upgrade the district for a second slot)" : "Both building slots are taken"; }
+      if (hasBuilding(b, a.id)) return `Already has a ${bd.name}`;
+      if (bd.tech && !state.techs.includes(bd.tech)) return `Needs ${TECH_BY_ID[bd.tech].name}`;
+      return afford(state, a);
+    }
+    case "terrain": {
+      const t = TERRAIN_ACTION_BY_ID[a.id];
+      if (!t) return "Unknown action";
+      if (b.terrain !== t.from) return `Only on ${TERRAIN_BY_ID[t.from].name}`;
+      if (b.district) return "Clear the block first";
+      if (t.tech && !state.techs.includes(t.tech)) return `Needs ${TECH_BY_ID[t.tech].name}`;
+      return afford(state, a);
+    }
+    case "demolish": {
+      if (!b.district) return "Nothing to demolish";
+      const over = !b.building && !b.building2 && state.orbit[a.block]?.find((id) => id && ORBITAL_BY_ID[id].onDistrict);
+      return over ? `Scrap the ${ORBITAL_BY_ID[over].name} above first` : null;
+    }
+    case "dig":
+      if (b.height <= 0) return "Already at sea level";
+      if (b.district) return "Clear the block first";
+      if (TERRAIN_BY_ID[b.terrain].blocker) return `Can't dig into ${TERRAIN_BY_ID[b.terrain].name.toLowerCase()}`;
+      if (b.height >= DIG.highTech.height && !state.techs.includes(DIG.highTech.tech)) return `Needs ${TECH_BY_ID[DIG.highTech.tech].name}`;
+      return afford(state, a);
+  }
+}
+
+/** Apply an action at once (pay and take effect, no build time). Throws if `check` says no. Tests and previews use this; play uses `order`. */
+export function apply(state: GameState, a: Action): GameState {
+  const why = check(state, a);
+  if (why) throw new Error(why);
+  return effect(pay(state, a), a);
+}
+function pay(state: GameState, a: Action): GameState {
+  const c = costOf(state, a), stock = { ...state.stock }, orbitStock = { ...state.orbitStock };
+  for (const [k, v] of Object.entries(c.surface) as [Resource, number][]) stock[k] -= v;
+  // instant: what this depot lacks comes straight up from the surface (order() waits for launches instead)
+  for (const [k, v] of Object.entries(c.orbit) as [Resource, number][]) {
+    const lift = Math.min(Math.max(0, v - Math.max(0, orbitStock[k])), Math.max(0, stock[k]));
+    stock[k] -= lift; orbitStock[k] -= v - lift;
+  }
+  return { ...state, stock, orbitStock };
+}
+/** What an action does, costs already paid. */
+export function effect(state: GameState, a: Action): GameState {
+  const stock = { ...state.stock };
+  if (a.kind === "research") {
+    return logged({ ...state, stock, techs: [...state.techs, a.id] }, { tick: state.tick, text: `Researched ${TECH_BY_ID[a.id].name}`, kind: "good" });
+  }
+  if (a.kind === "orbital") {
+    const o = ORBITAL_BY_ID[a.id];
+    const orbit = state.orbit.map((e) => [...e]);
+    if (!o.oneShot) orbit[a.block][a.layer] = a.id;
+    const blocks = state.blocks.map((b) => ({ ...b }));
+    const n = blocks.length;
+    if (o.surveyRadius) blocks.forEach((_, i) => { if (ringDist(n, i, a.block) <= o.surveyRadius! + a.layer) see(blocks, i, 2); });
+    return { ...state, stock, orbit, blocks };
+  }
+  if (a.kind === "deorbit") {
+    // scrapped: half its orbital cost comes back to the depot
+    const id = state.orbit[a.block][a.layer]!;
+    const orbit = state.orbit.map((e) => [...e]);
+    orbit[a.block][a.layer] = null;
+    const orbitStock = { ...state.orbitStock };
+    for (const [k, v] of Object.entries(orbitalSpent(state, id, a.block, a.layer)) as [Resource, number][]) orbitStock[k] += Math.floor(v * REFUND);
+    const { [`${a.block}-${a.layer}`]: _gone, ...orbitDamage } = state.orbitDamage ?? {};
+    return { ...state, stock, orbit, orbitStock, orbitDamage };
+  }
+  if (a.kind === "extend") return extendRing({ ...state, stock });
+  const blocks = state.blocks.map((b) => ({ ...b }));
+  const b = blocks[a.block];
+  const n = blocks.length;
+  switch (a.kind) {
+    case "scan":
+      for (let k = -SCAN_RADIUS; k <= SCAN_RADIUS; k++) see(blocks, (a.block + k + n) % n, 1);
+      return { ...state, blocks, scansLeft: state.scansLeft - 1 };
+    case "land":
+      b.district = "city"; b.level = 1; b.border = CITY.startBorder; b.growth = 0;
+      return logged(settle({ ...state, blocks, phase: "colony", pops: Math.max(state.pops ?? 0, POP.landing) }), { tick: state.tick, text: `The colony ship touched down on block ${a.block + 1}`, kind: "good" });
+    case "upgrade":
+      b.level += 1;
+      break;
+    case "survey":
+      see(blocks, a.block, 1);
+      break;
+    case "deep":
+      see(blocks, a.block, 2);
+      break;
+    case "district":
+      b.district = a.id; b.level = a.id === "city" ? 1 : 0; b.border = a.id === "city" ? CITY.startBorder : 0; b.growth = 0;
+      delete b.slots; delete b.building2; delete b.focus;
+      break;
+    case "building":
+      if (!b.building && !footOn(state, a.block)) b.building = a.id; else b.building2 = a.id;
+      break;
+    case "expand": b.slots = 2; b.building2 = null; break;
+    case "focus": b.focus = a.id; break;
+    case "terrain": {
+      const t = TERRAIN_ACTION_BY_ID[a.id];
+      b.terrain = t.to; stock.minerals += t.minerals;
+      for (const [k, v] of Object.entries(t.gain ?? {}) as [Resource, number][]) stock[k] += v;
+      if (t.height !== undefined) b.height = t.height;
+      if (t.deposit) b.deposit = t.deposit;
+      if (t.find) {
+        const f = ruinFind(state.seed, a.block);
+        for (const [k, v] of Object.entries(f.gain) as [Resource, number][]) stock[k] += v;
+        return logged(settle({ ...state, blocks, stock }), { tick: state.tick, text: `Excavation on block ${a.block + 1} found ${f.text}`, kind: "good" });
+      }
+      break;
+    }
+    case "dig": {
+      stock.minerals += DIG.minerals;
+      const pay = DIG.payout[b.deposit];
+      if (pay) for (const k of RESOURCES) stock[k] += pay[k] ?? 0;
+      b.height -= 1; b.deposit = "none";
+      if (b.terrain === "mountain" || b.terrain === "ore") b.terrain = "plains";
+      break;
+    }
+    case "demolish":
+      // the second building goes first, then the first, then the district (and its upgrade and focus with it)
+      if (!b.building && !b.building2) state = { ...state, off: (state.off ?? []).filter((k) => k !== a.block) }; // a new district starts switched on
+      if (b.building2) { stock.minerals += Math.floor(BUILDING_BY_ID[b.building2].cost * REFUND); b.building2 = null; }
+      else if (b.building) { stock.minerals += Math.floor(BUILDING_BY_ID[b.building].cost * REFUND); b.building = null; }
+      else {
+        stock.minerals += Math.floor(DISTRICT_BY_ID[b.district!].cost * REFUND); b.district = null; b.level = 0; b.border = 0; b.growth = 0;
+        delete b.slots; delete b.building2; delete b.focus;
+      }
+      break;
+  }
+  return settle({ ...state, blocks, stock });
+}
+
+/** A ring habitat grows by two new segments (bare plains), one inserted at n/2 and one at the end: block i < n/2 keeps
+ *  its index, the rest move up one, so every block keeps its lane partner and the two new ones share a lane. Whatever
+ *  points at blocks (orders, switched-off blocks, orbit damage) moves with them. */
+export function extendRing(s: GameState): GameState {
+  const n = s.blocks.length, half = n / 2;
+  const at = (i: number) => (i >= half ? i + 1 : i);
+  const fresh = (): Block => ({ terrain: "plains", height: 1, deposit: "none", district: null, building: null, level: 0, border: 0, growth: 0, owned: false, vision: 2 });
+  const blocks = [...s.blocks.slice(0, half), fresh(), ...s.blocks.slice(half), fresh()];
+  const orbit = [...s.orbit.slice(0, half), emptyOrbit(), ...s.orbit.slice(half), emptyOrbit()];
+  const queue = (s.queue ?? []).map((o) => ("block" in o.action ? { ...o, action: { ...o.action, block: at(o.action.block) } as Action } : o));
+  const orbitDamage = Object.fromEntries(Object.entries(s.orbitDamage ?? {}).map(([k, v]) => { const [b, l] = k.split("-").map(Number); return [`${at(b)}-${l}`, v]; }));
+  return logged(settle({ ...s, blocks, orbit, queue, orbitDamage, off: (s.off ?? []).map(at) }), { tick: s.tick, text: `The ring grew two segments: ${n + 2} now`, kind: "good" });
+}
+
+/** Net change per tick if `a` were applied now (for hover previews): goods, and `energy` = the change in spare power
+ *  (supply - load). Null if not allowed. */
+export function preview(state: GameState, a: Action): Record<Output, number> | null {
+  if (check(state, a)) return null;
+  const was = economy(state), now = economy(apply(state, a));
+  const out = Object.fromEntries(RESOURCES.map((k) => [k, r2(now.net[k] - was.net[k])])) as Record<Output, number>;
+  out.energy = r2(now.power.supply - now.power.demand - (was.power.supply - was.power.demand));
+  return out;
+}

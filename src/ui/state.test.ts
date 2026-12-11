@@ -4,7 +4,7 @@ import { newEmpire } from "../rules/empire.ts";
 import { knownTechs } from "../rules/research.ts";
 import { migrate, SAVE_VERSION } from "./state.ts";
 import { landFirst, rockyPlanets, fly } from "../rules/testkit.ts";
-import { sendShip, withColony } from "../rules/empire.ts";
+import { FACTION_KEYS, sendShip, tickEmpire, withColony } from "../rules/empire.ts";
 
 test("a version 9 save gains an empty research queue and keeps its techs", () => {
   let e = newEmpire(3);
@@ -39,9 +39,9 @@ test("a version 15 save groups its warships into fleets", () => {
   const rivals = e.rivals.map((r, i) => (i === 0 ? { ...r, warships: [{ id: 9, at: 3, hp: 30 }] } : r));
   const s = migrate(JSON.parse(JSON.stringify({ version: 15, empire: { ...e, warships, rivals }, colony: a })))!;
   assert.equal(s.version, SAVE_VERSION);
-  assert.equal(s.empire.navy!.length, 1);
-  assert.ok(s.empire.warships!.every((w) => w.fleet === s.empire.navy![0].id));
-  assert.equal(s.empire.rivals[0].navy![0].order.kind, "ai");
+  assert.equal(s.empire.navy.length, 1);
+  assert.ok(s.empire.warships.every((w) => w.fleet === s.empire.navy[0].id));
+  assert.equal(s.empire.rivals[0].navy[0].order.kind, "ai");
 });
 
 test("a version 16 save loads: survey satellites still up come down, the rest of orbit stays", () => {
@@ -90,8 +90,8 @@ test("a version 18 save loads: fleet stances become aggressive (was hold) and ev
   const rivals = e.rivals.map((r, i) => (i === 0 ? { ...r, navy: [{ id: 1, name: "1st Fleet", order: { kind: "ai" }, stance: "withdraw" }] } : r));
   const s = migrate(JSON.parse(JSON.stringify({ version: 18, empire: { ...e, navy, rivals }, colony: a })))!;
   assert.equal(s.version, SAVE_VERSION);
-  assert.deepEqual(s.empire.navy!.map((f) => f.stance), ["aggressive", "evasive"]);
-  assert.equal(s.empire.rivals[0].navy![0].stance, "evasive");
+  assert.deepEqual(s.empire.navy.map((f) => f.stance), ["aggressive", "evasive"]);
+  assert.equal(s.empire.rivals[0].navy[0].stance, "evasive");
 });
 
 test("a version 19 save loads: districts keep one building slot, and stray upgrade fields on bare land are cleared", () => {
@@ -142,8 +142,8 @@ test("a version 20 save loses mid orbit: stations move to a free low or high slo
   assert.equal(c.siege, 0, "a mid-orbit siege stopped the yards: low does that now");
   assert.deepEqual(c.queue.map((o) => [o.action.kind === "orbital" ? o.action.id : "", (o.action as { layer: number }).layer]),
     [["solar", 1], ["depot", 1], ["depot", 0]], "the zero-g order found no slot left and was refunded");
-  assert.deepEqual(s.empire.warships!.map((w) => w.layer), [0, 1, 0]);
-  assert.deepEqual(s.empire.navy![0].route!.map((x) => x.layer), [1, 0]);
+  assert.deepEqual(s.empire.warships.map((w) => w.layer), [0, 1, 0]);
+  assert.deepEqual(s.empire.navy[0].route!.map((x) => x.layer), [1, 0]);
 });
 
 test("a version 21 save loads: a foothold's garrison steps out onto its land as a ground stack; colonies keep theirs", () => {
@@ -161,6 +161,25 @@ test("a version 21 save loads: a foothold's garrison steps out onto its land as 
   assert.ok(got.blocks[got.stacks![0].block].owned);
   const kept = migrate(JSON.parse(JSON.stringify({ version: 21, empire: { ...e, colonies: [{ planet: a, state: { ...st, units: 5 } }] }, colony: a })))!;
   assert.equal(kept.empire.colonies[0].state.units, 5);
+});
+
+test("a version 22 save loads: you and every rival get every Faction field, and play on", () => {
+  let e = newEmpire(6);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  // v22 left these out until they were first used
+  const old = JSON.parse(JSON.stringify({ version: 22, empire: e, colony: a }));
+  for (const k of ["warships", "avoid", "navy", "landers", "embargo", "miners"]) delete old.empire[k];
+  for (const r of old.empire.rivals) for (const k of ["hulls", "nextId", "warships", "avoid", "navy", "landers", "credits", "routes", "partners", "embargo", "miners", "war"]) delete r[k];
+  const s = migrate(old)!;
+  assert.equal(s.version, SAVE_VERSION);
+  for (const f of [s.empire, ...s.empire.rivals]) for (const k of FACTION_KEYS) assert.notEqual(f[k], undefined, k);
+  assert.equal(s.empire.rivals[0].war, null);
+  assert.deepEqual(s.empire.rivals[0].partners, []);
+  assert.equal(s.empire.rivals[0].nextId, 1);
+  let x = s.empire;
+  for (let m = 0; m < 24; m++) x = tickEmpire(x);
+  assert.equal(x.month, s.empire.month + 24);
 });
 
 test("regression: a rival's planet viewed from outside shows none of their troops as yours", async () => {

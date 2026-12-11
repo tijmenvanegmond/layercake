@@ -7,11 +7,11 @@ import type { GameState, Stack, Troops } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { landingBlock } from "./arcade.ts";
 import { ang, bands, wedge, xy } from "./util.ts";
+import { esc } from "./esc.ts";
 
 const YOU = "#ffd36b";
 const colorOf = (by: string) => (by === "player" ? YOU : RIVAL_BY_ID[by]?.color ?? "#e06060");
 const nameOf = (by: string) => (by === "player" ? "Your" : `${RIVAL_BY_ID[by]?.name ?? "Enemy"}`);
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 const heads = (x: { units: number; troops: Troops }) => Math.floor(x.units) + Object.values(x.troops).reduce((t: number, v) => t + (v ?? 0), 0);
 const mixOf = (x: { units: number; troops: Troops }) => [`${Math.floor(x.units)} infantry`, ...Object.entries(x.troops).filter(([, v]) => (v ?? 0) > 0).map(([k, v]) => `${v} ${k}`)].join(", ");
 /** The ground's top on block i (the pixel ring draws buildings about 40 units above it). */
