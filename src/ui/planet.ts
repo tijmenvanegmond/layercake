@@ -1,7 +1,7 @@
 // The planet view: the ring as SVG wedges, cliffs, synergy arcs and the orbit stacks.
 import { armyOnRing, groundSvg, holderColor, holderName } from "./war.ts";
-import { idxOf, pid, planetOf } from "../rules/galaxy.ts";
-import { CORE, LAYERS } from "../rules/data.ts";
+import { idxOf, pid } from "../rules/galaxy.ts";
+import { LAYERS } from "../rules/data.ts";
 import { ORBITAL_ART, SHIP_ART, spriteUrl } from "./sprites.ts";
 import { battleShowing } from "./battle.ts";
 import { colonyOn, dropTargets, landersOf, over, RIVAL_BY_ID, rivalOn } from "../rules/empire.ts";
@@ -12,7 +12,7 @@ import { planetR } from "./system.ts";
 import { baseOf } from "./camera.ts";
 import { cityPops } from "../rules/pops.ts";
 import { STARS } from "../rules/data.ts";
-import { activeSynergies, coreMax, coreStage, heatOf, isTap, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, scansOf, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
+import { activeSynergies, heatOf, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, scansOf, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
 import type { Scan } from "../rules/engine.ts";
 import type { ActiveSynergy, Economy } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
@@ -35,7 +35,7 @@ export function renderPlanet(eco: Economy) {
   const hb = ui.preview && "block" in ui.preview ? ui.preview.block : hoverBlock();
   const focus = hb ?? (ui.hover ? ui.hover.block : ui.pinned ? ui.pinned.block : null);
   const nb = focus !== null ? [(focus - 1 + n) % n, (focus + 1) % n] : [];
-  const scanWin = (i: number) => !!foot && ringDist(n, i, foot.block) <= foot.radius;
+  const scanWin = (i: number) => aimed && ringDist(n, i, foot!.block) <= foot!.radius;
   const scanNew = (i: number) => scanWin(i) && ui.state.blocks[i].vision < foot!.depth;
   const cls = CLASS_BY_ID[ui.state.planetClass];
   const growingInto = territory(shown.blocks, true);
@@ -50,18 +50,20 @@ export function renderPlanet(eco: Economy) {
   out += `<g transform="translate(${CX} ${CY}) scale(${q}) translate(${-CX} ${-CY})">${backdrop(body)}</g>`;
   // moons and belts have no air to glow
   if (body === "planet") out += `<circle class="atmos" cx="${CX}" cy="${CY}" r="470" fill="url(#atmos)"/>`;
-  out += core(body, n);
-  // the molten core shows through the middle, dimming as it is drawn down (core.ts)
+  out += core(body, n, pixel);
+  // the molten core shows through the middle, dimming as it is drawn down (core.ts); the pixel ring draws its own core
   const heat = heatOf(ui.state);
-  if (heat > 0 && body !== "ring") out += `<circle cx="${CX}" cy="${CY}" r="146" fill="url(#magma)" opacity="${(0.15 + 0.4 * heat).toFixed(2)}" pointer-events="none"/>`;
-  const title = ui.colony !== null ? planetOf(ui.empire.galaxy, ui.colony)!.name : cls.name;
-  out += `<text class="core-text" x="${CX}" y="${CY - 18}" font-size="${body === "ring" ? 20 : 24}" font-weight="700">${title}</text>`;
-  out += `<text class="core-text" x="${CX}" y="${CY + 8}" font-size="14" fill-opacity=".7">${cls.name} · ${n} ${body === "ring" ? "segments" : "blocks"}</text>`;
-  out += ui.state.phase === "orbit"
-    ? `<text class="core-text" x="${CX}" y="${CY + 30}" font-size="13" fill-opacity=".6">${ui.state.scansLeft} scan sweep${ui.state.scansLeft === 1 ? "" : "s"} left</text>`
-    : `<text class="core-text" x="${CX}" y="${CY + 30}" font-size="13" fill-opacity=".6">${eco.synergies.length + eco.orbitSynergies.length} synergies active</text>`;
+  if (!pixel && heat > 0 && body !== "ring") out += `<circle cx="${CX}" cy="${CY}" r="146" fill="url(#magma)" opacity="${(0.15 + 0.4 * heat).toFixed(2)}" pointer-events="none"/>`;
+  // the middle carries no text (Tijmen 2026-12-11): the planet's name, size, synergies and its core are on its tooltip
+  if (body !== "ring") out += `<circle class="core-hit" cx="${CX}" cy="${CY}" r="146" fill="transparent" data-tipk="core"/>`;
 
-  out += coreGauge(heat);
+  // a picked city (clicked, or its menu open) shows its range: the blocks it claims, outlined faintly, and its scan
+  const pick = ui.menu?.target ?? ui.pinned;
+  const city = ui.state.phase === "colony" && pick && pick.level === undefined && ui.state.blocks[pick.block]?.district === "city"
+    && ui.state.blocks[pick.block].owned ? pick.block : null;
+  const range = city === null ? null : territory(ui.state.blocks.map((b, i) => (i !== city && b.district === "city" ? { ...b, district: null } : b)), true);
+  // only a scan you aim (a sweep or a satellite) marks the blocks it would scan; a city's scan is just its arc
+  const aimed = !!foot && (act!.kind === "scan" || act!.kind === "orbital");
 
   for (let i = 0; i < n; i++) {
     const b = shown.blocks[i];
@@ -69,7 +71,7 @@ export function renderPlanet(eco: Economy) {
     const a = actionFor(ui.tool, { block: i });
     const valid = a && ui.tool?.kind !== "scan" ? check(ui.state, a) === null : null; // scan is allowed everywhere: no outline noise
     const classes = ["wedge", valid === true ? "valid" : valid === false ? "invalid" : "", i === focus ? "hover" : "",
-      nb.includes(i) ? "nb" : "", scanWin(i) ? "scanwin" : "", scanNew(i) ? "scannew" : "", b.owned ? "owned" : "wild", b.owned && !real.owned ? "gain" : "", !b.owned && growingInto[i] ? "pending" : "", eco.power.dark.includes(i) ? "dark" : ""].join(" ");
+      nb.includes(i) ? "nb" : "", scanWin(i) ? "scanwin" : "", scanNew(i) ? "scannew" : "", b.owned ? "owned" : "wild", b.owned && !real.owned ? "gain" : "", !b.owned && growingInto[i] ? "pending" : "", range?.[i] ? "range" : "", eco.power.dark.includes(i) ? "dark" : ""].join(" ");
     const seen = b.vision >= 1;
     const bb = bands(seen ? b.height : 1);
     const a0 = ang(n, i);
@@ -115,11 +117,13 @@ export function renderPlanet(eco: Economy) {
     out += `</g>`;
   }
 
-  // scanning: every city's standing scan as a faint arc just outside the ring, the hovered action's scan brighter
+  // scanning: no standing arcs (they read as noise over a built-up ring); the picked city's scan, faint, and the
+  // hovered action's scan, brighter
   if (body !== "ring") {
     const r = pixel ? 330 : 376; // just past the tallest building: the pixel art sits lower than the classic bands
-    scansOf(ui.state).forEach((sc, k) => { out += scanArc(n, sc, r + (k % 3) * 5, "scan-arc"); });
-    if (foot) out += scanArc(n, foot, r + 16, "scan-arc new");
+    const mine = city === null ? undefined : scansOf(ui.state).find((sc) => sc.by === "city" && sc.block === city);
+    if (mine && !foot) out += scanArc(n, mine, r, "scan-arc");
+    if (foot) out += scanArc(n, foot, r + 6, "scan-arc new");
   }
 
   // construction: scaffolding over blocks with a queued order, with months left
@@ -166,28 +170,10 @@ export function renderPlanet(eco: Economy) {
     shown.orbit.map((o, i) => (isOrbital(o[0], "elevator") ? i : -1)).filter((i) => i >= 0), body, heatOf(ui.state));
 }
 
-/** The molten core's gauge in the middle of the planet (core.ts): an arc of the heat left inside the disc, a notch where
- *  taps start to fade, and a line of text; hovering the middle gives the core's tooltip (restip.ts). */
-function coreGauge(heat: number): string {
-  const max = coreMax(ui.state);
-  if (!max || ui.state.phase !== "colony") return "";
-  const R = 122, stage = coreStage(heat), col = stage === "hot" ? "#ff8a32" : stage === "cooling" ? "#d8482a" : "#5a5470";
-  // the arc runs clockwise from the top, a full circle when the core is full
-  const pt = (f: number, r = R) => { const a = -Math.PI / 2 + f * 2 * Math.PI; return `${(CX + r * Math.cos(a)).toFixed(1)},${(CY + r * Math.sin(a)).toFixed(1)}`; };
-  const arc = heat >= 0.999 ? `<circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="${col}" stroke-width="6"/>`
-    : heat > 0 ? `<path d="M${pt(0)} A${R},${R} 0 ${heat > 0.5 ? 1 : 0} 1 ${pt(heat)}" fill="none" stroke="${col}" stroke-width="6"/>` : "";
-  const f = CORE.fadeBelow, taps = ui.state.blocks.filter(isTap).length;
-  const word = stage === "hot" ? "hot" : stage === "cooling" ? "cooling" : "cold";
-  return `<g class="core-gauge" data-tipk="core"><circle cx="${CX}" cy="${CY}" r="140" fill="transparent"/>`
-    + `<circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="#000" stroke-opacity=".35" stroke-width="6"/>${arc}`
-    + `<path d="M${pt(f, R - 6)} L${pt(f, R + 6)}" stroke="#ffd070" stroke-width="2"/>`
-    + `<text class="core-text" x="${CX}" y="${CY + 56}" font-size="13" style="fill:${col}">Core ${Math.round(heat * 100)}% · ${word}${taps ? ` · ${taps} tap${taps > 1 ? "s" : ""}` : ""}</text></g>`;
-}
-
 /** The star's colour in the viewed system (a belt circles it: it sits in the middle of the belt's view). */
 const starColor = () => STARS.find((x) => x.id === ui.sys.star)?.color ?? "#ffe27a";
 /** What is in the middle of the ring: a planet's core, the star inside a belt, a ring habitat's hub and spokes. */
-function core(body: string, n: number): string {
+function core(body: string, n: number, pixel: boolean): string {
   if (body === "ring") {
     // the hub: a docking drum on spokes out to the rim (they end where the hull starts)
     let o = "";
@@ -197,7 +183,7 @@ function core(body: string, n: number): string {
     for (let k = 0; k < d; k++) { const a = ang(n, (k * n) / d) - Math.PI / n; o += `<path class="spoke" d="M${CX + (h - 2) * Math.cos(a)},${CY + (h - 2) * Math.sin(a)} L${CX + rim * Math.cos(a)},${CY + rim * Math.sin(a)}"/>`; }
     return o + `<circle class="hub" cx="${CX}" cy="${CY}" r="${h.toFixed(1)}"/><circle class="hub-in" cx="${CX}" cy="${CY}" r="${(h * 0.55).toFixed(1)}"/>`;
   }
-  return `<circle cx="${CX}" cy="${CY}" r="146" fill="url(#core)" stroke="#2a3050" stroke-width="2"/>`;
+  return pixel ? "" : `<circle cx="${CX}" cy="${CY}" r="146" fill="url(#core)" stroke="#2a3050" stroke-width="2"/>`; // pixel: drawn by pixel.ts
 }
 /** Behind the ring, faint, what this world goes round and what goes round with it; click one to go there.
  *  The star sits where the sunlight comes from; a moon's (or ring habitat's) planet hangs big in its sky; its moons and

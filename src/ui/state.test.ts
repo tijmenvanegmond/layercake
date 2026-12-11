@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { newEmpire } from "../rules/empire.ts";
+import { sysOf } from "../rules/galaxy.ts";
 import { knownTechs } from "../rules/research.ts";
 import { migrate, SAVE_VERSION } from "./state.ts";
 import { landFirst, rockyPlanets, fly } from "../rules/testkit.ts";
@@ -186,11 +187,25 @@ test("regression: a rival's planet viewed from outside shows none of their troop
   const { ui } = await import("./state.ts");
   const e = newEmpire(5), r = e.rivals[0], p = r.colonies[0].planet;
   const st = { ...r.colonies[0].state, units: 9, stacks: [{ id: 1, block: 0, units: 12, troops: {} }] };
-  ui.empire = { ...e, rivals: e.rivals.map((x, i) => (i === 0 ? { ...x, colonies: x.colonies.map((c, k) => (k === 0 ? { ...c, state: st } : c)) } : x)) };
+  ui.empire = { ...e, known: [...e.known, sysOf(p)], rivals: e.rivals.map((x, i) => (i === 0 ? { ...x, colonies: x.colonies.map((c, k) => (k === 0 ? { ...c, state: st } : c)) } : x)) };
   ui.colony = p;
   assert.equal(ui.foreign, r.id);
   assert.equal(ui.state.stacks, undefined, "their stack is not drawn as yours");
   assert.equal(ui.state.units, 0);
+});
+
+test("any world can be looked at: one nobody you know holds is its own ring, all fog, and gives nothing away", async () => {
+  const { ui, viewable } = await import("./state.ts");
+  const e = newEmpire(5), r = e.rivals[0], p = r.colonies[0].planet;
+  ui.empire = { ...e, known: e.known.filter((k) => k !== sysOf(p)) };
+  ui.colony = p;
+  assert.equal(ui.foreign, "wild", "a rival in a system you haven't found is not shown");
+  assert.ok(ui.state.blocks.length >= 8, "its own ring");
+  assert.ok(ui.state.blocks.every((b) => b.vision === 0 && !b.owned && !b.holder), "all fog");
+  assert.equal(ui.state, ui.state, "the view is kept, not rebuilt every frame");
+  const kinds = e.galaxy.systems.flatMap((x) => x.planets);
+  assert.ok(kinds.filter((q) => q.kind === "rocky" || q.kind === "moon").every(viewable));
+  assert.ok(!kinds.some((q) => (q.kind === "gas" || q.kind === "belt") && viewable(q)), "gas giants and belts have no ground to show");
 });
 
 test("a version 22 save loads with district levels: a two-slot district becomes level 3, the rest at least level 1", () => {
