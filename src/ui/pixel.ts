@@ -7,6 +7,7 @@ import { DISTRICT_BY_ID, FOCUS_BY_ID, levelOf, maxLevelOf, slotsOf, TERRAIN_BY_I
 import type { Block } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { $, svg } from "./util.ts";
+import { ringDetail } from "./camera.ts";
 import { makeWarp, TILE, warpGeo } from "./warp.ts";
 import type { Warp } from "./warp.ts";
 import type { Soldier } from "./war.ts";
@@ -142,7 +143,8 @@ const rgbCache = new Map<string, [number, number, number]>();
 const rgb = (c: string) => { let v = rgbCache.get(c); if (!v) { v = [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16)) as [number, number, number]; rgbCache.set(c, v); } return v; };
 const NIGHT = [16, 20, 44];
 const MANTLE = ["#ffd070", "#ff8a32", "#d8482a", "#8a2430"];
-const LIGHT = Math.atan2(-0.75, -0.66);
+/** Where the sunlight comes from (the planet view draws its star that way too). */
+export const LIGHT = Math.atan2(-0.75, -0.66);
 /** Rows of hull under a ring habitat's ground (its outer skin, ribs and plates). */
 const HULL = 9;
 
@@ -445,7 +447,8 @@ function draw() {
   if (!box.w || now - measured > 500) measure(); // the panels around the ring can change its size
   const side = Math.min(box.w, box.h);
   if (side <= 0) { box.w = 0; return; }
-  const size = Math.min(1400, Math.round(side * (window.devicePixelRatio || 1)));
+  // zoomed in, the ring is drawn at more pixels so its art stays crisp (the camera scales the canvas with the stage)
+  const detail = ringDetail(), size = Math.min(1400 * detail, Math.round(side * (window.devicePixelRatio || 1) * detail));
   // nothing changed since the last picture: no work at all
   const key = `${size}:${frame}:${light}:${current.ver}`;
   if (key === shown) return;

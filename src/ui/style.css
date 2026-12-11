@@ -194,6 +194,7 @@ button.locked { opacity: .5; }
 /* ---- system map */
 .zone { fill: none; stroke: #5fd38a; stroke-opacity: .07; }
 .orbit-line { fill: none; stroke: #2a3050; stroke-width: 1.5; }
+#system .orbit-line, #system .moon-path, #system .claim, #system .ring-body, #system .halo { vector-effect: non-scaling-stroke; }
 .orbit-line.sel { stroke: #7fa8ff88; stroke-dasharray: 4 6; }
 .sun-glow { pointer-events: none; animation: sunpulse 4s ease-in-out infinite; transform-origin: 500px 500px; }
 @keyframes sunpulse { 50% { transform: scale(1.06); } }
@@ -214,6 +215,20 @@ button.locked { opacity: .5; }
 #planet .hub-in { fill: #141826; stroke: #9fe0c8; stroke-width: 2; stroke-dasharray: 4 5; }
 #planet .backdrop { pointer-events: none; opacity: .55; }
 #planet .backdrop.ring { opacity: .35; }
+/* the context behind a view (camera.ts, planet.ts backdrop, system.ts neighbourhood): faint, and a way there on click */
+#planet .backdrop.ctx { pointer-events: auto; cursor: pointer; transition: opacity .15s; }
+#planet .backdrop.ctx.star, #planet .backdrop.kin-body { opacity: .45; }
+#planet .backdrop.ctx:hover { opacity: .9; }
+#planet .backdrop.kin { opacity: .3; }
+.kin-path { fill: none; stroke: #9db4ff; stroke-width: 1.5; stroke-dasharray: 3 6; }
+.ctx-name { fill: #c8d2ff; font-size: 22px; text-anchor: middle; paint-order: stroke; stroke: #07080f; stroke-width: 3px; }
+.ctx-name.dim { fill: #9db4ff; font-size: 18px; }
+#system .ctx { cursor: pointer; transition: opacity .15s; }
+#system .ctx.far { opacity: .35; } #system .ctx.far.near { opacity: .6; } #system .ctx.gal { opacity: .8; }
+.nlanes line { stroke: #7a80a8; stroke-width: 1.5; stroke-dasharray: 4 8; opacity: .25; pointer-events: none; } .nlanes line.known { stroke: #9db4ff; opacity: .35; }
+#system .ctx:hover { opacity: 1; }
+#planet-wrap.panning, #planet-wrap.panning * { cursor: grabbing !important; }
+#stage { touch-action: none; }
 #planet .rig text { pointer-events: none; }
 .ringline { margin: 4px 0 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .sys-planet .halo { fill: transparent; stroke: transparent; stroke-width: 2; }

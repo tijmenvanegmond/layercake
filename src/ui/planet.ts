@@ -1,13 +1,15 @@
 // The planet view: the ring as SVG wedges, cliffs, synergy arcs and the orbit stacks.
 import { armyOnRing, groundSvg, holderColor, holderName } from "./war.ts";
-import { planetOf } from "../rules/galaxy.ts";
+import { idxOf, pid, planetOf } from "../rules/galaxy.ts";
 import { LAYERS, SCAN_RADIUS } from "../rules/data.ts";
 import { ORBITAL_ART, SHIP_ART, spriteUrl } from "./sprites.ts";
 import { battleShowing } from "./battle.ts";
-import { dropTargets, landersOf, over, RIVAL_BY_ID } from "../rules/empire.ts";
+import { colonyOn, dropTargets, landersOf, over, RIVAL_BY_ID, rivalOn } from "../rules/empire.ts";
 import { classOf, layerOf } from "../rules/war.ts";
 import { sysOf } from "../rules/galaxy.ts";
-import { pixelRing } from "./pixel.ts";
+import { LIGHT, pixelRing } from "./pixel.ts";
+import { planetR } from "./system.ts";
+import { baseOf } from "./camera.ts";
 import { cityPops } from "../rules/pops.ts";
 import { STARS } from "../rules/data.ts";
 import { activeSynergies, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
@@ -37,7 +39,9 @@ export function renderPlanet(eco: Economy) {
   let out = `<defs><radialGradient id="core" cx="40%" cy="35%"><stop offset="0" stop-color="#3a4a7a"/><stop offset="1" stop-color="#121732"/></radialGradient>`
     + `<radialGradient id="atmos"><stop offset=".3" stop-color="${glow}" stop-opacity=".22"/><stop offset=".62" stop-color="${glow}" stop-opacity=".07"/><stop offset="1" stop-color="${glow}" stop-opacity="0"/></radialGradient>`
     + `<radialGradient id="starglow"><stop offset="0" stop-color="#fff8e0"/><stop offset=".25" stop-color="${starColor()}"/><stop offset="1" stop-color="${starColor()}" stop-opacity="0"/></radialGradient></defs>`;
-  out += backdrop(body);
+  // the context behind keeps its size on screen however big the ring draws (the stage scales with the block count)
+  const q = (1 / baseOf("planet")).toFixed(3);
+  out += `<g transform="translate(${CX} ${CY}) scale(${q}) translate(${-CX} ${-CY})">${backdrop(body)}</g>`;
   // moons and belts have no air to glow
   if (body === "planet") out += `<circle class="atmos" cx="${CX}" cy="${CY}" r="470" fill="url(#atmos)"/>`;
   out += core(body, n);
@@ -159,20 +163,53 @@ function core(body: string, n: number): string {
   }
   return `<circle cx="${CX}" cy="${CY}" r="146" fill="url(#core)" stroke="#2a3050" stroke-width="2"/>`;
 }
-/** A moon's planet hangs big in the sky behind it; a ring habitat shows the planet it circles too. */
+/** Behind the ring, faint, what this world goes round and what goes round with it; click one to go there.
+ *  The star sits where the sunlight comes from; a moon's (or ring habitat's) planet hangs big in its sky; its moons and
+ *  habitats (or, for a moon, the others round the same planet) sit on an arc in the far corner. */
 function backdrop(body: string): string {
-  if ((body !== "moon" && body !== "ring") || ui.colony === null) return "";
-  const p = planetOf(ui.empire.galaxy, ui.colony), host = p?.parent !== undefined ? ui.sys.planets[p.parent] : null;
-  if (!host) return "";
-  const col = host.kind === "gas" ? "#d9a066" : CLASS_BY_ID[host.planetClass]?.color ?? "#888";
-  const bands = host.kind === "gas" ? [0, 1, 2, 3, 4, 5].map((k) => `<rect x="-60" y="${-60 + k * 210}" width="1300" height="90" fill="#b77a45" opacity=".35"/>`).join("") : "";
-  // a moon sees its giant close; a ring habitat sees its planet further off
-  const [cx, cy, r] = body === "moon" ? [960, 40, 330] : [1010, -10, 230];
-  return `<g class="backdrop ${body}"><clipPath id="hostclip"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath><g clip-path="url(#hostclip)"><circle cx="${cx}" cy="${cy}" r="${r}" fill="${col}"/>`
-    + `<g transform="rotate(-18 ${cx} ${cy})">${bands}</g><circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#hostshade)"/></g>`
-    + `<radialGradient id="hostshade" cx=".25" cy=".7" r=".9"><stop offset=".3" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".85"/></radialGradient>`
-    + `<title>${host.name}, which this ${body === "moon" ? "moon" : "ring"} circles</title></g>`;
+  if (ui.colony === null) return "";
+  const ps = ui.sys.planets, me = idxOf(ui.colony), p = ps[me];
+  if (!p) return "";
+  const star = STARS.find((x) => x.id === ui.sys.star);
+  const [sx, sy] = [CX + Math.cos(LIGHT) * 600, CY + Math.sin(LIGHT) * 600];
+  let out = `<g class="backdrop ctx star" data-ctx="star"><circle cx="${f1(sx)}" cy="${f1(sy)}" r="150" fill="url(#starglow)" opacity=".5"/>`
+    + `<circle cx="${f1(sx)}" cy="${f1(sy)}" r="30" fill="${starColor()}"/>`
+    + `<text class="ctx-name" x="${f1(sx + 40)}" y="${f1(sy + 70)}">☀ ${ui.sys.name}</text>`
+    + `<title>${ui.sys.name}${star ? `, a ${star.name.toLowerCase()}` : ""}: click for the system map</title></g>`;
+  const host = p.parent !== undefined ? ps[p.parent] : null;
+  if (host && (body === "moon" || body === "ring")) {
+    const col = host.kind === "gas" ? "#d9a066" : CLASS_BY_ID[host.planetClass]?.color ?? "#888";
+    const bands = host.kind === "gas" ? [0, 1, 2, 3, 4, 5].map((k) => `<rect x="-60" y="${-60 + k * 210}" width="1300" height="90" fill="#b77a45" opacity=".35"/>`).join("") : "";
+    // a moon sees its giant close; a ring habitat sees its planet further off
+    const [cx, cy, r] = body === "moon" ? [960, 40, 330] : [1010, -10, 230];
+    out += `<g class="backdrop ctx host ${body}" data-ctx="body:${p.parent}"><clipPath id="hostclip"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath><g clip-path="url(#hostclip)"><circle cx="${cx}" cy="${cy}" r="${r}" fill="${col}"/>`
+      + `<g transform="rotate(-18 ${cx} ${cy})">${bands}</g><circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#hostshade)"/></g>`
+      + `<radialGradient id="hostshade" cx=".25" cy=".7" r=".9"><stop offset=".3" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".85"/></radialGradient>`
+      + `<text class="ctx-name" x="${cx - r * 0.55}" y="${cy + r * 0.62}">${host.name}</text>`
+      + `<title>${host.name}, which this ${body === "moon" ? "moon" : "ring"} circles: click to go there</title></g>`;
+  }
+  // what goes round with it: its own moons and habitats, or its fellow moons
+  const kin = ps.map((q, j) => [q, j] as const).filter(([q, j]) => j !== me && q.kind !== "belt" && (host ? q.parent === p.parent : q.parent === me));
+  if (kin.length) {
+    const R = 200, a0 = Math.PI * 1.06, a1 = Math.PI * 1.44, at = (t: number) => [1000 + Math.cos(t) * R, 1000 + Math.sin(t) * R];
+    const [ax, ay] = at(a0 - 0.08), [bx, by] = at(a1 + 0.08);
+    out += `<g class="backdrop kin"><path class="kin-path" d="M${f1(ax)},${f1(ay)} A${R},${R} 0 0 1 ${f1(bx)},${f1(by)}"/>`
+      + `<text class="ctx-name dim" x="${f1(1000 - R * 0.72)}" y="${f1(1000 - R * 0.86)}">${host ? `Also round ${host.name}` : `Round ${p.name}`}</text></g>`;
+    kin.forEach(([q, j], m) => {
+      const t = kin.length === 1 ? (a0 + a1) / 2 : a0 + ((a1 - a0) * m) / (kin.length - 1), [x, y] = at(t);
+      const r = Math.max(10, Math.min(24, planetR(q) * 1.8)), id = pid(ui.at, j);
+      const mine = !!colonyOn(ui.empire, id), theirs = rivalOn(ui.empire, id);
+      const col = q.kind === "gas" ? "#d9a066" : CLASS_BY_ID[q.planetClass]?.color ?? "#888";
+      out += `<g class="backdrop ctx kin-body" data-ctx="body:${j}">`
+        + (mine || theirs ? `<circle class="claim" cx="${f1(x)}" cy="${f1(y)}" r="${r + 5}" stroke="${mine ? "#ffd36b" : RIVAL_BY_ID[theirs!.id].color}"/>` : "")
+        + (q.kind === "ring" ? `<circle class="ring-body" cx="${f1(x)}" cy="${f1(y)}" r="${r}" stroke="${col}"/>` : `<circle cx="${f1(x)}" cy="${f1(y)}" r="${r}" fill="${col}"/>`)
+        + `<text class="ctx-name" x="${f1(x)}" y="${f1(y + r + 22)}">${q.name}</text>`
+        + `<title>${q.name}: ${q.kind === "ring" ? "ring habitat" : q.kind === "moon" ? "moon" : "world"}${mine ? ", your colony" : theirs ? ", held by a rival" : ""}: click to go there</title></g>`;
+    });
+  }
+  return out;
 }
+const f1 = (v: number) => v.toFixed(1);
 
 /** Radius of an orbit layer's ring. */
 /** (Ring habitats: out past the rim; see util orbitRadius.) */

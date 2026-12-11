@@ -80,6 +80,8 @@ How each system is built and the calls Tijmen made along the way (dates are when
 - Tooltips: src/ui/tip.ts is the only one (native titles, SVG <title> included, become data-tip as they appear; tipProvider() adds rich tips such as the ring and the bar chips in src/ui/restip.ts; Shift holds a tip).
 - The bar's graphs read src/ui/history.ts, a UI-only rolling 24 months per colony stored under the save key + "-hist" (not in the save, no SAVE_VERSION bump).
 
+- Camera (camera.ts, zoom.ts, math in cam.ts): every view zooms (wheel, pinch, + -) and pans (drag) by moving the whole stage with CSS `scale`/`translate` (shake keeps `transform`), so maps, the pixel ring, effects and shows stay in step and hit tests still work. No view zooms out past rest: a push past the limit goes a level (planet → system → galaxy; in, to what's under the cursor), and a trackpad's coasting is ignored until it pauses. Every view change zooms in from, or out to, where the view sits in the other. The pixel ring renders at up to 2.5x when zoomed. Context behind views is clickable: on a planet, the star (from the light's side), a moon's planet and its moons or fellow moons, kept at screen size whatever the ring's scale; on a system, the galaxy blown up round it, neighbours pulled in to the screen edge.
+
 ## Direction
 
 - Direction: Radial 4X (see ROADMAP.md).

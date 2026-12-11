@@ -14,6 +14,7 @@ import { loadHistory, recordHistory } from "./history.ts";
 import { $ } from "./util.ts";
 
 import "./input.ts"; // registers mouse, keyboard and button handlers
+import "./zoom.ts"; // wheel, pinch and drag: zoom, pan and the zoom between levels
 import { initIcons } from "./icons.ts";
 
 initIcons();
