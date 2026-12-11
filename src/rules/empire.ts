@@ -18,7 +18,7 @@ import { PLAYER, settleTrades } from "./trade.ts";
 import type { Hull, Route } from "./logistics.ts";
 import { knownTechs, newResearch, researchMonth } from "./research.ts";
 import type { Research } from "./research.ts";
-import { classOf, flying, layerOf, newWarship, over, overPlanet, platformsOf, rivalArming, rivalWar, warMonth } from "./war.ts";
+import { clampRel, classOf, flying, layerOf, newWarship, over, overPlanet, platformsOf, rivalArming, rivalWar, warMonth } from "./war.ts";
 import type { BattleRecord, Unit, Warship } from "./war.ts";
 import { besidesRepairs, navyMonth, sendFleet } from "./navy.ts";
 import type { Fleet } from "./navy.ts";
@@ -689,7 +689,6 @@ export function tickEmpire(e: Empire): Empire {
 }
 
 // ------------------------------------------------------------------ rivals
-const clampRel = (x: number) => Math.max(-100, Math.min(100, Math.round(x * 100) / 100));
 const rivalName = (r: Rival) => RIVAL_BY_ID[r.id]?.name ?? r.id;
 const addStock = (s: GameState, k: Resource, v: number): GameState => ({ ...s, stock: { ...s.stock, [k]: s.stock[k] + v } });
 

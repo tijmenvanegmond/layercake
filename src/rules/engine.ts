@@ -58,8 +58,6 @@ export function baseYield(s: Pick<GameState, "planetClass">): Partial<Record<Out
 }
 /** The block opposite i: it shares i's orbit lane. */
 export const mateOf = (n: number, i: number) => (i + n / 2) % n;
-/** Lane number of block i (0 .. n/2 - 1). */
-export const laneOf = (n: number, i: number) => i % (n / 2);
 /** Orbit layers, low to high. */
 export const ORBIT_LAYERS: readonly Layer[] = [0, 1];
 /** An empty orbit over one block: a slot in each layer. */

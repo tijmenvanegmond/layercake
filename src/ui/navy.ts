@@ -9,10 +9,10 @@ import type { Fleet, Order } from "../rules/navy.ts";
 import { fleetTime, layerOf, overPlanet } from "../rules/war.ts";
 import type { Layer } from "../rules/types.ts";
 import { ui } from "./state.ts";
+import { esc } from "./esc.ts";
 
 const sname = (s: number) => ui.empire.galaxy.systems[s]?.name ?? "?";
 const pname = (p: number) => planetOf(ui.empire.galaxy, p)?.name ?? "?";
-const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const navy = () => (ui.empire.navy ?? []).filter((f) => shipsOf(ui.empire.warships ?? [], f.id).length);
 const ws = () => ui.empire.warships ?? [];
 

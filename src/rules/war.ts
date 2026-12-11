@@ -420,7 +420,8 @@ function intercept(g: Galaxy, ws: Warship[], held: Set<number>, own: readonly Co
 
 // ------------------------------------------------------------------ declaring war and peace
 const rivalName = (r: Rival) => RIVALS.find((x) => x.id === r.id)?.name ?? r.id;
-const clampRel = (x: number) => Math.max(-100, Math.min(100, Math.round(x * 100) / 100));
+/** Relations stay within -100..100, rounded to hundredths. */
+export const clampRel = (x: number) => Math.max(-100, Math.min(100, Math.round(x * 100) / 100));
 const strengthOf = (ws: readonly Warship[] | undefined) => (ws ?? []).reduce((t, w) => t + w.hp, 0);
 
 export function checkDeclare(e: Empire, id: string): string | null {

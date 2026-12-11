@@ -21,9 +21,9 @@ import { jumpXY, spots } from "./movers.ts";
 import { save, ui } from "./state.ts";
 import { sfx, toast } from "./fx.ts";
 import { CX, CY, RES_SHORT, setHtml } from "./util.ts";
+import { esc } from "./esc.ts";
 
 const YOU = "#ffd36b";
-const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const sname = (s: number) => ui.empire.galaxy.systems[s]?.name ?? "?";
 const pname = (p: number) => planetOf(ui.empire.galaxy, p)?.name ?? "?";
 const ws = () => ui.empire.warships ?? [];

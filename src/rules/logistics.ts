@@ -52,7 +52,6 @@ const landedAt = (e: Empire, p: number): Colony | null => e.colonies.find((c) =>
 export const freightRate = (from: number, to: number) => (sysOf(from) === sysOf(to) ? 0 : FREIGHT.creditsPerUnit * INTERSTELLAR_FREIGHT_MULT);
 export const hullsAt = (e: Empire, p: number) => (e.hulls ?? []).filter((h) => h.home === p);
 /** Freighters based anywhere in a system. */
-export const hullsIn = (e: Empire, system: number) => (e.hulls ?? []).filter((h) => sysOf(h.home) === system);
 export const docked = (e: Empire, h: Hull) => h.busyUntil <= e.month;
 /** Cargo of `k` already flying to `to`. */
 export const inbound = (e: Empire, to: number, k: Resource) => (e.fleet ?? []).reduce((t, f) => t + (f.cargo && f.to === to && f.cargo.resource === k ? f.cargo.amount : 0), 0);

@@ -7,9 +7,10 @@
 import { ui } from "./state.ts";
 import { battleShowing } from "./battle.ts";
 import { surfaceRow, TILE, R0 } from "./pixel.ts";
-import { $, svg } from "./util.ts";
+import { svg } from "./util.ts";
 import { makeWarp } from "./warp.ts";
 import type { Warp } from "./warp.ts";
+import { hideOverlay, makeOverlay } from "./overlay.ts";
 
 const ROW = 5, AH = 70; // rows of 5 units from the deposit band out to the edge of the view (r 150..500)
 const T_POD = 1.7, T_SPREAD = 2.6, SPEED = 95; // seconds one pod falls, over how long the pods leave orbit, flak speed in pixels/s
@@ -53,13 +54,8 @@ export function flushLater() { if (!showing()) for (const fn of later.splice(0))
 
 function ensure() {
   if (canvas) return;
-  canvas = document.createElement("canvas"); canvas.id = "arcade";
-  $("stage").insertBefore(canvas, $("fx"));
+  ({ canvas, hud } = makeOverlay("arcade", showing, skip));
   warp = makeWarp(canvas, R0, R0 + AH * ROW);
-  hud = document.createElement("div"); hud.id = "arcade-hud";
-  $("stage").appendChild(hud);
-  hud.addEventListener("click", (e) => { if ((e.target as HTMLElement).closest("button")) skip(); });
-  document.addEventListener("keydown", (e) => { if (showing() && (e.key === "Escape" || e.key === " ")) { e.preventDefault(); e.stopImmediatePropagation(); skip(); } }, true);
 }
 
 /** Run fn once the show is over (news that would give the ending away waits for it). */
@@ -70,8 +66,7 @@ export function skip() { if (show) finish(); }
 
 function finish() {
   const s = show!; show = null;
-  if (canvas) canvas.style.display = "none";
-  if (hud) hud.style.display = "none";
+  hideOverlay({ canvas, hud });
   s.done();
   flushLater();
 }

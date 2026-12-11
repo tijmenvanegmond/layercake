@@ -186,15 +186,6 @@ export function orbitFleetLine(k: number) {
 }
 
 // ------------------------------------------------------------------ graphics
-/** A warship silhouette pointing right (+x), about 20 units long. */
-const SHIP = "M11 0 L-4 -6 L-2 -2 L-9 -2.6 L-9 2.6 L-2 2 L-4 6 Z";
-/** A fleet: up to three silhouettes in a V, turned toward `deg`, with a count badge for bigger fleets. */
-export function fleetGlyph(x: number, y: number, deg: number, n: number, color: string, title: string, scale = 1, attrs = "") {
-  const slots = [[0, 0], [-11, -9], [-11, 9]].slice(0, Math.min(3, n));
-  const ships = slots.map(([dx, dy]) => `<g transform="translate(${dx} ${dy})"><circle class="engine" cx="-10" r="2.4" fill="${color}"/><path d="${SHIP}" fill="${color}" stroke="#070a14" stroke-width="1.2"/></g>`).join("");
-  return `<g class="fleet${attrs ? " enemy" : ""}" ${attrs}><title>${title}</title><g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${deg.toFixed(0)}) scale(${scale})">${ships}</g>`
-    + (n > 1 ? `<text class="fleet-n" x="${(x + 15 * scale).toFixed(1)}" y="${(y - 13 * scale).toFixed(1)}" fill="${color}">${n}</text>` : "") + `</g>`;
-}
 type Side = { id: string; color: string; name: string; ws: Warship[] };
 const sidesSeen = (): Side[] => [{ id: "player", color: YOU, name: "You", ws: ui.empire.warships ?? [] },
   ...ui.empire.rivals.map((r) => ({ id: r.id, color: RIVAL_BY_ID[r.id].color, name: RIVAL_BY_ID[r.id].name, ws: r.warships ?? [] }))];
