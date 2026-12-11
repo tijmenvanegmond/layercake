@@ -1,9 +1,9 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
-import { CITY_FOCI, DISTRICTS, HAPPY, LEVELS, FREIGHTER, MARKET, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
-import { apply, check, countOrbital, orbitals, costOf, economy, freeSurface, launchCapacity, levelOf, LIFTABLE, order, preview, setLift, slotsOf } from "./engine.ts";
+import { CITY_FOCI, DISTRICTS, FREIGHTER, HAPPY, LEVELS, MARKET, ORBITALS, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
+import { apply, bodyOfClass, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, launchCapacity, levelOf, LIFTABLE, maxLevelOf, order, setLift, setPower, slotsOf } from "./engine.ts";
 import type { Economy } from "./engine.ts";
-import type { Action, GameState } from "./types.ts";
+import type { Action, GameState, Mult, Output, Resource, Yield } from "./types.ts";
 import { demobilise } from "./ground.ts";
 import { happiness } from "./pops.ts";
 import { sysOf, travelTime } from "./galaxy.ts";
@@ -15,10 +15,10 @@ import type { Empire } from "./empire.ts";
 /** Scan the ring evenly, then land where the first city's border reaches the most land. */
 export function aiLand(s: GameState): GameState {
   const n = s.blocks.length;
-  // spread the scans round the ring, skipping blocks it can't scan (held by someone's troops on a shared planet)
+  // (a block held by someone else's troops can't be scanned: skip it)
   for (let k = 0; s.phase === "orbit" && s.scansLeft > 0 && k < 3 * n; k++) {
-    const block = (Math.floor((k * n) / 3) + Math.floor(k / 3)) % n;
-    if (!check(s, { kind: "scan", block })) s = apply(s, { kind: "scan", block });
+    const a = { kind: "scan", block: Math.floor((k * n) / 3) % n } as const;
+    if (!check(s, a)) s = apply(s, a);
   }
   const reach = (k: number) => (check(s, { kind: "land", block: k }) ? -1 : apply(s, { kind: "land", block: k }).blocks.filter((b) => b.owned).length);
   const sites = s.blocks.map((_, k) => reach(k));
@@ -64,21 +64,17 @@ export function aiMonth(s: GameState, armed = false): GameState {
     const k = s.blocks.findIndex((_, block) => !check(s, { kind: "building", id: "park", block }));
     if (k >= 0 && freeSurface(s, "minerals") - (costOf(s, { kind: "building", id: "park", block: k }).surface.minerals ?? 0) >= 60) s = order(s, { kind: "building", id: "park", block: k });
   }
+  // housing, food, power and the goods the economy lacks: the best value for minerals on the whole ring (aiBuild)
+  s = aiSwitch(s);
   const e = economy(s);
-  // housing first (pops grow into it), then food (growth eats it), then what the economy lacks
-  // pops eat per head: farm ahead for the pops still to come into free housing, not just for today's
-  const hungry = e.net.food < 1 + POP.food * Math.max(0, e.housing - e.pops) || e.shortages.includes("food");
-  // power first when the grid is (or is about to be) short: everything else draws on it
-  const spare = e.power.supply - e.power.demand;
-  const want = hungry ? "farm" : spare < 1 ? "energy" : e.housing - e.workersDemand < 2 ? "city"
-    : spare < 2 ? "energy" : e.net.alloys <= 0 && e.net.minerals >= 4 ? "industry" : e.net.minerals < 3 ? "mine" : "industry";
-  for (const id of [want, "farm", "energy", "mine", "industry"]) {
-    const i = s.blocks.findIndex((_, k) => !check(s, { kind: "district", id, block: k }));
-    if (i >= 0) { s = order(s, { kind: "district", id, block: i }); break; }
-    if (DISTRICTS.find((d) => d.id === id)!.cost > s.stock.minerals) break; // save up for what we want
-  }
-  // no ground for mines: deep-survey held land for deposits (mines work any block with one)
-  if (want === "mine" && !s.blocks.some((_, k) => !check({ ...s, stock: { ...s.stock, minerals: 1e9 } }, { kind: "district", id: "mine", block: k }))) {
+  s = aiBuild(s, e, armed);
+  const rich = { ...s, stock: { ...s.stock, minerals: 1e9 } };
+  // room: free land for a district it has a use for (a ring full of farm sites is full when food piles up)
+  const w = needs(s, e);
+  const useful = [w.minerals >= 1.5 && "mine", w.food >= 0.5 && "farm", w.energy >= 1.5 && "energy", w.minerals < 3 && "industry"].filter((x) => x) as string[];
+  const room = s.blocks.some((b, k) => !b.district && useful.some((id) => !check(rich, { kind: "district", id, block: k })));
+  // short of minerals with no ground for mines: deep-survey held land for deposits (mines work any block with one)
+  if (w.minerals >= 1.5 && !s.blocks.some((_, k) => !check(rich, { kind: "district", id: "mine", block: k }))) {
     const k = s.blocks.findIndex((b, k) => b.owned && !b.district && !check(s, { kind: "deep", block: k }));
     if (k >= 0) s = apply(s, { kind: "deep", block: k });
   }
@@ -92,10 +88,7 @@ export function aiMonth(s: GameState, armed = false): GameState {
     if (k >= 0) s = order(apply(s, { kind: "demolish", block: k }), { kind: "district", id: "industry", block: k });
   }
   for (const t of TECHS) if (!check(s, { kind: "research", id: t.id })) s = apply(s, { kind: "research", id: t.id });
-  s = aiDevelop(s, e, armed);
-  const rich = { ...s, stock: { ...s.stock, minerals: 1e9 } };
-  const free = s.blocks.some((_, k) => !check(rich, { kind: "district", id: want, block: k }));
-  if (free) return s;
+  if (room) return s;
   // out of room: clear a held feature (jungle, swamp, ice, ruins) into land districts can use, one at a time
   if (!s.queue.some((o) => o.action.kind === "terrain")) {
     for (const t of TERRAIN_ACTIONS.filter((x) => x.clear || x.find)) {
@@ -103,70 +96,157 @@ export function aiMonth(s: GameState, armed = false): GameState {
       if (k >= 0) { s = order(s, { kind: "terrain", id: t.id, block: k }); break; }
     }
   }
-  // out of room for what we want: scan past the border (new cities need scanned land), found a city there, else grow one
+  // out of room: scan past the border (new cities need scanned land), found a city there, else grow one
   const edge = s.blocks.findIndex((_, k) => !check(s, { kind: "survey", block: k }));
   if (edge >= 0) s = apply(s, { kind: "survey", block: edge });
+  if (s.queue.some((o) => o.action.kind === "district" && o.action.id === "city")) return s;
   const owned = s.blocks.filter((b) => b.owned).length;
   const gains = s.blocks.map((_, k) => (check(s, { kind: "district", id: "city", block: k }) ? 0
     : apply(s, { kind: "district", id: "city", block: k }).blocks.filter((b) => b.owned).length - owned));
   const best = Math.max(...gains);
   if (best > 0) return order(s, { kind: "district", id: "city", block: gains.indexOf(best) });
-  const city = s.blocks.findIndex((b, k) => b.district === "city" && !check(s, { kind: "upgrade", block: k }));
-  return city >= 0 ? order(s, { kind: "upgrade", block: city }) : s;
+  // a ring habitat with nothing left to build on: add two segments
+  if (!check(s, { kind: "extend" }) && !s.queue.some((o) => o.action.kind === "extend")) return order(s, { kind: "extend" });
+  return s;
+}
+
+/** Out of minerals with nothing coming in (industry eats it all): switch an industrial district off until a mine or two
+ *  (or new land) pays for itself, then back on. Without this a colony can sit on 0 minerals a month forever. */
+export function aiSwitch(s: GameState): GameState {
+  const e = economy(s), off = s.off ?? [];
+  if (!needs(s, e).floor && !off.length) return s; // a ring habitat has nothing to dig: its industry runs on what it has
+  const lit = s.blocks.findIndex((b, k) => b.owned && !b.holder && b.district === "industry" && !off.includes(k));
+  if (e.net.minerals < 1 && freeSurface(s, "minerals") < 100 && lit >= 0) return setPower(s, lit, false);
+  const dark = off.find((k) => s.blocks[k]?.district === "industry");
+  if (dark !== undefined && (e.net.minerals >= 5 || freeSurface(s, "minerals") >= 300)) return setPower(s, dark, true);
+  return s;
 }
 
 /** Buildings the AI puts on free slots for its economy (defences go up in aiMonth's armed step). */
-const ECONOMY_BUILDINGS = ["foundry", "smelter", "refinery", "recycler", "hydroponics", "purifier", "power_plant", "lab", "observatory", "arcology", "park", "vertical_farm", "core_tap"];
-/** What a month's change in goods (and spare power, and credits) is worth to a colony with this economy. */
-function worth(d: Record<string, number>, e: Economy, credits = 0) {
-  const spare = e.power.supply - e.power.demand, hungry = e.net.food < 2;
-  return (d.alloys ?? 0) * 2 + (d.research ?? 0) * 1.5 + (d.minerals ?? 0) + (d.food ?? 0) * (hungry ? 2 : 0.7)
-    + (d.energy ?? 0) * (spare < 2 ? 1.5 : 0.4) + credits * 0.8;
-}
-/** Once there is minerals to spare (every 3 months, a short queue): the best economy building on a free slot; with no
- *  free slot, level up a built-up district (toward its second slot); a city of level 3 gets a focus (a Citadel when armed, else
- *  whichever pays most where it stands). */
-export function aiDevelop(s: GameState, e: Economy = economy(s), armed = false): GameState {
-  if (s.tick % 3 !== 0 || s.queue.length >= 2) return s;
-  const own = (k: number) => s.blocks[k].owned && !s.blocks[k].holder;
-  // a focus first: it is cheap and the upgrade is wasted without one
-  const city = s.blocks.findIndex((b, k) => own(k) && b.district === "city" && slotsOf(b) > 1 && !b.focus);
-  if (city >= 0) {
-    const score = (id: string) => {
-      const a = { kind: "focus" as const, id, block: city };
-      if (check(s, a)) return -Infinity;
-      if (id === "citadel") return armed ? Infinity : -1;
-      const d = preview(s, a)!, glad = happiness(apply(s, a)).target - happiness(s).target;
-      return worth(d, e, economy(apply(s, a)).credits - e.credits) + (happiness(s).value < HAPPY.ai.unhappy ? glad : 0);
-    };
-    const best = CITY_FOCI.map((f) => f.id).sort((x, y) => score(y) - score(x))[0];
-    if (score(best) > -Infinity) return order(s, { kind: "focus", id: best, block: city });
-  }
-  // only what leaves a little over (districts come first: aiMonth saves up for what it wants)
-  const spare = (a: Action) => freeSurface(s, "minerals") - (costOf(s, a).surface.minerals ?? 0) >= 60;
-  let pick: { id: string; block: number; v: number } | null = null;
-  for (const id of ECONOMY_BUILDINGS) {
-    const block = s.blocks.findIndex((_, k) => own(k) && !check(s, { kind: "building", id, block: k }));
-    if (block < 0 || !spare({ kind: "building", id, block })) continue;
-    const v = worth(preview(s, { kind: "building", id, block })!, e);
-    if (v > 0.5 && (!pick || v > pick.v)) pick = { id, block, v };
-  }
-  if (pick) return order(s, { kind: "building", id: pick.id, block: pick.block });
-  // no slot worth filling: level up a district that already has its building (industry first; cities grow in aiGrow)
-  const rank = (d: string | null) => ["industry", "mine", "farm", "energy"].indexOf(d ?? "");
-  const up = s.blocks.map((b, k) => k).filter((k) => own(k) && s.blocks[k].building && rank(s.blocks[k].district) >= 0 && !check(s, { kind: "upgrade", block: k }))
-    .sort((x, y) => rank(s.blocks[x].district) - rank(s.blocks[y].district) || levelOf(s.blocks[x]) - levelOf(s.blocks[y]));
-  // ...and only where the level pays: more output, or a second slot that would hold something worth having
-  const worthIt = (k: number) => {
-    const a = { kind: "upgrade" as const, block: k };
-    if (levelOf(s.blocks[k]) + 1 !== LEVELS.slot2) return worth(preview(s, a)!, e) > 0.5;
-    const t = apply({ ...s, stock: { ...s.stock, minerals: 1e6, alloys: 1e6 } }, a);
-    return ECONOMY_BUILDINGS.some((id) => !check(t, { kind: "building", id, block: k }) && worth(preview(t, { kind: "building", id, block: k })!, e) > 0.5);
+const ECONOMY_BUILDINGS = ["foundry", "smelter", "refinery", "recycler", "hydroponics", "purifier", "power_plant", "battery", "lab", "observatory", "arcology", "park", "vertical_farm", "core_tap", "spaceport"];
+/** Orbital structures it builds for its economy, in either layer (shipyards, depots and guns have their own rules). */
+const ECONOMY_ORBITALS = ORBITALS.filter((o) => ["solar", "habitat", "zero_g", "elevator"].includes(o.kind));
+const GOODS: Output[] = ["minerals", "food", "alloys", "research", "energy"];
+/** What one more a month of each good (power: spare power; housing: room for pops) is worth to this colony now: what it
+ *  lacks counts for more, what piles up for little. */
+export function needs(s: GameState, e: Economy): Record<Output | "housing" | "floor", number> {
+  const spare = e.power.supply - e.power.demand;
+  const hungry = (e.net.food < 1 + POP.food * Math.max(0, e.housing - e.pops) && s.stock.food < 300) || e.shortages.includes("food");
+  return {
+    food: hungry ? 3 : s.stock.food > 150 ? 0.05 : 0.5,
+    energy: spare < 1 ? 3 : spare < 3 ? 1.5 : spare < 8 ? 0.3 : 0.05,
+    minerals: e.net.minerals < 4 ? 3 : e.net.minerals < 8 ? 1.5 : 1,
+    alloys: e.net.alloys + e.orbitNet.alloys <= 0 ? 4.5 : e.net.alloys + e.orbitNet.alloys < 5 ? 3 : 2,
+    research: 1.2,
+    // pops fill new homes only while there are jobs for them (or about to be)
+    housing: e.housing - e.workersDemand < 2 ? 1.2 : 0.1,
+    // the minerals a month it keeps for building on (a ring habitat has no ground to mine: there it lives on what it has)
+    floor: bodyOfClass(s.planetClass) === "ring" ? 0 : 3,
   };
-  const k = up.slice(0, 4).find(worthIt);
-  return k !== undefined && spare({ kind: "upgrade", block: k }) ? order(s, { kind: "upgrade", block: k }) : s;
 }
-
+/** The goods' worth of doing `a` on this colony a month from now (staffing, synergies, hubs and power all counted). */
+function gain(s: GameState, a: Action, w: Record<Output | "housing" | "floor", number>): number {
+  const was = economy(s), now = economy(apply(s, a));
+  // never trade the colony into a deficit of minerals, food or power (it could not build its way back out)
+  const spare = (x: Economy) => x.power.supply - x.power.demand;
+  if ((now.net.minerals < w.floor && now.net.minerals < was.net.minerals) || (now.net.food < 0.5 && now.net.food < was.net.food)
+    || (spare(now) < 0 && spare(now) < spare(was))) return 0;
+  let v = (now.housing - was.housing) * w.housing + (now.credits - was.credits) * 0.8;
+  for (const k of GOODS) v += ((k === "energy" ? now.power.supply - now.power.demand - (was.power.supply - was.power.demand) : now.net[k] - was.net[k]) + (k === "energy" ? 0 : now.orbitNet[k] - was.orbitNet[k])) * w[k];
+  return v;
+}
+/** What it costs, in minerals (alloys count double). */
+const price = (s: GameState, a: Action) => {
+  const c = costOf(s, a), t = (k: Resource) => (c.surface[k] ?? 0) + (c.orbit[k] ?? 0);
+  return Math.max(10, t("minerals") + 2 * t("alloys") + 0.5 * t("food"));
+};
+/** Months until this colony could pay for `a` at its current income (Infinity if never). */
+function wait(s: GameState, e: Economy, a: Action): number {
+  const c = costOf(s, a);
+  let m = 0;
+  for (const k of ["minerals", "alloys", "food"] as Resource[]) {
+    const need = (c.surface[k] ?? 0) + (c.orbit[k] ?? 0) - freeSurface(s, k) - Math.max(s.orbitStock[k], s.nearby?.[k] ?? 0);
+    if (need > 0) m = Math.max(m, need / Math.max(0, e.net[k] + e.orbitNet[k]));
+  }
+  return m;
+}
+/** The colony with goods to spare on the surface: what it could build once it has saved up (orbit stays as it is, so
+ *  the month's launches don't swing the sums). */
+const richOf = (s: GameState): GameState => ({ ...s, stock: { minerals: 1e9, food: 1e9, alloys: 1e9, research: s.stock.research } });
+/** Everything it could build on this colony with enough goods: districts on free land, levels, buildings in free
+ *  slots, a focus for a grown city, and economy structures in both orbit layers. Cheap filters first, then the rules.
+ *  `sites` per kind (the first ones round the ring), only the kinds in `keys` if given. */
+function options(s: GameState, armed: boolean, sites = 1, keys?: Set<string>, only?: number): { a: Action; key: string }[] {
+  const rich = richOf(s), out: { a: Action; key: string }[] = [], seen = new Map<string, number>();
+  const add = (a: Action, key: string) => {
+    if ((keys && !keys.has(key)) || (seen.get(key) ?? 0) >= sites || check(rich, a)) return;
+    seen.set(key, (seen.get(key) ?? 0) + 1); out.push({ a, key });
+  };
+  s.blocks.forEach((b, k) => {
+    if (!b.owned || b.holder || (only !== undefined && k !== only)) return;
+    if (!b.district) { for (const id of ["farm", "energy", "mine", "industry", "city"]) add({ kind: "district", id, block: k }, id); return; }
+    if (only === undefined && b.district !== "military" && levelOf(b) < maxLevelOf(b)) add({ kind: "upgrade", block: k }, `up ${b.district}`);
+    const used = buildingsOn(b).length + (b.building === null && b.building2 ? 1 : 0);
+    if (used < slotsOf(b)) for (const id of ECONOMY_BUILDINGS) if (BUILDING_BY_ID[id].districts.includes(b.district)) add({ kind: "building", id, block: k }, id);
+    if (b.district === "city" && slotsOf(b) > 1 && !b.focus) for (const f of CITY_FOCI) if (f.id !== "citadel" || armed) add({ kind: "focus", id: f.id, block: k }, f.id);
+  });
+  if (only === undefined) s.orbit.forEach((slot, k) => ([0, 1] as const).forEach((layer) => {
+    const here = slot[layer];
+    for (const o of ECONOMY_ORBITALS) if (o.layers.includes(layer) && (o.from ? here === o.from : !here)) add({ kind: "orbital", id: o.id, block: k, layer }, o.id);
+  }));
+  return out;
+}
+/** Its options, best worth for the price first: one site of each kind first, then a few more sites of the three best
+ *  kinds (synergies make some spots better). A level that opens the second building slot (and a city's focus) is worth
+ *  most of the best thing it could then put there. */
+export function aiRank(s: GameState, e: Economy = economy(s), armed = false) {
+  const w = needs(s, e), rich = richOf(s);
+  // launches are few: what lives in orbit on goods lifted from the ground must leave room for the shipyards' cargo
+  const room = e.launch.capUp - e.launch.usedUp, tight = room < 4 || Object.keys(e.launch.short.capacity).length > 0;
+  const eats = (a: Action) => {
+    if (a.kind !== "orbital") return 0;
+    const o = ORBITAL_BY_ID[a.id], was = o.from ? ORBITAL_BY_ID[o.from] : undefined, use = (x?: typeof o) => -((x?.effect.add?.minerals ?? 0) + (x?.effect.add?.food ?? 0));
+    return use(o) - use(was);
+  };
+  // skip what only makes goods it has plenty of (the sums below are the month's dearest part)
+  const makes = (a: Action): number => {
+    const y = (x?: { add?: Yield; mult?: Mult }) => Math.max(0, ...Object.entries({ ...x?.add, ...x?.mult }).map(([k, v]) => (v! > 0 ? (k === "workers" ? w.housing : w[k as Output] ?? 1) : 0)));
+    if (a.kind === "district") return a.id === "city" ? Math.max(w.housing, 0.5) : y({ add: DISTRICT_BY_ID[a.id].yield });
+    if (a.kind === "building") return BUILDING_BY_ID[a.id].battery ? w.energy : y(BUILDING_BY_ID[a.id].effect);
+    if (a.kind === "orbital") return y(ORBITAL_BY_ID[a.id].effect) + (ORBITAL_BY_ID[a.id].lift ? 1 : 0);
+    return 1;
+  };
+  const score = (list: { a: Action; key: string }[]) => list.filter(({ a }) => (eats(a) <= 0 || eats(a) + 4 <= room) && makes(a) >= 0.1).map(({ a, key }) => {
+    let v = gain(rich, a, w);
+    if (a.kind === "orbital" && ORBITAL_BY_ID[a.id].lift && tight) v += 3; // an elevator when launches run short
+    if (a.kind === "upgrade" && levelOf(s.blocks[a.block]) + 1 === LEVELS.slot2) {
+      const up = apply(rich, a);
+      v += 0.7 * Math.max(0, ...options(up, armed, 1, undefined, a.block).map((b) => gain(up, b.a, w)));
+    }
+    return { a, key, v, score: v / price(s, a) };
+  }).filter((x) => x.v > 0.3);
+  const first = score(options(s, armed)).sort((x, y) => y.score - x.score);
+  const top = new Set(first.slice(0, 3).map((x) => x.key)), had = new Set(first.map((x) => JSON.stringify(x.a)));
+  const more = score(options(s, armed, 4, top).filter((x) => !had.has(JSON.stringify(x.a))));
+  return [...first, ...more].sort((x, y) => y.score - x.score);
+}
+/** Every third month, while the queue is short: of everything it could build, the best worth for its price (up to two
+ *  orders, on different blocks). If the best is out of reach today but within three years at its income, it saves up for it
+ *  instead of buying something worse. */
+export function aiBuild(s: GameState, e: Economy = economy(s), armed = false): GameState {
+  // nothing on the list costs less than this: don't weigh options it couldn't pay for anyway
+  if (s.queue.length >= 2 || (s.tick + s.seed) % 3 || (freeSurface(s, "minerals") < 100 && freeSurface(s, "alloys") + s.orbitStock.alloys < 30)) return s;
+  const busy = new Set<number>();
+  for (const { a } of aiRank(s, e, armed)) {
+    const at = "block" in a ? a.block : -1;
+    if (busy.has(at)) continue;
+    if (!check(s, a)) {
+      s = order(s, a); busy.add(at);
+      if (s.queue.length >= 2) return s;
+    } else if (wait(s, e, a) <= 36) return s; // save up for it
+  }
+  return s;
+}
 /** No shipyard yet (built or queued): order one in low orbit (else high) over the first block that takes it. Goods missing in
  *  orbit are waited for, so this also tells the lifts what to bring up. */
 export function aiShipyard(s: GameState): GameState {

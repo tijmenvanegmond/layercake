@@ -68,8 +68,15 @@ export function tickEmpire(e: Empire): Empire {
   next = withNearby(shipyards(arrivals(dispatch(withNearby(next)), news), news));
   next = bodiesMonth(next, month);
   // a faction that is gone (no colony, no colony ship) stays gone: it plays no more turns
-  const rivals = (next.rivals ?? []).map((r, i) => (gone(r) ? r : isolated(r, month, news, () => rivalTurn(next, r, i, month, news))));
-  next = { ...next, rivals };
+  const rivals: Rival[] = [];
+  let galaxy = next.galaxy;
+  for (const [i, r] of next.rivals.entries()) {
+    if (gone(r)) { rivals.push(r); continue; }
+    // a ring a rival finished joins the galaxy; a turn that throws leaves the rival (and the galaxy) as it was
+    const t = isolatedTurn(r, month, news, () => rivalTurn({ ...next, galaxy }, r, i, month, news));
+    rivals.push(t ? t.rival : r); if (t) galaxy = t.galaxy;
+  }
+  next = { ...next, rivals, galaxy };
   next = withNearby(settleTrades(next, news));
   next = diplomacy(next, news);
   next = { ...next, rivals: next.rivals.map((r) => (gone(r) ? r : isolated(r, month, news, () => besidesRepairs(r, (x) => rivalWar(next, x, news))))) };
@@ -96,9 +103,13 @@ export const TURN_FAILED = "skipped its turn (a bug";
 /** Run a rival's part of the month; if it throws, that rival sits this month out and the news says so. One rival's bug
  *  used to throw out of the whole month, every month after, and the game stopped while the page kept running. */
 export function isolated(r: Rival, month: number, news: LogEntry[], turn: () => Rival): Rival {
+  return isolatedTurn(r, month, news, turn) ?? r;
+}
+/** The same for a turn that returns more than the rival: null when it threw. */
+function isolatedTurn<T>(r: Rival, month: number, news: LogEntry[], turn: () => T): T | null {
   try { return turn(); } catch (err) {
     news.push({ tick: month, text: `The ${rivalName(r)} ${TURN_FAILED}: ${err instanceof Error ? err.message : String(err)})`, kind: "info" });
-    return r;
+    return null;
   }
 }
 

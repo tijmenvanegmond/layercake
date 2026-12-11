@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { aiExport, aiLand, aiMonth, aiShipyard, aiTrade } from "./ai.ts";
+import { aiBuild, aiExport, aiLand, aiMonth, aiRank, aiShipyard, aiSwitch, aiTrade, needs } from "./ai.ts";
 import { MARKET } from "./data.ts";
-import { check, apply, countOrbital, launchCapacity, newGame, tick } from "./engine.ts";
+import { check, apply, countOrbital, economy, launchCapacity, newGame, tick } from "./engine.ts";
 import { colonyOn } from "./empire.ts";
 import type { Route } from "./logistics.ts";
-import { richColony } from "./testkit.ts";
+import { flatRing, richColony } from "./testkit.ts";
 import type { GameState } from "./types.ts";
 
 const colony = () => { const { e, a } = richColony(3); return colonyOn(e, a)!.state; };
@@ -65,4 +65,34 @@ test("aiTrade drops a trade route to a side it has no pact with", () => {
   const route: Route = { id: 99, from: a, to, resource: "minerals", rule: { kind: "fixed", amount: 10 }, priority: 0, trade: { side: "sell" } };
   const x = { ...e, rivals: e.rivals.map((r) => ({ ...r, pact: false })), routes: [route] };
   assert.ok(!aiTrade(x).routes.some((r) => r.id === 99));
+});
+
+test("aiBuild buys the best worth for its minerals, and saves up for it rather than buy something worse", () => {
+  const s = { ...colony(), queue: [], tick: 0, seed: 0 };
+  const ranked = aiRank(s);
+  assert.ok(ranked.length > 3, "it sees options");
+  for (let k = 1; k < ranked.length; k++) assert.ok(ranked[k - 1].score >= ranked[k].score, "best value for the price first");
+  const bought = aiBuild(s);
+  assert.deepEqual(bought.queue[0].action, ranked.find((x) => !check(s, x.a))!.a);
+  // too poor for the best today but it comes soon at its income: nothing cheaper is bought meanwhile
+  const poor = { ...s, stock: { ...s.stock, minerals: 120, alloys: 0 }, orbitStock: { ...s.orbitStock, alloys: 0, minerals: 0 } };
+  const top = aiRank(poor)[0];
+  assert.deepEqual(aiBuild(poor).queue.map((o) => o.action), check(poor, top.a) ? [] : [top.a, ...aiBuild(poor).queue.slice(1).map((o) => o.action)]);
+});
+
+test("needs: what piles up is worth little, what runs short a lot", () => {
+  const s = colony(), e = economy(s);
+  const full = needs({ ...s, stock: { ...s.stock, food: 5000 } }, e), empty = needs({ ...s, stock: { ...s.stock, food: 0 } }, { ...e, net: { ...e.net, food: -2 } });
+  assert.ok(full.food < 0.1 && empty.food >= 3);
+});
+
+test("aiSwitch: with no minerals coming in it switches industry off until a mine pays, then back on", () => {
+  // a flat ring, a city and three industrial districts eating every mineral there is, and ground for a mine next door
+  const s = flatRing([0]);
+  const hungry = { ...s, blocks: s.blocks.map((b, i) => (i >= 1 && i <= 3 ? { ...b, deposit: "none", district: "industry", level: 1, owned: true } : i === 4 ? { ...b, terrain: "mountain", deposit: "minerals", owned: true } : { ...b, deposit: "none" })), stock: { ...s.stock, minerals: 0 }, orbitStock: { minerals: 0, food: 0, alloys: 0, research: 0 }, off: [] };
+  assert.ok(economy(hungry).net.minerals < 1, "the test wants a colony eating all its minerals");
+  const off = aiSwitch(hungry);
+  assert.equal(off.off!.length, 1);
+  assert.equal(off.blocks[off.off![0]].district, "industry");
+  assert.deepEqual(aiSwitch({ ...off, stock: { ...off.stock, minerals: 400 } }).off, [], "rich again: back on");
 });

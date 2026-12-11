@@ -184,3 +184,21 @@ test("rivals invade your ring habitats too", () => {
   for (let m = 0; m < 60 && !landed; m++) { e = tickEmpire(e); landed = (e.drops ?? []).some((d) => d.by === e.rivals[0].id && d.planet === target); }
   assert.ok(landed, "the rival dropped onto your ring");
 });
+
+test("a grown rival builds ring habitats: the finished ring joins the galaxy and is lived in", () => {
+  let e = newEmpire(2);
+  const r0 = e.rivals[0], home = r0.colonies[0];
+  const lots = { minerals: 5000, food: 500, alloys: 5000, research: 0 };
+  // four colonies' worth (copies of its home), Habitat Rings known, goods in orbit
+  const state = withShipyard({ ...home.state, techs: [...home.state.techs, RING.tech], orbitStock: lots });
+  const others = e.galaxy.systems[Math.floor(home.planet / 100)].planets.map((_, k) => Math.floor(home.planet / 100) * 100 + k).filter((p) => p !== home.planet).slice(0, 3);
+  e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, colonies: [{ ...home, state }, ...others.map((planet) => ({ planet, state }))] } : r)) };
+  let ring: number | undefined;
+  for (let m = 0; m < 40 && ring === undefined; m++) {
+    e = tickEmpire(e);
+    ring = e.rivals[0].colonies.find((c) => planetOf(e.galaxy, c.planet)?.kind === "ring")?.planet;
+  }
+  assert.ok(ring !== undefined, "it built a ring, and the galaxy knows it");
+  for (let m = 0; m < 12; m++) e = tickEmpire(e);
+  assert.ok(e.rivals[0].colonies.some((c) => c.planet === ring && c.state.phase === "colony"));
+});
