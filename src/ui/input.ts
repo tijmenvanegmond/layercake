@@ -128,6 +128,7 @@ svg.addEventListener("mousemove", (e) => {
 });
 svg.addEventListener("mouseleave", () => { ui.hover = null; render(); });
 svg.addEventListener("click", (e) => {
+  if (goContext(e)) return;
   // a click on one of your ground stacks picks it (again: lets go)
   const chip = (e.target as Element).closest("[data-stack]");
   if (chip && !ui.foreign && ui.drop === null && !ui.tool) { const id = Number(chip.getAttribute("data-stack")); ui.stack = ui.stack === id ? null : id; closeMenu(); sfx.click(); render(); return; }
@@ -583,7 +584,7 @@ sysSvg.addEventListener("contextmenu", (e) => {
   render();
 });
 sysSvg.addEventListener("click", (e) => {
-  if (clickMyFleet(e)) return;
+  if (clickMyFleet(e) || goContext(e)) return;
   // a jump point: double-click goes through to the system it leads to
   const j = (e.target as Element).closest("[data-jump]");
   if (j) { const n = Number(j.getAttribute("data-jump")); if (isDouble(`j${n}`)) { if (ui.empire.known.includes(n)) showSystem(n); else { ui.view = "galaxy"; ui.gsel = n; } sfx.click(); render(); } return; }
@@ -593,6 +594,20 @@ sysSvg.addEventListener("click", (e) => {
   if (isDouble(`p${ui.at}:${k}`)) { openPlanet(k); render(); return; }
   pickPlanet(k);
 });
+/** A click on the faint context behind a view (the star, a neighbouring world, the galaxy core): go there. */
+function goContext(e: Event) {
+  const el = (e.target as Element).closest("[data-ctx]");
+  if (!el) return false;
+  const [what, arg] = el.getAttribute("data-ctx")!.split(":"), n = Number(arg);
+  closeMenu();
+  if (what === "star") showSystem(ui.at);
+  else if (what === "galaxy") { ui.view = "galaxy"; ui.gsel = ui.at; }
+  else if (what === "sys") { if (ui.empire.known.includes(n)) showSystem(n); else { ui.view = "galaxy"; ui.gsel = n; } }
+  else if (what === "body") { openPlanet(n); if (ui.view !== "planet" || ui.colony !== pid(ui.at, n)) { showSystem(ui.at); ui.selected = n; } }
+  sfx.click();
+  render();
+  return true;
+}
 export function pickPlanet(k: number) {
   ui.selected = k;
   sfx.click();
@@ -624,7 +639,7 @@ function cycleFleet() {
 }
 
 /** Show a colony's planet. */
-function viewColony(k: number) {
+export function viewColony(k: number) {
   closeMenu();
   ui.colony = k; ui.at = sysOf(k); ui.selected = idxOf(k); ui.view = "planet"; ui.pinned = null; ui.hover = null;
   ui.tool = ui.state.phase === "orbit" && !ui.foreign ? { kind: "scan" } : null;
@@ -641,7 +656,7 @@ function cycleView() {
   }
   sfx.click();
 }
-function showSystem(s: number) {
+export function showSystem(s: number) {
   closeMenu();
   ui.view = "system"; ui.at = s;
   ui.selected = ui.colony !== null && sysOf(ui.colony) === s ? idxOf(ui.colony) : null;

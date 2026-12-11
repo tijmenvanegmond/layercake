@@ -8,14 +8,14 @@ import { systemPlan } from "./command.ts";
 import { jumpPoints, renderMovers } from "./movers.ts";
 import { COLONY_SHIP, FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT, STARS, SYSTEM, GROUND } from "../rules/data.ts";
 import { blockadeLine, invadePanel, sharedLine, systemFleets, warLine } from "./war.ts";
-import { pid, planetOf, sysOf } from "../rules/galaxy.ts";
+import { laneNeighbours, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import { orbitSpan } from "../rules/nav.ts";
 import { CLASS_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { GameState, Resource, SystemPlanet } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { beltPanel, beltShips, minerButton, ringButton } from "./bodies.ts";
 import { renderTechs } from "./research.ts";
-import { CX, CY, fmt, RES_SHORT, setHtml, sysSvg, xy } from "./util.ts";
+import { $, CX, CY, fmt, RES_SHORT, setHtml, sysSvg, xy } from "./util.ts";
 
 // ------------------------------------------------------------------ system view
 export const STAR_BY_ID = Object.fromEntries(STARS.map((s) => [s.id, s]));
@@ -59,6 +59,7 @@ export function renderSystem() {
   let out = `<defs><radialGradient id="sun"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="${star.color}"/><stop offset="1" stop-color="${star.color}" stop-opacity="0"/></radialGradient>`
     + `<linearGradient id="gas" x1="0" y1="0" x2="0" y2="1">${[0, 0.2, 0.35, 0.55, 0.7, 0.85, 1].map((o, k) => `<stop offset="${o}" stop-color="${k % 2 ? "#b77a45" : "#e8c08a"}"/>`).join("")}</linearGradient>`
     + `<radialGradient id="shade" cx=".2" cy=".5" r=".95"><stop offset=".35" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".8"/></radialGradient></defs>`;
+  out += neighbourhood();
   // the temperate band, where a colony does best
   const zr = Math.max(0, (z0 + z1) / 2), zw = Math.max(2, z1 - z0);
   out += `<circle class="zone" cx="${CX}" cy="${CY}" r="${zr.toFixed(1)}" stroke-width="${zw.toFixed(1)}"><title>Temperate zone</title></circle>`;
@@ -97,6 +98,42 @@ export function renderSystem() {
   out += jumpPoints(ui.at) + systemFleets(ui.at) + `<g id="smovers"></g><g id="splan" class="plan">${systemPlan(ui.at)}</g>`;
   sysSvg.innerHTML = out;
   renderMovers();
+}
+
+/** Behind the system, faint: the galaxy round it, blown up with this system in the middle, so its lanes run out
+ *  through the jump points to the stars they lead to, and the galaxy's bright core glows the way it lies.
+ *  Click a star to go there, the core for the galaxy map. */
+function neighbourhood() {
+  const g = ui.empire.galaxy, s = ui.at, known = new Set(ui.empire.known);
+  const gp = (k: number): [number, number] => [Math.cos(g.pos[k].a) * g.pos[k].r, Math.sin(g.pos[k].a) * g.pos[k].r];
+  const [hx, hy] = gp(s), near = laneNeighbours(g, s);
+  // blown up so the nearest neighbour sits just past the jump points
+  const d0 = Math.min(...near.map((n) => Math.hypot(gp(n)[0] - hx, gp(n)[1] - hy)), 1);
+  const F = 600 / d0, at = (k: number): [number, number] => [CX + (gp(k)[0] - hx) * F, CY + (gp(k)[1] - hy) * F];
+  const f = (v: number) => v.toFixed(1), inView = ([x, y]: [number, number]) => Math.abs(x - CX) < 1600 && Math.abs(y - CY) < 1600;
+  const ca = Math.atan2(-hy, -hx), cd = Math.min(700, Math.hypot(hx, hy) * F);
+  let out = `<radialGradient id="ncore"><stop offset="0" stop-color="#fff3d6" stop-opacity=".5"/><stop offset=".3" stop-color="#9a7cff" stop-opacity=".22"/><stop offset="1" stop-color="#3a2a7a" stop-opacity="0"/></radialGradient>`
+    + `<g class="ctx gal" data-ctx="galaxy"><circle cx="${f(CX + Math.cos(ca) * cd)}" cy="${f(CY + Math.sin(ca) * cd)}" r="320" fill="url(#ncore)"/><title>Toward the galaxy's core: click for the galaxy map</title></g>`;
+  out += `<g class="nlanes">` + g.lanes.filter(([a, b]) => a === s || b === s || (inView(at(a)) && inView(at(b))))
+    .map(([a, b]) => { const [x1, y1] = at(a), [x2, y2] = at(b); return `<line class="${known.has(a) && known.has(b) ? "known" : ""}" x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}"/>`; }).join("") + `</g>`;
+  // the stars next door are pulled in to the edge of what's on screen, so they show whatever the window's shape
+  const r = $("planet-wrap").getBoundingClientRect(), side = Math.max(1, Math.min(r.width, r.height) - 8);
+  const ex = (500 * (r.width - 8)) / side, ey = (500 * (r.height - 8)) / side;
+  g.systems.forEach((sys, n) => {
+    let [x, y] = at(n);
+    const k = known.has(n);
+    if (n === s || !inView([x, y])) return;
+    if (near.includes(n)) {
+      const t = Math.atan2(y - CY, x - CX), edge = Math.min(ex / Math.abs(Math.cos(t) || 1e-9), ey / Math.abs(Math.sin(t) || 1e-9)) - 22;
+      const d = Math.max(505, Math.min(Math.hypot(x - CX, y - CY), edge));
+      [x, y] = [CX + Math.cos(t) * d, CY + Math.sin(t) * d];
+    }
+    const col = k ? STAR_BY_ID[sys.star].color : "#7a80a8";
+    out += `<g class="ctx far ${near.includes(n) ? "near" : ""}" data-ctx="sys:${n}"><circle cx="${f(x)}" cy="${f(y)}" r="26" fill="${col}" opacity=".14"/><circle cx="${f(x)}" cy="${f(y)}" r="${k ? 7 : 5}" fill="${col}"/>`
+      + (near.includes(n) ? "" : `<text class="ctx-name" x="${f(x)}" y="${f(y + 30)}">${k ? sys.name : "?"}</text>`) // the jump point names those
+      + `<title>${k ? sys.name : "An unsurveyed system"}: click to go there</title></g>`;
+  });
+  return out;
 }
 
 export const ZONE_TEXT: Record<string, string> = { hot: "Hot inner orbit", temperate: "Temperate zone", cold: "Cold outer orbit" };
