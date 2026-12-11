@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BERTH } from "./data.ts";
 import { berth, bombStructures, bombTarget, colonyOn, dropOdds, reaches, skyFire, station, tickEmpire, withColony } from "./empire.ts";
-import { setBombard } from "./navy.ts";
+import { aimFleet, sendFleet, setBombard } from "./navy.ts";
 import type { Empire } from "./empire.ts";
 import { ringDist } from "./engine.ts";
 import { sysOf } from "./galaxy.ts";
@@ -92,4 +92,20 @@ test("ground guns shoot up: flak and plasma right above, plasma into high orbit 
   const onlyHigh = { ...hurt, warships: hurt.warships.filter((w) => w.id === 3) };
   assert.deepEqual(dmg(onlyHigh), [14], "plasma reaches the stack in high orbit right above");
   assert.deepEqual(dmg({ ...onlyHigh, warships: onlyHigh.warships.map((w) => ({ ...w, slot: (i + 1) % n })) }), [0], "but not beside it");
+});
+
+test("a fleet aimed at a tile takes the free low slots nearest it, the first right above", () => {
+  let { e, a } = richColony();
+  const st = colonyOn(e, a)!.state, n = st.blocks.length, tile = 5;
+  e = withColony(e, a, { ...st, orbit: st.orbit.map((o, i) => [i === tile + 1 ? "depot" : null, o[1]]) });
+  e = { ...e, warships: [1, 2, 3].map((i) => ({ ...newWarship(i, sysOf(a), a, 1), fleet: 1 })),
+    navy: [{ id: 1, name: "1st Fleet", order: { kind: "hold" }, stance: "evasive" }] };
+  e = aimFleet(e, 1, a, tile);
+  const slots = e.warships.map((w) => w.slot!).sort((x, y) => x - y);
+  assert.ok(e.warships.every((w) => w.layer === 0));
+  assert.deepEqual(slots, [tile - 2, tile - 1, tile], "right above, then the nearest free ones (the depot's slot is taken; ties: the lower block)");
+  assert.ok(n > tile + 2);
+  // a plain move afterwards lets the aim go
+  e = sendFleet(e, 1, sysOf(a), a, 1);
+  assert.equal(e.navy[0].aim, undefined);
 });

@@ -52,8 +52,8 @@ function enemyGround(e: Empire, by: string, planet: number): { land: Set<number>
 export const gunsOn = (b: Block) => buildingsOn(b).flatMap((id) => (BUILDING_BY_ID[id]?.skyGuns ? [BUILDING_BY_ID[id].skyGuns!] : []));
 
 /** Give every parked warship a slot, once a month and after every order. In low orbit each ship holds a slot of its
- *  own: it keeps the one it has while that is still free, else takes a free slot over enemy land if there is one (what
- *  it can bomb), the one furthest from its side's other ships there (ties: the lowest block); a ship that finds no free
+ *  own: it keeps the one it has while that is still free, else takes the free slot nearest the tile its fleet is aimed
+ *  at (aimFleet), else a free slot over enemy land if there is one (what it can bomb), the one furthest from its side's other ships there (ties: the lowest block); a ship that finds no free
  *  slot goes up to high orbit. In high orbit a fleet stacks on one slot (no cap): the one it holds, else the first free
  *  one with no enemy plasma right under it. Ships under way hold no slot. */
 export function berth(e: Empire): Empire {
@@ -76,11 +76,13 @@ export function berth(e: Empire): Empire {
     }
     for (const x of wait) {
       const own = mine.get(x.id) ?? [], { land } = enemyGround(e, x.id, planet);
-      let best = -1, score = -1;
+      const aim = factionOf(e, x.id)?.navy.find((f) => f.id === x.w.fleet)?.aim;
+      const at = aim && aim.planet === planet && aim.block < n ? aim.block : undefined;
+      let best = -1, score = -Infinity;
       for (let i = 0; i < n; i++) {
         if (taken.has(i)) continue;
-        const d = own.length ? Math.min(...own.map((s) => ringDist(n, s, i))) : n;
-        const sc = d + (land.has(i) ? n : 0);
+        // aimed at a tile: the nearest free slot to it; else spread out, over enemy land first
+        const sc = at !== undefined ? -ringDist(n, at, i) : (own.length ? Math.min(...own.map((s) => ringDist(n, s, i))) : n) + (land.has(i) ? n : 0);
         if (sc > score) { best = i; score = sc; }
       }
       if (best < 0) { up.push({ id: x.id, w: { ...x.w, layer: 1 } }); continue; }

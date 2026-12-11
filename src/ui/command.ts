@@ -10,7 +10,7 @@ import { idxOf, pathBetween, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import { strength } from "../rules/ground.ts";
 import { BOMBARDS, bombardOf } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
-import { checkOrder, checkReturn, checkSendFleet, checkSplit, endOf, etaTo, fleetMix, fleetPower, fleetsBeside, fleetStatus, fleetUpkeep, hullShare, leadOf, members, orderFleet, plannedLegs, queueFleet, sendFleet, shipsOf, STANCES, stanceOf } from "../rules/navy.ts";
+import { aimFleet, checkOrder, checkReturn, checkSendFleet, checkSplit, endOf, etaTo, fleetMix, fleetPower, fleetsBeside, fleetStatus, fleetUpkeep, hullShare, leadOf, members, orderFleet, plannedLegs, queueFleet, sendFleet, shipsOf, STANCES, stanceOf } from "../rules/navy.ts";
 import type { Fleet, FleetStatus, Stance } from "../rules/navy.ts";
 import { FLEET, LAYERS, SHIP_CLASSES } from "../rules/data.ts";
 import type { ShipClass } from "../rules/data.ts";
@@ -83,7 +83,7 @@ export function pickArmy(planet: number | null) {
 
 /** A right-click on a map: send the picked fleet or army to a system (to a planet and layer in it, if given).
  *  Returns false when nothing is picked. */
-export function commandTo(s: number, planet: number | undefined, layer: Layer | undefined, queue: boolean): boolean {
+export function commandTo(s: number, planet: number | undefined, layer: Layer | undefined, queue: boolean, tile?: number): boolean {
   if (ui.army !== null) {
     const from = ui.army, to = planet ?? armyTarget(s), esc = escortFor(from);
     const why = checkMoveArmy(ui.empire, from, to, esc?.id);
@@ -101,9 +101,10 @@ export function commandTo(s: number, planet: number | undefined, layer: Layer | 
   const why = checkSendFleet(ui.empire, f.id, s, queue);
   if (why) { sfx.error(); toast(why, "bad"); return true; }
   const eta = etaTo(ui.empire, f.id, s, queue);
-  ui.empire = queue ? queueFleet(ui.empire, f.id, s, planet, layer ?? 1) : sendFleet(ui.empire, f.id, s, planet, layer ?? 1);
+  const aimed = !queue && planet !== undefined && layer === 0 && tile !== undefined;
+  ui.empire = aimed ? aimFleet(ui.empire, f.id, planet, tile) : queue ? queueFleet(ui.empire, f.id, s, planet, layer ?? 1) : sendFleet(ui.empire, f.id, s, planet, layer ?? 1);
   save(); planet !== undefined && sysOf(planet) === s && eta === 0 ? sfx.orbit() : sfx.click();
-  const where = planet !== undefined ? `${pname(planet)}${layer !== undefined ? `, ${LAYERS[layer].short.toLowerCase()} orbit` : ""}` : sname(s);
+  const where = planet !== undefined ? `${pname(planet)}${layer !== undefined ? `, ${LAYERS[layer].short.toLowerCase()} orbit${aimed ? ` over block ${tile + 1}` : ""}` : ""}` : sname(s);
   if (eta > 0 || queue) toast(`${queue ? "Waypoint" : "➤"} ${f.name} → ${where}${eta ? ` · ${months(eta)}` : ""}`, "info");
   return true;
 }
@@ -215,7 +216,7 @@ function fleetPanel(f: Fleet) {
     + btn(`data-fleetreinforce="${f.id}"`, "＋ Reinforce", null, f.reinforce ? "New warships join this fleet. Click to stop" : "New warships join this fleet", !!f.reinforce)
     + btn(`data-fleetreturn="${f.id}"`, "⌂ Return", ret, "Back to the nearest home system to repair, and hold there")
     + btn(`data-fleetstop="${f.id}"`, "■ Stop", f.order.kind === "hold" && !(f.route ?? []).length ? "Nothing to stop" : null, "Drop its orders and waypoints: it holds once this leg is over")
-    + `</div><div class="fhint">Right-click a system, planet or orbit: move · Shift: add a waypoint · Right-click an enemy fleet: attack</div></div>`;
+    + `</div><div class="fhint">Right-click a system, planet or orbit (low: over that tile): move · Shift: add a waypoint · Right-click an enemy fleet: attack</div></div>`;
   return html;
 }
 
