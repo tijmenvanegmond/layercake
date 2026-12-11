@@ -14,7 +14,7 @@ import { activeSynergies, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queue
 import type { ActiveSynergy, Economy } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
 import { actionFor, hoverBlock, ui } from "./state.ts";
-import { INV, ang, bands, CX, CY, DEPOSIT_BAND, labelClass, layerOf as bandOf, link, ORBIT_R0, ORBIT_STEP, orbitRadius, pt, rad, svg, T0, upright, wedge, xy } from "./util.ts";
+import { ang, bands, CX, CY, DEPOSIT_BAND, labelClass, layerOf as bandOf, link, ORBIT_R0, orbitRadius, pt, rad, svg, T0, upright, wedge, xy } from "./util.ts";
 
 export function renderPlanet(eco: Economy) {
   const n = ui.state.blocks.length;
@@ -264,8 +264,8 @@ export function shipSprite(cls: string, color: string, x: number, y: number, sca
 function orbitFleets(n: number): string {
   if (ui.colony === null || battleShowing()) return "";
   const planet = ui.colony;
-  const sides = [{ ws: over(ui.empire.warships ?? [], planet), color: holderColor("player"), who: "Your" },
-    ...ui.empire.rivals.filter((r) => ui.empire.known.includes(sysOf(planet))).map((r) => ({ ws: over(r.warships ?? [], planet), color: holderColor(r.id), who: `${RIVAL_BY_ID[r.id].name}${r.war ? " (at war)" : ""}` }))];
+  const sides = [{ ws: over(ui.empire.warships, planet), color: holderColor("player"), who: "Your" },
+    ...ui.empire.rivals.filter((r) => ui.empire.known.includes(sysOf(planet))).map((r) => ({ ws: over(r.warships, planet), color: holderColor(r.id), who: `${RIVAL_BY_ID[r.id].name}${r.war ? " (at war)" : ""}` }))];
   let out = "";
   for (const layer of [0, 1] as const) {
     let k = 0;

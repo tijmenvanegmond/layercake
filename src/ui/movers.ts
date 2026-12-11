@@ -93,12 +93,12 @@ function civilians(items: Item[]) {
 }
 
 interface Side { id: string; k: number; color: string; name: string; ws: Warship[]; war: boolean }
-const sides = (): Side[] => [{ id: "player", k: 0, color: YOU, name: "You", ws: ui.empire.warships ?? [], war: false },
-  ...ui.empire.rivals.map((r, i) => ({ id: r.id, k: i + 1, color: RIVAL_BY_ID[r.id].color, name: r.met ? RIVAL_BY_ID[r.id].name : "Unknown faction", ws: r.warships ?? [], war: !!r.war }))];
+const sides = (): Side[] => [{ id: "player", k: 0, color: YOU, name: "You", ws: ui.empire.warships, war: false },
+  ...ui.empire.rivals.map((r, i) => ({ id: r.id, k: i + 1, color: RIVAL_BY_ID[r.id].color, name: r.met ? RIVAL_BY_ID[r.id].name : "Unknown faction", ws: r.warships, war: !!r.war }))];
 const fleetNames = (sd: Side, list: readonly Warship[]) => {
   if (sd.id !== "player") return [];
   const ids = new Set(list.map((w) => w.fleet));
-  return (ui.empire.navy ?? []).filter((f) => ids.has(f.id)).map((f) => f.name);
+  return ui.empire.navy.filter((f) => ids.has(f.id)).map((f) => f.name);
 };
 const hasPicked = (sd: Side, list: readonly Warship[]) => sd.id === "player" && ui.fleet !== null && list.some((w) => w.fleet === ui.fleet);
 const efleet = (sd: Side, list: readonly Warship[]) => {

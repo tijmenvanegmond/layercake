@@ -69,13 +69,13 @@ export function quote(e: Empire, r: Route, home?: Stock): Quote | null {
   if (r.trade.side === "sell") {
     const unit = r2(p * (1 - t));
     const want = r.rule.kind === "fixed" ? r.rule.amount : 0;
-    const amount = Math.floor(Math.min(want, FREIGHTER.hold, own[r.resource], unit > 0 ? (h.credits ?? 0) / unit : 0));
+    const amount = Math.floor(Math.min(want, FREIGHTER.hold, own[r.resource], unit > 0 ? h.credits / unit : 0));
     return { unit, amount: Math.max(0, amount), tariff: t };
   }
   const unit = r2(p * (1 + t));
-  const coming = (e.fleet ?? []).reduce((n, f) => n + ((f.route === r.id && (f.deal?.amount ?? f.cargo?.amount)) || 0), 0);
+  const coming = e.fleet.reduce((n, f) => n + ((f.route === r.id && (f.deal?.amount ?? f.cargo?.amount)) || 0), 0);
   const want = r.rule.kind === "fixed" ? r.rule.amount : Math.max(0, r.rule.level - own[r.resource] - coming);
-  const amount = Math.floor(Math.min(want, FREIGHTER.hold, spare(hostColony(h, r.to).state, r.resource, isAi(h.id)), (e.credits ?? 0) / unit));
+  const amount = Math.floor(Math.min(want, FREIGHTER.hold, spare(hostColony(h, r.to).state, r.resource, isAi(h.id)), e.credits / unit));
   return { unit, amount: Math.max(0, amount), tariff: t };
 }
 
@@ -98,7 +98,7 @@ export function tradeBlock(e: Empire, r: Route, home?: Stock): string | null {
   const h = hostOf(e, r.to);
   if (!h) return "their colony is gone";
   if (!h.pact) return "no trade pact";
-  if (r.trade!.side === "buy" && (h.embargo ?? []).includes(r.resource)) return `they won't sell ${r.resource}`;
+  if (r.trade!.side === "buy" && h.embargo.includes(r.resource)) return `they won't sell ${r.resource}`;
   const q = quote(e, r, home)!;
   if (q.amount >= 1) return null;
   if (r.trade!.side === "sell") return (home ?? e.colonies.find((c) => c.planet === r.from)!.state.orbitStock)[r.resource] < 1 ? "nothing to sell here" : "they can't pay";
@@ -115,13 +115,13 @@ export function settleTrades(e: Empire, news: LogEntry[]): Empire {
   const due = (fl: Flight[] | undefined) => (fl ?? []).some((f) => f.kind === "trade" && f.arrive <= e.month);
   if (!due(e.fleet) && !e.rivals.some((r) => due(r.fleet))) return e;
   const copy = (cs: Colony[]) => cs.map((c) => ({ ...c })); // a trade swaps in a new state (never changed in place)
-  const books: Book[] = [{ id: PLAYER, credits: e.credits ?? 0, colonies: copy(e.colonies), fleet: [...(e.fleet ?? [])] },
-    ...e.rivals.map((r) => ({ id: r.id, credits: r.credits ?? 0, colonies: copy(r.colonies), fleet: [...(r.fleet ?? [])] }))];
+  const books: Book[] = [{ id: PLAYER, credits: e.credits, colonies: copy(e.colonies), fleet: [...e.fleet] },
+    ...e.rivals.map((r) => ({ id: r.id, credits: r.credits, colonies: copy(r.colonies), fleet: [...r.fleet] }))];
   const rel = new Map(e.rivals.map((r) => [r.id, r.relation]));
   const rival = (id: Party) => e.rivals.find((r) => r.id === id)!;
-  const pact = (a: Party, b: Party) => (a === PLAYER ? rival(b).pact : b === PLAYER ? rival(a).pact : (rival(a).partners ?? []).includes(b));
+  const pact = (a: Party, b: Party) => (a === PLAYER ? rival(b).pact : b === PLAYER ? rival(a).pact : rival(a).partners.includes(b));
   const relation = (a: Party, b: Party) => (a === PLAYER ? rel.get(b)! : b === PLAYER ? rel.get(a)! : MARKET.rivalRelation);
-  const embargo = (id: Party) => (id === PLAYER ? e.embargo ?? [] : rival(id).embargo ?? []);
+  const embargo = (id: Party) => (id === PLAYER ? e.embargo : rival(id).embargo);
   const deals: Deal[] = [];
 
   for (const v of books) {
@@ -180,7 +180,7 @@ export function settleTrades(e: Empire, news: LogEntry[]): Empire {
 
 /** Trade routes running from or to this faction's depots, as a list for the overview. */
 export function tradeRoutesOf(e: Empire) {
-  const mine = (e.routes ?? []).filter((r) => r.trade);
-  const incoming = e.rivals.flatMap((r) => (r.routes ?? []).filter((x) => x.trade && e.colonies.some((c) => c.planet === x.to)).map((x) => ({ rival: r.id, route: x })));
+  const mine = e.routes.filter((r) => r.trade);
+  const incoming = e.rivals.flatMap((r) => r.routes.filter((x) => x.trade && e.colonies.some((c) => c.planet === x.to)).map((x) => ({ rival: r.id, route: x })));
   return { mine, incoming };
 }

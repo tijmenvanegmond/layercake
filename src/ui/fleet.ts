@@ -13,9 +13,9 @@ const ICON: Record<Flight["kind"], string> = { colony: "🚀", survey: "🛰", f
 
 /** Your flights, plus rival flights touching a system you know. */
 export function flights(): Seen[] {
-  const mine = (ui.empire.fleet ?? []).map((f) => ({ f, owner: "you", color: YOU }));
+  const mine = ui.empire.fleet.map((f) => ({ f, owner: "you", color: YOU }));
   const known = new Set(ui.empire.known);
-  const theirs = ui.empire.rivals.flatMap((r) => (r.fleet ?? []).filter((f) => known.has(sysOf(f.from)) || known.has(sysOf(f.to)))
+  const theirs = ui.empire.rivals.flatMap((r) => r.fleet.filter((f) => known.has(sysOf(f.from)) || known.has(sysOf(f.to)))
     .map((f) => ({ f, owner: r.met ? RIVAL_BY_ID[r.id].name : "Unknown faction", color: RIVAL_BY_ID[r.id].color })));
   return [...mine, ...theirs];
 }

@@ -1,12 +1,12 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
-import { BELT, RING, COLONY_SHIP, FREIGHTER, SCAN_RADIUS, TERRAIN_ACTIONS, WARSHIP } from "../rules/data.ts";
+import { BELT, RING, SCAN_RADIUS, TERRAIN_ACTIONS } from "../rules/data.ts";
 import { actionName, cancelOrder, order, setLift, setPower, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
 import type { Order, Stance } from "../rules/navy.ts";
 import { buildMiner, buildRing, checkAssignMiner, checkBuildMiner, checkBuildRing, recallFromBelt, sendMiner, checkDisband, checkRaiseArmy, disbandArmy, raiseArmy } from "../rules/empire.ts";
 import { attackFleet, commandTo, pickArmy, pickFleet, refreshPlan } from "./command.ts";
 import { buildWarship, warshipMonths, checkBuildWarship, checkDeclare, checkDrop, checkInvade, checkPeace, declareWar, dropOdds, invade, offerPeace, orderDrop } from "../rules/empire.ts";
-import { addRoute, buildShip, colonyOn, rivalOn, landed, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID, shipMonths } from "../rules/empire.ts";
+import { addRoute, buildShip, colonyOn, rivalOn, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID, shipMonths } from "../rules/empire.ts";
 import { openResearch } from "./research.ts";
 import { quote } from "../rules/trade.ts";
 import { idxOf, pid, planetOf, sysOf } from "../rules/galaxy.ts";
@@ -24,13 +24,12 @@ import { withColony } from "../rules/empire.ts";
 import type { BlockTool, GalaxyTab, SideTab, Target, Tool } from "./state.ts";
 import { className, planetColor, planetPos, planetR, STAR_BY_ID } from "./system.ts";
 import { toggleNav } from "./nav.ts";
-import { px } from "./icons.ts";
 import { alerts } from "./alerts.ts";
 import { tipProvider } from "./tip.ts";
 import { holderName } from "./war.ts";
 import { economy } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
-import { $, CX, CY, rad, galaxySvg, layerAt, ORBIT_R0, ORBIT_STEP, RES_SHORT, signed, svg, sysSvg } from "./util.ts";
+import { $, CX, CY, galaxySvg, layerAt, RES_SHORT, signed, svg, sysSvg } from "./util.ts";
 
 // ------------------------------------------------------------------ tooltip
 export function toolName(t: NonNullable<Tool>) {
@@ -260,7 +259,7 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.alert) { goAlert(Number(el.dataset.alert)); sfx.click(); }
   else if (el.dataset.fleetcard) {
     // click picks the fleet; a second click goes to it on the galaxy map
-    const id = Number(el.dataset.fleetcard), lead = leadOf(ui.empire.warships ?? [], id);
+    const id = Number(el.dataset.fleetcard), lead = leadOf(ui.empire.warships, id);
     if (ui.fleet === id && ui.view !== "galaxy") { closeMenu(); ui.view = "galaxy"; ui.gtab = "fleets"; if (lead) ui.gsel = lead.to ?? lead.at; }
     else { closeMenu(); pickFleet(id); }
     sfx.click();
@@ -274,7 +273,7 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.unpick !== undefined) { pickFleet(null); sfx.click(); }
   else if (el.dataset.outliner !== undefined) { ui.outlinerShut = !ui.outlinerShut; sfx.click(); }
   else if (el.dataset.fleetjump) {
-    const lead = leadOf(ui.empire.warships ?? [], Number(el.dataset.fleetjump));
+    const lead = leadOf(ui.empire.warships, Number(el.dataset.fleetjump));
     if (lead) { const s = lead.to ?? lead.at; if (ui.empire.known.includes(s)) { closeMenu(); showSystem(s); } }
     sfx.click();
   }
@@ -335,7 +334,7 @@ document.addEventListener("click", (e) => {
     if (why) { sfx.error(); toast(why, "bad"); }
     else if (el.dataset.sendminer) {
       ui.empire = sendMiner(ui.empire, belt); save(); sfx.build();
-      const m = ui.empire.miners!.filter((x) => x.belt === belt).reduce((a, b) => ((b.arrive ?? 0) > (a.arrive ?? 0) ? b : a));
+      const m = ui.empire.miners.filter((x) => x.belt === belt).reduce((a, b) => ((b.arrive ?? 0) > (a.arrive ?? 0) ? b : a));
       toast(`⛏ Mining ship on its way: starts work in ${Math.max(0, (m.arrive ?? 0) - ui.empire.month)} months`, "good");
     }
     else { ui.empire = recallFromBelt(ui.empire, belt); save(); sfx.click(); }
@@ -382,7 +381,7 @@ document.addEventListener("click", (e) => {
     }
   }
   else if (el.dataset.embargo) {
-    const k = el.dataset.embargo as Resource, cur = ui.empire.embargo ?? [];
+    const k = el.dataset.embargo as Resource, cur = ui.empire.embargo;
     ui.empire = { ...ui.empire, embargo: cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k] }; save(); sfx.click();
     toast(cur.includes(k) ? `Rivals may buy ${k} from your depots again` : `Embargo: rivals can't buy ${k} from your depots`);
   }
@@ -418,7 +417,7 @@ document.addEventListener("click", (e) => {
     else { ui.empire = sendFleet(ui.empire, id, to, planet, layer); save(); planet !== undefined ? sfx.orbit() : sfx.click(); }
   }
   else if (el.dataset.fleetorder) {
-    const id = Number(el.dataset.fleetorder), k = el.dataset.kind, lead = leadOf(ui.empire.warships ?? [], id);
+    const id = Number(el.dataset.fleetorder), k = el.dataset.kind, lead = leadOf(ui.empire.warships, id);
     const o: Order | null = !lead ? null : k === "guard" ? { kind: "guard", system: Number(el.dataset.fsys) }
       : k === "patrol" ? { kind: "patrol", systems: [lead.to ?? lead.at, Number(el.dataset.fsys)], leg: 1 }
       : k === "blockade" ? { kind: "blockade", planet: Number(el.dataset.fplanet) } : null;
@@ -610,13 +609,13 @@ function goAlert(i: number) {
   const g = a.go;
   if (g.research) { openResearch(true); return; }
   if (g.colony !== undefined) { viewColony(g.colony); if (g.tab) ui.tab = g.tab; return; }
-  if (g.fleet !== undefined) { ui.fleet = g.fleet; const l = leadOf(ui.empire.warships ?? [], g.fleet); ui.view = "galaxy"; if (l) ui.gsel = l.to ?? l.at; return; }
+  if (g.fleet !== undefined) { ui.fleet = g.fleet; const l = leadOf(ui.empire.warships, g.fleet); ui.view = "galaxy"; if (l) ui.gsel = l.to ?? l.at; return; }
   if (g.sys !== undefined) { closeMenu(); ui.view = "galaxy"; ui.gsel = g.sys; }
 }
 /** F: pick the next fleet (and show it on the galaxy map). */
 function cycleFleet() {
-  const ws = ui.empire.warships ?? [];
-  const ids = (ui.empire.navy ?? []).filter((f) => ws.some((w) => w.fleet === f.id)).map((f) => f.id);
+  const ws = ui.empire.warships;
+  const ids = ui.empire.navy.filter((f) => ws.some((w) => w.fleet === f.id)).map((f) => f.id);
   if (!ids.length) return;
   const next = ids[(ids.indexOf(ui.fleet ?? -1) + 1) % ids.length];
   ui.fleet = next; closeMenu(); ui.view = "galaxy";

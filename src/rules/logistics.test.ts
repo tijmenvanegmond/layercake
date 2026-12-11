@@ -85,7 +85,7 @@ test("a depot over capacity sends goods nobody asked for down, but keeps what bu
 });
 
 test("the system's goods are one inventory: an orbital ordered where the goods aren't waits for freighters", () => {
-  let { e, a, b } = pair();
+  let { e, b } = pair();
   e = setOrbit(e, b, { alloys: 0, minerals: 0 });
   e = withNearby(e);
   const sb = colonyOn(e, b)!.state;

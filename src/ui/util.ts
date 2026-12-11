@@ -70,7 +70,6 @@ export function layerAt(r: number): 0 | 1 {
   return r >= r0 - step / 2 ? (Math.max(0, Math.min(1, Math.round((r - r0) / step))) as 0 | 1) : 1;
 }
 export const ORBIT_STEP = 60;
-export const ORBIT_SHOWN = 4;
 export type Layer = "terrain" | "district" | "building";
 export function bands(height: number): Record<Layer, [number, number]> {
   const t1 = T0 + T_BASE + height * T_STEP, d1 = t1 + GAP + D_W;

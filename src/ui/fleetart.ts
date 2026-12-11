@@ -4,8 +4,8 @@ import { fleetPower } from "../rules/navy.ts";
 import { classOf } from "../rules/war.ts";
 import type { Warship } from "../rules/war.ts";
 import { SHIP_ART, spriteUrl } from "./sprites.ts";
+import { esc } from "./esc.ts";
 
-const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const f1 = (v: number) => v.toFixed(1);
 
 export interface MarkerOpts {

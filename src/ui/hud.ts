@@ -6,8 +6,8 @@ import { toastLog } from "./fx.ts";
 import { renderOutliner } from "./command.ts";
 import { ui } from "./state.ts";
 import { $, setHtml } from "./util.ts";
+import { esc } from "./esc.ts";
 
-const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 /** Galaxy › system › planet: where you are, one click to any level. */
 export function crumbs() {

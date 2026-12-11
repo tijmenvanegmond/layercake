@@ -23,7 +23,7 @@
 import { FLEET, WAR } from "./data.ts";
 import { pathBetween, pid, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
-import type { Colony, Empire, Rival } from "./empire.ts";
+import type { Colony, Empire, Faction, Rival } from "./empire.ts";
 import type { Layer, LogEntry, Troops } from "./types.ts";
 import { anchorIn, classOf, fleetTime, flying, maxHp, layerOf, over, overPlanet, platformsOf } from "./war.ts";
 import type { Unit, Warship } from "./war.ts";
@@ -59,7 +59,7 @@ export function stanceOf(f: Fleet): Stance {
   return s === "hold" ? "aggressive" : s === "withdraw" ? "evasive" : (f.stance ?? "evasive");
 }
 /** What fleets need from a side. */
-interface NavySide { colonies: Colony[]; warships?: Warship[]; navy?: Fleet[] }
+type NavySide = Pick<Faction, "colonies" | "warships" | "navy">;
 
 const landedIn = (cols: readonly Colony[]) => cols.filter((c) => c.state.phase === "colony");
 const ORD = ["th", "st", "nd", "rd"];
@@ -110,8 +110,8 @@ export function sendShips(g: Galaxy, ws: Warship[], ids: Set<number>, to: number
 const anchorFallback = (s: number) => pid(s, 0);
 
 // ------------------------------------------------------------------ your orders (the UI calls these)
-const fleetIn = (e: Empire, id: number) => (e.navy ?? []).find((f) => f.id === id);
-const patch = (e: Empire, id: number, p: Partial<Fleet>): Empire => ({ ...e, navy: (e.navy ?? []).map((f) => (f.id === id ? { ...f, ...p } : f)) });
+const fleetIn = (e: Empire, id: number) => e.navy.find((f) => f.id === id);
+const patch = (e: Empire, id: number, p: Partial<Fleet>): Empire => ({ ...e, navy: e.navy.map((f) => (f.id === id ? { ...f, ...p } : f)) });
 
 export function renameFleet(e: Empire, id: number, name: string): Empire {
   const n = name.trim().slice(0, FLEET.nameMax);
@@ -121,16 +121,16 @@ export const setStance = (e: Empire, id: number, stance: Stance): Empire => patc
 /** Where a fleet will be once its current leg is over (its system, or where it is flying to). */
 const headedTo = (ws: readonly Warship[], id: number) => { const l = leadOf(ws, id); return l ? (l.to ?? l.at) : -1; };
 /** Where the fleet will be after its current leg and every queued move. */
-export const endOf = (e: Empire, id: number) => { const r = fleetIn(e, id)?.route ?? []; return r.length ? r[r.length - 1].system : headedTo(e.warships ?? [], id); };
+export const endOf = (e: Empire, id: number) => { const r = fleetIn(e, id)?.route ?? []; return r.length ? r[r.length - 1].system : headedTo(e.warships, id); };
 /** New warships join the nearest fleet that takes reinforcements (with none, each forms a fleet of its own). */
 export const setReinforce = (e: Empire, id: number, on: boolean): Empire => patch(e, id, { reinforce: on });
 
 /** Why a fleet can't take an order now, or null. */
 export function checkOrder(e: Empire, id: number, order: Order): string | null {
   const f = fleetIn(e, id);
-  if (!f || !shipsOf(e.warships ?? [], id).length) return "No such fleet";
+  if (!f || !shipsOf(e.warships, id).length) return "No such fleet";
   if (order.kind === "ai") return "Not for your fleets";
-  const lead = leadOf(e.warships ?? [], id)!;
+  const lead = leadOf(e.warships, id)!;
   const reach = (s: number) => e.known.includes(s) && (s === lead.at || pathBetween(e.galaxy, lead.at, s).length > 0);
   if (order.kind === "patrol") {
     if (order.systems.length < 2 || new Set(order.systems).size < 2) return "A patrol needs two systems or more";
@@ -141,10 +141,10 @@ export function checkOrder(e: Empire, id: number, order: Order): string | null {
     const r = e.rivals.find((x) => x.id === order.side);
     if (!r) return "No such faction";
     if (!r.war) return "You aren't at war with them";
-    const them = members(r.warships ?? [], order.fleet);
+    const them = members(r.warships, order.fleet);
     if (!them.length) return "That fleet is gone";
     if (!e.known.includes(them[0].at) && !(them[0].to !== undefined && e.known.includes(them[0].to))) return "You can't see that fleet";
-    const there = them[0].to ?? them[0].at, from = headedTo(e.warships ?? [], id);
+    const there = them[0].to ?? them[0].at, from = headedTo(e.warships, id);
     if (there !== from && !pathBetween(e.galaxy, from, there).length) return "No lane leads there";
   }
   if (order.kind === "blockade") {
@@ -160,16 +160,16 @@ export function orderFleet(e: Empire, id: number, order: Order): Empire {
   const out = patch(e, id, { order, route: undefined });
   const f = fleetIn(out, id)!;
   if (f.repairing) return out;
-  return { ...out, warships: steer(out.galaxy, out.warships ?? [], f, out.colonies, enemyColonies(out), enemyShips(out), out.month, targetsOf(out)).ws };
+  return { ...out, warships: steer(out.galaxy, out.warships, f, out.colonies, enemyColonies(out), enemyShips(out), out.month, targetsOf(out)).ws };
 }
 
 /** Why a fleet can't fly to a system (or a planet and layer in it), or null. With `queue`, from the end of its queued
  *  moves; else from where it is (or, under way, from where its current leg ends). */
 export function checkSendFleet(e: Empire, id: number, to: number, queue = false): string | null {
-  const ms = members(e.warships ?? [], id);
+  const ms = members(e.warships, id);
   if (!ms.length) return "No such fleet";
   if (!e.known.includes(to)) return "Survey that system first";
-  const from = queue ? endOf(e, id) : headedTo(e.warships ?? [], id);
+  const from = queue ? endOf(e, id) : headedTo(e.warships, id);
   if (from !== to && !pathBetween(e.galaxy, from, to).length) return "No lane leads there";
   return null;
 }
@@ -179,7 +179,7 @@ export function checkSendFleet(e: Empire, id: number, to: number, queue = false)
 export function sendFleet(e: Empire, id: number, to: number, planet?: number, layer: Layer = 1): Empire {
   const why = checkSendFleet(e, id, to);
   if (why) throw new Error(why);
-  const ws = e.warships ?? [], ms = members(ws, id), ids = new Set(ms.map((w) => w.id));
+  const ws = e.warships, ms = members(ws, id), ids = new Set(ms.map((w) => w.id));
   if (!isParked(ms)) return patch(e, id, { order: { kind: "hold" }, repairing: false, route: [{ system: to, ...(planet !== undefined ? { planet } : {}), layer }] });
   const dest = planet ?? anchorIn(to, e.colonies, enemyColonies(e));
   return { ...patch(e, id, { order: { kind: "hold" }, repairing: false, route: undefined }), warships: sendShips(e.galaxy, ws, ids, to, e.month, dest, layer) };
@@ -188,7 +188,7 @@ export function sendFleet(e: Empire, id: number, to: number, planet?: number, la
 export function queueFleet(e: Empire, id: number, to: number, planet?: number, layer: Layer = 1): Empire {
   const why = checkSendFleet(e, id, to, true);
   if (why) throw new Error(why);
-  const f = fleetIn(e, id)!, ms = members(e.warships ?? [], id);
+  const f = fleetIn(e, id)!, ms = members(e.warships, id);
   if (isParked(ms) && !(f.route ?? []).length) return sendFleet(e, id, to, planet, layer);
   return patch(e, id, { order: { kind: "hold" }, repairing: false, route: [...(f.route ?? []), { system: to, ...(planet !== undefined ? { planet } : {}), layer }] });
 }
@@ -196,7 +196,7 @@ export function queueFleet(e: Empire, id: number, to: number, planet?: number, l
 export interface Leg { from: number; to: number; path: number[]; arrive: number }
 /** The legs ahead of a fleet: its current flight, then each queued move. */
 export function plannedLegs(e: Empire, id: number): Leg[] {
-  const ms = members(e.warships ?? [], id), f = fleetIn(e, id);
+  const ms = members(e.warships, id), f = fleetIn(e, id);
   if (!ms.length || !f) return [];
   const lead = ms[0], legs: Leg[] = [];
   let at = lead.to ?? lead.at, month = flying(lead) ? Math.max(e.month, lead.arrive ?? e.month) : e.month;
@@ -213,7 +213,7 @@ export function plannedLegs(e: Empire, id: number): Leg[] {
 }
 /** Months for a fleet to reach a system: after its current leg (or its queued moves, with `queue`). */
 export function etaTo(e: Empire, id: number, to: number, queue = false): number {
-  const ms = members(e.warships ?? [], id);
+  const ms = members(e.warships, id);
   if (!ms.length) return 0;
   const legs = plannedLegs(e, id), lead = ms[0];
   const start = queue && legs.length ? legs[legs.length - 1].arrive : flying(lead) ? lead.arrive ?? e.month : e.month;
@@ -223,14 +223,14 @@ export function etaTo(e: Empire, id: number, to: number, queue = false): number 
 
 /** The nearest system with a landed colony of yours that is not blockaded (where fleets repair). */
 export function homeBase(e: Empire, id: number): number | null {
-  const at = headedTo(e.warships ?? [], id);
+  const at = headedTo(e.warships, id);
   if (at < 0) return null;
   const homes = [...new Set(landedIn(e.colonies).filter((c) => !c.state.blockaded).map((c) => sysOf(c.planet)))];
   const d = (s: number) => (s === at ? 0 : pathBetween(e.galaxy, at, s).length - 1 || Infinity);
   return homes.filter((s) => d(s) < Infinity).sort((a, b) => d(a) - d(b) || a - b)[0] ?? null;
 }
 export function checkReturn(e: Empire, id: number): string | null {
-  const ms = members(e.warships ?? [], id);
+  const ms = members(e.warships, id);
   if (!ms.length) return "No such fleet";
   const home = homeBase(e, id);
   if (home === null) return "No colony of yours to go back to";
@@ -246,9 +246,9 @@ export function returnToBase(e: Empire, id: number): Empire {
 }
 /** Other fleets of yours parked in the same system as this one. */
 export function fleetsBeside(e: Empire, id: number): Fleet[] {
-  const ms = members(e.warships ?? [], id);
+  const ms = members(e.warships, id);
   if (!isParked(ms)) return [];
-  return (e.navy ?? []).filter((f) => f.id !== id && !f.army && (() => { const o = members(e.warships ?? [], f.id); return isParked(o) && o[0].at === ms[0].at; })());
+  return e.navy.filter((f) => f.id !== id && !f.army && (() => { const o = members(e.warships, f.id); return isParked(o) && o[0].at === ms[0].at; })());
 }
 /** Merge every fleet parked beside this one into it. */
 export function mergeHere(e: Empire, id: number): Empire {
@@ -268,16 +268,16 @@ export function checkMerge(e: Empire, into: number, from: number): string | null
 export function mergeFleets(e: Empire, into: number, from: number): Empire {
   const why = checkMerge(e, into, from);
   if (why) throw new Error(why);
-  const ws = e.warships ?? [], lead = leadOf(ws, into);
+  const ws = e.warships, lead = leadOf(ws, into);
   const together = (w: Warship) => !!lead && !flying(lead) && !flying(w) && w.at === lead.at;
   const warships = ws.map((w) => (w.fleet !== from ? w
     : together(w) ? { ...w, fleet: into, joining: undefined, planet: overPlanet(lead!), layer: layerOf(lead!) } : { ...w, fleet: into, joining: true }))
     .map(clean);
-  return { ...e, navy: (e.navy ?? []).filter((f) => f.id !== from), warships };
+  return { ...e, navy: e.navy.filter((f) => f.id !== from), warships };
 }
 /** Why a fleet can't split, or null. */
 export function checkSplit(e: Empire, id: number): string | null {
-  const ms = members(e.warships ?? [], id);
+  const ms = members(e.warships, id);
   if (ms.length < 2) return "It needs two ships or more";
   if (!isParked(ms)) return "It is under way: wait until it arrives";
   return null;
@@ -286,7 +286,7 @@ export function checkSplit(e: Empire, id: number): string | null {
 export function splitFleet(e: Empire, id: number): Empire {
   const why = checkSplit(e, id);
   if (why) throw new Error(why);
-  const ws = e.warships ?? [], ms = members(ws, id), navy = e.navy ?? [];
+  const ws = e.warships, ms = members(ws, id), navy = e.navy;
   const off = new Set([...ms].sort((a, b) => a.hp - b.hp || b.id - a.id).slice(0, Math.floor(ms.length / 2)).map((w) => w.id));
   const f = fleetIn(e, id)!, nid = nextFleetId(navy);
   return { ...e, navy: [...navy, { id: nid, name: fleetName(navy), order: { kind: "hold" }, stance: f.stance }], warships: ws.map((w) => (off.has(w.id) ? { ...w, fleet: nid } : w)) };
@@ -295,7 +295,7 @@ const clean = (w: Warship): Warship => { if (w.joining) return w; const { joinin
 
 // ------------------------------------------------------------------ the month
 const enemyColonies = (e: Empire) => e.rivals.filter((r) => r.war).flatMap((r) => r.colonies);
-const enemyShips = (e: Empire) => e.rivals.filter((r) => r.war).flatMap((r) => r.warships ?? []);
+const enemyShips = (e: Empire) => e.rivals.filter((r) => r.war).flatMap((r) => r.warships);
 /** The ships of an enemy fleet (for attack orders): side id and fleet id. */
 type Targets = (side: string, fleet: number) => Warship[];
 const targetsOf = (e: Empire): Targets => (side, fleet) => members(e.rivals.find((r) => r.id === side && r.war)?.warships ?? [], fleet);
@@ -304,8 +304,8 @@ const noTargets: Targets = () => [];
 /** Ships with no fleet join one: the nearest fleet taking reinforcements, else (for rivals) a fleet parked with
  *  them, else a new fleet where they are. Empty fleets are struck off. */
 function organise(g: Galaxy, side: NavySide, ai: boolean, stance: Stance): NavySide {
-  let navy = [...(side.navy ?? [])];
-  let ws = [...(side.warships ?? [])];
+  let navy = [...side.navy];
+  let ws = [...side.warships];
   const hopsTo = (a: number, b: number) => (a === b ? 0 : pathBetween(g, a, b).length - 1 || Infinity);
   const fresh = new Map<string, number>();
   for (let k = 0; k < ws.length; k++) {
@@ -448,11 +448,11 @@ function withdraw(g: Galaxy, ws: Warship[], f: Fleet, own: readonly Colony[], ow
  *  repairs, and carry out standing orders. */
 function sideNavy<S extends NavySide>(g: Galaxy, side: S, ai: boolean, enemyCols: readonly Colony[], enemy: readonly Warship[], month: number, news: LogEntry[] | null, targets: Targets = noTargets): S {
   const org = organise(g, side, ai, "evasive");
-  let ws = join(g, org.warships ?? [], month);
+  let ws = join(g, org.warships, month);
   const ownUnits: Unit[] = [...ws, ...platformsOf(side.colonies)], enemyUnits: Unit[] = [...enemy, ...platformsOf(enemyCols)];
   const enemyHomes = new Set(landedIn(enemyCols).map((c) => c.planet));
   const homes = new Set(landedIn(side.colonies).filter((c) => !c.state.blockaded).map((c) => sysOf(c.planet)));
-  const navy = (org.navy ?? []).map((f) => {
+  const navy = org.navy.map((f) => {
     const ms = members(ws, f.id);
     // a fleet that pulled back is mended once it is home and nearly whole again
     if (f.repairing && isParked(ms) && homes.has(ms[0].at) && hullShare(ms) >= FLEET.repairedAt) {
@@ -477,20 +477,20 @@ function sideNavy<S extends NavySide>(g: Galaxy, side: S, ai: boolean, enemyCols
 /** The month for every side's fleets (run after the battles). Rivals' fleets only withdraw and regroup; their war
  *  plans move them. */
 export function navyMonth(e: Empire, news: LogEntry[]): Empire {
-  if (!(e.warships ?? []).length && !(e.navy ?? []).length && !e.rivals.some((r) => (r.warships ?? []).length || (r.navy ?? []).length)) return e;
+  if (!e.warships.length && !e.navy.length && !e.rivals.some((r) => r.warships.length || r.navy.length)) return e;
   const me = sideNavy(e.galaxy, e, false, enemyColonies(e), enemyShips(e), e.month, news, targetsOf(e));
-  const rivals = e.rivals.map((r) => (!(r.warships ?? []).length && !(r.navy ?? []).length ? r
-    : sideNavy(e.galaxy, r, true, r.war ? e.colonies : [], r.war ? me.warships ?? [] : [], e.month, null)));
+  const rivals = e.rivals.map((r) => (!r.warships.length && !r.navy.length ? r
+    : sideNavy(e.galaxy, r, true, r.war ? e.colonies : [], r.war ? me.warships : [], e.month, null)));
   return { ...me, rivals };
 }
 
 /** Run a rival's war plans (which move whole stacks) without touching its fleets that are repairing. */
 export function besidesRepairs(r: Rival, plan: (r: Rival) => Rival): Rival {
-  const resting = new Set((r.navy ?? []).filter((f) => f.repairing).map((f) => f.id));
+  const resting = new Set(r.navy.filter((f) => f.repairing).map((f) => f.id));
   if (!resting.size) return plan(r);
-  const aside = (r.warships ?? []).filter((w) => w.fleet !== undefined && resting.has(w.fleet));
-  const out = plan({ ...r, warships: (r.warships ?? []).filter((w) => !aside.includes(w)) });
-  return { ...out, warships: [...(out.warships ?? []), ...aside] };
+  const aside = r.warships.filter((w) => w.fleet !== undefined && resting.has(w.fleet));
+  const out = plan({ ...r, warships: r.warships.filter((w) => !aside.includes(w)) });
+  return { ...out, warships: [...out.warships, ...aside] };
 }
 
 /** Group loose ships into fleets by where they are (for old saves and hand-built states). */
@@ -501,7 +501,7 @@ export function groupLoose<S extends NavySide>(g: Galaxy, side: S, ai: boolean):
 /** What one of your fleets is up to, for the outliner. */
 export type FleetStatus = "combat" | "moving" | "repairing" | "merging" | "idle" | "patrol" | "guard" | "blockade" | "attack";
 export function fleetStatus(e: Empire, id: number): FleetStatus {
-  const f = fleetIn(e, id), ws = e.warships ?? [], ms = members(ws, id);
+  const f = fleetIn(e, id), ws = e.warships, ms = members(ws, id);
   if (!f || !ms.length) return "idle";
   if (isParked(ms)) {
     const p = overPlanet(ms[0]);

@@ -1,10 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { apply } from "./engine.ts";
-import { COLONY_SHIP, FREIGHT, GALAXY, INTERSTELLAR_FREIGHT_MULT, TRAVEL } from "./data.ts";
+import { COLONY_SHIP, GALAXY, TRAVEL } from "./data.ts";
 import { generateGalaxy, laneNeighbours, pid, sysOf } from "./galaxy.ts";
-import { addRoute, systemOrbit, hops, routeThroughput, travelTime, buildShip, checkBuildShip, checkPact, checkRoute, checkSend, checkSurvey, colonyOn, newEmpire, sendShip, setPact, shipInOrbit, shipsLeft, survey, surveyable, tickEmpire, withColony } from "./empire.ts";
-import type { Empire } from "./empire.ts";
+import { hops, travelTime, buildShip, checkBuildShip, checkPact, checkSend, checkSurvey, colonyOn, newEmpire, sendShip, setPact, shipInOrbit, shipsLeft, survey, surveyable, tickEmpire, withColony } from "./empire.ts";
 import { build, fly, landFirst, richColony, rockyPlanets } from "./testkit.ts";
 
 test("a new empire has a system and no colonies", () => {
