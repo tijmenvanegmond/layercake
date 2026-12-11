@@ -62,7 +62,7 @@ export const DEPOSITS: DepositDef[] = [
 export const DISTRICTS: DistrictDef[] = [
   { id: "city", name: "City", short: "Ci", color: "#d9d4c7", terrain: ["plains", "fertile", "mountain", "water"], cost: 150,
     yield: { workers: 4, energy: -1 } },
-  { id: "industry", name: "Industrial", short: "In", color: "#c0563f", terrain: ["plains", "mountain", "ore", "water"], cost: 150,
+  { id: "industry", name: "Industrial", short: "In", color: "#c0563f", terrain: ["plains", "fertile", "mountain", "ore", "water"], cost: 150,
     yield: { workers: -2, minerals: -2, energy: -1, alloys: 2 } },
   { id: "farm", name: "Agricultural", short: "Ag", color: "#79b84a", terrain: ["plains", "fertile", "water"], cost: 100,
     yield: { workers: -2, food: 4 } },
