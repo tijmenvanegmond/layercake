@@ -598,17 +598,19 @@ export const HAPPY = {
   occupiedCap: 15,
   /** The levy (drafting more pops). */
   levy: 10,
+  /** Happiness moves at most this many points a month toward what the colony gives (it never jumps). */
+  ease: 2,
   /** Unrest builds while happiness is below `unrestBelow` (by the gap / `unrestRate` a month) and fades by `calm` above it. */
   unrestBelow: 35,
-  unrestRate: 60,
-  calm: 0.1,
+  unrestRate: 150,
+  calm: 0.05,
   /** At full unrest every job runs this much slower. */
   slow: 0.3,
   /** A revolt (full unrest on a shared planet) leaves this much unrest behind. */
   afterRevolt: 0.5,
   /** Content pops drift to a neighbour this much happier or more: per point over it, this share of the pops wants to go. */
   drift: 10,
-  driftShare: 0.005,
+  driftShare: 0.003,
   /** Migration to other planets in the system is this much slower than across a border on one ring. */
   systemRate: 0.4,
   /** A rival whose pops move to you: its relation drops this much per pop. */

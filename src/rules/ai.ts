@@ -131,7 +131,7 @@ export function aiDevelop(s: GameState, e: Economy = economy(s), armed = false):
       const a = { kind: "focus" as const, id, block: city };
       if (check(s, a)) return -Infinity;
       if (id === "citadel") return armed ? Infinity : -1;
-      const d = preview(s, a)!, glad = happiness(apply(s, a)).value - happiness(s).value;
+      const d = preview(s, a)!, glad = happiness(apply(s, a)).target - happiness(s).target;
       return worth(d, e, economy(apply(s, a)).credits - e.credits) + (happiness(s).value < HAPPY.ai.unhappy ? glad : 0);
     };
     const best = CITY_FOCI.map((f) => f.id).sort((x, y) => score(y) - score(x))[0];

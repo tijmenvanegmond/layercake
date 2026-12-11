@@ -18,8 +18,10 @@ const r2 = (x: number) => Math.round(x * 100) / 100;
 const tracked = (s: GameState) => s.phase === "colony" && s.pops !== undefined;
 
 export interface Mood {
-  /** 0..100. */
+  /** 0..100: how the pops feel now (GameState.mood), easing toward `target`. */
   value: number;
+  /** What the colony as it stands gives (the breakdown in `why` adds up to it). */
+  target: number;
   /** What adds and what takes away, in points (only the ones that count this month). */
   why: { what: string; pts: number }[];
 }
@@ -34,7 +36,7 @@ export function happiness(s: GameState): Mood {
 function moodOf(s: GameState): Mood {
   const why: Mood["why"] = [];
   const add = (what: string, pts: number) => { if (Math.abs(pts) >= 0.5) why.push({ what, pts: Math.round(pts) }); };
-  if (s.phase !== "colony") return { value: HAPPY.base, why };
+  if (s.phase !== "colony") return { value: HAPPY.base, target: HAPPY.base, why };
   const e = economy(s), pops = e.pops;
   if (pops > 0) {
     add("Homeless", -HAPPY.homeless * Math.max(0, pops - e.housing) / pops);
@@ -60,17 +62,19 @@ function moodOf(s: GameState): Mood {
   if (s.scars) add("War on the planet", -Math.min(HAPPY.scarCap, s.scars * HAPPY.scar));
   add("Conquered cities", -Math.min(HAPPY.occupiedCap, occupied * HAPPY.occupied));
   if (s.levy && !s.scars) add("Levy", -HAPPY.levy); // with war on the planet, people rally to it
-  const value = Math.max(0, Math.min(100, Math.round(HAPPY.base + why.reduce((t, w) => t + w.pts, 0))));
-  return { value, why };
+  const target = Math.max(0, Math.min(100, Math.round(HAPPY.base + why.reduce((t, w) => t + w.pts, 0))));
+  return { value: Math.round(s.mood ?? target), target, why };
 }
 
-/** A month of mood: unrest builds below HAPPY.unrestBelow and fades above it; war scars fade. Same object if nothing moved. */
+/** A month of mood: happiness eases toward its target (HAPPY.ease a month), unrest builds below HAPPY.unrestBelow and
+ *  fades above it; war scars fade. Same object if nothing moved. */
 export function moodMonth(s: GameState): GameState {
   if (!tracked(s)) return s;
   const scars = Math.max(0, (s.scars ?? 0) - 1), faded = scars === (s.scars ?? 0) ? s : { ...s, scars };
-  const h = happiness(faded).value, u = s.unrest ?? 0;
-  const unrest = r2(h < HAPPY.unrestBelow ? Math.min(1, u + (HAPPY.unrestBelow - h) / HAPPY.unrestRate) : Math.max(0, u - HAPPY.calm));
-  return unrest === u ? faded : { ...faded, unrest };
+  const { target } = happiness(faded), was = s.mood ?? target;
+  const mood = r2(was + Math.max(-HAPPY.ease, Math.min(HAPPY.ease, target - was))), u = s.unrest ?? 0;
+  const unrest = r2(mood < HAPPY.unrestBelow ? Math.min(1, u + (HAPPY.unrestBelow - mood) / HAPPY.unrestRate) : Math.max(0, u - HAPPY.calm));
+  return unrest === u && mood === s.mood ? faded : { ...faded, mood, unrest };
 }
 
 /** Pops that want to leave: homeless, or jobless beyond the idle allowance. */

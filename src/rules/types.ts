@@ -471,6 +471,9 @@ export interface GameState {
   /** Unrest (0..1, pops.ts): builds while happiness is low, slows every job (HAPPY.slow at 1); full unrest on a shared
    *  planet makes a city defect to a happier neighbour. */
   unrest?: number;
+  /** Happiness as the pops feel it (pops.ts): eases toward what the colony gives (happiness().target) by HAPPY.ease a
+   *  month, so it never jumps. Undefined: exactly the target. */
+  mood?: number;
   /** War scars: months left of the fear that fighting or bombardment on this planet left (happiness, HAPPY.scars). */
   scars?: number;
   /** Old automatic front progress (before ground stacks, save v22); unused, kept so old saves type-check. */

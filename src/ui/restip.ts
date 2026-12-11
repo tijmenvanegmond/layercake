@@ -102,6 +102,7 @@ function moodTip(): string {
   const others = planet === null ? [] : othersOn(ui.empire, planet).filter((o) => o.state.phase === "colony");
   const near = others.map((o) => { const v = happiness(o.state).value; return `<div class="tr"><span>${sideName(o.by).replace(/^the /, "")}</span><span>${moodFace(v)} ${v}${v > h.value + HAPPY.drift ? ` <span class="neg">pops leave for them</span>` : v < h.value - HAPPY.drift ? ` <span class="pos">their pops come here</span>` : ""}</span></div>`; }).join("");
   return `<div class="th"><span>${moodFace(h.value)} Happiness</span><span><b>${h.value}</b>/100</span></div>`
+    + (h.target !== h.value ? `<div class="zero">Heading for ${h.target}, ${HAPPY.ease} a month</div>` : "")
     + `<div class="tr"><span>Base</span><span>${HAPPY.base}</span></div>` + why
     + (u > 0 ? `<div class="neg">Unrest ${Math.round(u * 100)}%: jobs ${Math.round(HAPPY.slow * u * 100)}% slower${u >= 1 && others.length ? ", a city may revolt" : ""}</div>`
       : h.value < HAPPY.unrestBelow ? `<div class="neg">Below ${HAPPY.unrestBelow}: unrest is building</div>` : "")

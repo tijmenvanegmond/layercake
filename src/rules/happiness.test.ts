@@ -56,7 +56,20 @@ test("unrest builds while happiness is low, slows every job, and fades again", (
   let back: GameState = { ...calm, unrest: 0.5 };
   for (let m = 0; m < 10; m++) back = moodMonth(back);
   assert.equal(back.unrest, 0);
-  assert.equal(moodMonth(calm), calm, "nothing changed: the same object");
+  const settled = moodMonth(calm);
+  assert.equal(moodMonth(settled), settled, "nothing changed: the same object");
+});
+
+test("happiness never jumps: it eases toward what the colony gives, a few points a month", () => {
+  const s = { ...colony(["city", "farm", "farm", "-"], 4), mood: 80 };
+  const h = happiness(s);
+  assert.equal(h.value, 80);
+  assert.ok(h.target < 70);
+  const next = moodMonth(s);
+  assert.equal(next.mood, 80 - HAPPY.ease);
+  let t: GameState = next;
+  for (let m = 0; m < 40; m++) t = moodMonth(t);
+  assert.equal(t.mood, h.target, "it gets there");
 });
 
 test("content pops drift to a clearly happier neighbour, never to a sadder one; between planets it is slower", () => {
@@ -111,7 +124,7 @@ test("a rival's unhappy people move to you across the border, and they hold it a
   const jobs = you.blocks.map((b, i) => i).filter((i) => you.blocks[i].owned && !you.blocks[i].holder && !you.blocks[i].district).slice(0, 3);
   e = withColony(e, planet, { ...you, pops: 2, tick: 100, blocks: you.blocks.map((b, i) => (i === city ? { ...b, building: "park" } : jobs.includes(i) ? { ...b, district: "farm" } : b)) });
   // them: starving and crowded (the AI can't fix that within a month)
-  e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, colonies: r.colonies.map((c) => (c.planet === planet ? { ...c, state: { ...c.state, tick: 100, pops: economy(c.state).housing + 4, stock: { ...c.state.stock, food: 0 } } } : c)) } : r)) };
+  e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, colonies: r.colonies.map((c) => (c.planet === planet ? { ...c, state: { ...c.state, tick: 100, mood: 20, pops: economy(c.state).housing + 4, stock: { ...c.state.stock, food: 0 } } } : c)) } : r)) };
   const them = othersOn(e, planet)[0].state;
   assert.ok(happiness(colonyOn(e, planet)!.state).value > happiness(them).value + HAPPY.drift, `${happiness(colonyOn(e, planet)!.state).value} vs ${happiness(them).value}`);
   const before = e.rivals[0].relation, pops = colonyOn(e, planet)!.state.pops!;
