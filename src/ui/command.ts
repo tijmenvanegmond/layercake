@@ -225,7 +225,7 @@ function armyPanel(a: ArmyRow) {
   let html = `<div class="opanel"><div class="row ptitle"><b>🪖 Army over ${esc(pname(p))}</b><button class="ib" data-unpick title="Let go (Esc)">✕</button></div>`
     + `<div class="fmix">${Math.floor(l.units)} infantry${troopMix(l.troops)}</div>`
     + `<div class="fstats"><span title="Ground strength">◆ ${Math.round(strength(l))}</span><span>${pods(l)} pods</span></div>`;
-  if (exposedAt(ui.empire, p)) html += `<div class="neg" style="font-size:12px">Enemy guns in high orbit and no escort here: it loses ${Math.round(GROUND.exposed * 100)}% a month</div>`;
+  if (exposedAt(ui.empire, p)) html += `<div class="neg" style="font-size:12px">Enemy warships here and no escort: it loses ${Math.round(GROUND.exposed * 100)}% a month</div>`;
   if (enemyColony(p)) {
     html += l.drop !== undefined ? `<div class="row"><b class="neg">Dropping on block ${l.drop + 1} next month</b> <button data-dropcancel="${p}">Call off</button></div>`
       : `<button data-droppick="${p}" class="big ${ui.drop === p ? "on" : ""}">${ui.drop === p ? "Click a block on the ring (Esc to stop)" : "⬇ Pick where to drop"}</button>`;

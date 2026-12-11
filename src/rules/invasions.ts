@@ -32,8 +32,11 @@ export function dropOdds(e: Empire, planet: number, by = "player", block?: numbe
   const coverAttack = near(over(shipsOf(e, by), planet, 0)).reduce((t, w) => t + classOf(w).attack, 0);
   return { share: en ? dropShare(en.target.state, passing, coverAttack) : 0, flak: en ? flakShare(en.target.state) : 0, passing, cover: coverOf(coverAttack) };
 }
-/** Is `by`'s force over `planet` exposed: enemy warships or platforms in high orbit, and none of `by`'s warships there? */
-export const exposedAt = (e: Empire, planet: number, by = "player") => hostile(e, by, planet, [1]).length > 0 && !over(shipsOf(e, by), planet, 1).length;
+/** Is `by`'s force over `planet` exposed: enemy warships over the planet (a fleet blockading from low orbit climbs to
+ *  it too) or enemy platforms in high orbit, and no warship of `by`'s over the planet? Platforms and cannons in low
+ *  orbit don't reach high orbit, so a force can still gather out of their range over a defended planet. */
+export const exposedAt = (e: Empire, planet: number, by = "player") =>
+  hostile(e, by, planet, [0, 1]).some((u) => !u.platform || layerOf(u) === 1) && !over(shipsOf(e, by), planet).length;
 /** Are `by`'s warships in low orbit over an enemy colony, with no enemy ship or platform there, holding its Shield Domes
  *  down (Tijmen 2026-12-10): drops may then land under them. */
 export const breaching = (e: Empire, planet: number, by = "player") => !!enemyOn(e, by, planet) && over(shipsOf(e, by), planet, 0).length > 0 && !hostile(e, by, planet, [0]).length;
@@ -105,12 +108,19 @@ export function landings(e: Empire, news: LogEntry[]): Empire {
       const p = planetOf(e.galaxy, l.planet)!, en = enemyOn(next, by, l.planet);
       if (!en && mine) {
         // your army waits where you sent it (until you move it, or stand it down over a colony of yours); enemy guns
-        // in high orbit with no escort of yours still hit it
+        // with no escort of yours still hit it. Over a colony of yours it doesn't sit there under fire: it lands and
+        // joins the garrison (Tijmen 2026-12-11: troop ships idled in high orbit through a blockade)
+        const home = sideOf(next, by).find((c) => c.planet === l.planet && c.state.phase === "colony");
+        if (home && exposedAt(next, l.planet, by)) {
+          next = setColony(next, by, l.planet, { ...home.state, units: r2((home.state.units ?? 0) + l.units), troops: addTroops(home.state.troops ?? {}, l.troops) });
+          news.push({ tick: month, text: `Enemy warships over ${p.name}: your army there took cover on the ground and joined the garrison`, kind: "bad" });
+          continue;
+        }
         if (exposedAt(next, l.planet, by)) {
           const before = l.units + Object.values(l.troops).reduce((t, v) => t + (v ?? 0), 0);
           l = shrink(l, 1 - GROUND.exposed);
           const lost = Math.round(before - l.units - Object.values(l.troops).reduce((t, v) => t + (v ?? 0), 0));
-          if (lost) news.push({ tick: month, text: `Enemy guns in high orbit over ${p.name} hit your waiting army: ${lost} lost`, kind: "bad" });
+          if (lost) news.push({ tick: month, text: `Enemy guns over ${p.name} hit your waiting army: ${lost} lost`, kind: "bad" });
           if (strength(l) < 1) continue;
         }
         keep.push(l.drop === undefined ? l : { ...l, drop: undefined });
@@ -127,7 +137,7 @@ export function landings(e: Empire, news: LogEntry[]): Empire {
         const before = l.units + Object.values(l.troops).reduce((t, v) => t + (v ?? 0), 0);
         l = shrink(l, 1 - GROUND.exposed);
         const after = l.units + Object.values(l.troops).reduce((t, v) => t + (v ?? 0), 0), lost = Math.round(before - after);
-        if (lost && (mine || en.owner === "player")) news.push({ tick: month, text: mine ? `Enemy guns in high orbit over ${p.name} hit your waiting troop ships: ${lost} lost` : `Your guns over ${p.name} hit ${sideName(by)}'s waiting troop ships: ${lost} lost`, kind: mine ? "bad" : "good" });
+        if (lost && (mine || en.owner === "player")) news.push({ tick: month, text: mine ? `Enemy guns over ${p.name} hit your waiting troop ships: ${lost} lost` : `Your guns over ${p.name} hit ${sideName(by)}'s waiting troop ships: ${lost} lost`, kind: mine ? "bad" : "good" });
         if (strength(l) < 1) continue;
       }
       if (!mine && l.drop === undefined && en.target.state.blockaded) l = { ...l, drop: -1 };

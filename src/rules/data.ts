@@ -836,11 +836,12 @@ export const ORBITALS: OrbitalDef[] = [
   { id: "defence3", kind: "defence", level: 3, from: "defence2", name: "Bastion", short: "Def", cost: { alloys: 120, minerals: 60 }, tech: "war_siege", effect: { add: { energy: -3 } }, layers: [1, 0],
     guns: { hp: 180, attack: 28 }, desc: "180 hull, hits like a cruiser" },
   // Ground-based guns: they stand on a military district and fire up through every layer. Low orbit is screened by high
-  // orbit, so a cannon is the last gun to fall; it also shoots at enemy drop pods coming down past it.
-  { id: "cannon", kind: "cannon", level: 1, name: "Orbital Cannon", short: "Can", cost: { alloys: 50, minerals: 30 }, groundCost: { minerals: 80 }, tech: "war_orbital_defence",
+  // orbit, so a cannon is the last gun to fall; it also shoots at enemy drop pods coming down past it. Built and paid for
+  // on the ground (no launches needed), so a blockaded colony can still put one up and fight back (2026-12-11).
+  { id: "cannon", kind: "cannon", level: 1, name: "Orbital Cannon", short: "Can", cost: {}, groundCost: { alloys: 50, minerals: 110 }, tech: "war_orbital_defence",
     effect: { add: { energy: -2 } }, layers: [0], onDistrict: "military", guns: { hp: 90, attack: 16 },
-    desc: "Low orbit over a military district you hold: fires at enemy ships over this planet (90 hull, hits hard) and at drop pods; screened by high orbit" },
-  { id: "cannon2", kind: "cannon", level: 2, from: "cannon", name: "Siege Cannon", short: "Can", cost: { alloys: 90, minerals: 40 }, groundCost: { minerals: 60 }, tech: "war_siege",
+    desc: "Low orbit over a military district you hold: fires at enemy ships over this planet (90 hull, hits hard) and at drop pods; screened by high orbit. Paid from the ground: a blockade can't stop it" },
+  { id: "cannon2", kind: "cannon", level: 2, from: "cannon", name: "Siege Cannon", short: "Can", cost: {}, groundCost: { alloys: 90, minerals: 100 }, tech: "war_siege",
     effect: { add: { energy: -3 } }, layers: [0], onDistrict: "military", guns: { hp: 150, attack: 30 },
     desc: "150 hull, hits harder than a cruiser" },
 ];

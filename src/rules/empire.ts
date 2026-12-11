@@ -66,11 +66,11 @@ export function tickEmpire(e: Empire): Empire {
   next = withNearby(shipyards(arrivals(dispatch(withNearby(next)), news), news));
   next = bodiesMonth(next, month);
   // a faction that is gone (no colony, no colony ship) stays gone: it plays no more turns
-  const rivals = (next.rivals ?? []).map((r, i) => (gone(r) ? r : rivalTurn(next, r, i, month, news)));
+  const rivals = (next.rivals ?? []).map((r, i) => (gone(r) ? r : isolated(r, month, news, () => rivalTurn(next, r, i, month, news))));
   next = { ...next, rivals };
   next = withNearby(settleTrades(next, news));
   next = diplomacy(next, news);
-  next = { ...next, rivals: next.rivals.map((r) => (gone(r) ? r : besidesRepairs(r, (x) => rivalWar(next, x, news)))) };
+  next = { ...next, rivals: next.rivals.map((r) => (gone(r) ? r : isolated(r, month, news, () => besidesRepairs(r, (x) => rivalWar(next, x, news))))) };
   next = warMonth(next, news);
   next = unloadArmies(next, news);
   next = navyMonth(next, news);
@@ -86,6 +86,17 @@ export function tickEmpire(e: Empire): Empire {
   if (held.length > (next.best?.colonies ?? 0) || pops > (next.best?.pops ?? 0)) next = { ...next, best: { colonies: Math.max(held.length, next.best?.colonies ?? 0), pops: Math.max(pops, next.best?.pops ?? 0) } };
   for (const r of next.rivals) if (gone(r) && !gone(e.rivals.find((x) => x.id === r.id) ?? r) && r.met) news.push({ tick: month, text: `The ${rivalName(r)} are gone: their last colony is lost`, kind: "good" });
   return news.length ? { ...next, news: [...(next.news ?? []), ...news].slice(-30) } : next;
+}
+
+/** Marks the news line a rival's failed turn leaves (tests look for it: it means a bug). */
+export const TURN_FAILED = "skipped its turn (a bug";
+/** Run a rival's part of the month; if it throws, that rival sits this month out and the news says so. One rival's bug
+ *  used to throw out of the whole month, every month after, and the game stopped while the page kept running. */
+export function isolated(r: Rival, month: number, news: LogEntry[], turn: () => Rival): Rival {
+  try { return turn(); } catch (err) {
+    news.push({ tick: month, text: `The ${rivalName(r)} ${TURN_FAILED}: ${err instanceof Error ? err.message : String(err)})`, kind: "info" });
+    return r;
+  }
 }
 
 function abandonment(e: Empire, news: LogEntry[]): Empire {
