@@ -1,5 +1,5 @@
 /* ------------------------------------------------------------------ pixel UI kit
-   Fonts: Pixelify Sans (text) and Silkscreen (labels), both SIL OFL (see fonts/). Frames (--f-*) and icons (.i-*) are
+   Fonts: Pixelify Sans (text, with 2, 3 and 5 redrawn by fonts/fix-digits.py) and Silkscreen (labels), both SIL OFL (see fonts/). Frames (--f-*) and icons (.i-*) are
    drawn by icons.ts at start-up: 9-slice pixel borders with notched corners, worn with border-image. No rounded corners,
    no soft shadows, no easing on hover; things snap. */
 @font-face { font-family: "Pixelify Sans"; src: url("./fonts/pixelify-sans-400.woff2") format("woff2"); font-weight: 400; font-display: block; }
