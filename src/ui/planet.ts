@@ -1,16 +1,19 @@
 // The planet view: the ring as SVG wedges, cliffs, synergy arcs and the orbit stacks.
 import { armyOnRing, groundSvg, holderColor, holderName } from "./war.ts";
-import { planetOf } from "../rules/galaxy.ts";
-import { LAYERS, SCAN_RADIUS } from "../rules/data.ts";
+import { idxOf, pid, planetOf } from "../rules/galaxy.ts";
+import { CORE, LAYERS } from "../rules/data.ts";
 import { ORBITAL_ART, SHIP_ART, spriteUrl } from "./sprites.ts";
 import { battleShowing } from "./battle.ts";
-import { dropTargets, landersOf, over, RIVAL_BY_ID } from "../rules/empire.ts";
+import { colonyOn, dropTargets, landersOf, over, RIVAL_BY_ID, rivalOn } from "../rules/empire.ts";
 import { classOf, layerOf } from "../rules/war.ts";
 import { sysOf } from "../rules/galaxy.ts";
-import { pixelRing } from "./pixel.ts";
+import { LIGHT, pixelRing } from "./pixel.ts";
+import { planetR } from "./system.ts";
+import { baseOf } from "./camera.ts";
 import { cityPops } from "../rules/pops.ts";
 import { STARS } from "../rules/data.ts";
-import { activeSynergies, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
+import { activeSynergies, coreMax, coreStage, heatOf, isTap, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, scansOf, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
+import type { Scan } from "../rules/engine.ts";
 import type { ActiveSynergy, Economy } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
 import { actionFor, hoverBlock, ui } from "./state.ts";
@@ -21,32 +24,44 @@ export function renderPlanet(eco: Economy) {
   const pixel = ui.art.pixel;
   svg.classList.toggle("px", pixel);
   const act = ui.preview ?? actionFor(ui.tool, ui.hover);
-  // scans never preview their result (that would reveal the fog for free); they show their footprint instead
-  const reveals = act !== null && (act.kind === "scan" || act.kind === "survey" || act.kind === "deep");
-  const ghost = act && !reveals && !check(ui.state, act) ? apply(ui.state, act) : null;
+  // an action that scans (a sweep, a satellite, a city landing, founded or grown) shows its footprint, never what it
+  // would see: that would lift the fog for free, so the ghost keeps today's vision
+  const ok = act !== null && !check(ui.state, act);
+  const foot = ok ? scanOf(ui.state, act!) : null;
+  const raw = ok ? apply(ui.state, act!) : null;
+  const ghost = raw && (act!.kind === "scan" ? null
+    : { ...raw, blocks: raw.blocks.map((b, i) => (b.vision > ui.state.blocks[i].vision ? { ...b, vision: ui.state.blocks[i].vision } : b)) });
   const shown = ghost ?? ui.state;
   const hb = ui.preview && "block" in ui.preview ? ui.preview.block : hoverBlock();
   const focus = hb ?? (ui.hover ? ui.hover.block : ui.pinned ? ui.pinned.block : null);
   const nb = focus !== null ? [(focus - 1 + n) % n, (focus + 1) % n] : [];
-  const scanWin = (i: number) => (hb === null || !reveals ? false : act!.kind === "scan" ? ringDist(n, i, hb) <= SCAN_RADIUS : i === hb);
-  const scanNew = (i: number) => scanWin(i) && ui.state.blocks[i].vision < (act!.kind === "deep" ? 2 : 1);
+  const scanWin = (i: number) => !!foot && ringDist(n, i, foot.block) <= foot.radius;
+  const scanNew = (i: number) => scanWin(i) && ui.state.blocks[i].vision < foot!.depth;
   const cls = CLASS_BY_ID[ui.state.planetClass];
   const growingInto = territory(shown.blocks, true);
 
   const glow = cls.color, body = bodyOfClass(ui.state.planetClass);
   let out = `<defs><radialGradient id="core" cx="40%" cy="35%"><stop offset="0" stop-color="#3a4a7a"/><stop offset="1" stop-color="#121732"/></radialGradient>`
     + `<radialGradient id="atmos"><stop offset=".3" stop-color="${glow}" stop-opacity=".22"/><stop offset=".62" stop-color="${glow}" stop-opacity=".07"/><stop offset="1" stop-color="${glow}" stop-opacity="0"/></radialGradient>`
+    + `<radialGradient id="magma"><stop offset=".55" stop-color="#ff6a2a" stop-opacity="0"/><stop offset="1" stop-color="#ff8a32" stop-opacity=".9"/></radialGradient>`
     + `<radialGradient id="starglow"><stop offset="0" stop-color="#fff8e0"/><stop offset=".25" stop-color="${starColor()}"/><stop offset="1" stop-color="${starColor()}" stop-opacity="0"/></radialGradient></defs>`;
-  out += backdrop(body);
+  // the context behind keeps its size on screen however big the ring draws (the stage scales with the block count)
+  const q = (1 / baseOf("planet")).toFixed(3);
+  out += `<g transform="translate(${CX} ${CY}) scale(${q}) translate(${-CX} ${-CY})">${backdrop(body)}</g>`;
   // moons and belts have no air to glow
   if (body === "planet") out += `<circle class="atmos" cx="${CX}" cy="${CY}" r="470" fill="url(#atmos)"/>`;
   out += core(body, n);
+  // the molten core shows through the middle, dimming as it is drawn down (core.ts)
+  const heat = heatOf(ui.state);
+  if (heat > 0 && body !== "ring") out += `<circle cx="${CX}" cy="${CY}" r="146" fill="url(#magma)" opacity="${(0.15 + 0.4 * heat).toFixed(2)}" pointer-events="none"/>`;
   const title = ui.colony !== null ? planetOf(ui.empire.galaxy, ui.colony)!.name : cls.name;
   out += `<text class="core-text" x="${CX}" y="${CY - 18}" font-size="${body === "ring" ? 20 : 24}" font-weight="700">${title}</text>`;
   out += `<text class="core-text" x="${CX}" y="${CY + 8}" font-size="14" fill-opacity=".7">${cls.name} · ${n} ${body === "ring" ? "segments" : "blocks"}</text>`;
   out += ui.state.phase === "orbit"
     ? `<text class="core-text" x="${CX}" y="${CY + 30}" font-size="13" fill-opacity=".6">${ui.state.scansLeft} scan sweep${ui.state.scansLeft === 1 ? "" : "s"} left</text>`
     : `<text class="core-text" x="${CX}" y="${CY + 30}" font-size="13" fill-opacity=".6">${eco.synergies.length + eco.orbitSynergies.length} synergies active</text>`;
+
+  out += coreGauge(heat);
 
   for (let i = 0; i < n; i++) {
     const b = shown.blocks[i];
@@ -70,7 +85,7 @@ export function renderPlanet(eco: Economy) {
     const fo = b.district === "city" && b.focus ? FOCUS_BY_ID[b.focus] : null;
     const t = TERRAIN_BY_ID[b.terrain];
     const ruin = b.terrain === "ruins" && b.vision >= 2 ? ` · excavating finds ${ruinFind(ui.state.seed, i).text}` : "";
-    const terrTip = seen ? `${t.name}, height ${b.height}${t.blocker ? `. ${t.blocker}` : ""}${ruin}` : "Unknown: scan it from orbit";
+    const terrTip = seen ? `${t.name}, height ${b.height}${t.blocker ? `. ${t.blocker}` : ""}${ruin}` : "Unknown: a city, colony ship or satellite scanning here shows it";
     const what = [d ? `${fo ? fo.name : d.name} (level ${levelOf(b)})` : "", bd?.name ?? "", bd2?.name ?? ""].filter(Boolean).join(" · ");
     if (pixel) {
       // the pixel canvas draws the block; this is just its hit area and outline
@@ -98,6 +113,13 @@ export function renderPlanet(eco: Economy) {
     // ground war: a block another faction's troops hold is hatched in its colour
     if (b.holder) out += `<path class="enemy-held" d="${wedge(n, i, [bb.district[0], bb.building[1]])}" fill="${holderColor(b.holder)}" style="color:${holderColor(b.holder)}"><title>Held by ${holderName(b.holder)}: no yield for you, and nothing can be built here</title></path>`;
     out += `</g>`;
+  }
+
+  // scanning: every city's standing scan as a faint arc just outside the ring, the hovered action's scan brighter
+  if (body !== "ring") {
+    const r = pixel ? 330 : 376; // just past the tallest building: the pixel art sits lower than the classic bands
+    scansOf(ui.state).forEach((sc, k) => { out += scanArc(n, sc, r + (k % 3) * 5, "scan-arc"); });
+    if (foot) out += scanArc(n, foot, r + 16, "scan-arc new");
   }
 
   // construction: scaffolding over blocks with a queued order, with months left
@@ -141,7 +163,25 @@ export function renderPlanet(eco: Economy) {
   out += renderOrbit(shown, eco);
   svg.innerHTML = out;
   pixelRing(shown.blocks, ui.state.phase === "colony", ui.colony !== null ? armyOnRing(ui.colony, ui.state) : [], eco.power.dark,
-    shown.orbit.map((o, i) => (isOrbital(o[0], "elevator") ? i : -1)).filter((i) => i >= 0), body);
+    shown.orbit.map((o, i) => (isOrbital(o[0], "elevator") ? i : -1)).filter((i) => i >= 0), body, heatOf(ui.state));
+}
+
+/** The molten core's gauge in the middle of the planet (core.ts): an arc of the heat left inside the disc, a notch where
+ *  taps start to fade, and a line of text; hovering the middle gives the core's tooltip (restip.ts). */
+function coreGauge(heat: number): string {
+  const max = coreMax(ui.state);
+  if (!max || ui.state.phase !== "colony") return "";
+  const R = 122, stage = coreStage(heat), col = stage === "hot" ? "#ff8a32" : stage === "cooling" ? "#d8482a" : "#5a5470";
+  // the arc runs clockwise from the top, a full circle when the core is full
+  const pt = (f: number, r = R) => { const a = -Math.PI / 2 + f * 2 * Math.PI; return `${(CX + r * Math.cos(a)).toFixed(1)},${(CY + r * Math.sin(a)).toFixed(1)}`; };
+  const arc = heat >= 0.999 ? `<circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="${col}" stroke-width="6"/>`
+    : heat > 0 ? `<path d="M${pt(0)} A${R},${R} 0 ${heat > 0.5 ? 1 : 0} 1 ${pt(heat)}" fill="none" stroke="${col}" stroke-width="6"/>` : "";
+  const f = CORE.fadeBelow, taps = ui.state.blocks.filter(isTap).length;
+  const word = stage === "hot" ? "hot" : stage === "cooling" ? "cooling" : "cold";
+  return `<g class="core-gauge" data-tipk="core"><circle cx="${CX}" cy="${CY}" r="140" fill="transparent"/>`
+    + `<circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="#000" stroke-opacity=".35" stroke-width="6"/>${arc}`
+    + `<path d="M${pt(f, R - 6)} L${pt(f, R + 6)}" stroke="#ffd070" stroke-width="2"/>`
+    + `<text class="core-text" x="${CX}" y="${CY + 56}" font-size="13" style="fill:${col}">Core ${Math.round(heat * 100)}% · ${word}${taps ? ` · ${taps} tap${taps > 1 ? "s" : ""}` : ""}</text></g>`;
 }
 
 /** The star's colour in the viewed system (a belt circles it: it sits in the middle of the belt's view). */
@@ -159,20 +199,53 @@ function core(body: string, n: number): string {
   }
   return `<circle cx="${CX}" cy="${CY}" r="146" fill="url(#core)" stroke="#2a3050" stroke-width="2"/>`;
 }
-/** A moon's planet hangs big in the sky behind it; a ring habitat shows the planet it circles too. */
+/** Behind the ring, faint, what this world goes round and what goes round with it; click one to go there.
+ *  The star sits where the sunlight comes from; a moon's (or ring habitat's) planet hangs big in its sky; its moons and
+ *  habitats (or, for a moon, the others round the same planet) sit on an arc in the far corner. */
 function backdrop(body: string): string {
-  if ((body !== "moon" && body !== "ring") || ui.colony === null) return "";
-  const p = planetOf(ui.empire.galaxy, ui.colony), host = p?.parent !== undefined ? ui.sys.planets[p.parent] : null;
-  if (!host) return "";
-  const col = host.kind === "gas" ? "#d9a066" : CLASS_BY_ID[host.planetClass]?.color ?? "#888";
-  const bands = host.kind === "gas" ? [0, 1, 2, 3, 4, 5].map((k) => `<rect x="-60" y="${-60 + k * 210}" width="1300" height="90" fill="#b77a45" opacity=".35"/>`).join("") : "";
-  // a moon sees its giant close; a ring habitat sees its planet further off
-  const [cx, cy, r] = body === "moon" ? [960, 40, 330] : [1010, -10, 230];
-  return `<g class="backdrop ${body}"><clipPath id="hostclip"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath><g clip-path="url(#hostclip)"><circle cx="${cx}" cy="${cy}" r="${r}" fill="${col}"/>`
-    + `<g transform="rotate(-18 ${cx} ${cy})">${bands}</g><circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#hostshade)"/></g>`
-    + `<radialGradient id="hostshade" cx=".25" cy=".7" r=".9"><stop offset=".3" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".85"/></radialGradient>`
-    + `<title>${host.name}, which this ${body === "moon" ? "moon" : "ring"} circles</title></g>`;
+  if (ui.colony === null) return "";
+  const ps = ui.sys.planets, me = idxOf(ui.colony), p = ps[me];
+  if (!p) return "";
+  const star = STARS.find((x) => x.id === ui.sys.star);
+  const [sx, sy] = [CX + Math.cos(LIGHT) * 600, CY + Math.sin(LIGHT) * 600];
+  let out = `<g class="backdrop ctx star" data-ctx="star"><circle cx="${f1(sx)}" cy="${f1(sy)}" r="150" fill="url(#starglow)" opacity=".5"/>`
+    + `<circle cx="${f1(sx)}" cy="${f1(sy)}" r="30" fill="${starColor()}"/>`
+    + `<text class="ctx-name" x="${f1(sx + 40)}" y="${f1(sy + 70)}">☀ ${ui.sys.name}</text>`
+    + `<title>${ui.sys.name}${star ? `, a ${star.name.toLowerCase()}` : ""}: click for the system map</title></g>`;
+  const host = p.parent !== undefined ? ps[p.parent] : null;
+  if (host && (body === "moon" || body === "ring")) {
+    const col = host.kind === "gas" ? "#d9a066" : CLASS_BY_ID[host.planetClass]?.color ?? "#888";
+    const bands = host.kind === "gas" ? [0, 1, 2, 3, 4, 5].map((k) => `<rect x="-60" y="${-60 + k * 210}" width="1300" height="90" fill="#b77a45" opacity=".35"/>`).join("") : "";
+    // a moon sees its giant close; a ring habitat sees its planet further off
+    const [cx, cy, r] = body === "moon" ? [960, 40, 330] : [1010, -10, 230];
+    out += `<g class="backdrop ctx host ${body}" data-ctx="body:${p.parent}"><clipPath id="hostclip"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath><g clip-path="url(#hostclip)"><circle cx="${cx}" cy="${cy}" r="${r}" fill="${col}"/>`
+      + `<g transform="rotate(-18 ${cx} ${cy})">${bands}</g><circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#hostshade)"/></g>`
+      + `<radialGradient id="hostshade" cx=".25" cy=".7" r=".9"><stop offset=".3" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".85"/></radialGradient>`
+      + `<text class="ctx-name" x="${cx - r * 0.55}" y="${cy + r * 0.62}">${host.name}</text>`
+      + `<title>${host.name}, which this ${body === "moon" ? "moon" : "ring"} circles: click to go there</title></g>`;
+  }
+  // what goes round with it: its own moons and habitats, or its fellow moons
+  const kin = ps.map((q, j) => [q, j] as const).filter(([q, j]) => j !== me && q.kind !== "belt" && (host ? q.parent === p.parent : q.parent === me));
+  if (kin.length) {
+    const R = 200, a0 = Math.PI * 1.06, a1 = Math.PI * 1.44, at = (t: number) => [1000 + Math.cos(t) * R, 1000 + Math.sin(t) * R];
+    const [ax, ay] = at(a0 - 0.08), [bx, by] = at(a1 + 0.08);
+    out += `<g class="backdrop kin"><path class="kin-path" d="M${f1(ax)},${f1(ay)} A${R},${R} 0 0 1 ${f1(bx)},${f1(by)}"/>`
+      + `<text class="ctx-name dim" x="${f1(1000 - R * 0.72)}" y="${f1(1000 - R * 0.86)}">${host ? `Also round ${host.name}` : `Round ${p.name}`}</text></g>`;
+    kin.forEach(([q, j], m) => {
+      const t = kin.length === 1 ? (a0 + a1) / 2 : a0 + ((a1 - a0) * m) / (kin.length - 1), [x, y] = at(t);
+      const r = Math.max(10, Math.min(24, planetR(q) * 1.8)), id = pid(ui.at, j);
+      const mine = !!colonyOn(ui.empire, id), theirs = rivalOn(ui.empire, id);
+      const col = q.kind === "gas" ? "#d9a066" : CLASS_BY_ID[q.planetClass]?.color ?? "#888";
+      out += `<g class="backdrop ctx kin-body" data-ctx="body:${j}">`
+        + (mine || theirs ? `<circle class="claim" cx="${f1(x)}" cy="${f1(y)}" r="${r + 5}" stroke="${mine ? "#ffd36b" : RIVAL_BY_ID[theirs!.id].color}"/>` : "")
+        + (q.kind === "ring" ? `<circle class="ring-body" cx="${f1(x)}" cy="${f1(y)}" r="${r}" stroke="${col}"/>` : `<circle cx="${f1(x)}" cy="${f1(y)}" r="${r}" fill="${col}"/>`)
+        + `<text class="ctx-name" x="${f1(x)}" y="${f1(y + r + 22)}">${q.name}</text>`
+        + `<title>${q.name}: ${q.kind === "ring" ? "ring habitat" : q.kind === "moon" ? "moon" : "world"}${mine ? ", your colony" : theirs ? ", held by a rival" : ""}: click to go there</title></g>`;
+    });
+  }
+  return out;
 }
+const f1 = (v: number) => v.toFixed(1);
 
 /** Radius of an orbit layer's ring. */
 /** (Ring habitats: out past the rim; see util orbitRadius.) */
@@ -186,6 +259,14 @@ const openOver = (s: GameState, i: number) => {
   const n = s.blocks.length, b = s.blocks[i];
   return s.phase === "colony" && (b.owned || (!b.holder && s.blocks[mateOf(n, i)].owned));
 };
+
+/** An arc over the blocks a scan covers (a full circle once it wraps the ring). */
+function scanArc(n: number, sc: Scan, r: number, cls: string): string {
+  const what = `${sc.by === "city" ? "City" : sc.by === "ship" ? "Colony ship" : "Survey satellite"} scan: radius ${sc.radius}, ${sc.depth > 1 ? "deep" : "surface"}`;
+  if (2 * sc.radius + 1 >= n) return `<circle class="${cls}" cx="${CX}" cy="${CY}" r="${rad(r)}"><title>${what}</title></circle>`;
+  const a = ang(n, sc.block), half = (Math.PI / n) * (2 * sc.radius + 1);
+  return `<path class="${cls}" d="M${pt(r, a - half)} A${rad(r)},${rad(r)} 0 ${2 * half > Math.PI ? 1 : 0} 1 ${pt(r, a + half)}"><title>${what}</title></path>`;
+}
 
 export function renderOrbit(shown: GameState, eco: Economy): string {
   const n = shown.blocks.length;
@@ -271,7 +352,22 @@ function orbitFleets(n: number): string {
   for (const layer of [0, 1] as const) {
     let k = 0;
     for (const side of sides) {
-      for (const w of side.ws.filter((w) => layerOf(w) === layer)) {
+      const ws = side.ws.filter((w) => layerOf(w) === layer);
+      // ships with a slot (berths.ts) sit right over their block: one a slot in low orbit, a fleet's stack in high
+      const bySlot = new Map<number, typeof ws>();
+      for (const w of ws) if (w.slot !== undefined && w.slot < n) bySlot.set(w.slot, [...(bySlot.get(w.slot) ?? []), w]);
+      for (const [slot, stack] of bySlot) {
+        const a = ang(n, slot), top = [...stack].sort((x, y) => (y.cls === "cruiser" ? 1 : 0) - (x.cls === "cruiser" ? 1 : 0)).slice(0, 3);
+        const tip = `${side.who} ${stack.length === 1 ? classOf(stack[0]).name.toLowerCase() : `fleet of ${stack.length}`} in ${LAYERS[layer].name.toLowerCase()} over block ${slot + 1}, hull ${stack.reduce((t, w) => t + w.hp, 0)}/${stack.reduce((t, w) => t + classOf(w).hp, 0)}`;
+        out += `<g class="oship">`;
+        top.forEach((w, j) => {
+          const [x, y] = xy(layerR(layer) + (j - (top.length - 1) / 2) * 9, a + (j - (top.length - 1) / 2) * 0.012);
+          out += shipSprite(classOf(w).id, side.color, x, y, 2.5, spriteA(a), side.who !== "Your");
+        });
+        if (stack.length > 1) { const [x, y] = xy(layerR(layer) + 22, a); out += `<text class="ostack" x="${x.toFixed(1)}" y="${y.toFixed(1)}" fill="${side.color}">${stack.length}</text>`; }
+        out += `<title>${tip}</title></g>`;
+      }
+      for (const w of ws.filter((w) => w.slot === undefined || w.slot >= n)) {
         const p = shipSpot(n, layer, k++), c = classOf(w);
         out += `<g class="oship">${shipSprite(c.id, side.color, p.x, p.y, 2.5, spriteA(p.a), side.who !== "Your")}<title>${side.who} ${c.name.toLowerCase()} in ${LAYERS[layer].name.toLowerCase()}, hull ${w.hp}/${c.hp}</title></g>`;
       }

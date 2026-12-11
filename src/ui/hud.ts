@@ -46,14 +46,14 @@ export function renderFleetbar() { renderOutliner(); }
 const KEYS: [string, string][] = [
   ["Space", "pause / play"], ["Tab", "next colony, system, galaxy"], ["Esc", "back out: menu, fleet or army, view"],
   ["Q W E R", "side tabs (colony and galaxy views)"], ["T", "research tree"], ["N", "alerts and recent events"],
-  ["F", "pick the next fleet"], ["Shift", "held on a right-click: add a waypoint"], ["1-5", "district tools"], ["G S V D X", "grow, scan, deep survey, dig, demolish"],
-  ["M", "sound"], ["?", "this list"],
+  ["F", "pick the next fleet"], ["Shift", "held on a right-click: add a waypoint"], ["1-5", "district tools"], ["G D X", "grow, dig, demolish"],
+  ["+ -", "zoom (past the limit: a level in or out)"], ["M", "sound"], ["?", "this list"],
 ];
 export function renderHelp() {
   const el = $("help");
   el.hidden = !ui.help;
   if (!ui.help) return;
   setHtml("help", `<h3>Keys</h3><table class="keys">${KEYS.map(([k, v]) => `<tr><td><kbd>${k}</kbd></td><td>${v}</td></tr>`).join("")}</table>`
-    + `<h3>Mouse</h3><table class="keys"><tr><td>Click</td><td>a block or orbit slot: what can go there</td></tr><tr><td>Right-click</td><td>drop the tool; with a fleet or army picked (in the outliner): send it to a system, planet or orbit layer, or attack an enemy fleet</td></tr><tr><td>Double-click</td><td>open a planet or system</td></tr></table>`
+    + `<h3>Mouse</h3><table class="keys"><tr><td>Click</td><td>a block or orbit slot: what can go there</td></tr><tr><td>Right-click</td><td>drop the tool; with a fleet or army picked (in the outliner): send it to a system, planet or orbit layer, or attack an enemy fleet</td></tr><tr><td>Double-click</td><td>open a planet or system</td></tr><tr><td>Wheel, pinch, + -</td><td>zoom; keep going past the limit to go a level in or out</td></tr><tr><td>Drag</td><td>pan</td></tr><tr><td>Faint things behind</td><td>the star, planet or neighbours there: click to go</td></tr></table>`
     + `<button data-help class="big">Got it</button>`);
 }

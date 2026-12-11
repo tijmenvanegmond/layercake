@@ -27,6 +27,8 @@ import type { Colony, Empire, Faction, Rival } from "./empire.ts";
 import type { Layer, LogEntry, Troops } from "./types.ts";
 import { anchorIn, classOf, fleetTime, flying, maxHp, layerOf, over, overPlanet, platformsOf } from "./war.ts";
 import type { Unit, Warship } from "./war.ts";
+import { berth } from "./berths.ts";
+import type { Bombard } from "./berths.ts";
 
 export type Stance = "aggressive" | "evasive" | "passive";
 export const STANCES: Stance[] = ["aggressive", "evasive", "passive"];
@@ -50,6 +52,11 @@ export interface Fleet {
   repairing?: boolean;
   /** Moves still to make after the current one, in order. */
   route?: Stop[];
+  /** The tile its ships in low orbit centre on (berths.ts): they take the free slots nearest to it. Set by aimFleet,
+   *  cleared by the next move. */
+  aim?: { planet: number; block: number };
+  /** What its ships in low orbit bomb (berths.ts; default military targets). */
+  bombard?: Bombard;
   /** An army aboard (troop transports flying with the fleet), and the planet it unloads over. */
   army?: { units: number; troops: Troops; to: number };
 }
@@ -125,6 +132,10 @@ export const endOf = (e: Empire, id: number) => { const r = fleetIn(e, id)?.rout
 /** New warships join the nearest fleet that takes reinforcements (with none, each forms a fleet of its own). */
 export const setReinforce = (e: Empire, id: number, on: boolean): Empire => patch(e, id, { reinforce: on });
 
+/** Set what a fleet's ships in low orbit bomb: nothing, military targets, or everything (berths.ts). */
+export function setBombard(e: Empire, id: number, mode: Bombard): Empire {
+  return patch(e, id, { bombard: mode });
+}
 /** Why a fleet can't take an order now, or null. */
 export function checkOrder(e: Empire, id: number, order: Order): string | null {
   const f = fleetIn(e, id);
@@ -180,9 +191,19 @@ export function sendFleet(e: Empire, id: number, to: number, planet?: number, la
   const why = checkSendFleet(e, id, to);
   if (why) throw new Error(why);
   const ws = e.warships, ms = members(ws, id), ids = new Set(ms.map((w) => w.id));
-  if (!isParked(ms)) return patch(e, id, { order: { kind: "hold" }, repairing: false, route: [{ system: to, ...(planet !== undefined ? { planet } : {}), layer }] });
+  if (!isParked(ms)) return patch(e, id, { order: { kind: "hold" }, repairing: false, aim: undefined, route: [{ system: to, ...(planet !== undefined ? { planet } : {}), layer }] });
   const dest = planet ?? anchorIn(to, e.colonies, enemyColonies(e));
-  return { ...patch(e, id, { order: { kind: "hold" }, repairing: false, route: undefined }), warships: sendShips(e.galaxy, ws, ids, to, e.month, dest, layer) };
+  return berth({ ...patch(e, id, { order: { kind: "hold" }, repairing: false, route: undefined, aim: undefined }), warships: sendShips(e.galaxy, ws, ids, to, e.month, dest, layer) });
+}
+/** Send a fleet into low orbit over one tile of `planet` (Tijmen 2026-12-11): its ships take the free low slots
+ *  nearest to `block`, the first right above it. From another system it flies there first. */
+export function aimFleet(e: Empire, id: number, planet: number, block: number): Empire {
+  const why = checkSendFleet(e, id, sysOf(planet));
+  if (why) throw new Error(why);
+  // then let go of the slots they took, so they take new ones round the tile
+  const sent = sendFleet(e, id, sysOf(planet), planet, 0), ids = new Set(shipsOf(sent.warships, id).map((w) => w.id));
+  const loose: Empire = { ...sent, warships: sent.warships.map((w) => (ids.has(w.id) && w.slot !== undefined ? (({ slot: _s, ...rest }) => rest)(w) : w)) };
+  return berth(patch(loose, id, { aim: { planet, block } }));
 }
 /** Queue a move after the fleet's other moves (shift-click). A parked fleet with nothing queued goes at once. */
 export function queueFleet(e: Empire, id: number, to: number, planet?: number, layer: Layer = 1): Empire {

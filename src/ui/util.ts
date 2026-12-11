@@ -1,4 +1,5 @@
 // Shared UI helpers: DOM access, number formatting, resource labels and the ring geometry.
+import { HAPPY } from "../rules/data.ts";
 import type { ActiveSynergy } from "../rules/engine.ts";
 import type { Block, Match, Output } from "../rules/types.ts";
 import { px } from "./icons.ts";
@@ -16,11 +17,16 @@ export const sysSvg = $("system") as unknown as SVGSVGElement;
 export const galaxySvg = $("galaxy") as unknown as SVGSVGElement;
 /** Only touch the DOM when a panel's HTML actually changed (keeps hover states and animations alive). */
 export const lastHtml = new Map<string, string>();
+/** How long (ms) a focused dropdown or field holds its panel still, counted from when it took the focus or was last used. */
+const HOLD_MS = 8000;
+let focusedAt = 0;
+for (const ev of ["focusin", "input", "keydown", "pointerdown"]) document.addEventListener(ev, () => { focusedAt = performance.now(); }, true);
 export function setHtml(id: string, html: string) {
   if (lastHtml.get(id) === html) return;
   const el = $(id), active = document.activeElement;
-  // Someone is picking from a dropdown or typing here: wait, or the control would close and reset every month.
-  if (active && el.contains(active) && (active.tagName === "SELECT" || active.tagName === "INPUT")) return;
+  // Someone is picking from a dropdown or typing here: wait, or the control would close and reset every month. Only
+  // for a while: a dropdown closed without a pick keeps the focus, and the panel (build progress, stock) froze with it.
+  if (active && el.contains(active) && (active.tagName === "SELECT" || active.tagName === "INPUT") && performance.now() - focusedAt < HOLD_MS) return;
   // Keep what was picked in the panel's controls across re-renders.
   const kept = [...el.querySelectorAll<HTMLSelectElement | HTMLInputElement>("select[id], input[id]")].map((c) => [c.id, c.value] as const);
   const open = new Set([...el.querySelectorAll<HTMLDetailsElement>("details[id]")].filter((d) => d.open).map((d) => d.id));
@@ -36,6 +42,8 @@ export function setHtml(id: string, html: string) {
 document.addEventListener("change", (ev) => { const t = ev.target as HTMLElement; if (t.tagName === "SELECT") t.blur(); });
 
 export const fmt = (x: number) => (Math.abs(x) >= 100 ? Math.round(x).toString() : (Math.round(x * 10) / 10).toString());
+/** A face for a colony's happiness (px() draws it): glad, so-so, or unhappy enough to breed unrest. */
+export const moodFace = (h: number) => (h >= HAPPY.glad ? "😊" : h >= HAPPY.unrestBelow ? "😐" : "😠");
 export const signed = (x: number) => `<span class="${x > 0 ? "pos" : x < 0 ? "neg" : "zero"}">${x > 0 ? "+" : ""}${fmt(x)}</span>`;
 
 // ------------------------------------------------------------------ geometry

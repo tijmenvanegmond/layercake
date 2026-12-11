@@ -1,7 +1,9 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
-import { BELT, RING, SCAN_RADIUS, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { actionName, cancelOrder, order, setLift, setPower, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
-import { checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
+import { BELT, RING, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { actionName, cancelOrder, order, setLift, setPower, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, scanOf, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { BOMBARDS } from "../rules/berths.ts";
+import type { Bombard } from "../rules/berths.ts";
+import { checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
 import type { Order, Stance } from "../rules/navy.ts";
 import { buildMiner, buildRing, checkAssignMiner, checkBuildMiner, checkBuildRing, recallFromBelt, sendMiner, checkDisband, checkRaiseArmy, disbandArmy, raiseArmy } from "../rules/empire.ts";
 import { attackFleet, commandTo, pickArmy, pickFleet, refreshPlan } from "./command.ts";
@@ -22,7 +24,7 @@ import { checkMove, muster, musterSite, orderMove, setLevy, standDown } from "..
 import { moveHint, pickedStack } from "./ground.ts";
 import { withColony } from "../rules/empire.ts";
 import type { BlockTool, GalaxyTab, SideTab, Target, Tool } from "./state.ts";
-import { className, planetColor, planetPos, planetR, STAR_BY_ID } from "./system.ts";
+import { className, planetColor, planetPos, drawnR, STAR_BY_ID } from "./system.ts";
 import { toggleNav } from "./nav.ts";
 import { alerts } from "./alerts.ts";
 import { tipProvider } from "./tip.ts";
@@ -45,10 +47,11 @@ export function tipHtml(): string {
   if (a && ui.tool) {
     const why = check(ui.state, a);
     if (why) return `<b class="neg">✗ ${toolName(ui.tool)}</b><div>${why}</div>`;
-    if (a.kind === "scan" || a.kind === "survey" || a.kind === "deep") return `<b class="pos">✓ ${toolName(ui.tool)}</b><div>${revealText(a.kind, a.block)}</div><div class="zero">click to scan</div>`;
+    if (a.kind === "scan") return `<b class="pos">✓ ${toolName(ui.tool)}</b><div>${revealText(a)}</div><div class="zero">click to scan</div>`;
     const p = ui.state.phase === "colony" ? preview(ui.state, a) : null;
     const delta = p ? OUTPUTS.filter((k) => Math.abs(p[k]) >= 0.05).map((k) => `${signed(p[k])} ${RES_SHORT[k]}`).join(" ") : "";
-    return `<b class="pos">✓ ${toolName(ui.tool)}</b>${delta ? `<div>${delta} /mo</div>` : ""}<div class="zero">click to do it</div>`;
+    const scan = revealText(a);
+    return `<b class="pos">✓ ${toolName(ui.tool)}</b>${delta ? `<div>${delta} /mo</div>` : ""}${scan ? `<div>${scan}</div>` : ""}<div class="zero">click to do it</div>`;
   }
   if (ui.hover.level !== undefined) { const id = ui.state.orbit[ui.hover.block][ui.hover.level]; return id ? `<b>${ORBITAL_BY_ID[id].name}</b>` : ""; }
   const b = ui.state.blocks[ui.hover.block];
@@ -128,6 +131,7 @@ svg.addEventListener("mousemove", (e) => {
 });
 svg.addEventListener("mouseleave", () => { ui.hover = null; render(); });
 svg.addEventListener("click", (e) => {
+  if (goContext(e)) return;
   // a click on one of your ground stacks picks it (again: lets go)
   const chip = (e.target as Element).closest("[data-stack]");
   if (chip && !ui.foreign && ui.drop === null && !ui.tool) { const id = Number(chip.getAttribute("data-stack")); ui.stack = ui.stack === id ? null : id; closeMenu(); sfx.click(); render(); return; }
@@ -171,7 +175,9 @@ svg.addEventListener("contextmenu", (e) => {
   if (!ui.tool && ui.drop === null && !ui.menu && ui.colony !== null && (ui.fleet !== null || ui.army !== null)) {
     const m = svg.getScreenCTM(), p = m ? new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()) : null;
     const layer: Layer = layerAt(p ? Math.hypot(p.x - CX, p.y - CY) : 0);
-    commandTo(sysOf(ui.colony), ui.colony, layer, e.shiftKey);
+    // in low orbit, the tile under the mouse: the fleet's ships take the slots round it
+    const n = ui.state.blocks.length, tile = p ? (((Math.round(((Math.atan2(p.y - CY, p.x - CX) - Math.PI) * n) / (2 * Math.PI)) % n) + n) % n) : undefined;
+    commandTo(sysOf(ui.colony), ui.colony, layer, e.shiftKey, layer === 0 ? tile : undefined);
     render();
     return;
   }
@@ -401,6 +407,10 @@ document.addEventListener("click", (e) => {
     const next = (el.dataset.stance as Stance | undefined) ?? (f ? STANCES[(STANCES.indexOf(stanceOf(f)) + 1) % STANCES.length] : undefined);
     if (f && next) { ui.empire = setStance(ui.empire, id, next); save(); sfx.click(); }
   }
+  else if (el.dataset.fleetbomb) {
+    const id = Number(el.dataset.fleetbomb), mode = el.dataset.bomb as Bombard;
+    if (BOMBARDS.includes(mode)) { ui.empire = setBombard(ui.empire, id, mode); save(); sfx.click(); }
+  }
   else if (el.dataset.fleetreinforce) {
     const id = Number(el.dataset.fleetreinforce), f = ui.empire.navy?.find((x) => x.id === id);
     if (f) { ui.empire = setReinforce(ui.empire, id, !f.reinforce); save(); sfx.click(); }
@@ -583,7 +593,7 @@ sysSvg.addEventListener("contextmenu", (e) => {
   render();
 });
 sysSvg.addEventListener("click", (e) => {
-  if (clickMyFleet(e)) return;
+  if (clickMyFleet(e) || goContext(e)) return;
   // a jump point: double-click goes through to the system it leads to
   const j = (e.target as Element).closest("[data-jump]");
   if (j) { const n = Number(j.getAttribute("data-jump")); if (isDouble(`j${n}`)) { if (ui.empire.known.includes(n)) showSystem(n); else { ui.view = "galaxy"; ui.gsel = n; } sfx.click(); render(); } return; }
@@ -593,11 +603,25 @@ sysSvg.addEventListener("click", (e) => {
   if (isDouble(`p${ui.at}:${k}`)) { openPlanet(k); render(); return; }
   pickPlanet(k);
 });
+/** A click on the faint context behind a view (the star, a neighbouring world, the galaxy core): go there. */
+function goContext(e: Event) {
+  const el = (e.target as Element).closest("[data-ctx]");
+  if (!el) return false;
+  const [what, arg] = el.getAttribute("data-ctx")!.split(":"), n = Number(arg);
+  closeMenu();
+  if (what === "star") showSystem(ui.at);
+  else if (what === "galaxy") { ui.view = "galaxy"; ui.gsel = ui.at; }
+  else if (what === "sys") { if (ui.empire.known.includes(n)) showSystem(n); else { ui.view = "galaxy"; ui.gsel = n; } }
+  else if (what === "body") { openPlanet(n); if (ui.view !== "planet" || ui.colony !== pid(ui.at, n)) { showSystem(ui.at); ui.selected = n; } }
+  sfx.click();
+  render();
+  return true;
+}
 export function pickPlanet(k: number) {
   ui.selected = k;
   sfx.click();
   const [x, y] = planetPos(k);
-  ring(x, y, planetColor(ui.sys.planets[k]), planetR(ui.sys.planets[k]) + 40, 3);
+  ring(x, y, planetColor(ui.sys.planets[k]), drawnR(ui.sys.planets[k]) + 40, 3);
   render();
 }
 
@@ -624,7 +648,7 @@ function cycleFleet() {
 }
 
 /** Show a colony's planet. */
-function viewColony(k: number) {
+export function viewColony(k: number) {
   closeMenu();
   ui.colony = k; ui.at = sysOf(k); ui.selected = idxOf(k); ui.view = "planet"; ui.pinned = null; ui.hover = null;
   ui.tool = ui.state.phase === "orbit" && !ui.foreign ? { kind: "scan" } : null;
@@ -641,7 +665,7 @@ function cycleView() {
   }
   sfx.click();
 }
-function showSystem(s: number) {
+export function showSystem(s: number) {
   closeMenu();
   ui.view = "system"; ui.at = s;
   ui.selected = ui.colony !== null && sysOf(ui.colony) === s ? idxOf(ui.colony) : null;
@@ -665,10 +689,10 @@ function goUp() {
 }
 
 /** What a scan would uncover, without giving away what is there. */
-function revealText(kind: "scan" | "survey" | "deep", block: number) {
-  const n = ui.state.blocks.length;
-  if (kind === "deep") return "Reveals what lies underground here";
-  if (kind === "survey") return "Reveals this block's terrain and height";
-  const fresh = ui.state.blocks.filter((b, i) => ringDist(n, i, block) <= SCAN_RADIUS && b.vision === 0).length;
-  return fresh ? `Reveals ${fresh} unknown block${fresh === 1 ? "" : "s"} (of ${2 * SCAN_RADIUS + 1})` : "Nothing new: all already seen";
+function revealText(a: Action) {
+  const sc = scanOf(ui.state, a), n = ui.state.blocks.length;
+  if (!sc) return "";
+  const fresh = ui.state.blocks.filter((b, i) => ringDist(n, i, sc.block) <= sc.radius && b.vision < sc.depth).length;
+  const what = sc.depth > 1 ? "deep-scans" : "scans";
+  return fresh ? `${what[0].toUpperCase() + what.slice(1)} ${fresh} new block${fresh === 1 ? "" : "s"} (radius ${sc.radius})` : `Nothing new to scan (radius ${sc.radius})`;
 }

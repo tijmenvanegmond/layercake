@@ -27,6 +27,13 @@ _Draft 2, 2026-12-06. Direction chosen by Tijmen: **B. Radial 4X**, a full galax
    - **Federation:** a galactic union through diplomacy.
    - **Dominion:** conquest.
 
+## Pop happiness and migration between factions (2026-12-11, Tijmen: "what if pops could migrate, this would mean implementing pop happiness though"; all reversible)
+- Happiness is one 0-100 score per colony, derived (not stored) from what the colony already is, with the breakdown in the tooltip; a face chip sits next to pops.
+- Low happiness breeds unrest that slows jobs (up to 30%); at full unrest on a shared planet a city defects to a clearly happier neighbour with its people. A colony keeps its last city (it only strikes).
+- Content pops drift to a neighbour more than 10 happier: same ring first, then the system's other planets, slower. Rivals resent losing people to you (relation per pop).
+- War rallies people: no levy penalty while war scars last. New colonies get a pioneer bonus that fades over three years, so a fresh, jobless colony isn't born in unrest.
+- Later: a planetary council vote and sabotage on shared planets.
+
 ## Design calls made (2026-12-06, while Tijmen was away; all reversible)
 
 - **A stockpile per planet**, joined by freight routes. Each route carries 1 to 10 units of one resource a month and costs 0.2 energy per unit at the source, with at most 2 routes out of each colony.
@@ -351,3 +358,25 @@ Tijmen: build up an invasion force in high orbit (outside defence range), send i
 - Look: the pods leave the transports outside the rim, climb over it off to one side with cold blue exhaust, turn in the open interior, then come down onto the inner face of the picked block with the usual re-entry glow and retro burn. The city flak fires up at them inside, after the turn. The ordered drop shows as a dashed curve from outside the rim, round through the interior, onto the block.
 - Pods draw at a finer pixel cut round small rings (arcade subOf), so they stay square on a 6-segment habitat or a small moon instead of smearing into arcs. Big planets are unchanged.
 - Ring habitats draw bigger as they grow (Tijmen 2026-12-11: "small ring tiles are very stretched, rings should change size"): the rim sits at screen radius 290 for 6 segments, growing 10 per segment to 490 at 26 and up (util ringInv), instead of every ring being one size and zoomed. A segment stays about as wide on screen, so the art on a small ring is no longer pulled into wide arcs. The hub, spokes, orbits and drop marks follow the size.
+
+## Design calls made (2026-12-11, teaching rivals the new systems; all reversible)
+
+- Measured first with headless rival-only games (scripts/rivals.ts, 600 months, 6 seeds): rivals sat on 3 colonies and 8 alloys a month, left most districts at level 1 with no building, used no orbit but their shipyard, never built ring habitats, and at war never sent a troop ship. Some colonies stalled for centuries on 2 minerals a month (industry ate the rest, so no mine could be paid for).
+- The greedy rules are now a value planner (docs/design.md, "Rival planner"), with a few rules kept: grow a city for colony ships first, switch industry off when minerals run dry, clear and expand when out of useful land (a ring full of farm sites counts as full once food piles up).
+- Rivals build ring habitats once they hold four colonies (one per four), at a shipyard with the goods on hand. A finished ring now joins the galaxy (rivalTurn returns the galaxy; before, a rival's ring would have been lost).
+- At war: one warship and one colony ship at a time instead of waiting for every shipyard to be idle; a held orbit keeps a yard free for troop ships; troop ships gather in high orbit until they are strong enough to go down.
+- Not done: rivals don't fight each other, and don't use bombardment or low-orbit cover on purpose; brownouts stay around 5% of colony-months (as before).
+## Building on volcanoes and planet tapping (2026-12-11, Tijmen: "tech to build on volcano, let make planet tapping a thing. Mining its red hot core, but it drains the core"; calls below are mine, all reversible)
+- **Lava Foundations** (Deep, after Magma Taps): generators (+4 power), mines and industry (+1 alloy) can go on volcanoes. Cities and farms can't, and you still can't land on one.
+- **Core Tap** reworked: on a mine or generator, +8 power, +4 minerals, +1 alloy, but only on a volcano until **Mantle Bores** (any mine or generator). Its tech now needs Lava Foundations and Geothermal Taps.
+- **The core**: every planet has a finite molten core, 10 heat per block (volcanic x1.6, barren x0.6, arctic x0.9, moons x0.5, tidal moons x1.2 and +0.6 a month back from their giant, ring habitats none). Each lit tap draws 1 a month. Taps run at full output down to 50%, then fall to nothing at 0. Below 50%, quakes now and then knock down a building within 2 blocks of a tap. At 0 the core is dead: volcanoes turn to mountains, vents to plains, taps give nothing.
+- **Shared planets share one core**: a rival's taps drain yours, and the core chip says how much. Rivals tap while it is hot and stop building taps below 60%.
+- **Shown in the middle of the planet** (Tijmen: no top bar chip, the middle was hardly used): an arc of the heat left with a notch at 50%, a line "Core 41% · cooling · 2 taps", and hovering the middle gives the tooltip (taps, others' taps, months left, stage); the middle glows less as the core cools; the pixel mantle darkens, and goes dead with the core; taps are a derrick over a lava-lit bore down to the mantle; built-over volcanoes are a cracked lava crust.
+
+## One scan rule with a radius (Tijmen 2026-12-11: "city growing and scanning is a bit awkward how about we make a scan radius, and unify the usage of scanning from a colonyship, on a planet and survey satellites"; calls below are mine, all reversible)
+
+- Every scan is the same thing: a source over a block sees every block within its radius, at the surface (terrain and height) or deep (the deposit too). The colony ship sweeps radius 2 from orbit (3 sweeps, as before). Every city scans all the time, one block past its full reach (level + 2), so its border never stalls on fog and growing a city widens what it sees. A survey satellite deep-scans radius 2 (3 from high orbit) and still deorbits (Tijmen's earlier call).
+- Cut: the per-block Ground scan and Deep survey actions (and their S and V keys). City scans cover the first; Deep Core Sensors now makes city scans deep instead of halving the deep survey's price; satellites cover deep scans far from your land.
+- Look: each city's scan is a faint blue arc just outside the ring; hovering a sweep, a satellite, a landing, a new city or a city upgrade shows its scan as a brighter dashed arc and outlines the blocks it would reveal, without lifting the fog.
+- Survey satellites go up over any block, held or not (Tijmen: "i click block i dont know, why no scan option show up"): clicking unknown ground offers them under Scan, with a line on how cities scan. They never take a slot, so the lane-hold rule doesn't apply; they're refused only when they'd show nothing new.
+- Rivals play by the same rules (their cities scan the same way), and now find outpost sites past their borders on their own. No save change: old saves pick up the city scans on the next month.

@@ -1,13 +1,17 @@
 // Tooltips for the top bar: each resource chip shows its last two years as a pixel graph and where this month's
 // change comes from; pops and credits get the same treatment. Numbers first, one line per source.
 
-import { baseYield, DISTRICT_BY_ID, BUILDING_BY_ID, economy, ORBITAL_BY_ID, popGrowth, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { baseYield, coreLeft, coreMax, coreRegen, coreStage, DISTRICT_BY_ID, BUILDING_BY_ID, economy, heatOf, isTap, ORBITAL_BY_ID, popGrowth, quakeChance, tapFactor, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { CORE } from "../rules/data.ts";
 import type { Economy } from "../rules/engine.ts";
 import type { GameState, Resource } from "../rules/types.ts";
+import { HAPPY } from "../rules/data.ts";
+import { othersOn, sideName } from "../rules/empire.ts";
+import { happiness } from "../rules/pops.ts";
 import { historyOf, HISTORY_MONTHS } from "./history.ts";
 import { ui } from "./state.ts";
 import { tipProvider } from "./tip.ts";
-import { fmt, RES_COLOR, RES_NAME, RES_SHORT, signed } from "./util.ts";
+import { fmt, moodFace, RES_COLOR, RES_NAME, RES_SHORT, signed } from "./util.ts";
 
 const BAR = 4, GAP = 1, H = 28;
 /** A pixel bar graph of `vals` (oldest first), with an optional second series drawn as a stepped line on the same scale. */
@@ -92,6 +96,20 @@ function popsTip(): string {
     + (g.why && g.why !== "growing" ? `<div class="zero">${g.why}</div>` : "");
 }
 
+/** Happiness: what adds and takes away, unrest, and how the neighbours on this planet feel (pops drift to the happier). */
+function moodTip(): string {
+  const { planet, state: s } = barColony(), h = happiness(s), u = s.unrest ?? 0;
+  const why = h.why.map((w) => `<div class="tr"><span>${w.what}</span>${signed(w.pts)}</div>`).join("");
+  const others = planet === null ? [] : othersOn(ui.empire, planet).filter((o) => o.state.phase === "colony");
+  const near = others.map((o) => { const v = happiness(o.state).value; return `<div class="tr"><span>${sideName(o.by).replace(/^the /, "")}</span><span>${moodFace(v)} ${v}${v > h.value + HAPPY.drift ? ` <span class="neg">pops leave for them</span>` : v < h.value - HAPPY.drift ? ` <span class="pos">their pops come here</span>` : ""}</span></div>`; }).join("");
+  return `<div class="th"><span>${moodFace(h.value)} Happiness</span><span><b>${h.value}</b>/100</span></div>`
+    + (h.target !== h.value ? `<div class="zero">Heading for ${h.target}, ${HAPPY.ease} a month</div>` : "")
+    + `<div class="tr"><span>Base</span><span>${HAPPY.base}</span></div>` + why
+    + (u > 0 ? `<div class="neg">Unrest ${Math.round(u * 100)}%: jobs ${Math.round(HAPPY.slow * u * 100)}% slower${u >= 1 && others.length ? ", a city may revolt" : ""}</div>`
+      : h.value < HAPPY.unrestBelow ? `<div class="neg">Below ${HAPPY.unrestBelow}: unrest is building</div>` : "")
+    + (near ? `<div class="th sub"><span>Neighbours here</span></div>` + near : "");
+}
+
 function creditsTip(): string {
   const h = historyOf(barColony().planet), c = ui.empire.credits;
   const d = h.length >= 2 ? h[h.length - 1].credits - h[h.length - 2].credits : 0;
@@ -124,13 +142,34 @@ function powerTip(): string {
     + (p.sold ? `<div class="pos">Selling spare power: +${fmt(p.sold)} 💰/mo</div>` : "");
 }
 
+/** The molten core (the middle of the planet): heat left, who draws on it, how long it lasts, and what cooling does. */
+function coreTip(): string {
+  const s = ui.state, max = coreMax(s), left = coreLeft(s), heat = heatOf(s), stage = coreStage(heat);
+  const dark = new Set(economy(s).power.dark);
+  const mine = s.blocks.filter((b, i) => isTap(b) && !b.holder && !dark.has(i)).length;
+  const theirs = s.blocks.filter((b) => isTap(b) && b.holder).length;
+  const draw = (mine + theirs) * CORE.tapDrain - coreRegen(s);
+  const months = draw > 0 && left > 0 ? Math.ceil(left / draw) : 0;
+  const q = quakeChance(mine + theirs, heat);
+  return `<div class="th"><span>🌋 Molten core</span><span><b>${Math.round(left)}</b>/${max} heat</span></div>`
+    + `<div class="tr"><span>Your Core Taps</span><span>${mine ? `${mine} · −${fmt(mine * CORE.tapDrain)}/mo` : "none"}</span></div>`
+    + (theirs ? `<div class="tr"><span>Others' taps on this planet</span><span class="neg">${theirs} · −${fmt(theirs * CORE.tapDrain)}/mo</span></div>` : "")
+    + (coreRegen(s) ? `<div class="tr"><span>Tidal heating</span><span class="pos">+${fmt(coreRegen(s))}/mo</span></div>` : "")
+    + (months ? `<div class="tr"><span>Cold in</span><span>${months} mo</span></div>` : "")
+    + (stage === "hot" ? `<div class="pos">Hot: taps at full output (until ${Math.round(CORE.fadeBelow * 100)}%)</div>`
+      : stage === "cooling" ? `<div class="neg">Cooling: taps at ${Math.round(tapFactor(heat) * 100)}%${q ? `, ${Math.round(q * 100)}% a month of a quake near a tap` : ""}</div>`
+      : `<div class="neg">Cold: taps give nothing; volcanoes and vents are dead</div>`);
+}
+
 tipProvider({
   match: (el) => el.closest("[data-tipk]"),
   html: (a) => {
     const k = a.getAttribute("data-tipk")!;
     if (k === "pops") return barColony().state.phase === "colony" ? popsTip() : "";
+    if (k === "mood") return barColony().state.phase === "colony" ? moodTip() : "";
     if (k === "power") return barColony().state.phase === "colony" ? powerTip() : "";
     if (k === "credits") return creditsTip();
+    if (k === "core") return ui.state.phase === "colony" && coreMax(ui.state) ? coreTip() : "";
     return k in RES_NAME ? resTip(k as Resource) : "";
   },
   delay: 120,

@@ -4,7 +4,7 @@ import { planetOf, sysOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { shipsLeft } from "../rules/empire.ts";
-import { BASE_YIELD, POP, BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN_RADIUS, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { BASE_YIELD, POP, BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
 import { bodyOfClass, popGrowth, actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
@@ -22,8 +22,10 @@ import { deliveriesTo } from "../rules/logistics.ts";
 import { actionFor, clockRuns, ui } from "./state.ts";
 import type { BlockTool, SideTab, Tool } from "./state.ts";
 import { deliveryLines, hullLine, renderSystem, renderSystemSide, shipButton, systemOrbitLine } from "./system.ts";
-import { $, fmt, geo, RES_SHORT, galaxySvg, ringInv, ringZoom, setHtml, signed, svg, sysSvg } from "./util.ts";
+import { $, fmt, geo, moodFace, RES_SHORT, galaxySvg, ringInv, setHtml, signed, svg, sysSvg } from "./util.ts";
+import { happiness } from "../rules/pops.ts";
 import { ringLine } from "./bodies.ts";
+import { syncCamera } from "./camera.ts";
 
 // ------------------------------------------------------------------ render
 let lastView = "";
@@ -54,13 +56,11 @@ function draw() {
   renderNav();
   if (ui.view !== "planet") renderMenu();
   galaxySvg.style.display = ui.view === "galaxy" ? "" : "none";
-  // bigger planets draw as bigger rings: the stage (ring, pixels, effects, battles) scales with the block count
-  // (the CSS `scale` property, not `transform`: screen shake animates `transform`, which would drop the zoom mid-shake)
   // a ring habitat is drawn inside out (ground on the rim, facing in; orbit round the hub), its size set by its segments
   const habitat = ui.view === "planet" && bodyOfClass(ui.state.planetClass) === "ring";
   geo.inv = habitat ? ringInv(ui.state.blocks.length) : 0;
-  const zoom = ui.view === "planet" && !habitat ? ringZoom(ui.state.blocks.length) : 1, sc = zoom === 1 ? "" : String(zoom);
-  if ($("stage").style.scale !== sc) $("stage").style.scale = sc;
+  // the camera: zoom and pan, the zoom between levels, and bigger planets drawn as bigger rings (camera.ts)
+  syncCamera();
   if (ui.view === "galaxy") { sysSvg.style.display = "none"; renderGalaxy(); renderGalaxySide(); renderResearch(); return; }
   if (sysView) { renderSystem(); renderSystemSide(); renderResearch(); return; }
   renderPlanet(eco);
@@ -97,6 +97,14 @@ function powerChip(eco: Economy) {
 }
 const r1 = (x: number) => Math.round(x * 10) / 10;
 
+/** How the colony's pops feel, and its unrest (the tooltip says why). */
+function moodChip(st: GameState): string {
+  const { value: h, target } = happiness(st), u = st.unrest ?? 0;
+  const trend = target > h ? `<span class="d pos">▲</span>` : target < h ? `<span class="d neg">▼</span>` : "";
+  return `<span class="res mood ${u >= 0.5 ? "short" : ""}" data-tipk="mood">${moodFace(h)}<span class="v"><span><b>${h}</b> ${trend}</span>`
+    + `<span class="orb ${u > 0 ? "short" : ""}">${u > 0 ? `unrest ${Math.round(u * 100)}%` : "calm"}</span></span></span>`;
+}
+
 export function renderBar(eco: Economy, st: GameState = ui.state) {
   const landedHere = st.phase === "colony";
   const chips = RESOURCES.map((k) => chip(k, eco, landedHere, st));
@@ -104,7 +112,7 @@ export function renderBar(eco: Economy, st: GameState = ui.state) {
   const res = chips.join("");
   const g = popGrowth(st, eco);
   const w = landedHere ? `<span class="res pops" data-tipk="pops">👥<span class="v"><span><b>${Math.floor(eco.pops)}/${eco.housing}</b> <span class="d ${g.change > 0 ? "pos" : g.change < 0 ? "neg" : "zero"}">${g.change ? signed(g.change) : ""}</span></span>`
-    + `<span class="orb ${eco.staffing < 1 ? "short" : ""}">⚒${Math.round(eco.staffing * 100)}%</span></span></span>` : "";
+    + `<span class="orb ${eco.staffing < 1 ? "short" : ""}">⚒${Math.round(eco.staffing * 100)}%</span></span></span>` + moodChip(st) : "";
   const sp = [0, 1, 3].map((s) => `<button data-speed="${s}" class="ib ${ui.speed === s ? "on" : ""}" title="${s === 0 ? "Pause (Space)" : s === 1 ? "Play" : "Fast"}">${s === 0 ? "⏸" : s === 1 ? "▶" : "⏩"}</button>`).join("");
   const n = st.blocks.length;
   const held = st.blocks.filter((b) => b.owned).length;
@@ -155,7 +163,7 @@ function renderTabs(eco: Economy) {
 
 export const HOTKEYS: Record<string, string> = {
   "district:city": "1", "district:farm": "2", "district:mine": "3", "district:energy": "4", "district:industry": "5", "district:military": "6",
-  upgrade: "G", survey: "S", deep: "V", dig: "D", demolish: "X", scan: "S", land: "L",
+  upgrade: "G", dig: "D", demolish: "X", scan: "S", land: "L",
 };
 export const toolKey = (t: NonNullable<Tool>) => ("id" in t ? `${t.kind}:${t.id}` : t.kind);
 
@@ -277,11 +285,9 @@ export function yieldList(y: Partial<Record<string, number>>) {
 }
 
 export const TOOL_TEXT: Record<BlockTool, [string, string]> = {
-  scan: ["Scan", `Reveals ${2 * SCAN_RADIUS + 1} blocks.`],
+  scan: ["Scan", `Sweeps ${2 * SCAN.ship + 1} blocks.`],
   land: ["Land", "Your first city goes here."],
   upgrade: ["Level up", `+1 district level (max ${CITY.maxLevel}).`],
-  survey: ["Ground scan", "Reveals a block next to your land."],
-  deep: ["Deep survey", "Reveals what's underground."],
   dig: ["Dig", `Lower a block one level for ${DIG.minerals}⛏ and dig out its deposit.`],
   demolish: ["Demolish", "Half the cost back."],
 };

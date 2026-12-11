@@ -1,13 +1,14 @@
 // Invasions and the ground war: forces waiting in orbit, drops, bombardment, and the monthly fighting on shared rings.
-import { GROUND } from "./data.ts";
+import { GROUND, HAPPY } from "./data.ts";
 import { neighbours, newGame, settle as settleRing, structure } from "./engine.ts";
 import { addColony, addTroops, atWarWith, dropColony, factionOf, landersOf, patchFaction, r2, setColony, setLanders, sharedViews, shareTechs, shipsOf, sideName, sideOf, sides, syncPlanets, techsOf } from "./factions.ts";
 import type { Colony, Drop, Empire, Flight, GroundFight, Lander } from "./factions.ts";
 import { planetOf } from "./galaxy.ts";
-import { addStack, armyStrength, beachhead, beaten, coverOf, dropShare, dropSites, flakLosses, flakShare, freeSites, groundOrders, hitArmy, landingSite, march, raise, strength } from "./ground.ts";
+import { addStack, armyStrength, beachhead, beaten, coverOf, dropShare, dropSites, flakLosses, flakShare, freeSites, groundOrders, hitArmy, landingSite, march, raise, strength, strongEnough } from "./ground.ts";
 import type { Layer, LogEntry, TroopId, Troops } from "./types.ts";
 import { classOf, flying, layerOf, over, overPlanet, platformsOf } from "./war.ts";
 import type { Unit } from "./war.ts";
+import { bombardOf, bombStructures, fleetFor, reaching, ringSize } from "./berths.ts";
 
 const shrink = (l: Lander, f: number): Lander => ({ ...l, units: r2(l.units * f),
   troops: Object.fromEntries(Object.entries(l.troops).map(([k, v]) => [k, Math.floor((v ?? 0) * f)]).filter(([, v]) => (v as number) > 0)) });
@@ -23,14 +24,19 @@ export function enemyOn(e: Empire, by: string, planet: number) {
 }
 /** A drop on `planet` right now: the share shot down, the ground's own flak, how many enemy units the pods fall past
  *  (low orbit), and how much your warships in low orbit cover them. */
-export function dropOdds(e: Empire, planet: number, by = "player") {
-  const en = enemyOn(e, by, planet);
-  const passing = hostile(e, by, planet, [0]).length;
-  const coverAttack = over(shipsOf(e, by), planet, 0).reduce((t, w) => t + classOf(w).attack, 0);
+export function dropOdds(e: Empire, planet: number, by = "player", block?: number) {
+  const en = enemyOn(e, by, planet), n = ringSize(e, planet);
+  // onto a block: only the units whose low-orbit slot reaches it count (berths.ts); without one, all of low orbit
+  const near = <U extends Unit>(us: U[]) => (block === undefined ? us : reaching(us, planet, n, block));
+  const passing = near(hostile(e, by, planet, [0])).length;
+  const coverAttack = near(over(shipsOf(e, by), planet, 0)).reduce((t, w) => t + classOf(w).attack, 0);
   return { share: en ? dropShare(en.target.state, passing, coverAttack) : 0, flak: en ? flakShare(en.target.state) : 0, passing, cover: coverOf(coverAttack) };
 }
-/** Is `by`'s force over `planet` exposed: enemy warships or platforms in high orbit, and none of `by`'s warships there? */
-export const exposedAt = (e: Empire, planet: number, by = "player") => hostile(e, by, planet, [1]).length > 0 && !over(shipsOf(e, by), planet, 1).length;
+/** Is `by`'s force over `planet` exposed: enemy warships over the planet (a fleet blockading from low orbit climbs to
+ *  it too) or enemy platforms in high orbit, and no warship of `by`'s over the planet? Platforms and cannons in low
+ *  orbit don't reach high orbit, so a force can still gather out of their range over a defended planet. */
+export const exposedAt = (e: Empire, planet: number, by = "player") =>
+  hostile(e, by, planet, [0, 1]).some((u) => !u.platform || layerOf(u) === 1) && !over(shipsOf(e, by), planet).length;
 /** Are `by`'s warships in low orbit over an enemy colony, with no enemy ship or platform there, holding its Shield Domes
  *  down (Tijmen 2026-12-10): drops may then land under them. */
 export const breaching = (e: Empire, planet: number, by = "player") => !!enemyOn(e, by, planet) && over(shipsOf(e, by), planet, 0).length > 0 && !hostile(e, by, planet, [0]).length;
@@ -102,12 +108,19 @@ export function landings(e: Empire, news: LogEntry[]): Empire {
       const p = planetOf(e.galaxy, l.planet)!, en = enemyOn(next, by, l.planet);
       if (!en && mine) {
         // your army waits where you sent it (until you move it, or stand it down over a colony of yours); enemy guns
-        // in high orbit with no escort of yours still hit it
+        // with no escort of yours still hit it. Over a colony of yours it doesn't sit there under fire: it lands and
+        // joins the garrison (Tijmen 2026-12-11: troop ships idled in high orbit through a blockade)
+        const home = sideOf(next, by).find((c) => c.planet === l.planet && c.state.phase === "colony");
+        if (home && exposedAt(next, l.planet, by)) {
+          next = setColony(next, by, l.planet, { ...home.state, units: r2((home.state.units ?? 0) + l.units), troops: addTroops(home.state.troops ?? {}, l.troops) });
+          news.push({ tick: month, text: `Enemy warships over ${p.name}: your army there took cover on the ground and joined the garrison`, kind: "bad" });
+          continue;
+        }
         if (exposedAt(next, l.planet, by)) {
           const before = l.units + Object.values(l.troops).reduce((t, v) => t + (v ?? 0), 0);
           l = shrink(l, 1 - GROUND.exposed);
           const lost = Math.round(before - l.units - Object.values(l.troops).reduce((t, v) => t + (v ?? 0), 0));
-          if (lost) news.push({ tick: month, text: `Enemy guns in high orbit over ${p.name} hit your waiting army: ${lost} lost`, kind: "bad" });
+          if (lost) news.push({ tick: month, text: `Enemy guns over ${p.name} hit your waiting army: ${lost} lost`, kind: "bad" });
           if (strength(l) < 1) continue;
         }
         keep.push(l.drop === undefined ? l : { ...l, drop: undefined });
@@ -124,10 +137,12 @@ export function landings(e: Empire, news: LogEntry[]): Empire {
         const before = l.units + Object.values(l.troops).reduce((t, v) => t + (v ?? 0), 0);
         l = shrink(l, 1 - GROUND.exposed);
         const after = l.units + Object.values(l.troops).reduce((t, v) => t + (v ?? 0), 0), lost = Math.round(before - after);
-        if (lost && (mine || en.owner === "player")) news.push({ tick: month, text: mine ? `Enemy guns in high orbit over ${p.name} hit your waiting troop ships: ${lost} lost` : `Your guns over ${p.name} hit ${sideName(by)}'s waiting troop ships: ${lost} lost`, kind: mine ? "bad" : "good" });
+        if (lost && (mine || en.owner === "player")) news.push({ tick: month, text: mine ? `Enemy guns over ${p.name} hit your waiting troop ships: ${lost} lost` : `Your guns over ${p.name} hit ${sideName(by)}'s waiting troop ships: ${lost} lost`, kind: mine ? "bad" : "good" });
         if (strength(l) < 1) continue;
       }
-      if (!mine && l.drop === undefined && en.target.state.blockaded) l = { ...l, drop: -1 };
+      // a rival goes down once the orbit is held and it has gathered enough (or to reinforce a foothold)
+      if (!mine && l.drop === undefined && en.target.state.blockaded
+        && (sideOf(next, by).some((c) => c.planet === l.planet) || strongEnough(en.target.state, l))) l = { ...l, drop: -1 };
       if (l.drop === undefined) { keep.push(l); continue; }
       const r = dropDown(next, by, l, en, news, drops);
       next = r.e;
@@ -150,7 +165,7 @@ function dropDown(e: Empire, by: string, l: Lander, en: { owner: string; target:
     if (mine) news.push({ tick: month, text: `Your troops over ${p.name} can't drop on block ${block + 1} any more: pick another`, kind: "bad" });
     return { e, kept: { ...l, drop: undefined } };
   }
-  const flak = flakLosses(target.state, l.units, l.troops, dropOdds(e, l.planet, by).share), lost = flak.lost;
+  const flak = flakLosses(target.state, l.units, l.troops, dropOdds(e, l.planet, by, block).share), lost = flak.lost;
   const units = r2(l.units - flak.infantry), troops: Troops = {};
   for (const [k, v] of Object.entries(l.troops) as [TroopId, number][]) if (v - (flak.troops[k] ?? 0) > 0) troops[k] = v - (flak.troops[k] ?? 0);
   const sent = Math.round(l.units + Object.values(l.troops).reduce((t, v) => t + (v ?? 0), 0)), landed = sent - lost;
@@ -184,18 +199,27 @@ function dropDown(e: Empire, by: string, l: Lander, en: { owner: string; target:
   return { e: next };
 }
 
-/** Warships in low orbit over an enemy colony, with no enemy ship or platform beside them in low orbit, bombard it:
- *  its troops lose GROUND.bombard strength per point of attack a month (specialists last). */
-export function bombardment(e: Empire): Empire {
+/** Warships in low orbit over an enemy colony, with no enemy ship or platform in low orbit, bomb the block right under
+ *  their slot as their fleet's order says (berths.ts): over the enemy's land, its troops lose GROUND.bombard strength
+ *  per point of attack a month (specialists last), and its buildings wear down (all: district levels too). */
+export function bombardment(e: Empire, news: LogEntry[] = []): Empire {
   let next = e;
   for (const by of sides(e)) {
-    const low = shipsOf(e, by).filter((w) => !flying(w) && layerOf(w) === 0);
+    const low = shipsOf(e, by).filter((w) => !flying(w) && layerOf(w) === 0 && w.slot !== undefined);
     for (const planet of new Set(low.map(overPlanet))) {
       if (!bombarding(next, planet, by)) continue;
-      const en = enemyOn(next, by, planet)!;
-      if (armyStrength(en.target.state) <= 0) continue;
-      const power = over(low, planet, 0).reduce((t, w) => t + classOf(w).attack, 0) * GROUND.bombard;
-      next = setColony(next, en.owner, planet, hitArmy(en.target.state, power));
+      const en = enemyOn(next, by, planet)!, st = en.target.state;
+      const ships = over(low, planet, 0).map((w) => ({ slot: w.slot!, attack: classOf(w).attack, mode: bombardOf(fleetFor(next, by, w)) }))
+        .filter((x) => x.mode !== "off" && st.blocks[x.slot]?.owned && !st.blocks[x.slot].holder);
+      if (!ships.length) continue;
+      const power = ships.reduce((t, x) => t + x.attack, 0) * GROUND.bombard;
+      const r = bombStructures(armyStrength(st) > 0 ? hitArmy(st, power) : st, ships);
+      const hit = { ...r.s, scars: HAPPY.scars }; // a bombed colony remembers it (happiness)
+      next = setColony(next, en.owner, planet, r.fell ? settleRing(hit) : hit);
+      if (r.fell && (by === "player" || en.owner === "player")) {
+        const name = planetOf(e.galaxy, planet)?.name ?? "?";
+        news.push({ tick: e.month, text: by === "player" ? `Your bombs knocked down ${r.fell} structure${r.fell > 1 ? "s" : ""} on ${name}` : `${sideName(by)} bombs knocked down ${r.fell} structure${r.fell > 1 ? "s" : ""} on ${name}`, kind: by === "player" ? "good" : "bad" });
+      }
     }
   }
   return next;

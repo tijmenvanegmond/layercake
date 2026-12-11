@@ -34,7 +34,7 @@ test("prerequisites: a tech is locked until its requirements are known; placehol
   assert.equal(techStatus(e, "trade_exchanges"), "soon");
   assert.equal(techStatus(e, "war_orbital_defence"), "available");
   const s = colonyOn(e, a)!.state;
-  assert.match(check(s, { kind: "research", id: "core_tap" })!, /Needs Geothermal Taps and Crystal Lattices first/);
+  assert.match(check(s, { kind: "research", id: "core_tap" })!, /Needs Lava Foundations and Geothermal Taps first/);
   assert.match(check(s, { kind: "research", id: "trade_charters" })!, /Comes with trade/);
   assert.match(checkQueue(e, "trade_exchanges")!, /comes with trade/);
   e = setResearch(e, a, 0, ["prospecting"]);
@@ -45,7 +45,7 @@ test("queueing a locked tech queues what it needs first, in dependency order", (
   let { e } = richColony();
   e = queueTech(e, "core_tap");
   const q = queueOf(e);
-  assert.deepEqual([...q].sort(), ["core_tap", "crystal_lattices", "deep_core", "deep_excavation", "geothermal_taps", "prospecting"]);
+  assert.deepEqual([...q].sort(), ["core_tap", "deep_excavation", "geothermal_taps", "lava_foundations", "magma_taps", "prospecting"]);
   q.forEach((id, i) => { for (const r of TECH_BY_ID[id].requires ?? []) assert.ok(q.indexOf(r) < i, `${r} before ${id}`); });
   assert.equal(techStatus(e, "core_tap"), "queued");
   assert.match(checkQueue(e, "core_tap")!, /Already queued/);

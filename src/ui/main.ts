@@ -1,5 +1,5 @@
 // Browser entry: wires up effects, then runs the game clock.
-import { afterShow, flushLater, showing } from "./arcade.ts";
+import { afterShow, flushLater, showing, skipShows } from "./arcade.ts";
 import { onBattleEnd } from "./battle.ts";
 import { colonyOn, gameOver, tickEmpire } from "../rules/empire.ts";
 import type { Empire } from "../rules/empire.ts";
@@ -14,6 +14,7 @@ import { loadHistory, recordHistory } from "./history.ts";
 import { $ } from "./util.ts";
 
 import "./input.ts"; // registers mouse, keyboard and button handlers
+import "./zoom.ts"; // wheel, pinch and drag: zoom, pan and the zoom between levels
 import { initIcons } from "./icons.ts";
 
 initIcons();
@@ -50,13 +51,42 @@ function newsFromElsewhere(was: Empire) {
 const MAX_STEP = 0.25;
 let last = performance.now(), acc = 0, lastMovers = 0;
 function frame(now: number) {
+  // whatever goes wrong in one frame, the next one still comes: an error thrown here used to end the loop for good, so
+  // the months (resources, building) stopped while the page itself kept answering clicks
+  requestAnimationFrame(frame);
+  try { step(now); } catch (err) { report(err); }
+}
+/** Errors seen so far: each distinct message is shown once (console + a toast that stays), not every frame. */
+const reported = new Set<string>();
+function report(err: unknown, pause = true) {
+  const msg = err instanceof Error ? err.message : String(err);
+  console.error("[layercake]", err);
+  // a month that fails would fail again next frame: pause, so the player sees it and the save stays the last good month
+  if (pause) ui.speed = 0;
+  if (reported.has(msg) && !pause) return;
+  reported.add(msg);
+  toast(`⚠ Something broke (${msg}). The game is paused; your save is the month before. Please report this.`, "bad", 20000);
+  try { render(); } catch { /* the toast is what counts */ }
+}
+// errors outside the loop (a click handler, a show's own animation) are shown too, without pausing
+window.addEventListener("error", (ev) => report(ev.error ?? ev.message, false));
+window.addEventListener("unhandledrejection", (ev) => report(ev.reason, false));
+/** A landing or space battle show that stays up this long (real seconds) is stuck: end it, so the clock goes on. */
+const SHOW_LIMIT = 20;
+let showSince: number | null = null;
+function step(now: number) {
+  if (showing()) {
+    showSince ??= now;
+    if (now - showSince > SHOW_LIMIT * 1000) { showSince = null; skipShows(); report(new Error("a battle or landing show got stuck and was skipped"), false); }
+  } else showSince = null;
   acc += ui.speed && clockRuns() && !showing() && !ui.over ? Math.min(MAX_STEP, (now - last) / 1000) * ui.speed : 0;
   last = now;
   clock.phase = Math.min(0.999, acc);
   if (now - lastMovers > 90) { lastMovers = now; renderMovers(); }
   if (acc >= 1) {
     const before = ui.state, was = ui.empire;
-    while (acc >= 1) { ui.empire = tickEmpire(ui.empire); recordHistory(ui.empire); acc -= 1; }
+    // a month that throws leaves the empire as it was (acc is dropped, report() pauses the clock)
+    while (acc >= 1) { acc -= 1; const next = tickEmpire(ui.empire); ui.empire = next; recordHistory(next); }
     if (ui.view === "planet") tickFeedback(before, ui.state);
     newsFromElsewhere(was);
     warFeedback(was, ui.empire);
@@ -76,7 +106,6 @@ function frame(now: number) {
     autosave();
     render();
   }
-  requestAnimationFrame(frame);
 }
 starfield();
 loadHistory(SAVE_KEY);

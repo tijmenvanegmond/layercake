@@ -5,22 +5,25 @@
 // ships.ts (flights, yards, surveys, miners), armies.ts, rivals.ts and invasions.ts, all re-exported here.
 import { aiLand } from "./ai.ts";
 import { unloadArmies } from "./armies.ts";
-import { COLONY_SHIP, MARKET, RIVALS, SHARED } from "./data.ts";
+import { COLONY_SHIP, HAPPY, MARKET, RIVALS, SHARED } from "./data.ts";
 import { newGame, tick } from "./engine.ts";
 import { deserted, newFaction, dropColony, gone, HOME, landed, r2, RIVAL_BY_ID, rivalName, setColony, sharedViews, sideName, sideOf, sides, syncPlanets } from "./factions.ts";
 import type { Empire, Outcome, Rival } from "./factions.ts";
 import { generateGalaxy, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import { bombardment, groundWar, landings } from "./invasions.ts";
+import { berth, skyFire } from "./berths.ts";
 import { dispatch, newHull, withNearby } from "./logistics.ts";
 import { besidesRepairs, navyMonth } from "./navy.ts";
-import { migrate } from "./pops.ts";
+import { migrate, moodMonth, revolt } from "./pops.ts";
+import type { Move } from "./pops.ts";
+import { flip } from "./ground.ts";
 import { newResearch, researchMonth } from "./research.ts";
 import { diplomacy, powerSales, rivalTurn } from "./rivals.ts";
 import { borders } from "./shared.ts";
 import { arrivals, bodiesMonth, shipyards } from "./ships.ts";
 import { settleTrades } from "./trade.ts";
-import type { LogEntry } from "./types.ts";
+import type { GameState, LogEntry } from "./types.ts";
 import { clampRel, rivalWar, warMonth } from "./war.ts";
 export { checkDeclare, checkMove, checkPeace, checkStation, declareWar, fleetTime, moveFleet, offerPeace, over, station, stationed } from "./war.ts";
 export { addRoute, available, checkRoute, removeRoute, routeThroughput, setPriority, systemOrbit } from "./logistics.ts";
@@ -30,6 +33,7 @@ export * from "./ships.ts";
 export * from "./armies.ts";
 export * from "./rivals.ts";
 export * from "./invasions.ts";
+export * from "./berths.ts";
 
 export function newEmpire(seed: number): Empire {
   const galaxy = generateGalaxy(seed);
@@ -64,24 +68,49 @@ export function tickEmpire(e: Empire): Empire {
   next = withNearby(shipyards(arrivals(dispatch(withNearby(next)), news), news));
   next = bodiesMonth(next, month);
   // a faction that is gone (no colony, no colony ship) stays gone: it plays no more turns
-  const rivals = (next.rivals ?? []).map((r, i) => (gone(r) ? r : rivalTurn(next, r, i, month, news)));
-  next = { ...next, rivals };
+  const rivals: Rival[] = [];
+  let galaxy = next.galaxy;
+  for (const [i, r] of next.rivals.entries()) {
+    if (gone(r)) { rivals.push(r); continue; }
+    // a ring a rival finished joins the galaxy; a turn that throws leaves the rival (and the galaxy) as it was
+    const t = isolatedTurn(r, month, news, () => rivalTurn({ ...next, galaxy }, r, i, month, news));
+    rivals.push(t ? t.rival : r); if (t) galaxy = t.galaxy;
+  }
+  next = { ...next, rivals, galaxy };
   next = withNearby(settleTrades(next, news));
   next = diplomacy(next, news);
-  next = { ...next, rivals: next.rivals.map((r) => (gone(r) ? r : besidesRepairs(r, (x) => rivalWar(next, x, news)))) };
+  next = { ...next, rivals: next.rivals.map((r) => (gone(r) ? r : isolated(r, month, news, () => besidesRepairs(r, (x) => rivalWar(next, x, news))))) };
   next = warMonth(next, news);
   next = unloadArmies(next, news);
   next = navyMonth(next, news);
-  next = bombardment(next);
+  next = berth(next);
+  next = skyFire(next, news);
+  next = bombardment(next, news);
   next = syncPlanets(next);
   next = groundWar(next, news);
   next = migration(next, news);
+  next = moods(next);
   next = abandonment(next, news);
   next = borderLife(next);
   const held = next.colonies.filter(landed), pops = Math.round(held.reduce((t, c) => t + (c.state.pops ?? 0), 0));
   if (held.length > (next.best?.colonies ?? 0) || pops > (next.best?.pops ?? 0)) next = { ...next, best: { colonies: Math.max(held.length, next.best?.colonies ?? 0), pops: Math.max(pops, next.best?.pops ?? 0) } };
   for (const r of next.rivals) if (gone(r) && !gone(e.rivals.find((x) => x.id === r.id) ?? r) && r.met) news.push({ tick: month, text: `The ${rivalName(r)} are gone: their last colony is lost`, kind: "good" });
   return news.length ? { ...next, news: [...(next.news ?? []), ...news].slice(-30) } : next;
+}
+
+/** Marks the news line a rival's failed turn leaves (tests look for it: it means a bug). */
+export const TURN_FAILED = "skipped its turn (a bug";
+/** Run a rival's part of the month; if it throws, that rival sits this month out and the news says so. One rival's bug
+ *  used to throw out of the whole month, every month after, and the game stopped while the page kept running. */
+export function isolated(r: Rival, month: number, news: LogEntry[], turn: () => Rival): Rival {
+  return isolatedTurn(r, month, news, turn) ?? r;
+}
+/** The same for a turn that returns more than the rival: null when it threw. */
+function isolatedTurn<T>(r: Rival, month: number, news: LogEntry[], turn: () => T): T | null {
+  try { return turn(); } catch (err) {
+    news.push({ tick: month, text: `The ${rivalName(r)} ${TURN_FAILED}: ${err instanceof Error ? err.message : String(err)})`, kind: "info" });
+    return null;
+  }
 }
 
 function abandonment(e: Empire, news: LogEntry[]): Empire {
@@ -102,21 +131,68 @@ export function gameOver(e: Empire): Outcome | null {
   return null;
 }
 
-/** Shared planets: homeless and jobless pops move to a neighbour on the ring with homes and jobs to spare. */
+/** Pops on the move: full unrest makes a city defect to a happier neighbour on its ring; homeless, jobless and unhappy
+ *  pops move to a neighbour with homes and jobs to spare (on the ring first, then in the system). A rival whose people
+ *  come to you holds it against you. */
 function migration(e: Empire, news: LogEntry[]): Empire {
   let next = e;
-  for (const [planet, views] of sharedViews(e)) {
-    const { states, moves } = migrate(views);
-    states.forEach((st, k) => { if (st !== views[k].state) next = setColony(next, views[k].by, planet, st); });
-    // news when a whole pop crossed this month (the player is told about their own people)
-    const name = planetOf(e.galaxy, planet)!.name;
-    for (const m of moves) {
-      if (m.from !== "player" && m.to !== "player") continue;
-      const before = views.find((v) => v.by === "player")!.state.pops ?? 0;
-      const after = next.colonies.find((c) => c.planet === planet)?.state.pops ?? 0;
-      if (Math.floor(before) !== Math.floor(after)) news.push({ tick: e.month, text: m.to === "player" ? `${name}: settlers from ${sideName(m.from)} moved into your cities` : `${name}: your jobless people are moving to ${sideName(m.to)}`, kind: m.to === "player" ? "good" : "bad" });
-      break;
+  const before = new Map(e.colonies.map((c) => [c.planet, c.state.pops ?? 0]));
+  const lost = new Map<string, number>(); // rival id -> pops it lost to you this month
+  const tally = (moves: Move[]) => { for (const m of moves) if (m.to === "player" && m.from !== "player") lost.set(m.from, (lost.get(m.from) ?? 0) + m.pops); };
+  const rose = new Set<number>();
+  const ring = (planet: number) => sharedViews(next, planet).get(planet) ?? [];
+  // revolts first: the city goes over with all its people
+  for (const planet of sharedViews(e).keys()) {
+    for (let k = 0; k < ring(planet).length; k++) {
+      const views = ring(planet), r = revolt(views, k);
+      if (!r) continue;
+      const loser = views[k], winner = views[r.to];
+      const [w, l] = flip(winner.state, loser.state, winner.by, r.block, 0);
+      next = setColony(setColony(next, winner.by, planet, w), loser.by, planet, { ...l, unrest: HAPPY.afterRevolt });
+      next = syncPlanets(next, planet);
+      rose.add(planet);
+      const name = planetOf(e.galaxy, planet)!.name;
+      if (loser.by === "player") news.push({ tick: e.month, text: `${name}: the city on block ${r.block + 1} revolted and went over to ${sideName(winner.by)}`, kind: "bad" });
+      else if (winner.by === "player") news.push({ tick: e.month, text: `${name}: the city on block ${r.block + 1} rose against ${sideName(loser.by)} and joined you`, kind: "good" });
     }
+  }
+  for (const planet of sharedViews(next).keys()) {
+    const views = ring(planet), { states, moves } = migrate(views);
+    states.forEach((st, k) => { if (st !== views[k].state) next = setColony(next, views[k].by, planet, st); });
+    tally(moves);
+  }
+  // then between the planets of one system, slower
+  const bySystem = new Map<number, { by: string; planet: number; state: GameState }[]>();
+  for (const id of sides(next)) for (const c of sideOf(next, id)) if (landed(c)) bySystem.set(sysOf(c.planet), [...(bySystem.get(sysOf(c.planet)) ?? []), { by: id, planet: c.planet, state: c.state }]);
+  for (const cols of bySystem.values()) {
+    if (new Set(cols.map((c) => c.planet)).size < 2) continue;
+    const { states, moves } = migrate(cols, HAPPY.systemRate, (a, b) => cols[a].planet !== cols[b].planet);
+    states.forEach((st, k) => { if (st !== cols[k].state) next = setColony(next, cols[k].by, cols[k].planet, st); });
+    tally(moves);
+  }
+  if (lost.size) next = { ...next, rivals: next.rivals.map((r) => (lost.has(r.id) ? { ...r, relation: clampRel(r.relation - HAPPY.poached * lost.get(r.id)!) } : r)) };
+  // news when a whole pop came or went (the player is told about their own people)
+  for (const c of next.colonies) {
+    const was = before.get(c.planet), now = c.state.pops ?? 0;
+    if (was === undefined || rose.has(c.planet) || Math.floor(was) === Math.floor(now) || Math.abs(now - was) < 0.01) continue;
+    const name = planetOf(e.galaxy, c.planet)!.name;
+    const grew = now > was && Math.floor(now) > Math.floor(was);
+    // growth and starvation already ran in tick(): only report what migration did
+    if (grew) news.push({ tick: e.month, text: `${name}: settlers moved into your cities`, kind: "good" });
+    else if (now < was) news.push({ tick: e.month, text: `${name}: your people are leaving for happier places`, kind: "bad" });
+  }
+  return next;
+}
+
+/** A month of mood on every colony: unrest builds or fades, war scars fade; fighting this month leaves fresh ones. */
+function moods(e: Empire): Empire {
+  let next = e;
+  const fought = new Set((e.groundFights ?? []).map((f) => f.planet));
+  for (const id of sides(e)) for (const c of sideOf(e, id)) {
+    if (!landed(c)) continue;
+    let st = moodMonth(c.state);
+    if (fought.has(c.planet)) st = { ...st, scars: HAPPY.scars };
+    if (st !== c.state) next = setColony(next, id, c.planet, st);
   }
   return next;
 }

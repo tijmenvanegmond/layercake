@@ -29,13 +29,15 @@ export interface TerrainDef {
   heights: number[];
   /** Chance (0..1) per deposit type when seeding. */
   deposits: Record<string, number>;
+  /** With this tech known, districts that list this terrain can be built here despite the blocker (no landing still). */
+  buildTech?: string;
   /** A blocker: no district and no landing here. The text says why and what to do instead (clear it, tap it, keep it). */
   blocker?: string;
   /** What a held block of this terrain gives while nothing stands on it (the "keep it" choice). */
   keep?: { effect: Effect; desc: string; tech?: string }[];
 }
 
-/** What an excavated ruin turns out to hold. Picked per block from the planet's seed, so a deep survey can tell in advance. */
+/** What an excavated ruin turns out to hold. Picked per block from the planet's seed, so a deep scan can tell in advance. */
 export interface RuinFindDef { id: string; weight: number; gain: Partial<Stock>; text: string }
 
 export interface DistrictDef {
@@ -70,6 +72,10 @@ export interface BuildingDef {
   flak?: number;
   /** Months more the enemy needs to take this block. */
   fort?: number;
+  /** Guns that shoot up at enemy warships in orbit (berths.ts skyFire, Tijmen 2026-12-11): `attack` a month at the
+   *  low-orbit slot right above (and, with `arc`, that many slots either side: rockets); `high`: the high-orbit slot
+   *  right above too (plasma). */
+  skyGuns?: { attack: number; arc?: number; high?: boolean };
   /** Landings can't come down within this many steps, and the enemy needs a month more to take those blocks. */
   shield?: number;
   /** More infantry the colony's cities can keep. */
@@ -78,6 +84,13 @@ export interface BuildingDef {
   trains?: { troop: TroopId; every: number; max: number };
   /** Power this building stores: it covers shortfalls and refills from spare power (POWER). */
   battery?: number;
+  /** Happiness this building adds to its colony while lit (HAPPY.cap for all of them together). */
+  happy?: number;
+  /** Only on blocks of these terrains, until `anyTerrainTech` is known. */
+  terrain?: string[];
+  anyTerrainTech?: string;
+  /** Taps the planet's molten core (core.ts): output scales with the heat left, and each lit one drains it. */
+  core?: boolean;
 }
 
 /** Ground troop types besides infantry (which cities raise, counted in GameState.units). */
@@ -151,6 +164,8 @@ export interface CityFocusDef {
   effect: Effect;
   /** Credits a month (see Economy.credits). */
   credits?: number;
+  /** Happiness this focus adds to its colony while lit, as on BuildingDef. */
+  happy?: number;
   /** Ground war, as on BuildingDef: more infantry, months more to take the block, share of landings shot down. */
   garrison?: number;
   fort?: number;
@@ -173,8 +188,8 @@ export interface TechMods {
   depotMult?: number;
   /** Extra launch capacity up per month at every colony (down gets twice this, like the rest). */
   launchUp?: number;
-  /** Deep surveys cost this fraction of their price. */
-  deepCostMult?: number;
+  /** Cities scan deep (deposits too) across their whole scan radius, when above 0. */
+  cityDeepScan?: number;
   /** Survey ships cost this fraction of their price. */
   surveyCostMult?: number;
   /** Months taken off building a colony ship. */
@@ -267,8 +282,8 @@ export interface OrbitalDef {
   grounded?: boolean;
   /** Multiplier applied to the anchor block (the block under this end of the lane). */
   anchor?: Effect;
-  /** On build: surveys every block within this many steps of the anchor, plus one per layer up. */
-  surveyRadius?: number;
+  /** On build: deep-scans every block within this many steps of the anchor, plus one per layer up (see SCAN). */
+  scanRadius?: number;
   /** Orbit storage it adds to the colony's depot. */
   storage?: number;
   /** A shipyard: ships it works on at once, and whether it can build cruisers. */
@@ -340,7 +355,7 @@ export interface BodyDef {
   base?: { energy?: number; minerals?: number; food?: number; research?: number };
   /** Colony ships can't land here: why. */
   settle?: string;
-  /** Made ground: no deposits, no mines, no digging or deep surveys. */
+  /** Made ground: no deposits, no mines, no digging. */
   noMining?: boolean;
   /** Made ground is level: every block at height 1, so no cliffs. */
   flat?: boolean;
@@ -422,6 +437,8 @@ export interface GameState {
   orbit: (string | null)[][];
   /** Damage taken by orbital structures that can be shot at (defence platforms), keyed "block-layer". */
   orbitDamage?: Record<string, number>;
+  /** Bomb wear on blocks from warships in low orbit (berths.ts), by block: past BERTH.hp a building falls. */
+  bombed?: Record<number, number>;
   /** Goods on the ground: districts, buildings and the city draw from here. */
   stock: Stock;
   /** Goods in orbit: orbital structures, ships and freight draw from here. Research is data and always lands on the surface. */
@@ -462,8 +479,20 @@ export interface GameState {
   flare?: number;
   /** Last month ended with blocks shed for want of power (so the log says so once, not every month). */
   browned?: boolean;
+  /** Heat left in the planet's molten core (core.ts); undefined = untouched (full). Shared planets keep it in step. */
+  core?: number;
+  /** Heat this colony's taps drew this month, for syncing a shared core (cleared by the sync). */
+  coreDrain?: number;
   /** Levy: cities raise infantry faster and keep more, drafting pops for it. */
   levy?: boolean;
+  /** Unrest (0..1, pops.ts): builds while happiness is low, slows every job (HAPPY.slow at 1); full unrest on a shared
+   *  planet makes a city defect to a happier neighbour. */
+  unrest?: number;
+  /** Happiness as the pops feel it (pops.ts): eases toward what the colony gives (happiness().target) by HAPPY.ease a
+   *  month, so it never jumps. Undefined: exactly the target. */
+  mood?: number;
+  /** War scars: months left of the fear that fighting or bombardment on this planet left (happiness, HAPPY.scars). */
+  scars?: number;
   /** Old automatic front progress (before ground stacks, save v22); unused, kept so old saves type-check. */
   push?: Record<string, number>;
   tick: number;
@@ -495,8 +524,6 @@ export type Action =
   | { kind: "upgrade"; block: number }
   /** Give a city of level LEVELS.slot2 a focus (or change it). */
   | { kind: "focus"; id: string; block: number }
-  | { kind: "survey"; block: number }
-  | { kind: "deep"; block: number }
   | { kind: "orbital"; id: string; block: number; layer: Layer }
   | { kind: "deorbit"; block: number; layer: Layer }
   | { kind: "research"; id: string }

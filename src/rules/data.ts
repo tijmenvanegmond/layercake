@@ -19,7 +19,8 @@ export const TERRAIN: TerrainDef[] = [
   { id: "geothermal", name: "Geothermal Vent", color: "#c9762a", heights: [1, 2], deposits: { crystals: 0.25 } },
   // Features: blockers you clear, tap or keep. Each one is a choice, not just a hole in the map.
   { id: "volcano", name: "Volcano", color: "#a8402c", heights: [2, 3], deposits: { crystals: 0.35, minerals: 0.2 },
-    blocker: "A live volcano: nothing settles on it. Keep it for energy (Magma Taps) and minerals (Volcanic Drilling)",
+    blocker: "A live volcano: nothing settles on it until Lava Foundations. Keep it for energy (Magma Taps) and minerals (Volcanic Drilling)",
+    buildTech: "lava_foundations",
     keep: [{ effect: { add: { energy: 3 } }, desc: "Magma Taps: kept volcano +3 energy", tech: "magma_taps" },
       { effect: { add: { minerals: 2, research: 1 } }, desc: "Volcanic Drilling: kept volcano +2 minerals, +1 research", tech: "volcanic_drilling" }] },
   { id: "jungle", name: "Jungle", color: "#2e6b3c", heights: [1], deposits: { minerals: 0.05, oil: 0.08 },
@@ -62,13 +63,13 @@ export const DEPOSITS: DepositDef[] = [
 export const DISTRICTS: DistrictDef[] = [
   { id: "city", name: "City", short: "Ci", color: "#d9d4c7", terrain: ["plains", "fertile", "mountain", "water"], cost: 150,
     yield: { workers: 4, energy: -1 } },
-  { id: "industry", name: "Industrial", short: "In", color: "#c0563f", terrain: ["plains", "fertile", "mountain", "ore", "water"], cost: 150,
+  { id: "industry", name: "Industrial", short: "In", color: "#c0563f", terrain: ["plains", "fertile", "mountain", "ore", "water", "volcano"], cost: 150,
     yield: { workers: -2, minerals: -2, energy: -1, alloys: 2 } },
   { id: "farm", name: "Agricultural", short: "Ag", color: "#79b84a", terrain: ["plains", "fertile", "water"], cost: 100,
     yield: { workers: -2, food: 4 } },
-  { id: "mine", name: "Mining", short: "Mi", color: "#9a8fa6", terrain: ["mountain", "ore", "crater"], anyDeposit: true, cost: 100,
+  { id: "mine", name: "Mining", short: "Mi", color: "#9a8fa6", terrain: ["mountain", "ore", "crater", "volcano"], anyDeposit: true, cost: 100,
     yield: { workers: -2, minerals: 4, energy: -1 } },
-  { id: "energy", name: "Generator", short: "En", color: "#e8c33a", terrain: ["plains", "mountain", "geothermal", "water"], cost: 100,
+  { id: "energy", name: "Generator", short: "En", color: "#e8c33a", terrain: ["plains", "mountain", "geothermal", "water", "volcano"], cost: 100,
     yield: { workers: -2, energy: 4 } },
   // Military (Tijmen 2026-12-10): barracks, bunkers, flak, domes and the orbital cannon go here and nowhere else.
   // A bare one still holds 2 more infantry and takes the enemy a month longer.
@@ -86,7 +87,7 @@ export const BUILDINGS: BuildingDef[] = [
   { id: "lab", name: "Research Campus", short: "Lab", districts: ["city"], cost: 150,
     effect: { add: { workers: -1, research: 3, energy: -1 } }, desc: "+3 research" },
   { id: "park", name: "Biosphere Park", short: "Prk", districts: ["city"], cost: 100,
-    effect: { add: { workers: 1, food: 1 } }, desc: "+1 worker, +1 food" },
+    effect: { add: { workers: 1, food: 1 } }, happy: 8, desc: "+1 worker, +1 food, +8 happiness" },
   { id: "foundry", name: "Foundry", short: "Fnd", districts: ["industry"], cost: 200,
     effect: { add: { workers: -1, minerals: -1, alloys: 2 } }, desc: "+2 alloys from 1 mineral" },
   { id: "recycler", name: "Recycler", short: "Rcy", districts: ["industry"], cost: 150,
@@ -105,11 +106,17 @@ export const BUILDINGS: BuildingDef[] = [
     effect: { mult: { energy: 0.5 } }, desc: "+50% power here" },
   { id: "vertical_farm", name: "Vertical Farm", short: "VFm", districts: ["city"], cost: 150, tech: "vertical_farms",
     effect: { add: { food: 3, energy: -1 } }, desc: "+3 food in the city" },
-  { id: "core_tap", name: "Core Tap", short: "Tap", districts: ["mine"], cost: 300, tech: "core_tap",
-    effect: { add: { energy: 6, minerals: 2 } }, desc: "+6 power, +2 minerals from the mantle" },
+  // planet tapping (core.ts): a bore down to the molten core. Big output, but it drains the planet's core for everyone on it
+  { id: "core_tap", name: "Core Tap", short: "Tap", districts: ["mine", "energy"], cost: 300, tech: "core_tap",
+    terrain: ["volcano"], anyTerrainTech: "mantle_bores", core: true,
+    effect: { add: { energy: 8, minerals: 4, alloys: 1 } }, desc: "+8 power, +4 minerals, +1 alloy from the molten core. Drains the core" },
   // defences and barracks (ground war, ground.ts): military districts only
-  { id: "flak_battery", name: "Flak Battery", short: "Flk", districts: ["military"], cost: 120, flak: 0.08,
-    effect: { add: { energy: -1 } }, desc: "Shoots down 8% more of every landing on this planet" },
+  { id: "flak_battery", name: "Flak Battery", short: "Flk", districts: ["military"], cost: 120, flak: 0.08, skyGuns: { attack: 6 },
+    effect: { add: { energy: -1 } }, desc: "Shoots down 8% more of every landing on this planet, and hits enemy warships in the low orbit slot right above" },
+  { id: "rocket_battery", name: "Rocket Battery", short: "Rkt", districts: ["military"], cost: 160, skyGuns: { attack: 8, arc: 2 },
+    effect: { add: { energy: -1 } }, desc: "Rockets arc up at enemy warships in low orbit, up to 2 slots either side" },
+  { id: "plasma_battery", name: "Plasma Battery", short: "Pls", districts: ["military"], cost: 240, tech: "war_orbital_defence", skyGuns: { attack: 14, high: true },
+    effect: { add: { energy: -3 } }, desc: "Fires straight up: hits enemy warships right above, in low and high orbit" },
   { id: "bunker", name: "Bunker", short: "Bnk", districts: ["military"], cost: 100, fort: 2,
     effect: {}, desc: "The enemy needs 2 months more to take this block" },
   { id: "shield_dome", name: "Shield Dome", short: "Shd", districts: ["military"], cost: 220, tech: "war_orbital_defence", shield: 1,
@@ -129,8 +136,8 @@ export const CITY_FOCI: CityFocusDef[] = [
     effect: { add: { alloys: 2, minerals: -1, energy: -1 } } },
   { id: "academy", name: "Academy City", short: "Acd", color: "#6fa8e8", desc: "+3 research; +2 more next to a mine (core samples)",
     effect: { add: { research: 3, energy: -1 } } },
-  { id: "market", name: "Market City", short: "Mkt", color: "#e8c95a", desc: "+3 credits a month; +2 next to a farm, +1 next to industry",
-    effect: {}, credits: 3 },
+  { id: "market", name: "Market City", short: "Mkt", color: "#e8c95a", desc: "+3 credits a month; +2 next to a farm, +1 next to industry; +5 happiness",
+    effect: {}, credits: 3, happy: 5 },
   { id: "citadel", name: "Citadel", short: "Cit", color: "#b08070", desc: "+4 infantry, 2 months more to take, flak; +2 infantry next to a military district",
     effect: { add: { workers: -1 } }, garrison: 4, fort: 2, flak: 0.04 },
 ];
@@ -168,7 +175,7 @@ export const LEVEL_PERKS: { level: number; text?: string; city: string }[] = [
   { level: 5, city: "+2 housing, +1 reach, its focus counts double" },
 ];
 
-/** Excavating ruins pays out one of these (seeded per block: a deep survey shows which). */
+/** Excavating ruins pays out one of these (seeded per block: a deep scan shows which). */
 export const RUIN_FINDS: RuinFindDef[] = [
   { id: "archive", weight: 3, gain: { research: 120 }, text: "an archive of the old builders: +120 research" },
   { id: "cache", weight: 2, gain: { alloys: 60 }, text: "a sealed alloy cache: +60 alloys" },
@@ -185,6 +192,8 @@ export const TERRAIN_BONUSES: TerrainBonusDef[] = [
   { district: "energy", minHeight: 2, perLevel: true, effect: { add: { energy: 1 } }, desc: "Wind on high ground: +1 energy per level above 1" },
   { district: "farm", minHeight: 3, effect: { mult: { food: -0.5 } }, desc: "Farming on peaks: -50% food" },
   { district: "energy", terrain: "geothermal", effect: { add: { energy: 3 } }, desc: "Generator on a vent: +3 energy" },
+  { district: "energy", terrain: "volcano", effect: { add: { energy: 4 } }, desc: "Generator on a volcano: +4 energy (lava heat)" },
+  { district: "industry", terrain: "volcano", effect: { add: { alloys: 1 } }, desc: "Industry on a volcano: +1 alloy (forge heat)" },
   { district: "mine", terrain: "mountain", effect: { add: { minerals: 1 } }, desc: "Mine in the mountains: +1 mineral" },
   { district: "city", terrain: "mountain", effect: { add: { workers: -1 } }, desc: "City in the mountains: -1 worker" },
   { district: "farm", terrain: "water", effect: { add: { food: 1 } }, desc: "Aquaculture: +1 food" },
@@ -309,7 +318,7 @@ export const TECHS: TechDef[] = [
   // Deep
   { id: "prospecting", name: "Prospecting", branch: "deep", cost: 40, desc: "Mines on mineral deposits: +1 mineral." },
   { id: "deep_excavation", name: "Deep Excavation", branch: "deep", cost: 80, requires: ["prospecting"], desc: "Mountain peaks (height 3) can be dug down." },
-  { id: "deep_core", name: "Deep Core Sensors", branch: "deep", cost: 90, requires: ["prospecting"], desc: "Deep surveys cost half.", mods: { deepCostMult: 0.5 } },
+  { id: "deep_core", name: "Deep Core Sensors", branch: "deep", cost: 90, requires: ["prospecting"], desc: "Cities scan deep: deposits show across their whole scan radius.", mods: { cityDeepScan: 1 } },
   { id: "geothermal_taps", name: "Geothermal Taps", branch: "deep", cost: 140, requires: ["deep_excavation"], desc: "Generators on vents: +2 energy." },
   { id: "crystal_lattices", name: "Crystal Lattices", branch: "deep", cost: 150, requires: ["deep_core"], desc: "Mines on rare crystals: +2 research." },
   { id: "magma_taps", name: "Magma Taps", branch: "deep", cost: 110, requires: ["prospecting"],
@@ -318,7 +327,12 @@ export const TECHS: TechDef[] = [
     desc: "Volcanoes you keep give +2 minerals and +1 research." },
   { id: "resonance_cutting", name: "Resonance Cutting", branch: "deep", cost: 180, requires: ["crystal_lattices"],
     desc: "Crystal spires can be harvested: +150 research and a crystal deposit left behind." },
-  { id: "core_tap", name: "Core Tap", branch: "deep", cost: 320, requires: ["geothermal_taps", "crystal_lattices"], desc: "Unlocks the Core Tap, a mine building that reaches the mantle." },
+  { id: "lava_foundations", name: "Lava Foundations", branch: "deep", cost: 150, requires: ["magma_taps"],
+    desc: "Generators, mines and industry can be built on volcanoes (generators +4 power, industry +1 alloy there)." },
+  { id: "core_tap", name: "Core Tap", branch: "deep", cost: 320, requires: ["lava_foundations", "geothermal_taps"],
+    desc: "Unlocks the Core Tap on a volcano's mine or generator: big output that drains the planet's molten core." },
+  { id: "mantle_bores", name: "Mantle Bores", branch: "deep", cost: 400, requires: ["core_tap", "crystal_lattices"],
+    desc: "Core Taps can go on any mine or generator, not only on volcanoes." },
   { id: "war_orbital_defence", name: "Orbital Defence", branch: "military", cost: 120,
     desc: "Unlocks Defence Platforms, the Orbital Cannon (on a military district) and the Shield Dome." },
   { id: "war_siege", name: "Siege Doctrine", branch: "military", cost: 200, requires: ["war_orbital_defence"], mods: { warshipMonths: 1 },
@@ -344,7 +358,7 @@ export const TERRAIN_ACTIONS: TerrainActionDef[] = [
   { id: "fill_crater", name: "Fill crater", from: "crater", to: "plains", cost: 40, minerals: 0, height: 1, months: 3,
     desc: "Level the crater into plains at height 1" },
   { id: "excavate", name: "Excavate ruins", from: "ruins", to: "plains", cost: 30, minerals: 0, months: 4, find: true,
-    desc: "Dig the ruins out once for what they hold (a deep survey shows what), leaving plains" },
+    desc: "Dig the ruins out once for what they hold (a deep scan shows what), leaving plains" },
   { id: "detox", name: "Clean marsh", from: "toxic_marsh", to: "fertile", tech: "bioremediation", cost: 90, minerals: 0, height: 1, months: 6, clear: true,
     desc: "Clean the marsh into fertile soil at height 1. Slow: 6 months" },
   { id: "harvest_spires", name: "Harvest spires", from: "crystal_spires", to: "plains", tech: "resonance_cutting", cost: 60, minerals: 0, height: 2, months: 4,
@@ -484,6 +498,10 @@ export const SHIP_CLASSES: Record<ShipClass, ShipClassDef> = {
   cruiser: { id: "cruiser", name: "Cruiser", cost: { alloys: 140, minerals: 80 }, buildMonths: 7, hp: 90, attack: 25, perHop: 3,
     upkeep: { alloys: 2 }, repair: 8, desc: "Line ship: heavy hull and guns, slow. Needs a Drydock", cruisers: true },
 };
+/** Warships in orbit slots (berths.ts, Tijmen 2026-12-11): in low orbit each ship holds a slot, reaches `reach` blocks
+ *  either side of it and of its lane partner (drop cover, pods), and bombs the block right under it: `wear` per point of
+ *  attack a month; a building falls at `hp`, a district level at `levelHp`. */
+export const BERTH = { reach: 1, wear: 1, hp: 60, levelHp: 100 };
 /** Fleets: named groups of warships with standing orders (src/rules/navy.ts). */
 export const FLEET = {
   /** A fleet set to withdraw pulls back to repair when its hull falls below this share... */
@@ -568,6 +586,57 @@ export const POP = {
   cityDeaths: 0.5,
 };
 
+/** Happiness (0..100 per colony, pops.ts happiness()): what pops feel, what unrest it breeds, and where they drift. */
+export const HAPPY = {
+  base: 50,
+  /** At or above this, pops are glad (the UI's smiling face). */
+  glad: 55,
+  /** Share of the pops without a home or without a job (beyond POP.idle): up to this much off. */
+  homeless: 30,
+  jobless: 30,
+  /** A new colony's pioneer spirit: this much at landing, fading to nothing over `months`. */
+  pioneer: { pts: 20, months: 36 },
+  /** Each city level above 1 (more amenities): this much, up to `comfortCap`. */
+  comfort: 2,
+  comfortCap: 12,
+  /** Parks and Market cities together add at most this much. */
+  cap: 16,
+  /** Blocks shed for want of power; the food store empty and short; a food surplus. */
+  brownout: 10,
+  starving: 25,
+  fed: 5,
+  /** An enemy fleet in orbit: holding high orbit only, or low orbit too. */
+  blockade: [10, 5],
+  /** Months of fear fighting or bombardment leaves; each month of it left costs `scar`, up to `scarCap`. */
+  scars: 6,
+  scar: 2,
+  scarCap: 10,
+  /** Each conquered city held (taken by force): this much, up to `occupiedCap`. */
+  occupied: 5,
+  occupiedCap: 15,
+  /** The levy (drafting more pops). */
+  levy: 10,
+  /** Happiness moves at most this many points a month toward what the colony gives (it never jumps). */
+  ease: 2,
+  /** Unrest builds while happiness is below `unrestBelow` (by the gap / `unrestRate` a month) and fades by `calm` above it. */
+  unrestBelow: 35,
+  unrestRate: 150,
+  calm: 0.05,
+  /** At full unrest every job runs this much slower. */
+  slow: 0.3,
+  /** A revolt (full unrest on a shared planet) leaves this much unrest behind. */
+  afterRevolt: 0.5,
+  /** Content pops drift to a neighbour this much happier or more: per point over it, this share of the pops wants to go. */
+  drift: 10,
+  driftShare: 0.003,
+  /** Migration to other planets in the system is this much slower than across a border on one ring. */
+  systemRate: 0.4,
+  /** A rival whose pops move to you: its relation drops this much per pop. */
+  poached: 1,
+  /** Rivals mind their people: below `unhappy` they build parks and like Market foci; at `levyOff` unrest the levy ends. */
+  ai: { unhappy: 45, levyOff: 0.4 },
+};
+
 export const GROUND = {
   /** Units a month each city raises per level, up to `cap` per level (for its own side of the ring). */
   raise: 0.25,
@@ -587,6 +656,8 @@ export const GROUND = {
    *  landing must be (after flak) against the defenders' strength before they try. */
   retryMonths: 12,
   aiOdds: 0.5,
+  /** Troop ships' worth a rival will gather in high orbit over one target before giving it up as too strong. */
+  aiGather: 5,
   /** Drops: troop ships wait in high orbit (out of reach of the ground and the pods' path) until you pick a block.
    *  Every enemy warship or platform in low orbit the pods fall past shoots down this much more, up to dropMax. */
   orbitFlak: 0.1,
@@ -742,11 +813,14 @@ export const BUILD_TIME = {
 };
 
 // ------------------------------------------------------------------ landing
-/** Orbital scan sweeps before landing; each reveals terrain and height of the block clicked and SCAN_RADIUS either side. */
-export const SCANS = 3;
-export const SCAN_RADIUS = 2;
-/** Cities claim land: a city of level L holds every block within L + baseReach steps, but only blocks that have been
- *  scanned (from orbit or by a ground scan): reach stops at the first unknown block. A step across a cliff counts as cliffSteps.
+/** Scanning works one way for every source: a scanner over a block sees every block within its radius, at the surface
+ *  (terrain and height) or deep (the deposit too). The sources: the colony ship in orbit (`sweeps` sweeps of radius
+ *  `ship` before landing), every city (always on: `cityBeyond` blocks past its full reach, so its border never waits on
+ *  fog; deep with Deep Core Sensors) and survey satellites (deep, radius in ORBITALS, +1 from high orbit, one-shot).
+ *  Held land is always seen deep. */
+export const SCAN = { sweeps: 3, ship: 2, cityBeyond: 1 };
+/** Cities claim land: a city of level L holds every block within L + baseReach steps (and scans one further, see SCAN).
+ *  A step across a cliff counts as cliffSteps.
  *  Upgrading to level L costs upgradeCost[L] minerals; every level above 1 adds perLevel to the city's yield. */
 export const CITY = {
   maxLevel: 5,
@@ -758,10 +832,6 @@ export const CITY = {
   upgradeCost: [0, 0, 250, 450, 700, 1000],
   perLevel: { workers: 2, energy: -1 },
 };
-/** Surface scan of a block next to one you hold: reveals terrain and height, so borders can grow into it. */
-export const SURVEY_COST = 10; // minerals
-/** Deep survey of any block you've seen: reveals the deposit underneath. Needed before founding a city outside your borders. */
-export const DEEP_COST = 30; // minerals (half with Deep Core Sensors)
 
 // ------------------------------------------------------------------ events
 export const EVENTS_EVERY = { min: 20, max: 35 }; // months between events
@@ -787,7 +857,7 @@ export const LAYERS = [
 ] as const;
 /** The eight orbital structures. Most upgrade in place: an upgrade is its own entry (`from` the level below, `cost` is
  *  the step's price), so a slot holds one id and the rest of the rules read that entry. `kind` is the family id.
- *  Survey satellites are one-shot: they survey when done and come down (they never take a slot). */
+ *  Survey satellites are one-shot: they scan when done and come down (they never take a slot). */
 export const ORBITALS: OrbitalDef[] = [
   { id: "depot", kind: "depot", level: 1, name: "Orbital Depot", short: "Dep", cost: { minerals: 60, alloys: 20 }, effect: {}, layers: [0, 1], storage: 600,
     desc: "Stores 600 more goods in orbit (each colony starts with 400)" },
@@ -801,8 +871,8 @@ export const ORBITALS: OrbitalDef[] = [
     desc: "Also builds cruisers" },
   { id: "shipyard3", kind: "shipyard", level: 3, from: "shipyard2", name: "Fleet Yard", short: "Yrd", cost: { minerals: 100, alloys: 100 }, effect: { add: { energy: -2 } }, layers: [0, 1], yard: { jobs: 2, cruisers: true }, tech: "war_siege",
     desc: "Works on two ships at once" },
-  { id: "satellite", kind: "satellite", level: 1, name: "Survey Satellite", short: "Sat", cost: { minerals: 100 }, surveyRadius: 2, layers: [1, 0], oneShot: true,
-    effect: {}, desc: "Surveys every block within 2 of the block below, +1 from high orbit, then deorbits" },
+  { id: "satellite", kind: "satellite", level: 1, name: "Survey Satellite", short: "Sat", cost: { minerals: 100 }, scanRadius: 2, layers: [1, 0], oneShot: true,
+    effect: {}, desc: "Deep-scans every block within 2 of the block below, 3 from high orbit, then deorbits" },
   { id: "solar", kind: "solar", level: 1, name: "Solar Array", short: "Sol", cost: { alloys: 30 }, effect: { add: { energy: 4 } }, layers: [1, 0], desc: "+4 power to the colony below" },
   { id: "solar2", kind: "solar", level: 2, from: "solar", name: "Solar Wing", short: "Sol", cost: { alloys: 40 }, effect: { add: { energy: 9 } }, layers: [1, 0], desc: "+9 power" },
   { id: "solar3", kind: "solar", level: 3, from: "solar2", name: "Solar Crown", short: "Sol", cost: { alloys: 60 }, effect: { add: { energy: 15 } }, layers: [1, 0], tech: "orbital_logistics", desc: "+15 power" },
@@ -828,11 +898,12 @@ export const ORBITALS: OrbitalDef[] = [
   { id: "defence3", kind: "defence", level: 3, from: "defence2", name: "Bastion", short: "Def", cost: { alloys: 120, minerals: 60 }, tech: "war_siege", effect: { add: { energy: -3 } }, layers: [1, 0],
     guns: { hp: 180, attack: 28 }, desc: "180 hull, hits like a cruiser" },
   // Ground-based guns: they stand on a military district and fire up through every layer. Low orbit is screened by high
-  // orbit, so a cannon is the last gun to fall; it also shoots at enemy drop pods coming down past it.
-  { id: "cannon", kind: "cannon", level: 1, name: "Orbital Cannon", short: "Can", cost: { alloys: 50, minerals: 30 }, groundCost: { minerals: 80 }, tech: "war_orbital_defence",
+  // orbit, so a cannon is the last gun to fall; it also shoots at enemy drop pods coming down past it. Built and paid for
+  // on the ground (no launches needed), so a blockaded colony can still put one up and fight back (2026-12-11).
+  { id: "cannon", kind: "cannon", level: 1, name: "Orbital Cannon", short: "Can", cost: {}, groundCost: { alloys: 50, minerals: 110 }, tech: "war_orbital_defence",
     effect: { add: { energy: -2 } }, layers: [0], onDistrict: "military", guns: { hp: 90, attack: 16 },
-    desc: "Low orbit over a military district you hold: fires at enemy ships over this planet (90 hull, hits hard) and at drop pods; screened by high orbit" },
-  { id: "cannon2", kind: "cannon", level: 2, from: "cannon", name: "Siege Cannon", short: "Can", cost: { alloys: 90, minerals: 40 }, groundCost: { minerals: 60 }, tech: "war_siege",
+    desc: "Low orbit over a military district you hold: fires at enemy ships over this planet (90 hull, hits hard) and at drop pods; screened by high orbit. Paid from the ground: a blockade can't stop it" },
+  { id: "cannon2", kind: "cannon", level: 2, from: "cannon", name: "Siege Cannon", short: "Can", cost: {}, groundCost: { alloys: 90, minerals: 100 }, tech: "war_siege",
     effect: { add: { energy: -3 } }, layers: [0], onDistrict: "military", guns: { hp: 150, attack: 30 },
     desc: "150 hull, hits harder than a cruiser" },
 ];
@@ -846,6 +917,30 @@ export const DEFENCE = { repair: 10 };
 /** The colony itself: a small base yield so a bad start never softlocks. */
 export const BASE_YIELD = { minerals: 2, energy: 2, food: 2, research: 1 };
 /** Sizes are rounded to even numbers so the orbit lane's two ends both sit over a block. */
+/** The planet's molten core (core.ts): heat that Core Taps draw on. Every view of a shared planet draws on the same core.
+ *  Heat = blocks x perBlock x the class's (or body's) factor. Taps run at full output down to `fadeBelow` of the heat, then
+ *  fall off to nothing; below `quakeBelow` quakes shake buildings near taps; at zero the core is dead: volcanoes go extinct
+ *  (mountains) and vents go quiet (plains). A tidal moon's giant kneads heat back in (`regen` a month). */
+export const CORE = {
+  perBlock: 10,
+  classMult: { volcanic: 1.6, lava_moon: 1.2, barren: 0.6, arctic: 0.9 } as Record<string, number>,
+  bodyMult: { planet: 1, moon: 0.5, belt: 0, ring: 0 } as Record<string, number>,
+  regen: { lava_moon: 0.6 } as Record<string, number>,
+  /** Heat a lit tap draws a month. */
+  tapDrain: 1,
+  fadeBelow: 0.5,
+  quakeBelow: 0.5,
+  /** Chance a month of a quake, per tap, at no heat left (scaled down toward quakeBelow), capped at quakeMax. */
+  quake: 0.06,
+  quakeMax: 0.4,
+  /** Quakes hit buildings within this many steps of a tap. */
+  quakeReach: 2,
+  /** What each terrain turns into once the core is dead. */
+  dead: { volcano: "mountain", geothermal: "plains" } as Record<string, string>,
+  /** Rivals stop putting up new taps below this much heat. */
+  aiStop: 0.6,
+};
+
 export const MIN_BLOCKS = 12;
 /** The biggest gas giants. */
 export const MAX_BLOCKS = 64;

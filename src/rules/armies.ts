@@ -4,7 +4,7 @@ import { addTroops, colonyOn, landed, landersOf, r2, setLanders, withColony } fr
 import type { Empire, Flight } from "./factions.ts";
 import { pathBetween, planetOf, sysOf, travelTime } from "./galaxy.ts";
 import { strength } from "./ground.ts";
-import { enemyOn } from "./invasions.ts";
+import { enemyOn, exposedAt } from "./invasions.ts";
 import { sendFleet } from "./navy.ts";
 import { pay, takeCrew, troopCheck } from "./ships.ts";
 import type { LogEntry } from "./types.ts";
@@ -20,6 +20,7 @@ import { flying } from "./war.ts";
 export function checkRaiseArmy(e: Empire, planet: number): string | null {
   const c = colonyOn(e, planet);
   if (!c || !landed(c)) return "Armies are raised at a landed colony";
+  if (exposedAt(e, planet)) return "Enemy warships in orbit: break the blockade first";
   return troopCheck(e, planet);
 }
 /** Build a troop ship that joins the army waiting in high orbit over this colony. */

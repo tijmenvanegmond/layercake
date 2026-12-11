@@ -1,5 +1,5 @@
 // Lookups and small helpers for a ring: blocks, bodies, orbit slots, neighbours, research sums, borders and the seeded rng.
-import { BASE_YIELD, BODIES, BUILDINGS, CITY, CITY_FOCI, CLIFF, DEEP_COST, DEPOSITS, DISTRICTS, MAX_BLOCKS, MIN_BLOCKS, ORBITALS, PLANET_CLASSES, RUIN_FINDS, TECHS, TERRAIN, TERRAIN_ACTIONS, LEVELS, LEVEL_PERKS } from "./data.ts";
+import { BASE_YIELD, BODIES, BUILDINGS, CITY, CITY_FOCI, CLIFF, DEPOSITS, DISTRICTS, MAX_BLOCKS, MIN_BLOCKS, ORBITALS, PLANET_CLASSES, RUIN_FINDS, SCAN, TECHS, TERRAIN, TERRAIN_ACTIONS, LEVELS, LEVEL_PERKS } from "./data.ts";
 import type { Action, Block, Body, BodyDef, GameState, Layer, LogEntry, Match, OrbitalDef, Output, Resource, Stock, Vision } from "./types.ts";
 
 const byId = <T extends { id: string }>(xs: T[]) => Object.fromEntries(xs.map((x) => [x.id, x])) as Record<string, T>;
@@ -126,15 +126,42 @@ export function logged(s: GameState, ...entries: LogEntry[]): GameState {
 
 /** Raise vision of block i to at least v. Mutates the given (already copied) blocks. */
 export function see(blocks: Block[], i: number, v: Vision) { if (blocks[i].vision < v) blocks[i].vision = v; }
-/** Energy for a deep survey (halved by Deep Core Sensors). */
-export const deepCost = (s: GameState) => Math.ceil(DEEP_COST * techMult(s.techs, "deepCostMult"));
+
+// ------------------------------------------------------------------ scanning
+/** One scan: everything within `radius` blocks of `block` is seen to `depth` (1 surface, 2 deep). Every source is one:
+ *  the colony ship's sweeps, each city, survey satellites (see SCAN). */
+export interface Scan { block: number; radius: number; depth: 1 | 2; by: "ship" | "city" | "satellite" }
+/** Apply a scan. Mutates the given (already copied) blocks. */
+export function scanWith(blocks: Block[], sc: Scan) {
+  const n = blocks.length;
+  for (let i = 0; i < n; i++) if (ringDist(n, i, sc.block) <= sc.radius) see(blocks, i, sc.depth);
+}
+/** What a city of this level scans: one block past its full reach, deep once the colony knows Deep Core Sensors. */
+export const cityScan = (b: Block, block: number, techs: string[]): Scan =>
+  ({ block, radius: reachOf(b) + SCAN.cityBeyond, depth: techSum(techs, "cityDeepScan") > 0 ? 2 : 1, by: "city" });
+/** The colony's standing scans: every city it holds (an enemy-held city scans nothing for you). */
+export const scansOf = (s: GameState): Scan[] =>
+  s.blocks.flatMap((b, i) => (b.district === "city" && !b.holder && s.phase === "colony" ? [cityScan(b, i, s.techs)] : []));
+/** Whether a standing scan would show something new (a city grew, or Deep Core Sensors came in): then `settle`. */
+export const scansPending = (s: GameState) =>
+  scansOf(s).some((sc) => s.blocks.some((b, i) => b.vision < sc.depth && ringDist(s.blocks.length, i, sc.block) <= sc.radius));
+/** The scan an action would make, if any: a colony-ship sweep, a survey satellite going up, or a city landing, founded or grown. */
+export function scanOf(s: GameState, a: Action): Scan | null {
+  if (a.kind === "scan") return { block: a.block, radius: SCAN.ship, depth: 1, by: "ship" };
+  if (a.kind === "orbital") { const r = ORBITAL_BY_ID[a.id]?.scanRadius; return r === undefined ? null : { block: a.block, radius: r + a.layer, depth: 2, by: "satellite" }; }
+  const b = s.blocks[a.kind === "land" || a.kind === "district" || a.kind === "upgrade" ? a.block : -1];
+  if (!b) return null;
+  if (a.kind === "land" || (a.kind === "district" && a.id === "city")) return cityScan({ ...b, district: "city", level: 1 }, a.block, s.techs);
+  if (a.kind === "upgrade" && b.district === "city") return cityScan({ ...b, level: levelOf(b) + 1 }, a.block, s.techs);
+  return null;
+}
 
 // ------------------------------------------------------------------ research
 /** Sum of an additive tech modifier over the techs known. */
-export const techSum = (techs: string[], k: "depotMult" | "launchUp" | "colonyShipMonths" | "tenders" | "warshipMonths" | "troopUnits") =>
+export const techSum = (techs: string[], k: "depotMult" | "launchUp" | "colonyShipMonths" | "tenders" | "warshipMonths" | "troopUnits" | "cityDeepScan") =>
   techs.reduce((t, id) => t + (TECH_BY_ID[id]?.mods?.[k] ?? 0), 0);
 /** Product of a multiplying tech modifier over the techs known (1 when none). */
-export const techMult = (techs: string[], k: "deepCostMult" | "surveyCostMult" | "clearMult") =>
+export const techMult = (techs: string[], k: "surveyCostMult" | "clearMult") =>
   techs.reduce((t, id) => t * (TECH_BY_ID[id]?.mods?.[k] ?? 1), 1);
 /** Requirements of a tech not known yet. */
 export const missingFor = (techs: string[], id: string) => (TECH_BY_ID[id]?.requires ?? []).filter((r) => !techs.includes(r));
@@ -147,10 +174,9 @@ export function techBlocked(techs: string[], id: string): string | null {
   const miss = missingFor(techs, id);
   return miss.length ? `Needs ${miss.map((r) => TECH_BY_ID[r].name).join(" and ")} first` : null;
 }
-export const touchesOwned = (s: GameState, i: number) => neighbours(s.blocks.length, i).some((j) => s.blocks[j].owned);
 
 /** Blocks each city reaches: spreads level + baseReach steps both ways round the ring; a step across a cliff costs
- *  CITY.cliffSteps, and reach stops at a block nobody has scanned yet. */
+ *  CITY.cliffSteps, and reach stops at a block nobody has scanned yet (a city's own scan always sees past its reach). */
 export const reachOf = (b: Block) => (b.district === "city" ? b.level + CITY.baseReach : 0);
 /** Months until a city's border grows its next step. */
 export const growthNeeded = (b: Block) => CITY.growMonths * Math.max(1, b.border);
@@ -174,10 +200,13 @@ export function territory(blocks: Block[], full = false): boolean[] {
   return held;
 }
 
-/** Recompute ownership (city reach, plus any block with a district). Held blocks count as fully scanned. */
+/** Recompute what the colony sees and holds: every city scans around it (see SCAN), then ownership follows (city reach,
+ *  plus any block with a district). Held blocks count as fully scanned. */
 export function settle(s: GameState): GameState {
-  const reach = territory(s.blocks);
-  const blocks = s.blocks.map((b, i) => ({ ...b, owned: !b.holder && (reach[i] || b.district !== null || !!b.taken) }));
+  const seen = s.blocks.map((b) => ({ ...b }));
+  for (const sc of scansOf(s)) scanWith(seen, sc);
+  const reach = territory(seen);
+  const blocks = seen.map((b, i) => ({ ...b, owned: !b.holder && (reach[i] || b.district !== null || !!b.taken) }));
   blocks.forEach((b, i) => { if (b.owned) see(blocks, i, 2); });
   return { ...s, blocks };
 }
@@ -196,7 +225,7 @@ export function matches(b: Block, m: Match): boolean {
     && (m.focus === undefined || (b.district === "city" && b.focus === m.focus));
 }
 
-/** What excavating the ruins on block i would turn up (fixed by the planet's seed, so a deep survey can show it). */
+/** What excavating the ruins on block i would turn up (fixed by the planet's seed, so a deep scan can show it). */
 export function ruinFind(seed: number, i: number) {
   const r = rng((seed * 131 + i * 7919 + 17) >>> 0);
   r();
@@ -218,7 +247,7 @@ export function actionName(a: Action): string {
     case "district": return `${DISTRICT_BY_ID[a.id].name} district`;
     case "building": return BUILDING_BY_ID[a.id].name;
     case "terrain": return TERRAIN_ACTION_BY_ID[a.id].name;
-    case "orbital": return ORBITAL_BY_ID[a.id].name;
+    case "orbital": return ORBITAL_BY_ID[a.id].name + (ORBITAL_BY_ID[a.id].oneShot ? ` (${a.layer ? "high, radius" : "low, radius"} ${(ORBITAL_BY_ID[a.id].scanRadius ?? 0) + a.layer})` : "");
     case "deorbit": return "Scrap";
     case "research": return TECH_BY_ID[a.id].name;
     case "upgrade": return "Level up";
@@ -227,8 +256,6 @@ export function actionName(a: Action): string {
     case "demolish": return "Demolish";
     case "scan": return "Scan";
     case "land": return "Landing";
-    case "survey": return "Ground scan";
-    case "deep": return "Deep survey";
     case "extend": return "Ring extension";
   }
 }
