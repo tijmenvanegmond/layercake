@@ -66,11 +66,6 @@ export function aiMonth(s: GameState, armed = false): GameState {
     if (i >= 0) { s = order(s, { kind: "district", id, block: i }); break; }
     if (DISTRICTS.find((d) => d.id === id)!.cost > s.stock.minerals) break; // save up for what we want
   }
-  // no ground for mines: deep-survey held land for deposits (mines work any block with one)
-  if (want === "mine" && !s.blocks.some((_, k) => !check({ ...s, stock: { ...s.stock, minerals: 1e9 } }, { kind: "district", id: "mine", block: k }))) {
-    const k = s.blocks.findIndex((b, k) => b.owned && !b.district && !check(s, { kind: "deep", block: k }));
-    if (k >= 0) s = apply(s, { kind: "deep", block: k });
-  }
   // a full ring with no alloys: rebuild a surplus generator or farm as industry (the one bit of replanning it does)
   if (e.net.alloys <= 0 && !s.blocks.some((b) => b.district === "industry") && s.stock.minerals >= DISTRICTS.find((d) => d.id === "industry")!.cost
     && !s.blocks.some((_, k) => !check(s, { kind: "district", id: "industry", block: k }))) {
@@ -91,9 +86,7 @@ export function aiMonth(s: GameState, armed = false): GameState {
       if (k >= 0) { s = order(s, { kind: "terrain", id: t.id, block: k }); break; }
     }
   }
-  // out of room for what we want: scan past the border (new cities need scanned land), found a city there, else grow one
-  const edge = s.blocks.findIndex((_, k) => !check(s, { kind: "survey", block: k }));
-  if (edge >= 0) s = apply(s, { kind: "survey", block: edge });
+  // out of room for what we want: found a city on land our cities' scans show past the border, else grow one
   const owned = s.blocks.filter((b) => b.owned).length;
   const gains = s.blocks.map((_, k) => (check(s, { kind: "district", id: "city", block: k }) ? 0
     : apply(s, { kind: "district", id: "city", block: k }).blocks.filter((b) => b.owned).length - owned));

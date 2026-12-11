@@ -1,6 +1,6 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
-import { BELT, RING, SCAN_RADIUS, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { actionName, cancelOrder, order, setLift, setPower, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { BELT, RING, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { actionName, cancelOrder, order, setLift, setPower, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, scanOf, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
 import type { Order, Stance } from "../rules/navy.ts";
 import { buildMiner, buildRing, checkAssignMiner, checkBuildMiner, checkBuildRing, recallFromBelt, sendMiner, checkDisband, checkRaiseArmy, disbandArmy, raiseArmy } from "../rules/empire.ts";
@@ -45,10 +45,11 @@ export function tipHtml(): string {
   if (a && ui.tool) {
     const why = check(ui.state, a);
     if (why) return `<b class="neg">✗ ${toolName(ui.tool)}</b><div>${why}</div>`;
-    if (a.kind === "scan" || a.kind === "survey" || a.kind === "deep") return `<b class="pos">✓ ${toolName(ui.tool)}</b><div>${revealText(a.kind, a.block)}</div><div class="zero">click to scan</div>`;
+    if (a.kind === "scan") return `<b class="pos">✓ ${toolName(ui.tool)}</b><div>${revealText(a)}</div><div class="zero">click to scan</div>`;
     const p = ui.state.phase === "colony" ? preview(ui.state, a) : null;
     const delta = p ? OUTPUTS.filter((k) => Math.abs(p[k]) >= 0.05).map((k) => `${signed(p[k])} ${RES_SHORT[k]}`).join(" ") : "";
-    return `<b class="pos">✓ ${toolName(ui.tool)}</b>${delta ? `<div>${delta} /mo</div>` : ""}<div class="zero">click to do it</div>`;
+    const scan = revealText(a);
+    return `<b class="pos">✓ ${toolName(ui.tool)}</b>${delta ? `<div>${delta} /mo</div>` : ""}${scan ? `<div>${scan}</div>` : ""}<div class="zero">click to do it</div>`;
   }
   if (ui.hover.level !== undefined) { const id = ui.state.orbit[ui.hover.block][ui.hover.level]; return id ? `<b>${ORBITAL_BY_ID[id].name}</b>` : ""; }
   const b = ui.state.blocks[ui.hover.block];
@@ -665,10 +666,10 @@ function goUp() {
 }
 
 /** What a scan would uncover, without giving away what is there. */
-function revealText(kind: "scan" | "survey" | "deep", block: number) {
-  const n = ui.state.blocks.length;
-  if (kind === "deep") return "Reveals what lies underground here";
-  if (kind === "survey") return "Reveals this block's terrain and height";
-  const fresh = ui.state.blocks.filter((b, i) => ringDist(n, i, block) <= SCAN_RADIUS && b.vision === 0).length;
-  return fresh ? `Reveals ${fresh} unknown block${fresh === 1 ? "" : "s"} (of ${2 * SCAN_RADIUS + 1})` : "Nothing new: all already seen";
+function revealText(a: Action) {
+  const sc = scanOf(ui.state, a), n = ui.state.blocks.length;
+  if (!sc) return "";
+  const fresh = ui.state.blocks.filter((b, i) => ringDist(n, i, sc.block) <= sc.radius && b.vision < sc.depth).length;
+  const what = sc.depth > 1 ? "deep-scans" : "scans";
+  return fresh ? `${what[0].toUpperCase() + what.slice(1)} ${fresh} new block${fresh === 1 ? "" : "s"} (radius ${sc.radius})` : `Nothing new to scan (radius ${sc.radius})`;
 }

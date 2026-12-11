@@ -1,7 +1,7 @@
 // The planet view: the ring as SVG wedges, cliffs, synergy arcs and the orbit stacks.
 import { armyOnRing, groundSvg, holderColor, holderName } from "./war.ts";
 import { planetOf } from "../rules/galaxy.ts";
-import { LAYERS, SCAN_RADIUS } from "../rules/data.ts";
+import { LAYERS } from "../rules/data.ts";
 import { ORBITAL_ART, SHIP_ART, spriteUrl } from "./sprites.ts";
 import { battleShowing } from "./battle.ts";
 import { dropTargets, landersOf, over, RIVAL_BY_ID } from "../rules/empire.ts";
@@ -10,7 +10,8 @@ import { sysOf } from "../rules/galaxy.ts";
 import { pixelRing } from "./pixel.ts";
 import { cityPops } from "../rules/pops.ts";
 import { STARS } from "../rules/data.ts";
-import { activeSynergies, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
+import { activeSynergies, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, scansOf, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
+import type { Scan } from "../rules/engine.ts";
 import type { ActiveSynergy, Economy } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
 import { actionFor, hoverBlock, ui } from "./state.ts";
@@ -21,15 +22,19 @@ export function renderPlanet(eco: Economy) {
   const pixel = ui.art.pixel;
   svg.classList.toggle("px", pixel);
   const act = ui.preview ?? actionFor(ui.tool, ui.hover);
-  // scans never preview their result (that would reveal the fog for free); they show their footprint instead
-  const reveals = act !== null && (act.kind === "scan" || act.kind === "survey" || act.kind === "deep");
-  const ghost = act && !reveals && !check(ui.state, act) ? apply(ui.state, act) : null;
+  // an action that scans (a sweep, a satellite, a city landing, founded or grown) shows its footprint, never what it
+  // would see: that would lift the fog for free, so the ghost keeps today's vision
+  const ok = act !== null && !check(ui.state, act);
+  const foot = ok ? scanOf(ui.state, act!) : null;
+  const raw = ok ? apply(ui.state, act!) : null;
+  const ghost = raw && (act!.kind === "scan" ? null
+    : { ...raw, blocks: raw.blocks.map((b, i) => (b.vision > ui.state.blocks[i].vision ? { ...b, vision: ui.state.blocks[i].vision } : b)) });
   const shown = ghost ?? ui.state;
   const hb = ui.preview && "block" in ui.preview ? ui.preview.block : hoverBlock();
   const focus = hb ?? (ui.hover ? ui.hover.block : ui.pinned ? ui.pinned.block : null);
   const nb = focus !== null ? [(focus - 1 + n) % n, (focus + 1) % n] : [];
-  const scanWin = (i: number) => (hb === null || !reveals ? false : act!.kind === "scan" ? ringDist(n, i, hb) <= SCAN_RADIUS : i === hb);
-  const scanNew = (i: number) => scanWin(i) && ui.state.blocks[i].vision < (act!.kind === "deep" ? 2 : 1);
+  const scanWin = (i: number) => !!foot && ringDist(n, i, foot.block) <= foot.radius;
+  const scanNew = (i: number) => scanWin(i) && ui.state.blocks[i].vision < foot!.depth;
   const cls = CLASS_BY_ID[ui.state.planetClass];
   const growingInto = territory(shown.blocks, true);
 
@@ -70,7 +75,7 @@ export function renderPlanet(eco: Economy) {
     const fo = b.district === "city" && b.focus ? FOCUS_BY_ID[b.focus] : null;
     const t = TERRAIN_BY_ID[b.terrain];
     const ruin = b.terrain === "ruins" && b.vision >= 2 ? ` · excavating finds ${ruinFind(ui.state.seed, i).text}` : "";
-    const terrTip = seen ? `${t.name}, height ${b.height}${t.blocker ? `. ${t.blocker}` : ""}${ruin}` : "Unknown: scan it from orbit";
+    const terrTip = seen ? `${t.name}, height ${b.height}${t.blocker ? `. ${t.blocker}` : ""}${ruin}` : "Unknown: a city, colony ship or satellite scanning here shows it";
     const what = [d ? `${fo ? fo.name : d.name} (level ${levelOf(b)})` : "", bd?.name ?? "", bd2?.name ?? ""].filter(Boolean).join(" · ");
     if (pixel) {
       // the pixel canvas draws the block; this is just its hit area and outline
@@ -98,6 +103,12 @@ export function renderPlanet(eco: Economy) {
     // ground war: a block another faction's troops hold is hatched in its colour
     if (b.holder) out += `<path class="enemy-held" d="${wedge(n, i, [bb.district[0], bb.building[1]])}" fill="${holderColor(b.holder)}" style="color:${holderColor(b.holder)}"><title>Held by ${holderName(b.holder)}: no yield for you, and nothing can be built here</title></path>`;
     out += `</g>`;
+  }
+
+  // scanning: every city's standing scan as a faint arc just outside the ring, the hovered action's scan brighter
+  if (body !== "ring") {
+    scansOf(ui.state).forEach((sc, k) => { out += scanArc(n, sc, 376 + (k % 3) * 5, "scan-arc"); });
+    if (foot) out += scanArc(n, foot, 392, "scan-arc new");
   }
 
   // construction: scaffolding over blocks with a queued order, with months left
@@ -186,6 +197,14 @@ const openOver = (s: GameState, i: number) => {
   const n = s.blocks.length, b = s.blocks[i];
   return s.phase === "colony" && (b.owned || (!b.holder && s.blocks[mateOf(n, i)].owned));
 };
+
+/** An arc over the blocks a scan covers (a full circle once it wraps the ring). */
+function scanArc(n: number, sc: Scan, r: number, cls: string): string {
+  const what = `${sc.by === "city" ? "City" : sc.by === "ship" ? "Colony ship" : "Survey satellite"} scan: radius ${sc.radius}, ${sc.depth > 1 ? "deep" : "surface"}`;
+  if (2 * sc.radius + 1 >= n) return `<circle class="${cls}" cx="${CX}" cy="${CY}" r="${rad(r)}"><title>${what}</title></circle>`;
+  const a = ang(n, sc.block), half = (Math.PI / n) * (2 * sc.radius + 1);
+  return `<path class="${cls}" d="M${pt(r, a - half)} A${rad(r)},${rad(r)} 0 ${2 * half > Math.PI ? 1 : 0} 1 ${pt(r, a + half)}"><title>${what}</title></path>`;
+}
 
 export function renderOrbit(shown: GameState, eco: Economy): string {
   const n = shown.blocks.length;

@@ -41,7 +41,6 @@ function candidates(s: GameState, t: Target): [string, Action[]][] {
   }
   const b = s.blocks[block];
   return [
-    ["Scan", [{ kind: "survey", block }, { kind: "deep", block }]],
     ["Level", b.district ? [{ kind: "upgrade", block }] : []],
     ["City", [{ kind: "district", id: "city", block }]],
     ["Focus", b.district === "city" ? CITY_FOCI.map((f) => ({ kind: "focus", id: f.id, block }) as Action) : []],
@@ -198,7 +197,7 @@ function headerHtml(s: GameState, t: Target) {
   const bits = b.vision === 0 ? ["unknown ground"] : [TERRAIN_BY_ID[b.terrain].name + (b.height ? ` h${b.height}` : ""),
     b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "underground unknown"];
   const tr = TERRAIN_BY_ID[b.terrain];
-  const feature = b.vision === 0 ? "" : [tr.blocker ? `${tr.blocker}.` : "", b.terrain === "ruins" && b.vision >= 2 ? `Excavating finds ${ruinFind(s.seed, t.block).text}.` : b.terrain === "ruins" ? "A deep survey shows what excavating would find." : "",
+  const feature = b.vision === 0 ? "" : [tr.blocker ? `${tr.blocker}.` : "", b.terrain === "ruins" && b.vision >= 2 ? `Excavating finds ${ruinFind(s.seed, t.block).text}.` : b.terrain === "ruins" ? "A deep scan shows what excavating would find." : "",
     b.owned && !b.district ? (tr.keep ?? []).filter((k) => !k.tech || s.techs.includes(k.tech)).map((k) => `${k.desc}.`).join(" ") : ""].filter(Boolean).join(" ");
   return `<h4>Block ${t.block + 1} <small>${b.owned ? "yours" : "outside your borders"}</small></h4><div class="mz">${bits.join(" · ")}</div>`
     + (feature ? `<div class="mz feat">${feature}</div>` : "") + blockCard(s, t.block);

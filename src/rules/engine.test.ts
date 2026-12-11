@@ -3,8 +3,8 @@ import { aiLand, aiMonth } from "./ai.ts";
 import { flakShare, garrisonCap, stepCost } from "./ground.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activeSynergies, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, ruinFind, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
-import { BASE_YIELD, POP, POWER, EVENTS, AUTO_LIFT, BUILD_TIME, CITY_FOCI, LEVELS, LAUNCH, REFUND, BUILDINGS, CITY, DEEP_COST, DEPOSITS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCANS, SURVEY_COST, DIG, DISTRICTS, MAX_BLOCKS, MAX_HEIGHT, MIN_BLOCKS, PLANET_CLASSES, RUIN_FINDS, SPRAWL, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
+import { activeSynergies, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, ruinFind, scanOf, scansOf, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
+import { BASE_YIELD, POP, POWER, EVENTS, AUTO_LIFT, BUILD_TIME, CITY_FOCI, LEVELS, LAUNCH, REFUND, BUILDINGS, CITY, DEPOSITS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCAN, DIG, DISTRICTS, MAX_BLOCKS, MAX_HEIGHT, MIN_BLOCKS, PLANET_CLASSES, RUIN_FINDS, SPRAWL, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
 import type { Block, GameState } from "./types.ts";
 
 /** A hand-built planet: each entry is "terrain/district/building/height/deposit" with "-" for none.
@@ -103,7 +103,7 @@ test("newGame is deterministic, even-sized, fogged, and waiting in orbit", () =>
   assert.equal(newGame(1, 3, "desert").blocks.length, MIN_BLOCKS);
   assert.equal(newGame(1, 999, "desert").blocks.length, MAX_BLOCKS);
   assert.equal(a.phase, "orbit");
-  assert.equal(a.scansLeft, SCANS);
+  assert.equal(a.scansLeft, SCAN.sweeps);
   assert.ok(a.blocks.every((x) => !x.owned && x.vision === 0 && !x.district));
   assert.deepEqual(tick(a), a, "time stands still before landing");
 });
@@ -114,7 +114,7 @@ test("landing: scan sweeps reveal terrain, then land on seen dry ground", () => 
   assert.match(check(s, { kind: "district", id: "city", block: 5 })!, /Land/);
   s = apply(s, { kind: "scan", block: 5 });
   assert.deepEqual(s.blocks.map((b) => b.vision), [0, 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0]);
-  assert.equal(s.scansLeft, SCANS - 1);
+  assert.equal(s.scansLeft, SCAN.sweeps - 1);
   s = apply(apply(s, { kind: "scan", block: 0 }), { kind: "scan", block: 9 });
   assert.match(check(s, { kind: "scan", block: 1 })!, /No scans/);
   const site = s.blocks.findIndex((b) => b.vision > 0 && b.terrain !== "water");
@@ -147,20 +147,36 @@ test("cities claim land: reach = level + 1, a cliff costs two steps, upgrades wi
   assert.match(check(s, { kind: "upgrade", block: 0 })!, /biggest/);
 });
 
-test("expanding needs scanning: reach stops at unknown blocks until a ground scan", () => {
-  const spec = Array(12).fill("plains"); spec[0] = "plains/city";
+test("one scan rule: a city scans one block past its reach, so its border never waits on fog", () => {
+  const spec = Array(16).fill("plains"); spec[0] = "plains/city";
   let s = planet(spec, { minerals: 5000 });
-  s.blocks.forEach((b, i) => { if (i >= 2 && i <= 10) { b.vision = 0; b.owned = false; } });
-  s = apply(s, { kind: "district", id: "farm", block: 1 });
-  const had = s.stock.minerals;
-  assert.deepEqual(s.blocks.map((b) => b.owned), [true, true, false, false, false, false, false, false, false, false, false, true]);
-  assert.match(check(s, { kind: "survey", block: 3 })!, /next to/);
-  s = apply(s, { kind: "survey", block: 2 });
-  assert.equal(s.blocks[2].vision, 2);
-  assert.equal(s.blocks[2].owned, true, "the city reaches into the newly scanned block");
-  assert.equal(s.stock.minerals, had - SURVEY_COST);
-  s = apply(s, { kind: "survey", block: 10 });
-  assert.ok(s.blocks[10].owned);
+  s.blocks.forEach((b, i) => { if (i >= 2 && i <= 14) { b.vision = 0; b.owned = false; } });
+  s = apply(s, { kind: "district", id: "farm", block: 1 }); // any action settles: level 1 reach 2, scan radius 3
+  const seen = () => s.blocks.map((b, i) => (b.vision ? i : -1)).filter((i) => i >= 0);
+  assert.deepEqual(seen(), [0, 1, 2, 3, 13, 14, 15]);
+  assert.deepEqual(s.blocks.map((b, i) => (b.vision === 2 ? i : -1)).filter((i) => i >= 0), [0, 1, 2, 14, 15], "surface beyond the border, deep on held land");
+  assert.deepEqual(scansOf(s), [{ block: 0, radius: 3, depth: 1, by: "city" }]);
+  s = apply(s, { kind: "upgrade", block: 0 });
+  assert.deepEqual(seen(), [0, 1, 2, 3, 4, 12, 13, 14, 15], "a bigger city scans further");
+  assert.ok(s.blocks[3].owned && s.blocks[13].owned, "and grows into what it saw");
+  // an outpost city on land the scan showed scans round itself too
+  assert.equal(check(s, { kind: "district", id: "city", block: 4 }), null);
+  assert.deepEqual(scanOf(s, { kind: "district", id: "city", block: 4 }), { block: 4, radius: 3, depth: 1, by: "city" });
+  s = apply(s, { kind: "district", id: "city", block: 4 });
+  assert.deepEqual(seen(), [0, 1, 2, 3, 4, 5, 6, 7, 12, 13, 14, 15]);
+});
+
+test("Deep Core Sensors make city scans deep; a new tech is picked up by the next month's tick", () => {
+  const spec = Array(16).fill("plains"); spec[0] = "plains/city";
+  let s = planet(spec, { minerals: 500, food: 500 });
+  s.blocks.forEach((b, i) => { if (i >= 2 && i <= 14) { b.vision = 0; b.owned = false; } });
+  s = tick(s);
+  assert.equal(s.blocks[3].vision, 1);
+  s = apply({ ...s, stock: { ...s.stock, research: 500 }, techs: [...s.techs, "prospecting"] }, { kind: "research", id: "deep_core" });
+  assert.equal(s.blocks[3].vision, 1, "research alone changes nothing on the ring");
+  s = tick(s);
+  assert.equal(s.blocks[3].vision, 2);
+  assert.equal(s.blocks[4].vision, 0);
 });
 
 test("a new city's border starts 1 step out and grows month by month up to its reach", () => {
@@ -191,7 +207,7 @@ test("new cities can be founded on any scanned land outside the borders", () => 
   s.blocks[6].vision = 0;
   assert.equal(s.blocks[2].owned, false, "border 1 doesn't reach it yet");
   assert.match(check(s, { kind: "district", id: "farm", block: 2 })!, /only a new city/);
-  assert.match(check(s, { kind: "district", id: "city", block: 6 })!, /scan it first/);
+  assert.match(check(s, { kind: "district", id: "city", block: 6 })!, /unscanned/);
   assert.match(check(s, { kind: "district", id: "city", block: 3 })!, /Ocean Platforms/, "still has to suit a city");
   assert.equal(check(s, { kind: "district", id: "city", block: 8 }), null, "far away is fine once scanned");
   s = apply(s, { kind: "district", id: "city", block: 2 });
@@ -486,25 +502,6 @@ test("preview shows the net change of an action", () => {
   const s = planet(["plains/city", "plains", "plains", "plains", "plains", "plains"]);
   assert.equal(preview(s, { kind: "district", id: "farm", block: 1 })!.food, 4);
   assert.equal(preview(s, { kind: "district", id: "mine", block: 1 }), null);
-});
-
-test("surface scan then deep survey; Deep Core Sensors halve the deep cost", () => {
-  const spec = Array(8).fill("plains"); spec[0] = "plains/city";
-  let s = planet(spec, { minerals: 200, research: 200 });
-  s.blocks[0].border = 1;
-  s.blocks.forEach((b, i) => { if (i >= 2 && i <= 6) { b.vision = 0; b.owned = false; } });
-  assert.match(check(s, { kind: "deep", block: 2 })!, /Surface-scan/);
-  s = apply(s, { kind: "survey", block: 2 });
-  assert.equal(s.blocks[2].vision, 1);
-  assert.equal(s.stock.minerals, 200 - SURVEY_COST);
-  s = apply(s, { kind: "deep", block: 2 });
-  assert.equal(s.blocks[2].vision, 2);
-  assert.equal(s.stock.minerals, 200 - SURVEY_COST - DEEP_COST);
-  s = apply({ ...s, techs: [...s.techs, "prospecting"] }, { kind: "research", id: "deep_core" });
-  s.blocks[4].vision = 1;
-  s = apply(s, { kind: "deep", block: 4 });
-  assert.equal(s.stock.minerals, 200 - SURVEY_COST - DEEP_COST - Math.ceil(DEEP_COST / 2), "works far from your land too");
-  assert.equal(s.log.at(-1)!.text, "Researched Deep Core Sensors");
 });
 
 test("oil: wells make power, pipelines feed industry, digging it out pays alloys", () => {

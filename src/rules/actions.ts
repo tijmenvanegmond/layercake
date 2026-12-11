@@ -1,7 +1,7 @@
 // Actions on a ring: what they cost and take, whether they're allowed (check), ordering them into the build queue, and applying them.
-import { BUILD_TIME, CITY, DIG, LAYERS, ORBIT_COST_STEP, POP, REFUND, RING, SCAN_RADIUS, SPRAWL, SURVEY_COST, LEVELS } from "./data.ts";
+import { BUILD_TIME, CITY, DIG, LAYERS, ORBIT_COST_STEP, POP, REFUND, RING, SPRAWL, LEVELS } from "./data.ts";
 import { economy, LIFTABLE, r2 } from "./economy.ts";
-import { actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, deepCost, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ringDist, ruinFind, see, settle, slotsOf, TECH_BY_ID, techBlocked, techMult, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, touchesOwned, waitingFor, levelOf, maxLevelOf } from "./ring.ts";
+import { actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ruinFind, scanOf, scanWith, settle, slotsOf, TECH_BY_ID, techBlocked, techMult, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, waitingFor, levelOf, maxLevelOf } from "./ring.ts";
 import { RESOURCES } from "./types.ts";
 import type { Action, Block, GameState, OrbitalDef, Order, Output, Resource, Stock } from "./types.ts";
 
@@ -87,8 +87,6 @@ export function costOf(state: GameState, a: Action): { surface: Partial<Stock>; 
       return surface({ minerals, ...(LEVELS.alloys[L] ? { alloys: LEVELS.alloys[L] } : {}) });
     }
     case "focus": return surface({ minerals: LEVELS.focusCost });
-    case "survey": return surface({ minerals: SURVEY_COST });
-    case "deep": return surface({ minerals: deepCost(state) });
     case "district": return surface({ minerals: Math.round(DISTRICT_BY_ID[a.id].cost * sprawl(owns(state, "district", a.id))) });
     case "building": return surface({ minerals: Math.round(BUILDING_BY_ID[a.id].cost * sprawl(owns(state, "building", a.id))) });
     case "terrain": return surface({ minerals: TERRAIN_ACTION_BY_ID[a.id].cost });
@@ -195,7 +193,7 @@ export function check(state: GameState, a: Action): string | null {
     if ((state.queue ?? []).some((o) => o.action.kind === "extend")) return "Already extending";
     return queueFull(state) ?? afford(state, a);
   }
-  if (body.noMining && (a.kind === "dig" || a.kind === "deep" || (a.kind === "district" && a.id === "mine"))) return "Made ground: nothing to mine or dig";
+  if (body.noMining && (a.kind === "dig" || (a.kind === "district" && a.id === "mine"))) return "Made ground: nothing to mine or dig";
   if (a.kind === "research") {
     return techBlocked(state.techs, a.id) ?? afford(state, a);
   }
@@ -256,20 +254,10 @@ export function check(state: GameState, a: Action): string | null {
     if (b.focus === a.id) return "Already its focus";
     return busy(state, a.block) ?? afford(state, a);
   }
-  if (a.kind === "survey") {
-    if (b.vision >= 1) return "Already scanned";
-    if (!touchesOwned(state, a.block)) return "Only next to blocks you hold";
-    return afford(state, a);
-  }
-  if (a.kind === "deep") {
-    if (b.vision < 1) return "Surface-scan it first";
-    if (b.vision >= 2) return "Already surveyed";
-    return afford(state, a);
-  }
   const under = busy(state, a.block);
-  if (under) return under;  // outposts: a new city may go on any scanned land beyond your borders; everything else needs held land
+  if (under) return under;  // outposts: a new city may go on any scanned land beyond your borders (your cities scan past them); everything else needs held land
   const outpost = a.kind === "district" && a.id === "city" && b.vision >= 1;
-  if (!b.owned && !outpost) return b.vision >= 1 ? "Outside your borders: only a new city can go here" : "Outside your borders: scan it first";
+  if (!b.owned && !outpost) return b.vision >= 1 ? "Outside your borders: only a new city can go here" : "Outside your borders and unscanned: a city or satellite scanning here shows it";
   switch (a.kind) {
     case "district": {
       const d = DISTRICT_BY_ID[a.id];
@@ -343,9 +331,10 @@ export function effect(state: GameState, a: Action): GameState {
     const orbit = state.orbit.map((e) => [...e]);
     if (!o.oneShot) orbit[a.block][a.layer] = a.id;
     const blocks = state.blocks.map((b) => ({ ...b }));
-    const n = blocks.length;
-    if (o.surveyRadius) blocks.forEach((_, i) => { if (ringDist(n, i, a.block) <= o.surveyRadius! + a.layer) see(blocks, i, 2); });
-    return { ...state, stock, orbit, blocks };
+    const sc = scanOf(state, a);
+    if (!sc) return { ...state, stock, orbit, blocks };
+    scanWith(blocks, sc);
+    return settle({ ...state, stock, orbit, blocks });
   }
   if (a.kind === "deorbit") {
     // scrapped: half its orbital cost comes back to the depot
@@ -360,10 +349,9 @@ export function effect(state: GameState, a: Action): GameState {
   if (a.kind === "extend") return extendRing({ ...state, stock });
   const blocks = state.blocks.map((b) => ({ ...b }));
   const b = blocks[a.block];
-  const n = blocks.length;
   switch (a.kind) {
     case "scan":
-      for (let k = -SCAN_RADIUS; k <= SCAN_RADIUS; k++) see(blocks, (a.block + k + n) % n, 1);
+      scanWith(blocks, scanOf(state, a)!);
       return { ...state, blocks, scansLeft: state.scansLeft - 1 };
     case "land":
       b.district = "city"; b.level = 1; b.border = CITY.startBorder; b.growth = 0;
@@ -371,12 +359,6 @@ export function effect(state: GameState, a: Action): GameState {
     case "upgrade":
       b.level = levelOf(b) + 1;
       if (b.level === LEVELS.slot2) b.building2 ??= null;
-      break;
-    case "survey":
-      see(blocks, a.block, 1);
-      break;
-    case "deep":
-      see(blocks, a.block, 2);
       break;
     case "district":
       b.district = a.id; b.level = 1; b.border = a.id === "city" ? CITY.startBorder : 0; b.growth = 0;

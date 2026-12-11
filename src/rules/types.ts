@@ -35,7 +35,7 @@ export interface TerrainDef {
   keep?: { effect: Effect; desc: string; tech?: string }[];
 }
 
-/** What an excavated ruin turns out to hold. Picked per block from the planet's seed, so a deep survey can tell in advance. */
+/** What an excavated ruin turns out to hold. Picked per block from the planet's seed, so a deep scan can tell in advance. */
 export interface RuinFindDef { id: string; weight: number; gain: Partial<Stock>; text: string }
 
 export interface DistrictDef {
@@ -173,8 +173,8 @@ export interface TechMods {
   depotMult?: number;
   /** Extra launch capacity up per month at every colony (down gets twice this, like the rest). */
   launchUp?: number;
-  /** Deep surveys cost this fraction of their price. */
-  deepCostMult?: number;
+  /** Cities scan deep (deposits too) across their whole scan radius, when above 0. */
+  cityDeepScan?: number;
   /** Survey ships cost this fraction of their price. */
   surveyCostMult?: number;
   /** Months taken off building a colony ship. */
@@ -267,8 +267,8 @@ export interface OrbitalDef {
   grounded?: boolean;
   /** Multiplier applied to the anchor block (the block under this end of the lane). */
   anchor?: Effect;
-  /** On build: surveys every block within this many steps of the anchor, plus one per layer up. */
-  surveyRadius?: number;
+  /** On build: deep-scans every block within this many steps of the anchor, plus one per layer up (see SCAN). */
+  scanRadius?: number;
   /** Orbit storage it adds to the colony's depot. */
   storage?: number;
   /** A shipyard: ships it works on at once, and whether it can build cruisers. */
@@ -340,7 +340,7 @@ export interface BodyDef {
   base?: { energy?: number; minerals?: number; food?: number; research?: number };
   /** Colony ships can't land here: why. */
   settle?: string;
-  /** Made ground: no deposits, no mines, no digging or deep surveys. */
+  /** Made ground: no deposits, no mines, no digging. */
   noMining?: boolean;
   /** Made ground is level: every block at height 1, so no cliffs. */
   flat?: boolean;
@@ -495,8 +495,6 @@ export type Action =
   | { kind: "upgrade"; block: number }
   /** Give a city of level LEVELS.slot2 a focus (or change it). */
   | { kind: "focus"; id: string; block: number }
-  | { kind: "survey"; block: number }
-  | { kind: "deep"; block: number }
   | { kind: "orbital"; id: string; block: number; layer: Layer }
   | { kind: "deorbit"; block: number; layer: Layer }
   | { kind: "research"; id: string }
