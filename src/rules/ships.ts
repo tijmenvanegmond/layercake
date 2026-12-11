@@ -325,7 +325,7 @@ export function pay(e: Empire, job: Yard, cost: Partial<Stock>): Empire {
   const y: Yard = Object.keys(waiting).length ? { ...job, waiting } : job;
   return { ...withColony(e, job.planet, { ...c.state, orbitStock }), yards: [...e.yards, y] };
 }
-const lacks = (stock: Stock, cost: Partial<Stock>) => (Object.entries(cost) as [Resource, number][]).find(([k, v]) => stock[k] < v);
+export const lacks = (stock: Stock, cost: Partial<Stock>) => (Object.entries(cost) as [Resource, number][]).find(([k, v]) => stock[k] < v);
 
 // ------------------------------------------------------------------ surveying the galaxy
 /** Systems you could survey next: unknown, and on an FTL lane from a system you know. */

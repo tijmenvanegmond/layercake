@@ -1,14 +1,15 @@
 // Rival empires: each takes its turn through the player's rules (asEmpire), plus diplomacy and pacts.
 import { aiExport, aiMonth, aiShipyard, aiTrade } from "./ai.ts";
-import { CITY, COLONY_SHIP, DIPLOMACY, GROUND, MARKET, SURVEY_SHIP, WARSHIP } from "./data.ts";
+import { CITY, COLONY_SHIP, DIPLOMACY, GROUND, MARKET, RING, SURVEY_SHIP, WARSHIP } from "./data.ts";
 import { check, economy, LIFTABLE, order, techSum, tick } from "./engine.ts";
 import { addStock, empireTechs, landed, newFaction, othersOn, r2, rivalName, shipsLeft, systemsOf } from "./factions.ts";
 import type { Colony, Empire, Rival } from "./factions.ts";
 import { laneNeighbours, planetOf, sysOf } from "./galaxy.ts";
+import type { Galaxy } from "./galaxy.ts";
 import { armyStrength, flakLosses, strength } from "./ground.ts";
-import { dispatch, withNearby } from "./logistics.ts";
+import { available, dispatch, withNearby } from "./logistics.ts";
 import { newResearch } from "./research.ts";
-import { arrivals, buildShip, buildWarship, checkBuildShip, checkBuildWarship, checkInvade, checkSend, checkSurvey, invade, sendShip, shipyards, survey, surveyable } from "./ships.ts";
+import { arrivals, buildRing, buildShip, lacks, buildWarship, checkBuildRing, checkBuildShip, checkBuildWarship, checkInvade, checkSend, checkSurvey, invade, sendShip, shipyards, survey, surveyable } from "./ships.ts";
 import { PLAYER } from "./trade.ts";
 import type { GameState, LogEntry, Stock } from "./types.ts";
 import { clampRel, rivalArming } from "./war.ts";
@@ -35,11 +36,14 @@ export function asEmpire(e: Empire, r: Rival): Empire {
 const backToRival = (r: Rival, x: Empire): Rival => ({ ...r, known: x.known, colonies: x.colonies, ships: x.ships, fleet: x.fleet, yards: x.yards, hulls: x.hulls, nextId: x.nextId, warships: x.warships, navy: x.navy, routes: x.routes, credits: x.credits });
 /** Credits a month from colonies: spare power sold, plus Market Cities. */
 export const powerSales = (colonies: Colony[]) => colonies.reduce((t, c) => t + (landed(c) ? economy(c.state).power.sold + economy(c.state).credits : 0), 0);
-export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: LogEntry[]): Rival {
+/** One rival's month. A ring habitat it finished joins the galaxy, so the galaxy comes back with it. */
+export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: LogEntry[]): { rival: Rival; galaxy: Galaxy } {
   // its ships fly and its yards build by the same rules as yours (its own news stays private)
   const theirNews: LogEntry[] = [];
   const settled = new Set(r.colonies.map((c) => c.planet));
-  r = backToRival(r, withNearby(shipyards(arrivals(dispatch(withNearby(asEmpire(e, r))), theirNews), theirNews)));
+  const built = shipyards(arrivals(dispatch(withNearby(asEmpire(e, r))), theirNews), theirNews);
+  if (built.galaxy !== e.galaxy) e = { ...e, galaxy: built.galaxy };
+  r = backToRival(r, withNearby(built));
   for (const c of r.colonies) if (!settled.has(c.planet) && e.known.includes(sysOf(c.planet))) news.push({ tick: month, text: `The ${rivalName(r)} settled ${planetOf(e.galaxy, c.planet)!.name}`, kind: "bad" });
   // every month: play each planet, then let it grow
   // while it has no spare ship, the first colony saves up the ship's minerals instead of spending them
@@ -55,10 +59,15 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
     // ships come from a shipyard in orbit: the first colony puts one up before anything else
     s = aiShipyard(s);
     s = aiExport(s); // launches lift what its ships and builds wait for by themselves
-    const grown = s.blocks.some((b) => b.district === "city" && b.level >= COLONY_SHIP.minCityLevel);
+    // colony ships need a grown city: grow one as soon as it can pay for it (until then it saves for that first)
+    const grown = s.blocks.some((b) => b.district === "city" && b.level >= COLONY_SHIP.minCityLevel)
+      || s.queue.some((o) => o.action.kind === "upgrade" && s.blocks[o.action.block].district === "city");
+    const city = grown ? -1 : s.blocks.findIndex((x, b) => x.district === "city" && !x.holder && !check(s, { kind: "upgrade", block: b }));
+    if (city >= 0) s = order(s, { kind: "upgrade", block: city });
     // grow the economy before saving: a colony living on its base yield would save forever and never build
-    const keep = economy(s).net.minerals < AI_SAVE_FROM ? 0
-      : Math.max(0, (want.minerals ?? 0) - s.orbitStock.minerals) + (grown ? 0 : CITY.upgradeCost[COLONY_SHIP.minCityLevel]);
+    const net = economy(s).net.minerals;
+    const keep = (net < AI_SAVE_FROM ? 0 : Math.max(0, (want.minerals ?? 0) - s.orbitStock.minerals))
+      + (grown || city >= 0 || net < 3 ? 0 : CITY.upgradeCost[COLONY_SHIP.minCityLevel]);
     const held = Math.min(keep, s.stock.minerals);
     return addStock(aiMonth(addStock(s, "minerals", -held), armed), "minerals", held);
   };
@@ -90,16 +99,8 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
   }
   // every half year: look over its trade routes (open a profitable one, drop the ones that no longer pay)
   if ((month + i * 3) % MARKET.aiEvery === 0) r = backToRival(r, aiTrade(asEmpire(e, r)));
-  if ((month + i * 5) % DIPLOMACY.thinkEvery !== 0) return r;
+  if ((month + i * 5) % DIPLOMACY.thinkEvery !== 0) return { rival: r, galaxy: e.galaxy };
   // every so often: build a ship, settle a free world, or survey further out
-  // a shipyard needs a grown city: grow one if nothing qualifies yet
-  if (!r.colonies.some((c) => c.state.blocks.some((b) => b.district === "city" && b.level >= COLONY_SHIP.minCityLevel))) {
-    r = { ...r, colonies: r.colonies.map((c, k) => {
-      if (k !== 0) return c;
-      const city = c.state.blocks.findIndex((x, b) => x.district === "city" && !check(c.state, { kind: "upgrade", block: b }));
-      return city >= 0 ? { ...c, state: order(c.state, { kind: "upgrade", block: city }) } : c;
-    }) };
-  }
   let x = asEmpire(e, r);
   const yard = x.colonies.find((c) => !checkBuildShip(x, c.planet));
   if (yard && shipsLeft(x) <= 0 && !x.yards.length) x = buildShip(x, yard.planet);
@@ -113,10 +114,16 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
       x = sendShip(x, targets[0].id); // it lands (aiLand) the month it arrives, in aiMonth
     }
   }
+  // a grown empire also builds ring habitats (one per four colonies), at a shipyard that has the goods on hand
+  const rings = x.colonies.filter((c) => planetOf(x.galaxy, c.planet)?.kind === "ring").length + x.yards.filter((y) => y.kind === "ring").length;
+  if (x.colonies.length >= 4 && rings < Math.floor(x.colonies.length / 4)) {
+    const at = x.colonies.find((c) => !checkBuildRing(x, c.planet) && !lacks(available(x, c.planet), RING.cost));
+    if (at) x = buildRing(x, at.planet);
+  }
   const next = surveyable(x)[0];
   const from = [...x.colonies].sort((a, b) => b.state.orbitStock.alloys - a.state.orbitStock.alloys)[0];
   if (next !== undefined && from && !checkSurvey(x, from.planet, next)) x = survey(x, from.planet, next);
-  return backToRival(r, x);
+  return { rival: backToRival(r, x), galaxy: e.galaxy };
 }
 
 /** First contact, border friction, pact warmth, and the pact bonus for your colonies. */

@@ -64,8 +64,14 @@ export function tickEmpire(e: Empire): Empire {
   next = withNearby(shipyards(arrivals(dispatch(withNearby(next)), news), news));
   next = bodiesMonth(next, month);
   // a faction that is gone (no colony, no colony ship) stays gone: it plays no more turns
-  const rivals = (next.rivals ?? []).map((r, i) => (gone(r) ? r : rivalTurn(next, r, i, month, news)));
-  next = { ...next, rivals };
+  const rivals: Rival[] = [];
+  let galaxy = next.galaxy;
+  for (const [i, r] of next.rivals.entries()) {
+    if (gone(r)) { rivals.push(r); continue; }
+    const t = rivalTurn({ ...next, galaxy }, r, i, month, news); // a ring a rival finished joins the galaxy
+    rivals.push(t.rival); galaxy = t.galaxy;
+  }
+  next = { ...next, rivals, galaxy };
   next = withNearby(settleTrades(next, news));
   next = diplomacy(next, news);
   next = { ...next, rivals: next.rivals.map((r) => (gone(r) ? r : besidesRepairs(r, (x) => rivalWar(next, x, news)))) };
