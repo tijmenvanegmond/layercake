@@ -125,9 +125,9 @@ function powerTip(): string {
     + (p.sold ? `<div class="pos">Selling spare power: +${fmt(p.sold)} 💰/mo</div>` : "");
 }
 
-/** The molten core: heat left, who draws on it, how long it lasts, and what cooling does. */
+/** The molten core (the middle of the planet): heat left, who draws on it, how long it lasts, and what cooling does. */
 function coreTip(): string {
-  const { state: s } = barColony(), max = coreMax(s), left = coreLeft(s), heat = heatOf(s), stage = coreStage(heat);
+  const s = ui.state, max = coreMax(s), left = coreLeft(s), heat = heatOf(s), stage = coreStage(heat);
   const dark = new Set(economy(s).power.dark);
   const mine = s.blocks.filter((b, i) => isTap(b) && !b.holder && !dark.has(i)).length;
   const theirs = s.blocks.filter((b) => isTap(b) && b.holder).length;
@@ -151,7 +151,7 @@ tipProvider({
     if (k === "pops") return barColony().state.phase === "colony" ? popsTip() : "";
     if (k === "power") return barColony().state.phase === "colony" ? powerTip() : "";
     if (k === "credits") return creditsTip();
-    if (k === "core") return barColony().state.phase === "colony" ? coreTip() : "";
+    if (k === "core") return ui.state.phase === "colony" && coreMax(ui.state) ? coreTip() : "";
     return k in RES_NAME ? resTip(k as Resource) : "";
   },
   delay: 120,
