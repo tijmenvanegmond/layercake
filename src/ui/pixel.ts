@@ -121,6 +121,8 @@ const BUILDING: Record<string, Sprite> = {
   // defences and barracks
   flak_battery: { rows: ["S...S", ".S.S.", "..k..", ".kkk.", "SkLkS", "SSSSS"] },
   bunker: { rows: [".NNN.", "NNNNN", "NkkkN", "NNNNN"] },
+  rocket_battery: { rows: ["e...e", "s..s.", ".ss..", "SkkkS", "SkLkS", "SSSSS"] },
+  plasma_battery: { rows: ["..j..", "..j..", ".sjs.", "s.c.s", "SkckS", "SSSSS"] },
   shield_dome: { rows: [".jjj.", "j...j", "j.s.j", "jsssj", "SSSSS"] },
   barracks: { rows: ["....r", "...rr", "rrrrr", "wWwWw", "wwiww"] },
   war_factory: { rows: ["B..B.", "B..B.", "BBBBB", "bkkkb", "bkkkb", "bbbbb"], smoke: [[0, 6, "smoke"]] },

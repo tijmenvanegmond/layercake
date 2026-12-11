@@ -27,6 +27,8 @@ import type { Colony, Empire, Faction, Rival } from "./empire.ts";
 import type { Layer, LogEntry, Troops } from "./types.ts";
 import { anchorIn, classOf, fleetTime, flying, maxHp, layerOf, over, overPlanet, platformsOf } from "./war.ts";
 import type { Unit, Warship } from "./war.ts";
+import { berth } from "./berths.ts";
+import type { Bombard } from "./berths.ts";
 
 export type Stance = "aggressive" | "evasive" | "passive";
 export const STANCES: Stance[] = ["aggressive", "evasive", "passive"];
@@ -50,6 +52,8 @@ export interface Fleet {
   repairing?: boolean;
   /** Moves still to make after the current one, in order. */
   route?: Stop[];
+  /** What its ships in low orbit bomb (berths.ts; default military targets). */
+  bombard?: Bombard;
   /** An army aboard (troop transports flying with the fleet), and the planet it unloads over. */
   army?: { units: number; troops: Troops; to: number };
 }
@@ -125,6 +129,10 @@ export const endOf = (e: Empire, id: number) => { const r = fleetIn(e, id)?.rout
 /** New warships join the nearest fleet that takes reinforcements (with none, each forms a fleet of its own). */
 export const setReinforce = (e: Empire, id: number, on: boolean): Empire => patch(e, id, { reinforce: on });
 
+/** Set what a fleet's ships in low orbit bomb: nothing, military targets, or everything (berths.ts). */
+export function setBombard(e: Empire, id: number, mode: Bombard): Empire {
+  return patch(e, id, { bombard: mode });
+}
 /** Why a fleet can't take an order now, or null. */
 export function checkOrder(e: Empire, id: number, order: Order): string | null {
   const f = fleetIn(e, id);
@@ -182,7 +190,7 @@ export function sendFleet(e: Empire, id: number, to: number, planet?: number, la
   const ws = e.warships, ms = members(ws, id), ids = new Set(ms.map((w) => w.id));
   if (!isParked(ms)) return patch(e, id, { order: { kind: "hold" }, repairing: false, route: [{ system: to, ...(planet !== undefined ? { planet } : {}), layer }] });
   const dest = planet ?? anchorIn(to, e.colonies, enemyColonies(e));
-  return { ...patch(e, id, { order: { kind: "hold" }, repairing: false, route: undefined }), warships: sendShips(e.galaxy, ws, ids, to, e.month, dest, layer) };
+  return berth({ ...patch(e, id, { order: { kind: "hold" }, repairing: false, route: undefined }), warships: sendShips(e.galaxy, ws, ids, to, e.month, dest, layer) });
 }
 /** Queue a move after the fleet's other moves (shift-click). A parked fleet with nothing queued goes at once. */
 export function queueFleet(e: Empire, id: number, to: number, planet?: number, layer: Layer = 1): Empire {

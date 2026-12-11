@@ -395,6 +395,7 @@ button.share.on { border-image-source: var(--f-good); }
 .pip.ghost .osprite { opacity: .6; }
 .pip-lbl.up { fill: #ffd36b; }
 .oship .osprite { filter: drop-shadow(0 0 2px #000); }
+.oship .ostack { font: 700 13px "Pixelify Sans", monospace; text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: #000; stroke-width: 3px; }
 .orbit-fleets { margin-top: 4px; }
 .orbit-row { font-size: 12px; margin: 1px 0; }
 .orbit-row b { display: inline-block; min-width: 34px; color: #9db4ff; }

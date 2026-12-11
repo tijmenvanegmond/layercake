@@ -1,0 +1,95 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { BERTH } from "./data.ts";
+import { berth, bombStructures, bombTarget, colonyOn, dropOdds, reaches, skyFire, station, tickEmpire, withColony } from "./empire.ts";
+import { setBombard } from "./navy.ts";
+import type { Empire } from "./empire.ts";
+import { ringDist } from "./engine.ts";
+import { sysOf } from "./galaxy.ts";
+import { flatRing, richColony } from "./testkit.ts";
+import { newWarship } from "./war.ts";
+
+const low = (e: Empire) => e.warships.filter((w) => w.layer === 0);
+
+test("warships in low orbit take a slot each, spread out, beside the orbitals; high orbit stacks", () => {
+  let { e, a } = richColony();
+  const st = colonyOn(e, a)!.state, n = st.blocks.length;
+  const orbit = st.orbit.map((o, i) => (i === 0 ? ["shipyard", o[1]] : o));
+  e = withColony(e, a, { ...st, orbit });
+  e = { ...e, warships: [1, 2, 3, 4].map((i) => ({ ...newWarship(i, sysOf(a), a, 1), fleet: 1 })) };
+  e = station(e, a, 1, a, 0);
+  const slots = low(e).map((w) => w.slot!);
+  assert.equal(new Set(slots).size, 4, "a slot each");
+  assert.ok(!slots.includes(0), "not on the shipyard's slot");
+  const gap = Math.min(...slots.flatMap((s, i) => slots.filter((_, j) => j !== i).map((t) => ringDist(n, s, t))));
+  assert.ok(gap >= Math.floor(n / 4) - 1, `spread out: closest pair ${gap} apart on ${n}`);
+  // back up to high orbit: one fleet stacks on one slot
+  e = station(e, a, 0, a, 1);
+  assert.equal(new Set(e.warships.map((w) => w.slot)).size, 1);
+  // more ships than free slots: the rest stay in high orbit
+  const full = st.orbit.map((o, i) => (i < n - 2 ? ["depot", o[1]] : o));
+  let f = withColony({ ...e, warships: [1, 2, 3, 4].map((i) => newWarship(i, sysOf(a), a, 0)) }, a, { ...st, orbit: full });
+  f = berth(f);
+  assert.equal(low(f).length, 2);
+  assert.equal(f.warships.filter((w) => w.layer === 1).length, 2);
+  // a ship keeps its slot from month to month
+  const kept = berth(f);
+  assert.deepEqual(kept.warships.map((w) => w.slot), f.warships.map((w) => w.slot));
+});
+
+test("bombs fall only on the block under the ship, as its order says", () => {
+  const st = flatRing([0], 10);
+  const blocks = st.blocks.map((b, i) => (i === 3 ? { ...b, owned: true, district: "military", level: 1, building: "flak_battery" } : i === 4 ? { ...b, owned: true, district: "farm", level: 2, building: null } : b));
+  const s = { ...st, blocks };
+  assert.deepEqual(bombTarget(s.blocks[3], "military"), { kind: "building", id: "flak_battery" });
+  assert.equal(bombTarget(s.blocks[4], "military"), null, "a farm is no military target");
+  assert.deepEqual(bombTarget(s.blocks[4], "all"), { kind: "level" });
+  assert.equal(bombTarget(s.blocks[3], "off"), null);
+  // a ship over block 2 hits nothing on 3 (not under it)
+  assert.equal(bombStructures(s, [{ slot: 2, attack: 100, mode: "all" }]).fell, 0);
+  // over block 3: it wears the flak battery down and knocks it out
+  let x = s, months = 0;
+  while (x.blocks[3].building && months < 20) { x = bombStructures(x, [{ slot: 3, attack: 10, mode: "military" }]).s; months++; }
+  assert.equal(months, Math.ceil(BERTH.hp / 10));
+  assert.equal(x.blocks[3].district, "military", "the district stays");
+  // over the farm: military leaves it, all takes a level
+  assert.equal(bombStructures(s, [{ slot: 4, attack: 200, mode: "military" }]).fell, 0);
+  assert.equal(bombStructures(s, [{ slot: 4, attack: BERTH.levelHp, mode: "all" }]).s.blocks[4].level, 1);
+});
+
+test("a fleet bombs per its order over enemy land; drop cover counts only ships that reach the block", () => {
+  let { e } = richColony();
+  const r = e.rivals[0], target = r.colonies[0].planet;
+  e = { ...e, known: [...e.known, sysOf(target)], warships: [newWarship(900, sysOf(target), target, 0)],
+    navy: [], rivals: e.rivals.map((x, i) => (i === 0 ? { ...x, met: true, relation: -90, war: { since: e.month }, warships: [] } : x)) };
+  e = tickEmpire(e);
+  const ship = e.warships[0], n = e.rivals[0].colonies[0].state.blocks.length;
+  assert.ok(ship.slot !== undefined, "berthed");
+  const theirs = e.rivals[0].colonies[0].state;
+  assert.ok(theirs.blocks[ship.slot!].owned, "it took a slot over their land");
+  const far = [...Array(n).keys()].find((i) => !reaches(n, ship.slot!, i))!;
+  assert.ok(dropOdds(e, target, "player", ship.slot!).cover > 0);
+  assert.equal(dropOdds(e, target, "player", far).cover, 0);
+  // order it to hold fire: no wear builds up
+  if (ship.fleet !== undefined) {
+    const quiet = tickEmpire(setBombard(e, ship.fleet, "off"));
+    assert.ok(!quiet.rivals[0].colonies[0].state.bombed, "no bombs");
+  }
+});
+
+test("ground guns shoot up: flak and plasma right above, plasma into high orbit too, rockets in an arc", () => {
+  let { e } = richColony();
+  const target = e.rivals[0].colonies[0].planet, st = e.rivals[0].colonies[0].state, n = st.blocks.length;
+  const i = st.blocks.findIndex((b) => b.owned && !b.district);
+  const on = (id: string) => ({ ...e, warships: [newWarship(1, sysOf(target), target, 0), newWarship(2, sysOf(target), target, 0), newWarship(3, sysOf(target), target, 1)]
+    .map((w, k) => ({ ...w, slot: k === 0 ? i : k === 1 ? (i + 2) % n : i })),
+    rivals: e.rivals.map((x, k) => (k === 0 ? { ...x, met: true, war: { since: 0 }, colonies: x.colonies.map((c) => (c.planet === target ? { ...c, state: { ...st, blocks: st.blocks.map((b, j) => (j === i ? { ...b, district: "military", level: 1, building: id } : b)) } } : c)) } : x)) });
+  const dmg = (x: Empire) => skyFire(x).warships.map((w) => 30 - w.hp);
+  assert.deepEqual(dmg(on("flak_battery")), [6, 0, 0], "flak: the low slot above");
+  assert.deepEqual(dmg(on("rocket_battery")), [8, 0, 0], "rockets: one target in their arc, low only");
+  assert.deepEqual(dmg(on("plasma_battery")), [14, 0, 0], "plasma: one shot, the weakest above (low first on ties by id)");
+  const hurt = on("plasma_battery");
+  const onlyHigh = { ...hurt, warships: hurt.warships.filter((w) => w.id === 3) };
+  assert.deepEqual(dmg(onlyHigh), [14], "plasma reaches the stack in high orbit right above");
+  assert.deepEqual(dmg({ ...onlyHigh, warships: onlyHigh.warships.map((w) => ({ ...w, slot: (i + 1) % n })) }), [0], "but not beside it");
+});

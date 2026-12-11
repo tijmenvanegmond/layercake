@@ -24,7 +24,7 @@ export function aiLand(s: GameState): GameState {
 /** Military districts a rival lays down for them at most. */
 const MILITARY_MAX = 3;
 /** Defences and barracks a colony at war (or arming for one) puts up, in this order, one at a time. */
-const DEFENCES = ["bunker", "flak_battery", "war_factory", "barracks", "shield_dome", "commando_school"];
+const DEFENCES = ["bunker", "flak_battery", "war_factory", "barracks", "rocket_battery", "shield_dome", "plasma_battery", "commando_school"];
 
 /** One month of decisions (no tick): place what the economy lacks, research, and expand when out of room. With
  *  `armed` (at war or arming), it first fortifies: a defence or barracks building on a free slot, one at a time. */

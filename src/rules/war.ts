@@ -26,6 +26,7 @@ import { navAt, navMonths, navSegs } from "./nav.ts";
 import type { Galaxy } from "./galaxy.ts";
 import type { Colony, Empire, Faction, Flight, Rival } from "./empire.ts";
 import type { GameState, Layer, LogEntry, Resource } from "./types.ts";
+import { berth } from "./berths.ts";
 
 export interface Warship {
   id: number;
@@ -50,6 +51,8 @@ export interface Warship {
   joining?: boolean;
   /** Its class (default frigate). */
   cls?: ShipClass;
+  /** Parked: the block whose orbit slot it holds (berths.ts): its own in low orbit; in high orbit its fleet stacks on one. */
+  slot?: number;
 }
 /** What war needs from a side: you (an Empire) and every Rival have these. */
 export type Side = Pick<Faction, "colonies" | "fleet" | "hulls" | "warships" | "avoid">;
@@ -117,7 +120,7 @@ export function checkStation(e: Empire, from: number, fromLayer: Layer, planet: 
 export function station(e: Empire, from: number, fromLayer: Layer, planet: number, layer: Layer): Empire {
   const why = checkStation(e, from, fromLayer, planet, layer);
   if (why) throw new Error(why);
-  return { ...e, warships: e.warships.map((w) => (!flying(w) && overPlanet(w) === from && layerOf(w) === fromLayer ? { ...w, planet, layer } : w)) };
+  return berth({ ...e, warships: e.warships.map((w) => (!flying(w) && overPlanet(w) === from && layerOf(w) === fromLayer ? { ...w, planet, layer } : w)) });
 }
 
 export function checkMove(e: Empire, from: number, to: number): string | null {

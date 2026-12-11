@@ -8,6 +8,7 @@ import { addStack, armyStrength, beachhead, beaten, coverOf, dropShare, dropSite
 import type { Layer, LogEntry, TroopId, Troops } from "./types.ts";
 import { classOf, flying, layerOf, over, overPlanet, platformsOf } from "./war.ts";
 import type { Unit } from "./war.ts";
+import { bombardOf, bombStructures, fleetFor, reaching, ringSize } from "./berths.ts";
 
 const shrink = (l: Lander, f: number): Lander => ({ ...l, units: r2(l.units * f),
   troops: Object.fromEntries(Object.entries(l.troops).map(([k, v]) => [k, Math.floor((v ?? 0) * f)]).filter(([, v]) => (v as number) > 0)) });
@@ -23,10 +24,12 @@ export function enemyOn(e: Empire, by: string, planet: number) {
 }
 /** A drop on `planet` right now: the share shot down, the ground's own flak, how many enemy units the pods fall past
  *  (low orbit), and how much your warships in low orbit cover them. */
-export function dropOdds(e: Empire, planet: number, by = "player") {
-  const en = enemyOn(e, by, planet);
-  const passing = hostile(e, by, planet, [0]).length;
-  const coverAttack = over(shipsOf(e, by), planet, 0).reduce((t, w) => t + classOf(w).attack, 0);
+export function dropOdds(e: Empire, planet: number, by = "player", block?: number) {
+  const en = enemyOn(e, by, planet), n = ringSize(e, planet);
+  // onto a block: only the units whose low-orbit slot reaches it count (berths.ts); without one, all of low orbit
+  const near = <U extends Unit>(us: U[]) => (block === undefined ? us : reaching(us, planet, n, block));
+  const passing = near(hostile(e, by, planet, [0])).length;
+  const coverAttack = near(over(shipsOf(e, by), planet, 0)).reduce((t, w) => t + classOf(w).attack, 0);
   return { share: en ? dropShare(en.target.state, passing, coverAttack) : 0, flak: en ? flakShare(en.target.state) : 0, passing, cover: coverOf(coverAttack) };
 }
 /** Is `by`'s force over `planet` exposed: enemy warships or platforms in high orbit, and none of `by`'s warships there? */
@@ -150,7 +153,7 @@ function dropDown(e: Empire, by: string, l: Lander, en: { owner: string; target:
     if (mine) news.push({ tick: month, text: `Your troops over ${p.name} can't drop on block ${block + 1} any more: pick another`, kind: "bad" });
     return { e, kept: { ...l, drop: undefined } };
   }
-  const flak = flakLosses(target.state, l.units, l.troops, dropOdds(e, l.planet, by).share), lost = flak.lost;
+  const flak = flakLosses(target.state, l.units, l.troops, dropOdds(e, l.planet, by, block).share), lost = flak.lost;
   const units = r2(l.units - flak.infantry), troops: Troops = {};
   for (const [k, v] of Object.entries(l.troops) as [TroopId, number][]) if (v - (flak.troops[k] ?? 0) > 0) troops[k] = v - (flak.troops[k] ?? 0);
   const sent = Math.round(l.units + Object.values(l.troops).reduce((t, v) => t + (v ?? 0), 0)), landed = sent - lost;
@@ -184,18 +187,26 @@ function dropDown(e: Empire, by: string, l: Lander, en: { owner: string; target:
   return { e: next };
 }
 
-/** Warships in low orbit over an enemy colony, with no enemy ship or platform beside them in low orbit, bombard it:
- *  its troops lose GROUND.bombard strength per point of attack a month (specialists last). */
-export function bombardment(e: Empire): Empire {
+/** Warships in low orbit over an enemy colony, with no enemy ship or platform in low orbit, bomb the block right under
+ *  their slot as their fleet's order says (berths.ts): over the enemy's land, its troops lose GROUND.bombard strength
+ *  per point of attack a month (specialists last), and its buildings wear down (all: district levels too). */
+export function bombardment(e: Empire, news: LogEntry[] = []): Empire {
   let next = e;
   for (const by of sides(e)) {
-    const low = shipsOf(e, by).filter((w) => !flying(w) && layerOf(w) === 0);
+    const low = shipsOf(e, by).filter((w) => !flying(w) && layerOf(w) === 0 && w.slot !== undefined);
     for (const planet of new Set(low.map(overPlanet))) {
       if (!bombarding(next, planet, by)) continue;
-      const en = enemyOn(next, by, planet)!;
-      if (armyStrength(en.target.state) <= 0) continue;
-      const power = over(low, planet, 0).reduce((t, w) => t + classOf(w).attack, 0) * GROUND.bombard;
-      next = setColony(next, en.owner, planet, hitArmy(en.target.state, power));
+      const en = enemyOn(next, by, planet)!, st = en.target.state;
+      const ships = over(low, planet, 0).map((w) => ({ slot: w.slot!, attack: classOf(w).attack, mode: bombardOf(fleetFor(next, by, w)) }))
+        .filter((x) => x.mode !== "off" && st.blocks[x.slot]?.owned && !st.blocks[x.slot].holder);
+      if (!ships.length) continue;
+      const power = ships.reduce((t, x) => t + x.attack, 0) * GROUND.bombard;
+      const r = bombStructures(armyStrength(st) > 0 ? hitArmy(st, power) : st, ships);
+      next = setColony(next, en.owner, planet, r.fell ? settleRing(r.s) : r.s);
+      if (r.fell && (by === "player" || en.owner === "player")) {
+        const name = planetOf(e.galaxy, planet)?.name ?? "?";
+        news.push({ tick: e.month, text: by === "player" ? `Your bombs knocked down ${r.fell} structure${r.fell > 1 ? "s" : ""} on ${name}` : `${sideName(by)} bombs knocked down ${r.fell} structure${r.fell > 1 ? "s" : ""} on ${name}`, kind: by === "player" ? "good" : "bad" });
+      }
     }
   }
   return next;

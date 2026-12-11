@@ -12,6 +12,7 @@ import type { Empire, Outcome, Rival } from "./factions.ts";
 import { generateGalaxy, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import { bombardment, groundWar, landings } from "./invasions.ts";
+import { berth, skyFire } from "./berths.ts";
 import { dispatch, newHull, withNearby } from "./logistics.ts";
 import { besidesRepairs, navyMonth } from "./navy.ts";
 import { migrate } from "./pops.ts";
@@ -30,6 +31,7 @@ export * from "./ships.ts";
 export * from "./armies.ts";
 export * from "./rivals.ts";
 export * from "./invasions.ts";
+export * from "./berths.ts";
 
 export function newEmpire(seed: number): Empire {
   const galaxy = generateGalaxy(seed);
@@ -72,7 +74,9 @@ export function tickEmpire(e: Empire): Empire {
   next = warMonth(next, news);
   next = unloadArmies(next, news);
   next = navyMonth(next, news);
-  next = bombardment(next);
+  next = berth(next);
+  next = skyFire(next, news);
+  next = bombardment(next, news);
   next = syncPlanets(next);
   next = groundWar(next, news);
   next = migration(next, news);

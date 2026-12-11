@@ -70,6 +70,10 @@ export interface BuildingDef {
   flak?: number;
   /** Months more the enemy needs to take this block. */
   fort?: number;
+  /** Guns that shoot up at enemy warships in orbit (berths.ts skyFire, Tijmen 2026-12-11): `attack` a month at the
+   *  low-orbit slot right above (and, with `arc`, that many slots either side: rockets); `high`: the high-orbit slot
+   *  right above too (plasma). */
+  skyGuns?: { attack: number; arc?: number; high?: boolean };
   /** Landings can't come down within this many steps, and the enemy needs a month more to take those blocks. */
   shield?: number;
   /** More infantry the colony's cities can keep. */
@@ -422,6 +426,8 @@ export interface GameState {
   orbit: (string | null)[][];
   /** Damage taken by orbital structures that can be shot at (defence platforms), keyed "block-layer". */
   orbitDamage?: Record<string, number>;
+  /** Bomb wear on blocks from warships in low orbit (berths.ts), by block: past BERTH.hp a building falls. */
+  bombed?: Record<number, number>;
   /** Goods on the ground: districts, buildings and the city draw from here. */
   stock: Stock;
   /** Goods in orbit: orbital structures, ships and freight draw from here. Research is data and always lands on the surface. */

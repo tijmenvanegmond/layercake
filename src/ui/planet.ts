@@ -271,7 +271,22 @@ function orbitFleets(n: number): string {
   for (const layer of [0, 1] as const) {
     let k = 0;
     for (const side of sides) {
-      for (const w of side.ws.filter((w) => layerOf(w) === layer)) {
+      const ws = side.ws.filter((w) => layerOf(w) === layer);
+      // ships with a slot (berths.ts) sit right over their block: one a slot in low orbit, a fleet's stack in high
+      const bySlot = new Map<number, typeof ws>();
+      for (const w of ws) if (w.slot !== undefined && w.slot < n) bySlot.set(w.slot, [...(bySlot.get(w.slot) ?? []), w]);
+      for (const [slot, stack] of bySlot) {
+        const a = ang(n, slot), top = [...stack].sort((x, y) => (y.cls === "cruiser" ? 1 : 0) - (x.cls === "cruiser" ? 1 : 0)).slice(0, 3);
+        const tip = `${side.who} ${stack.length === 1 ? classOf(stack[0]).name.toLowerCase() : `fleet of ${stack.length}`} in ${LAYERS[layer].name.toLowerCase()} over block ${slot + 1}, hull ${stack.reduce((t, w) => t + w.hp, 0)}/${stack.reduce((t, w) => t + classOf(w).hp, 0)}`;
+        out += `<g class="oship">`;
+        top.forEach((w, j) => {
+          const [x, y] = xy(layerR(layer) + (j - (top.length - 1) / 2) * 9, a + (j - (top.length - 1) / 2) * 0.012);
+          out += shipSprite(classOf(w).id, side.color, x, y, 2.5, spriteA(a), side.who !== "Your");
+        });
+        if (stack.length > 1) { const [x, y] = xy(layerR(layer) + 22, a); out += `<text class="ostack" x="${x.toFixed(1)}" y="${y.toFixed(1)}" fill="${side.color}">${stack.length}</text>`; }
+        out += `<title>${tip}</title></g>`;
+      }
+      for (const w of ws.filter((w) => w.slot === undefined || w.slot >= n)) {
         const p = shipSpot(n, layer, k++), c = classOf(w);
         out += `<g class="oship">${shipSprite(c.id, side.color, p.x, p.y, 2.5, spriteA(p.a), side.who !== "Your")}<title>${side.who} ${c.name.toLowerCase()} in ${LAYERS[layer].name.toLowerCase()}, hull ${w.hp}/${c.hp}</title></g>`;
       }

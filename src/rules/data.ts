@@ -108,8 +108,12 @@ export const BUILDINGS: BuildingDef[] = [
   { id: "core_tap", name: "Core Tap", short: "Tap", districts: ["mine"], cost: 300, tech: "core_tap",
     effect: { add: { energy: 6, minerals: 2 } }, desc: "+6 power, +2 minerals from the mantle" },
   // defences and barracks (ground war, ground.ts): military districts only
-  { id: "flak_battery", name: "Flak Battery", short: "Flk", districts: ["military"], cost: 120, flak: 0.08,
-    effect: { add: { energy: -1 } }, desc: "Shoots down 8% more of every landing on this planet" },
+  { id: "flak_battery", name: "Flak Battery", short: "Flk", districts: ["military"], cost: 120, flak: 0.08, skyGuns: { attack: 6 },
+    effect: { add: { energy: -1 } }, desc: "Shoots down 8% more of every landing on this planet, and hits enemy warships in the low orbit slot right above" },
+  { id: "rocket_battery", name: "Rocket Battery", short: "Rkt", districts: ["military"], cost: 160, skyGuns: { attack: 8, arc: 2 },
+    effect: { add: { energy: -1 } }, desc: "Rockets arc up at enemy warships in low orbit, up to 2 slots either side" },
+  { id: "plasma_battery", name: "Plasma Battery", short: "Pls", districts: ["military"], cost: 240, tech: "war_orbital_defence", skyGuns: { attack: 14, high: true },
+    effect: { add: { energy: -3 } }, desc: "Fires straight up: hits enemy warships right above, in low and high orbit" },
   { id: "bunker", name: "Bunker", short: "Bnk", districts: ["military"], cost: 100, fort: 2,
     effect: {}, desc: "The enemy needs 2 months more to take this block" },
   { id: "shield_dome", name: "Shield Dome", short: "Shd", districts: ["military"], cost: 220, tech: "war_orbital_defence", shield: 1,
@@ -484,6 +488,10 @@ export const SHIP_CLASSES: Record<ShipClass, ShipClassDef> = {
   cruiser: { id: "cruiser", name: "Cruiser", cost: { alloys: 140, minerals: 80 }, buildMonths: 7, hp: 90, attack: 25, perHop: 3,
     upkeep: { alloys: 2 }, repair: 8, desc: "Line ship: heavy hull and guns, slow. Needs a Drydock", cruisers: true },
 };
+/** Warships in orbit slots (berths.ts, Tijmen 2026-12-11): in low orbit each ship holds a slot, reaches `reach` blocks
+ *  either side of it and of its lane partner (drop cover, pods), and bombs the block right under it: `wear` per point of
+ *  attack a month; a building falls at `hp`, a district level at `levelHp`. */
+export const BERTH = { reach: 1, wear: 1, hp: 60, levelHp: 100 };
 /** Fleets: named groups of warships with standing orders (src/rules/navy.ts). */
 export const FLEET = {
   /** A fleet set to withdraw pulls back to repair when its hull falls below this share... */

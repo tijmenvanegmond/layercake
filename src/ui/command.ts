@@ -8,6 +8,8 @@ import { checkDisband, checkMoveArmy, checkRaiseArmy, colonyOn, exposedAt, lande
 import type { Lander } from "../rules/empire.ts";
 import { idxOf, pathBetween, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import { strength } from "../rules/ground.ts";
+import { BOMBARDS, bombardOf } from "../rules/berths.ts";
+import type { Bombard } from "../rules/berths.ts";
 import { checkOrder, checkReturn, checkSendFleet, checkSplit, endOf, etaTo, fleetMix, fleetPower, fleetsBeside, fleetStatus, fleetUpkeep, hullShare, leadOf, members, orderFleet, plannedLegs, queueFleet, sendFleet, shipsOf, STANCES, stanceOf } from "../rules/navy.ts";
 import type { Fleet, FleetStatus, Stance } from "../rules/navy.ts";
 import { FLEET, LAYERS, SHIP_CLASSES } from "../rules/data.ts";
@@ -183,6 +185,12 @@ export function renderOutliner() {
   setHtml("fleetbar", html);
 }
 
+/** Bombing orders: what the fleet's ships in low orbit hit on the block right under them. */
+const BOMB_TEXT: Record<Bombard, { label: string; tip: string }> = {
+  off: { label: "🚫 Hold fire", tip: "Drop no bombs from low orbit" },
+  military: { label: "🎯 Military", tip: "From low orbit, bomb troops and defence buildings on the block right under each ship" },
+  all: { label: "💥 Everything", tip: "From low orbit, bomb troops, every building and the district levels under each ship" },
+};
 /** The picked fleet: what it is made of, what it costs, its stance, its path, and the quick buttons. */
 function fleetPanel(f: Fleet) {
   const ships = shipsOf(ws(), f.id), ms = members(ws(), f.id), lead = ms[0] ?? ships[0];
@@ -200,6 +208,7 @@ function fleetPanel(f: Fleet) {
   if (legs.length) html += `<div class="froute">${legs.map((l, i) => `<span>${i ? "→" : "➤"} ${esc(sname(l.to))} <small>${months(l.arrive - ui.empire.month)}</small></span>`).join(" ")}</div>`;
   if (f.army) html += `<div class="fcargo">🪖 Army aboard: ${Math.floor(f.army.units)} infantry${troopMix(f.army.troops)} → unloads over ${esc(pname(f.army.to))}</div>`;
   html += `<div class="row stances">${STANCES.map((s) => btn(`data-fleetstance="${f.id}" data-stance="${s}"`, `${STANCE_TEXT[s].icon} ${STANCE_TEXT[s].name}`, null, STANCE_TEXT[s].tip, stance === s)).join("")}</div>`
+    + `<div class="row stances">${BOMBARDS.map((b) => btn(`data-fleetbomb="${f.id}" data-bomb="${b}"`, BOMB_TEXT[b].label, null, BOMB_TEXT[b].tip, bombardOf(f) === b)).join("")}</div>`
     + `<div class="row fbtns">`
     + btn(`data-fleetmergehere="${f.id}"`, `⇉ Merge${beside.length ? ` ${beside.length}` : ""}`, beside.length ? null : "No other fleet of yours parked in this system", `Merge ${beside.map((b) => b.name).join(", ")} into this fleet`)
     + btn(`data-fleetsplit="${f.id}"`, "✂ Split", split, "Split off the most damaged half as a new fleet")
