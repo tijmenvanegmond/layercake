@@ -183,7 +183,7 @@ export const costText = (c: Partial<Record<Resource, number>>) => Object.entries
 export function renderTools() {
   if (ui.state.phase === "orbit") {
     setHtml("tools", `<h3>Colony ship in orbit</h3>
-      <div class="grid">${toolButton({ kind: "scan" }, "Scan", `${ui.state.scansLeft} left`)}${toolButton({ kind: "land" }, "Land", "pick the site")}</div>`);
+      <div class="grid">${toolButton({ kind: "scan" }, "Survey", `${ui.state.scansLeft} satellite${ui.state.scansLeft === 1 ? "" : "s"} left`)}${toolButton({ kind: "land" }, "Land", "pick the site")}</div>`);
     return;
   }
   const armed = ui.tool ? `<div class="armed">⚒ <b>${toolLabel(ui.tool)}</b> <span class="zero">Esc to stop</span></div>` : "";
@@ -285,7 +285,7 @@ export function yieldList(y: Partial<Record<string, number>>) {
 }
 
 export const TOOL_TEXT: Record<BlockTool, [string, string]> = {
-  scan: ["Scan", `Sweeps ${2 * SCAN.ship + 1} blocks.`],
+  scan: ["Survey", `A survey satellite: shows ${2 * SCAN.survey + 1} blocks' surface.`],
   land: ["Land", "Your first city goes here."],
   upgrade: ["Level up", `+1 district level (max ${CITY.maxLevel}).`],
   dig: ["Dig", `Lower a block one level for ${DIG.minerals}⛏ and dig out its deposit.`],

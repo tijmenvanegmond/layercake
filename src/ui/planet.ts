@@ -12,7 +12,7 @@ import { planetR } from "./system.ts";
 import { baseOf } from "./camera.ts";
 import { cityPops } from "../rules/pops.ts";
 import { STARS } from "../rules/data.ts";
-import { activeSynergies, coreMax, coreStage, heatOf, isTap, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, scansOf, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
+import { activeSynergies, coreMax, coreStage, heatOf, isTap, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
 import type { Scan } from "../rules/engine.ts";
 import type { ActiveSynergy, Economy } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
@@ -58,7 +58,7 @@ export function renderPlanet(eco: Economy) {
   out += `<text class="core-text" x="${CX}" y="${CY - 18}" font-size="${body === "ring" ? 20 : 24}" font-weight="700">${title}</text>`;
   out += `<text class="core-text" x="${CX}" y="${CY + 8}" font-size="14" fill-opacity=".7">${cls.name} · ${n} ${body === "ring" ? "segments" : "blocks"}</text>`;
   out += ui.state.phase === "orbit"
-    ? `<text class="core-text" x="${CX}" y="${CY + 30}" font-size="13" fill-opacity=".6">${ui.state.scansLeft} scan sweep${ui.state.scansLeft === 1 ? "" : "s"} left</text>`
+    ? `<text class="core-text" x="${CX}" y="${CY + 30}" font-size="13" fill-opacity=".6">${ui.state.scansLeft} survey satellite${ui.state.scansLeft === 1 ? "" : "s"} left</text>`
     : `<text class="core-text" x="${CX}" y="${CY + 30}" font-size="13" fill-opacity=".6">${eco.synergies.length + eco.orbitSynergies.length} synergies active</text>`;
 
   out += coreGauge(heat);
@@ -115,12 +115,9 @@ export function renderPlanet(eco: Economy) {
     out += `</g>`;
   }
 
-  // scanning: every city's standing scan as a faint arc just outside the ring, the hovered action's scan brighter
-  if (body !== "ring") {
-    const r = pixel ? 330 : 376; // just past the tallest building: the pixel art sits lower than the classic bands
-    scansOf(ui.state).forEach((sc, k) => { out += scanArc(n, sc, r + (k % 3) * 5, "scan-arc"); });
-    if (foot) out += scanArc(n, foot, r + 16, "scan-arc new");
-  }
+  // scanning: the hovered action's scan (a satellite, or a city landing, founded or grown) as a dashed arc just outside the ring
+  // (just past the tallest building: the pixel art sits lower than the classic bands)
+  if (body !== "ring" && foot) out += scanArc(n, foot, pixel ? 346 : 392, `scan-arc${foot.depth > 1 ? " deep" : ""}`);
 
   // construction: scaffolding over blocks with a queued order, with months left
   ui.state.queue.forEach((o, k) => {
@@ -262,7 +259,7 @@ const openOver = (s: GameState, i: number) => {
 
 /** An arc over the blocks a scan covers (a full circle once it wraps the ring). */
 function scanArc(n: number, sc: Scan, r: number, cls: string): string {
-  const what = `${sc.by === "city" ? "City" : sc.by === "ship" ? "Colony ship" : "Survey satellite"} scan: radius ${sc.radius}, ${sc.depth > 1 ? "deep" : "surface"}`;
+  const what = `${sc.by === "city" ? "City" : sc.depth > 1 ? "Deep" : "Survey"} scan: radius ${sc.radius}, ${sc.depth > 1 ? "deep" : "surface"}`;
   if (2 * sc.radius + 1 >= n) return `<circle class="${cls}" cx="${CX}" cy="${CY}" r="${rad(r)}"><title>${what}</title></circle>`;
   const a = ang(n, sc.block), half = (Math.PI / n) * (2 * sc.radius + 1);
   return `<path class="${cls}" d="M${pt(r, a - half)} A${rad(r)},${rad(r)} 0 ${2 * half > Math.PI ? 1 : 0} 1 ${pt(r, a + half)}"><title>${what}</title></path>`;

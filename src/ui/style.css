@@ -121,8 +121,8 @@ aside#side > * { flex-shrink: 0; }
 .link { fill: none; stroke-width: 7; stroke-linecap: round; pointer-events: none; }
 .link.good { stroke: var(--good); filter: drop-shadow(0 0 4px var(--good)); }
 .link.bad { stroke: var(--bad); filter: drop-shadow(0 0 4px var(--bad)); }
-.scan-arc { fill: none; stroke: #7fa8ff; stroke-width: 4; stroke-opacity: .45; stroke-linecap: round; pointer-events: stroke; }
-.scan-arc.new { stroke: #b9d4ff; stroke-opacity: .7; stroke-width: 4; stroke-dasharray: 8 6; pointer-events: none; }
+.scan-arc { fill: none; stroke: #b9d4ff; stroke-opacity: .7; stroke-width: 4; stroke-dasharray: 8 6; stroke-linecap: round; pointer-events: none; }
+.scan-arc.deep { stroke: #ffd36b; }
 .link.new { stroke-dasharray: 6 5; animation: march 0.6s linear infinite; }
 .link.dim { opacity: .4; }
 @keyframes march { to { stroke-dashoffset: -11; } }

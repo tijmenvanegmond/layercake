@@ -40,8 +40,9 @@ function candidates(s: GameState, t: Target): [string, Action[]][] {
       : ORBITALS.filter((o) => !o.from && fitsLayer(s, o, layer)).map((o) => ({ kind: "orbital", id: o.id, block, layer }) as Action)]];
   }
   const b = s.blocks[block];
-  // not fully scanned: a survey satellite over it (cities scan on their own, one block past their reach)
-  const sats = ORBITALS.filter((o) => o.scanRadius && !o.from).flatMap((o) => o.layers.map((layer) => ({ kind: "orbital", id: o.id, block, layer }) as Action));
+  // not fully scanned: a survey satellite over it, a wide survey (high orbit) only over unknown ground, else a narrow deep scan (low)
+  const sat = ORBITALS.find((o) => o.scanner)!;
+  const sats = ([1, 0] as const).filter((layer) => (layer ? b.vision === 0 : b.vision < 2)).map((layer) => ({ kind: "orbital", id: sat.id, block, layer }) as Action);
   return [
     ["Scan", b.vision < 2 ? sats : []],
     ["Level", b.district ? [{ kind: "upgrade", block }] : []],
@@ -197,7 +198,7 @@ function headerHtml(s: GameState, t: Target) {
     return `<h4>${LAYERS[t.level].name} over block ${t.block + 1} <small>lane with block ${mateOf(n, t.block) + 1}</small></h4>`
       + `<div class="mz">${slots}</div>${here ? `<div class="cy">${yieldChips(here.yield)}</div>` : ""}<div class="mz">Paid from orbit 🛰 (launch ⬆${cap.up}/mo) · ${LAYERS[t.level].desc}</div>`;
   }
-  const bits = b.vision === 0 ? ["unknown ground: your cities scan 1 block past their reach, or put a survey satellite over it"] : [TERRAIN_BY_ID[b.terrain].name + (b.height ? ` h${b.height}` : ""),
+  const bits = b.vision === 0 ? ["unknown ground: survey it from high orbit (your cities also see 1 block past their reach)"] : [TERRAIN_BY_ID[b.terrain].name + (b.height ? ` h${b.height}` : ""),
     b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "underground unknown"];
   const tr = TERRAIN_BY_ID[b.terrain];
   const feature = b.vision === 0 ? "" : [tr.blocker ? `${tr.blocker}.` : "", b.terrain === "ruins" && b.vision >= 2 ? `Excavating finds ${ruinFind(s.seed, t.block).text}.` : b.terrain === "ruins" ? "A deep scan shows what excavating would find." : "",

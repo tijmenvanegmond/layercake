@@ -380,3 +380,10 @@ Tijmen: build up an invasion force in high orbit (outside defence range), send i
 - Look: each city's scan is a faint blue arc just outside the ring; hovering a sweep, a satellite, a landing, a new city or a city upgrade shows its scan as a brighter dashed arc and outlines the blocks it would reveal, without lifting the fog.
 - Survey satellites go up over any block, held or not (Tijmen: "i click block i dont know, why no scan option show up"): clicking unknown ground offers them under Scan, with a line on how cities scan. They never take a slot, so the lane-hold rule doesn't apply; they're refused only when they'd show nothing new.
 - Rivals play by the same rules (their cities scan the same way), and now find outpost sites past their borders on their own. No save change: old saves pick up the city scans on the next month.
+
+## Two scan types by orbit (Tijmen 2026-12-11 evening: "2 types of scan - survey and deep based on the orbit, survey is wide but doesnt penetrate, deep does penetrate but is narrow. both their radi can be increased through research"; "give colony ships survey satellites"; "dont offer wide scan on already revealed tiles")
+
+- One device, the survey satellite, in two orbits: high = survey, radius 3, surface only; low = deep scan, radius 1, underground too. Wide-Field Optics (new, orbit branch, 60) adds 1 to surveys; Deep Core Sensors adds 1 to deep scans (no longer makes city scans deep).
+- The colony ship's sweeps are now its 3 survey satellites (same action and save field, so no save change).
+- A survey is refused over a block already seen, and the block menu only offers it on unknown ground; a deep scan is offered until the block is seen underground. Either is refused when it would show nothing new.
+- The faint blue arcs over cities (their standing scans, Tijmen asked what they were) are gone; cities still quietly see one block past their reach so borders grow. Only the hovered scan shows, as a dashed arc: blue for a survey, gold for a deep scan.

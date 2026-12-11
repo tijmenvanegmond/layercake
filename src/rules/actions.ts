@@ -2,7 +2,7 @@
 import { BUILD_TIME, CITY, DIG, LAYERS, ORBIT_COST_STEP, POP, REFUND, RING, SPRAWL, LEVELS } from "./data.ts";
 import { coreLeft, coreMax } from "./core.ts";
 import { economy, LIFTABLE, r2 } from "./economy.ts";
-import { actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ringDist, ruinFind, scanOf, scanWith, settle, slotsOf, TECH_BY_ID, techBlocked, techMult, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, waitingFor, levelOf, maxLevelOf } from "./ring.ts";
+import { actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ruinFind, scanBlocked, scanOf, scanWith, settle, slotsOf, TECH_BY_ID, techBlocked, techMult, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, waitingFor, levelOf, maxLevelOf } from "./ring.ts";
 import { RESOURCES } from "./types.ts";
 import type { Action, Block, GameState, OrbitalDef, Order, Output, Resource, Stock } from "./types.ts";
 
@@ -210,11 +210,7 @@ export function check(state: GameState, a: Action): string | null {
     if (o.tech && !state.techs.includes(o.tech)) return `Needs ${TECH_BY_ID[o.tech].name}`;
     if (!o.layers.includes(a.layer)) return `${o.name} goes in ${o.layers.map((l) => LAYERS[l].name.toLowerCase()).join(" or ")}`;
     // a survey satellite goes up over any block (it never takes a slot), as long as it would show something new
-    if (o.oneShot) {
-      const sc = scanOf(state, a)!;
-      if (!state.blocks.some((x, i) => x.vision < sc.depth && ringDist(n, i, a.block) <= sc.radius)) return "Nothing new to scan from here";
-      return queueFull(state) ?? afford(state, a);
-    }
+    if (o.oneShot) return scanBlocked(state, scanOf(state, a)!) ?? queueFull(state) ?? afford(state, a);
     const mate = state.blocks[mateOf(n, a.block)];
     // over your own block, or over the block opposite yours when nobody holds it
     if (!b.owned && (b.holder || !mate.owned)) return b.holder ? "Another faction holds the block below" : `Hold this block or block ${mateOf(n, a.block) + 1} opposite it`;
@@ -236,7 +232,7 @@ export function check(state: GameState, a: Action): string | null {
   if (!b) return "No such block";
   if (b.holder) return "Held by enemy troops";
   if (state.phase === "orbit") {
-    if (a.kind === "scan") return state.scansLeft > 0 ? null : "No scans left: pick a landing site";
+    if (a.kind === "scan") return state.scansLeft > 0 ? scanBlocked(state, scanOf(state, a)!) : "No survey satellites left: pick a landing site";
     if (a.kind === "land") {
       if (b.vision < 1) return "Scan this area first";
       if (b.terrain === "water") return "Can't land on water";
