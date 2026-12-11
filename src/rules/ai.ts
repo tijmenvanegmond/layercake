@@ -1,7 +1,7 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
 import { CITY_FOCI, DISTRICTS, FREIGHTER, LEVELS, MARKET, ORBITALS, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
-import { apply, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, launchCapacity, levelOf, LIFTABLE, maxLevelOf, order, setLift, setPower, slotsOf } from "./engine.ts";
+import { apply, bodyOfClass, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, launchCapacity, levelOf, LIFTABLE, maxLevelOf, order, setLift, setPower, slotsOf } from "./engine.ts";
 import type { Economy } from "./engine.ts";
 import type { Action, GameState, Mult, Output, Resource, Yield } from "./types.ts";
 import { demobilise } from "./ground.ts";
@@ -103,10 +103,10 @@ export function aiMonth(s: GameState, armed = false): GameState {
 }
 
 /** Out of minerals with nothing coming in (industry eats it all): switch an industrial district off until a mine or two
- *  pays for itself, then back on. Without this a colony with ground for mines can sit on 0 minerals a month forever. */
+ *  (or new land) pays for itself, then back on. Without this a colony can sit on 0 minerals a month forever. */
 export function aiSwitch(s: GameState): GameState {
   const e = economy(s), off = s.off ?? [];
-  if (!needs(s, e).floor && !off.length) return s; // nowhere to dig (a ring habitat): its industry runs on what it has
+  if (!needs(s, e).floor && !off.length) return s; // a ring habitat has nothing to dig: its industry runs on what it has
   const lit = s.blocks.findIndex((b, k) => b.owned && !b.holder && b.district === "industry" && !off.includes(k));
   if (e.net.minerals < 1 && freeSurface(s, "minerals") < 100 && lit >= 0) return setPower(s, lit, false);
   const dark = off.find((k) => s.blocks[k]?.district === "industry");
@@ -132,8 +132,8 @@ export function needs(s: GameState, e: Economy): Record<Output | "housing" | "fl
     research: 1.2,
     // pops fill new homes only while there are jobs for them (or about to be)
     housing: e.housing - e.workersDemand < 2 ? 1.2 : 0.1,
-    // the minerals a month it keeps for building on (a ring habitat has no mines: there it lives on what it has)
-    floor: s.blocks.some((b, k) => b.owned && !b.district && !check(richOf(s), { kind: "district", id: "mine", block: k })) || s.blocks.some((b) => b.district === "mine") ? 3 : 0,
+    // the minerals a month it keeps for building on (a ring habitat has no ground to mine: there it lives on what it has)
+    floor: bodyOfClass(s.planetClass) === "ring" ? 0 : 3,
   };
 }
 /** The goods' worth of doing `a` on this colony a month from now (staffing, synergies, hubs and power all counted). */
