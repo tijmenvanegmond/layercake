@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { BELT, BODIES, RING } from "./data.ts";
 import { beltYield, minerIncome } from "./bodies.ts";
 import { apply, check, economy, extendCost, launchCapacity, mateOf, newGame, order } from "./engine.ts";
-import { buildMiner, buildRing, checkAssignMiner, checkBuildMiner, checkBuildRing, checkSend, colonyOn, minersAt, newEmpire, recallFromBelt, sendMiner, tickEmpire, withColony } from "./empire.ts";
+import { buildMiner, buildRing, checkAssignMiner, checkBuildMiner, checkBuildRing, checkInvade, checkSend, colonyOn, dropTargets, invade, minersAt, newEmpire, recallFromBelt, sendMiner, tickEmpire, withColony } from "./empire.ts";
 import type { Empire } from "./empire.ts";
-import { pid, planetOf } from "./galaxy.ts";
+import { pid, planetOf, sysOf } from "./galaxy.ts";
 import { generateSystem } from "./system.ts";
-import { build, richColony } from "./testkit.ts";
+import { build, commandGround, dropAll, richColony, withShipyard } from "./testkit.ts";
+import { newWarship } from "./war.ts";
 import type { SystemPlanet } from "./types.ts";
 
 test("moons and belts: seeded, listed after the planets, which stay exactly as before", () => {
@@ -137,4 +138,49 @@ test("ring habitats grow two segments at a time, and every block keeps its lane 
   assert.equal(s.orbit[1][0], "solar");
   assert.equal(s.orbit[5][2], "solar", "orbit moves with its block");
   assert.ok((extendCost(s).minerals ?? 0) > (c0.minerals ?? 0), "each extension costs more");
+});
+
+/** You built a ring at your home; it becomes the first rival's, at war with you, with your fleet in its low orbit. */
+function enemyRing() {
+  let { e, a } = richColony();
+  const home = colonyOn(e, a)!.state;
+  e = withColony(e, a, { ...home, techs: [...home.techs, RING.tech], orbitStock: { minerals: 3000, alloys: 3000, food: 100, research: 0 }, units: 60, pops: 10 });
+  e = build(buildRing(e, a));
+  const ring = e.colonies[e.colonies.length - 1], target = ring.planet;
+  e = { ...e, colonies: e.colonies.filter((c) => c !== ring), warships: [0, 1, 2, 3, 4].map((i) => newWarship(i + 900, sysOf(target), target, 0)),
+    rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, colonies: [...r.colonies, ring], met: true, relation: -90, war: { since: e.month }, warships: [] } : r)) };
+  return { e: tickEmpire(e), a, target };
+}
+
+test("ring habitats are invaded from the inside: pods come over the rim onto its inner face, by the same rules as a planet", () => {
+  let { e, a, target } = enemyRing();
+  assert.equal(planetOf(e.galaxy, target)!.kind, "ring");
+  assert.equal(e.rivals[0].colonies.find((c) => c.planet === target)!.state.blockaded, true, "your low orbit holds the ring");
+  assert.equal(checkInvade(e, a, target), null);
+  assert.ok(dropTargets(e, target).length > 0, "its land takes pods (no docks needed)");
+  let landed = false, m = 0;
+  for (; m < 120 && e.rivals[0].colonies.some((c) => c.planet === target); m++) {
+    if (!e.yards.length && !checkInvade(e, a, target)) e = invade(e, a, target);
+    e = tickEmpire(commandGround(e));
+    if (e.landers.some((l) => l.units >= 10)) e = dropAll(e);
+    landed ||= (e.drops ?? []).some((d) => d.planet === target && d.by === "player");
+  }
+  assert.ok(landed, "your pods came down on the ring");
+  const won = colonyOn(e, target);
+  assert.ok(won, "the ring is yours");
+  assert.ok(won.state.blocks.every((b) => b.deposit === "none" && b.height === 1), "still made ground: flat, nothing to mine");
+});
+
+test("rivals invade your ring habitats too", () => {
+  let { e, a } = richColony();
+  const home = colonyOn(e, a)!.state;
+  e = withColony(e, a, { ...home, techs: [...home.techs, RING.tech], orbitStock: { minerals: 3000, alloys: 3000, food: 100, research: 0 } });
+  e = build(buildRing(e, a));
+  const target = e.colonies[e.colonies.length - 1].planet;
+  const lots = { minerals: 2000, food: 2000, alloys: 2000, research: 0 };
+  e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, met: true, relation: -90, war: { since: 0 }, warships: [0, 1, 2].map((k) => newWarship(500 + k, sysOf(target), target, 0)),
+    colonies: r.colonies.map((c) => ({ ...c, state: withShipyard({ ...c.state, orbitStock: lots, pops: 10 }) })) } : r)) };
+  let landed = false;
+  for (let m = 0; m < 60 && !landed; m++) { e = tickEmpire(e); landed = (e.drops ?? []).some((d) => d.by === e.rivals[0].id && d.planet === target); }
+  assert.ok(landed, "the rival dropped onto your ring");
 });
