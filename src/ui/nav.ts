@@ -58,7 +58,7 @@ export function renderNav() {
     const s = ui.colony !== null ? sysOf(ui.colony) : ui.at;
     html += `<h3>Also in ${g.systems[s].name}</h3>${planetRows(s, ui.colony)}<h3>Nearby systems</h3>${systemRows(s, false)}`;
   }
-  const mine = (ui.empire.fleet ?? []).map((f) => ({ f, owner: "you", color: "#ffd36b" }));
+  const mine = ui.empire.fleet.map((f) => ({ f, owner: "you", color: "#ffd36b" }));
   if (mine.length) html += `<h3>Your ships in flight</h3>${fleetList(mine)}`;
   html += `<div class="zero nav-hint">Click to jump · double-click on the maps to open · Esc to go back up</div>`;
   setHtml("nav", html);

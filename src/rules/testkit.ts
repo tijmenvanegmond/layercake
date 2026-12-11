@@ -46,7 +46,7 @@ export function withShipyard(s: GameState): GameState {
 }
 
 /** Your forces waiting in high orbit go down where they do best next month (what a player would pick). */
-export const dropAll = (e: Empire): Empire => (e.landers ?? []).reduce((x, l) => (l.drop === undefined && bestDrop(x, l.planet) >= 0 ? orderDrop(x, l.planet, bestDrop(x, l.planet)) : x), e);
+export const dropAll = (e: Empire): Empire => e.landers.reduce((x, l) => (l.drop === undefined && bestDrop(x, l.planet) >= 0 ? orderDrop(x, l.planet, bestDrop(x, l.planet)) : x), e);
 /** `units` of your infantry in high orbit over `target`, ordered down next month. */
 export const troopsDown = (e: Empire, target: number, units: number): Empire => ({ ...e, landers: [{ planet: target, units, troops: {}, drop: bestDrop(e, target) }] });
 

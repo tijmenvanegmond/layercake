@@ -7,7 +7,7 @@ import { aiLand } from "./ai.ts";
 import { unloadArmies } from "./armies.ts";
 import { COLONY_SHIP, MARKET, RIVALS, SHARED } from "./data.ts";
 import { newGame, tick } from "./engine.ts";
-import { deserted, dropColony, gone, HOME, landed, r2, RIVAL_BY_ID, rivalName, setColony, sharedViews, sideName, sideOf, sides, syncPlanets } from "./factions.ts";
+import { deserted, newFaction, dropColony, gone, HOME, landed, r2, RIVAL_BY_ID, rivalName, setColony, sharedViews, sideName, sideOf, sides, syncPlanets } from "./factions.ts";
 import type { Empire, Outcome, Rival } from "./factions.ts";
 import { generateGalaxy, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
@@ -33,7 +33,7 @@ export * from "./invasions.ts";
 
 export function newEmpire(seed: number): Empire {
   const galaxy = generateGalaxy(seed);
-  return { galaxy, known: [HOME], colonies: [], ships: COLONY_SHIP.start, routes: [], rivals: spawnRivals(galaxy), month: 0, news: [], fleet: [], yards: [], hulls: [], nextId: 1, research: newResearch(), credits: MARKET.startCredits, deals: [] };
+  return { ...newFaction(), galaxy, known: [HOME], ships: COLONY_SHIP.start, rivals: spawnRivals(galaxy), month: 0, news: [], research: newResearch(), credits: MARKET.startCredits, deals: [] };
 }
 
 /** Rivals start spread around the ring from you, each already landed on the best world of its home system. */
@@ -47,8 +47,8 @@ export function spawnRivals(galaxy: Galaxy): Rival[] {
     const state = aiLand(newGame(p.seed, p.size, p.planetClass));
     const planet = home * 100 + k;
     // like yours, its first colony comes with one freighter
-    return { id: def.id, known: [home], colonies: [{ planet, state }], ships: 1, met: false, relation: 0, pact: false, fleet: [], yards: [], hulls: [newHull(1, planet)], nextId: 2,
-      credits: MARKET.startCredits, routes: [], partners: [] };
+    return { ...newFaction(), id: def.id, known: [home], colonies: [{ planet, state }], ships: 1, met: false, relation: 0, pact: false, war: null, hulls: [newHull(1, planet)], nextId: 2,
+      credits: MARKET.startCredits, partners: [] };
   });
 }
 // ------------------------------------------------------------------ the monthly tick

@@ -24,6 +24,7 @@ Standalone browser game: a planet as a ring of blocks (terrain / district / buil
 - Never change a GameState (or an Economy) in place: `economy()` is memoised per state object. Always return a new one.
 - Saves are versioned: bump `SAVE_VERSION` and add a `MIGRATIONS` step in `src/ui/state.ts`, with a test in `state.test.ts`; never change the save key.
 - All freight goes through `logistics.ts`; trade and war build on it, no parallel transport.
+- You and every rival share one shape, `Faction` (factions.ts): every field is always present (save v23), so read them directly, no `?? []`. `factionOf(e, id)` and `patchFaction(e, id, fn)` work on any side by id ("player" is you); put a new per-side field on `Faction`, give it a default in `newFaction()` and a migration step.
 - Shared planets (several factions on one ring, `block.holder`) are synced by `syncPlanets` at the top level only, never inside a rival's `asEmpire` view.
 - Use `buildingsOn`/`hasBuilding`/`defenceOf`/`structure` rather than reading `b.building` alone (districts can hold two buildings).
 - The only tooltip is `src/ui/tip.ts`; write emoji in panel strings and `px()` turns them into pixel icons.

@@ -36,7 +36,7 @@ export function checkSend(e: Empire, planet: number): string | null {
   if (!colonyOn(e, planet) && othersOn(e, planet).length && !freeLand(othersOn(e, planet), p.size)) return "No free land left on it";
   const here = colonyOn(e, planet);
   if (here) return landed(here) ? "You already have a colony here" : "Your ship is already here";
-  if ((e.fleet ?? []).some((f) => f.kind === "colony" && f.to === planet)) return "Your ship is already on its way here";
+  if (e.fleet.some((f) => f.kind === "colony" && f.to === planet)) return "Your ship is already on its way here";
   if (shipsLeft(e) <= 0 && !shipInOrbit(e)) return "No colony ship ready: build one at a colony with a grown city";
   return null;
 }
@@ -49,7 +49,7 @@ export function sendShip(e: Empire, planet: number): Empire {
   const from = orbiting ? orbiting.planet : launchSite(e, planet);
   const colonies = orbiting ? e.colonies.filter((c) => c !== orbiting) : e.colonies;
   const f: Flight = { kind: "colony", from, to: planet, depart: e.month, arrive: e.month + travelTime(e.galaxy, from, planet), path: pathBetween(e.galaxy, sysOf(from), sysOf(planet)) };
-  return { ...e, colonies, fleet: [...(e.fleet ?? []), f] };
+  return { ...e, colonies, fleet: [...e.fleet, f] };
 }
 
 /** A colony ship reaches its world: it goes into orbit there (scan, then land), unless someone got there first. */
@@ -66,15 +66,15 @@ function settle(e: Empire, f: Flight, news: LogEntry[]): Empire {
     ? { ...r, relation: clampRel(r.relation - DIPLOMACY.intrusion) } : r));
   news.push({ tick: e.month, text: `Colony ship arrived at ${p.name}: scan, then land`, kind: "good" });
   // the colony ship carries a freighter tender (more with Tender Fleets), which stays with the new colony
-  const id = e.nextId ?? 1, tenders = 1 + techSum(empireTechs(e), "tenders");
+  const id = e.nextId, tenders = 1 + techSum(empireTechs(e), "tenders");
   const tenderHulls = Array.from({ length: tenders }, (_, k) => newHull(id + k, f.to));
-  return { ...e, colonies: [...e.colonies, { planet: f.to, state }], rivals, hulls: [...(e.hulls ?? []), ...tenderHulls], nextId: id + tenders };
+  return { ...e, colonies: [...e.colonies, { planet: f.to, state }], rivals, hulls: [...e.hulls, ...tenderHulls], nextId: id + tenders };
 }
 
 /** Everything due this month lands: colony ships settle, survey ships chart their system, freight unloads. */
 export function arrivals(e: Empire, news: LogEntry[]): Empire {
   // trade trips wait in the fleet: settleTrades() runs them for every faction at once
-  const due = (e.fleet ?? []).filter((f) => f.arrive <= e.month && f.kind !== "trade");
+  const due = e.fleet.filter((f) => f.arrive <= e.month && f.kind !== "trade");
   if (!due.length) return e;
   let next: Empire = { ...e, fleet: e.fleet.filter((f) => !due.includes(f)) };
   for (const f of due) {
@@ -95,7 +95,7 @@ export function shipyardsAt(e: Empire, planet: number) {
   const c = colonyOn(e, planet);
   const yards = c && landed(c) ? orbitals(c.state.orbit).map((o) => ORBITAL_BY_ID[o.id]?.yard).filter((y) => !!y) : [];
   const total = yards.reduce((t, y) => t + y.jobs, 0);
-  return { total, free: Math.max(0, total - (e.yards ?? []).filter((y) => y.planet === planet).length), cruisers: yards.some((y) => y.cruisers) };
+  return { total, free: Math.max(0, total - e.yards.filter((y) => y.planet === planet).length), cruisers: yards.some((y) => y.cruisers) };
 }
 /** Why this colony's orbit can't start a ship now (no shipyard, all busy, blockaded from low orbit), or null. */
 export function yardCheck(e: Empire, planet: number): string | null {
@@ -201,7 +201,7 @@ export function invade(e: Empire, from: number, target: number): Empire {
 
 /** Shipyards work a month; finished ships join the spare pool. */
 export function shipyards(e: Empire, news: LogEntry[]): Empire {
-  if (!(e.yards ?? []).length) return e;
+  if (!e.yards.length) return e;
   // goods still on their way: take what has arrived at this depot; no work until it is all here
   let colonies = e.colonies;
   const yards = e.yards.map((y) => {
@@ -216,8 +216,8 @@ export function shipyards(e: Empire, news: LogEntry[]): Empire {
     return Object.values(waiting).some((v) => (v ?? 0) > 0) ? { ...y, waiting } : { ...y, waiting: undefined };
   });
   const done = yards.filter((y) => y.left <= 0);
-  let id = e.nextId ?? 1;
-  const hulls = [...(e.hulls ?? [])], fleet = [...(e.fleet ?? [])], warships = [...(e.warships ?? [])], miners = [...(e.miners ?? [])];
+  let id = e.nextId;
+  const hulls = [...e.hulls], fleet = [...e.fleet], warships = [...e.warships], miners = [...e.miners];
   let galaxy = e.galaxy;
   for (const y of done) {
     const name = planetOf(e.galaxy, y.planet)!.name;
@@ -228,8 +228,8 @@ export function shipyards(e: Empire, news: LogEntry[]): Empire {
       const home = colonies.find((c) => c.planet === y.planet), troops = home?.state.troops ?? {};
       if (home && Object.values(troops).some((v) => (v ?? 0) > 0)) colonies = colonies.map((c) => (c === home ? { ...c, state: { ...c.state, troops: {} } } : c));
       // raised as an army at home: it waits in high orbit over the colony from next month
-      const months = to === y.planet ? 0 : travelTime(e.galaxy, y.planet, to, e.avoid ?? []);
-      fleet.push({ kind: "troops", from: y.planet, to, depart: e.month, arrive: e.month + months, units: troopShipUnits(e), troops, path: pathBetween(e.galaxy, sysOf(y.planet), sysOf(to), e.avoid ?? []) });
+      const months = to === y.planet ? 0 : travelTime(e.galaxy, y.planet, to, e.avoid);
+      fleet.push({ kind: "troops", from: y.planet, to, depart: e.month, arrive: e.month + months, units: troopShipUnits(e), troops, path: pathBetween(e.galaxy, sysOf(y.planet), sysOf(to), e.avoid) });
       if (to !== y.planet) news.push({ tick: e.month, text: `Troop ship launched from ${name} for ${planetOf(e.galaxy, to)!.name}`, kind: "info" });
     }
     else if (y.kind === "ring") {
@@ -255,7 +255,7 @@ export function checkBuildRing(e: Empire, planet: number): string | null {
   if (!empireTechs(e).includes(RING.tech)) return `Needs ${TECH_BY_ID[RING.tech].name}`;
   const host = planetOf(e.galaxy, planet);
   if (host && host.kind !== "rocky" && host.kind !== "moon") return "Rings are built round a planet or a moon";
-  if ((e.yards ?? []).some((y) => y.kind === "ring" && sysOf(y.planet) === sysOf(planet))) return "A ring is already being built in this system";
+  if (e.yards.some((y) => y.kind === "ring" && sysOf(y.planet) === sysOf(planet))) return "A ring is already being built in this system";
   if (e.galaxy.systems[sysOf(planet)].planets.length >= 99) return "No room left in this system";
   return yardCheck(e, planet);
 }
@@ -284,7 +284,7 @@ export const checkAssignMiner = (e: Empire, belt: number) => checkAssign(e.galax
 export function sendMiner(e: Empire, belt: number): Empire {
   const why = checkAssignMiner(e, belt);
   if (why) throw new Error(why);
-  return { ...e, miners: assignMiner(e.galaxy, playerSide(e), belt, e.month, e.avoid ?? []) };
+  return { ...e, miners: assignMiner(e.galaxy, playerSide(e), belt, e.month, e.avoid) };
 }
 /** Take one of your ships off this belt: it waits there for new orders. */
 export const recallFromBelt = (e: Empire, belt: number): Empire => ({ ...e, miners: recallMiner(playerSide(e), belt) });
@@ -292,12 +292,12 @@ export const recallFromBelt = (e: Empire, belt: number): Empire => ({ ...e, mine
 export const minersAt = (e: Empire, belt: number) => minersOn(allSides(e), belt);
 /** Mining ships ship their ore; rivals add ships now and then; ring habitats keep their size on the map. */
 export function bodiesMonth(e: Empire, month: number): Empire {
-  let next: Empire = (e.miners ?? []).length ? { ...e, colonies: mineMonth(e.galaxy, playerSide(e), month) as Colony[] } : e;
+  let next: Empire = e.miners.length ? { ...e, colonies: mineMonth(e.galaxy, playerSide(e), month) as Colony[] } : e;
   const rivals = next.rivals.map((r, i) => {
     if (gone(r)) return r;
-    let x: Rival = (r.miners ?? []).length ? { ...r, colonies: mineMonth(next.galaxy, { id: r.id, colonies: r.colonies, miners: r.miners }, month) as Colony[] } : r;
-    const add = aiMiners(next.galaxy, allSides(next), { id: x.id, colonies: x.colonies, miners: x.miners }, x.known, month, i, x.nextId ?? 1);
-    if (add) x = { ...x, colonies: add.colonies as Colony[], miners: add.miners, nextId: (x.nextId ?? 1) + 1 };
+    let x: Rival = r.miners.length ? { ...r, colonies: mineMonth(next.galaxy, { id: r.id, colonies: r.colonies, miners: r.miners }, month) as Colony[] } : r;
+    const add = aiMiners(next.galaxy, allSides(next), { id: x.id, colonies: x.colonies, miners: x.miners }, x.known, month, i, x.nextId);
+    if (add) x = { ...x, colonies: add.colonies as Colony[], miners: add.miners, nextId: (x.nextId) + 1 };
     return x;
   });
   next = { ...next, rivals };
@@ -323,7 +323,7 @@ export function pay(e: Empire, job: Yard, cost: Partial<Stock>): Empire {
     if (v - take > 0) waiting[k] = v - take;
   }
   const y: Yard = Object.keys(waiting).length ? { ...job, waiting } : job;
-  return { ...withColony(e, job.planet, { ...c.state, orbitStock }), yards: [...(e.yards ?? []), y] };
+  return { ...withColony(e, job.planet, { ...c.state, orbitStock }), yards: [...e.yards, y] };
 }
 const lacks = (stock: Stock, cost: Partial<Stock>) => (Object.entries(cost) as [Resource, number][]).find(([k, v]) => stock[k] < v);
 
@@ -336,8 +336,8 @@ export function checkSurvey(e: Empire, from: number, system: number): string | n
   const c = colonyOn(e, from);
   if (!c || !landed(c)) return "Survey ships launch from a landed colony";
   if (e.known.includes(system)) return "Already surveyed";
-  if ((e.fleet ?? []).some((f) => f.kind === "survey" && sysOf(f.to) === system)
-    || (e.yards ?? []).some((y) => y.kind === "survey" && y.target === system)) return "A survey ship is already on its way";
+  if (e.fleet.some((f) => f.kind === "survey" && sysOf(f.to) === system)
+    || e.yards.some((y) => y.kind === "survey" && y.target === system)) return "A survey ship is already on its way";
   if (!surveyable(e).includes(system)) return "No FTL lane from a system you know";
   const busy = yardCheck(e, from);
   if (busy) return busy;

@@ -132,7 +132,7 @@ export function routeRow(r: Route, k: number | null) {
 /** Freighters at a colony: how many, docked or away, and a button to build another. */
 export function hullLine(k: number) {
   const hs = hullsAt(ui.empire, k), home = hs.filter((h) => docked(ui.empire, h)).length;
-  const yard = (ui.empire.yards ?? []).find((y) => y.planet === k && y.kind === "freighter");
+  const yard = ui.empire.yards.find((y) => y.planet === k && y.kind === "freighter");
   const holds = [...new Set(hs.map((h) => h.hold))].sort((a, b) => a - b).join("/") || FREIGHTER.hold;
   // the plain freighter, plus every researched hull type (a locked type shows once its tech is known)
   const types = Object.values(HULL_BY_ID).filter((h) => !h.tech || ui.state.techs.includes(h.tech) || colonyOn(ui.empire, k)?.state.techs.includes(h.tech));
@@ -195,7 +195,7 @@ export function systemOrbitLine(s: number) {
 }
 
 export function shipButton(k: number) {
-  const yard = (ui.empire.yards ?? []).find((y) => y.planet === k);
+  const yard = ui.empire.yards.find((y) => y.planet === k);
   if (yard && yard.waiting && Object.values(yard.waiting).some((v) => (v ?? 0) > 0)) return `<div class="qrow active"><span>⏳ Shipyard (${yard.kind ?? "colony"} ${yard.kind === "freighter" ? "" : "ship"}) waiting for ${Object.entries(yard.waiting).filter(([, v]) => (v ?? 0) > 0).map(([r, v]) => `${fmt(v!)}${RES_SHORT[r as Resource]}`).join(" ")}</span></div>${deliveryLines(k)}`;
   if (yard && yard.kind === "troops") return `<div class="qrow active"><span class="qfill" style="width:${Math.round(((GROUND.troopShip.buildMonths - yard.left) / GROUND.troopShip.buildMonths) * 100)}%"></span><span>🪖 Troop ship on the slipway</span><span class="eta">${yard.left} mo</span></div>`;
   if (yard && yard.kind === "warship") { const m = warshipMonths(ui.empire, yard.cls); return `<div class="qrow active"><span class="qfill" style="width:${Math.round(((m - Math.min(yard.left, m)) / m) * 100)}%"></span><span>⚔ ${yard.cls === "cruiser" ? "Cruiser" : "Frigate"} on the slipway</span><span class="eta">${yard.left} mo</span></div>`; }
@@ -243,7 +243,7 @@ export function renderSystemSide() {
     else {
       const here = colonyOn(ui.empire, id), theirs = rivalOn(ui.empire, id);
       html += sharedLine(id);
-      if (!here && theirs) html += `<button data-goto class="big">Look at this planet${(theirs.warships ?? []).some((w) => w.to === undefined && w.planet === id) || (ui.empire.warships ?? []).some((w) => w.to === undefined && w.planet === id) ? " <small>⚔ fleets in orbit</small>" : ""}</button>`;
+      if (!here && theirs) html += `<button data-goto class="big">Look at this planet${theirs.warships.some((w) => w.to === undefined && w.planet === id) || ui.empire.warships.some((w) => w.to === undefined && w.planet === id) ? " <small>⚔ fleets in orbit</small>" : ""}</button>`;
       if (here && landed(here)) {
         html += `<div style="margin-top:4px">${stockLine(here.state)}</div>`;
         html += `<button data-goto class="big">Go to this colony (month ${here.state.tick})</button>`;

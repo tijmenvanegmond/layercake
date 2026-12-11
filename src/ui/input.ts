@@ -259,7 +259,7 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.alert) { goAlert(Number(el.dataset.alert)); sfx.click(); }
   else if (el.dataset.fleetcard) {
     // click picks the fleet; a second click goes to it on the galaxy map
-    const id = Number(el.dataset.fleetcard), lead = leadOf(ui.empire.warships ?? [], id);
+    const id = Number(el.dataset.fleetcard), lead = leadOf(ui.empire.warships, id);
     if (ui.fleet === id && ui.view !== "galaxy") { closeMenu(); ui.view = "galaxy"; ui.gtab = "fleets"; if (lead) ui.gsel = lead.to ?? lead.at; }
     else { closeMenu(); pickFleet(id); }
     sfx.click();
@@ -273,7 +273,7 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.unpick !== undefined) { pickFleet(null); sfx.click(); }
   else if (el.dataset.outliner !== undefined) { ui.outlinerShut = !ui.outlinerShut; sfx.click(); }
   else if (el.dataset.fleetjump) {
-    const lead = leadOf(ui.empire.warships ?? [], Number(el.dataset.fleetjump));
+    const lead = leadOf(ui.empire.warships, Number(el.dataset.fleetjump));
     if (lead) { const s = lead.to ?? lead.at; if (ui.empire.known.includes(s)) { closeMenu(); showSystem(s); } }
     sfx.click();
   }
@@ -334,7 +334,7 @@ document.addEventListener("click", (e) => {
     if (why) { sfx.error(); toast(why, "bad"); }
     else if (el.dataset.sendminer) {
       ui.empire = sendMiner(ui.empire, belt); save(); sfx.build();
-      const m = ui.empire.miners!.filter((x) => x.belt === belt).reduce((a, b) => ((b.arrive ?? 0) > (a.arrive ?? 0) ? b : a));
+      const m = ui.empire.miners.filter((x) => x.belt === belt).reduce((a, b) => ((b.arrive ?? 0) > (a.arrive ?? 0) ? b : a));
       toast(`⛏ Mining ship on its way: starts work in ${Math.max(0, (m.arrive ?? 0) - ui.empire.month)} months`, "good");
     }
     else { ui.empire = recallFromBelt(ui.empire, belt); save(); sfx.click(); }
@@ -381,7 +381,7 @@ document.addEventListener("click", (e) => {
     }
   }
   else if (el.dataset.embargo) {
-    const k = el.dataset.embargo as Resource, cur = ui.empire.embargo ?? [];
+    const k = el.dataset.embargo as Resource, cur = ui.empire.embargo;
     ui.empire = { ...ui.empire, embargo: cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k] }; save(); sfx.click();
     toast(cur.includes(k) ? `Rivals may buy ${k} from your depots again` : `Embargo: rivals can't buy ${k} from your depots`);
   }
@@ -417,7 +417,7 @@ document.addEventListener("click", (e) => {
     else { ui.empire = sendFleet(ui.empire, id, to, planet, layer); save(); planet !== undefined ? sfx.orbit() : sfx.click(); }
   }
   else if (el.dataset.fleetorder) {
-    const id = Number(el.dataset.fleetorder), k = el.dataset.kind, lead = leadOf(ui.empire.warships ?? [], id);
+    const id = Number(el.dataset.fleetorder), k = el.dataset.kind, lead = leadOf(ui.empire.warships, id);
     const o: Order | null = !lead ? null : k === "guard" ? { kind: "guard", system: Number(el.dataset.fsys) }
       : k === "patrol" ? { kind: "patrol", systems: [lead.to ?? lead.at, Number(el.dataset.fsys)], leg: 1 }
       : k === "blockade" ? { kind: "blockade", planet: Number(el.dataset.fplanet) } : null;
@@ -609,13 +609,13 @@ function goAlert(i: number) {
   const g = a.go;
   if (g.research) { openResearch(true); return; }
   if (g.colony !== undefined) { viewColony(g.colony); if (g.tab) ui.tab = g.tab; return; }
-  if (g.fleet !== undefined) { ui.fleet = g.fleet; const l = leadOf(ui.empire.warships ?? [], g.fleet); ui.view = "galaxy"; if (l) ui.gsel = l.to ?? l.at; return; }
+  if (g.fleet !== undefined) { ui.fleet = g.fleet; const l = leadOf(ui.empire.warships, g.fleet); ui.view = "galaxy"; if (l) ui.gsel = l.to ?? l.at; return; }
   if (g.sys !== undefined) { closeMenu(); ui.view = "galaxy"; ui.gsel = g.sys; }
 }
 /** F: pick the next fleet (and show it on the galaxy map). */
 function cycleFleet() {
-  const ws = ui.empire.warships ?? [];
-  const ids = (ui.empire.navy ?? []).filter((f) => ws.some((w) => w.fleet === f.id)).map((f) => f.id);
+  const ws = ui.empire.warships;
+  const ids = ui.empire.navy.filter((f) => ws.some((w) => w.fleet === f.id)).map((f) => f.id);
   if (!ids.length) return;
   const next = ids[(ids.indexOf(ui.fleet ?? -1) + 1) % ids.length];
   ui.fleet = next; closeMenu(); ui.view = "galaxy";

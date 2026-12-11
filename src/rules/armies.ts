@@ -37,10 +37,10 @@ export function checkMoveArmy(e: Empire, from: number, to: number, escort?: numb
   if (!e.known.includes(sysOf(to))) return "Survey that system first";
   if (l.drop !== undefined) return "It is about to drop: call that off first";
   if (escort === undefined) {
-    if (sysOf(from) !== sysOf(to) && !pathBetween(e.galaxy, sysOf(from), sysOf(to), e.avoid ?? []).length) return "No safe lane leads there: take an escort";
+    if (sysOf(from) !== sysOf(to) && !pathBetween(e.galaxy, sysOf(from), sysOf(to), e.avoid).length) return "No safe lane leads there: take an escort";
     return null;
   }
-  const f = (e.navy ?? []).find((x) => x.id === escort), ms = (e.warships ?? []).filter((w) => w.fleet === escort && !w.joining);
+  const f = e.navy.find((x) => x.id === escort), ms = e.warships.filter((w) => w.fleet === escort && !w.joining);
   if (!f || !ms.length) return "No such fleet";
   if (f.army) return `${f.name} already carries an army`;
   if (!ms.every((w) => !flying(w) && w.at === sysOf(from))) return `${f.name} must be parked in this system`;
@@ -54,11 +54,11 @@ export function moveArmy(e: Empire, from: number, to: number, escort?: number): 
   const l = landersOf(e).find((x) => x.planet === from)!;
   let out = setLanders(e, "player", landersOf(e).filter((x) => x !== l));
   if (escort === undefined) {
-    const avoid = e.avoid ?? [];
+    const avoid = e.avoid;
     const f: Flight = { kind: "troops", from, to, depart: e.month, arrive: e.month + travelTime(e.galaxy, from, to, avoid), units: l.units, troops: l.troops, path: pathBetween(e.galaxy, sysOf(from), sysOf(to), avoid) };
     return { ...out, fleet: [...out.fleet, f] };
   }
-  out = { ...out, navy: (out.navy ?? []).map((f) => (f.id === escort ? { ...f, army: { units: l.units, troops: l.troops, to } } : f)) };
+  out = { ...out, navy: out.navy.map((f) => (f.id === escort ? { ...f, army: { units: l.units, troops: l.troops, to } } : f)) };
   out = sendFleet(out, escort, sysOf(to), to, 1);
   return unloadArmies(out, []);
 }
@@ -81,22 +81,22 @@ export function disbandArmy(e: Empire, planet: number): Empire {
 /** Armies aboard your fleets: lost with a fleet that is gone, unloaded into high orbit over their target once the
  *  fleet is parked in its system. */
 export function unloadArmies(e: Empire, news: LogEntry[]): Empire {
-  const carriers = (e.navy ?? []).filter((f) => f.army);
+  const carriers = e.navy.filter((f) => f.army);
   if (!carriers.length) return e;
   let out = e;
   for (const f of carriers) {
-    const a = f.army!, ws = (out.warships ?? []).filter((w) => w.fleet === f.id), ms = ws.filter((w) => !w.joining);
+    const a = f.army!, ws = out.warships.filter((w) => w.fleet === f.id), ms = ws.filter((w) => !w.joining);
     const name = planetOf(e.galaxy, a.to)?.name ?? "?";
     if (!ws.length) {
       news.push({ tick: e.month, text: `${f.name} was destroyed with the army aboard (${Math.round(a.units)} infantry)`, kind: "bad" });
-      out = { ...out, navy: (out.navy ?? []).map((x) => (x.id === f.id ? { ...x, army: undefined } : x)) };
+      out = { ...out, navy: out.navy.map((x) => (x.id === f.id ? { ...x, army: undefined } : x)) };
       continue;
     }
     if (!ms.length || !ms.every((w) => !flying(w) && w.at === sysOf(a.to))) continue;
     const ls = [...landersOf(out)], at = ls.findIndex((l) => l.planet === a.to);
     if (at < 0) ls.push({ planet: a.to, units: a.units, troops: a.troops });
     else ls[at] = { ...ls[at], units: r2(ls[at].units + a.units), troops: addTroops(ls[at].troops, a.troops) };
-    out = setLanders({ ...out, navy: (out.navy ?? []).map((x) => (x.id === f.id ? { ...x, army: undefined } : x)) }, "player", ls);
+    out = setLanders({ ...out, navy: out.navy.map((x) => (x.id === f.id ? { ...x, army: undefined } : x)) }, "player", ls);
     news.push({ tick: e.month, text: `${f.name} unloaded its army over ${name}${enemyOn(out, "player", a.to) ? ": pick a block to drop on" : ""}`, kind: "info" });
   }
   return out;

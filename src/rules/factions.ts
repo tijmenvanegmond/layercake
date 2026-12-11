@@ -49,84 +49,85 @@ export interface Yard { planet: number; left: number; kind?: "colony" | "freight
   /** Warship class of a warship job (default frigate). */
   cls?: ShipClass }
 
-export interface Empire {
-  galaxy: Galaxy;
-  /** Systems you have surveyed (your home system is known from the start). */
+/** What you and every rival have alike, so a rule can treat any side the same (factionOf). */
+export interface Faction {
+  /** Systems surveyed (the home system is known from the start). */
   known: number[];
   colonies: Colony[];
   /** Colony ships ever owned (each colony used one). */
   ships: number;
+  /** Lane routes (rivals' include trade routes, trade.ts). */
+  routes: Route[];
+  /** Ships and cargo in flight. */
+  fleet: Flight[];
+  /** Ships being built. */
+  yards: Yard[];
+  /** Freighters, and the next id for hulls, routes, warships and fleets. */
+  hulls: Hull[];
+  nextId: number;
+  /** Warships (war.ts), and the systems enemy fleets hold against this side (civilian flights route around them). */
+  warships: Warship[];
+  avoid: number[];
+  /** Fleets: named groups of warships with standing orders (navy.ts). */
+  navy: Fleet[];
+  /** Troop ships waiting in high orbit, one force per planet (armies.ts, invasions.ts). */
+  landers: Lander[];
+  /** The treasury: credits come from selling to other factions and pay for buying from them. A ledger, not cargo. */
+  credits: number;
+  /** Goods this side won't sell to visiting freighters. */
+  embargo: Resource[];
+  /** Mining ships (bodies.ts): idle, or assigned to an asteroid belt. */
+  miners: Miner[];
+}
+/** The keys of Faction, for copying one side's holdings between shapes (rivals.ts asEmpire). */
+export const FACTION_KEYS = ["known", "colonies", "ships", "routes", "fleet", "yards", "hulls", "nextId", "warships", "avoid", "navy", "landers", "credits", "embargo", "miners"] as const satisfies readonly (keyof Faction)[];
+/** A side with nothing yet (fill in what it starts with). */
+export const newFaction = (): Faction => ({ known: [], colonies: [], ships: 0, routes: [], fleet: [], yards: [], hulls: [], nextId: 1, warships: [], avoid: [], navy: [], landers: [], credits: 0, embargo: [], miners: [] });
+
+/** You: your side, plus the galaxy and everything only the player has. */
+export interface Empire extends Faction {
+  galaxy: Galaxy;
   /** Your best so far (for the end screen): most colonies and pops held at once. Missing in older saves. */
   best?: { colonies: number; pops: number };
   /** You won and chose to keep playing: the end screen doesn't come back. */
   playOn?: boolean;
-  routes: Route[];
   /** AI factions playing the same rules. */
   rivals: Rival[];
   /** Months since the first landing anywhere. */
   month: number;
   /** Galaxy-level news (contact, pacts, rival expansion). */
   news: LogEntry[];
-  /** Ships and cargo in flight. */
-  fleet: Flight[];
-  /** Colony ships being built. */
-  yards: Yard[];
-  /** Freighters you own, and the next id for hulls and routes. */
-  hulls: Hull[];
-  nextId: number;
-  /** Your warships (war.ts), and the systems enemy fleets hold against you (civilian flights route around them). */
-  warships?: Warship[];
-  avoid?: number[];
-  /** Your fleets: named groups of warships with standing orders (navy.ts). */
-  navy?: Fleet[];
   /** Troop landings this month, for the UI to play out (replaced every month). */
   drops?: Drop[];
   /** Ground fights this month on every shared ring (replaced every month). */
   groundFights?: GroundFight[];
-  /** Troop ships waiting in high orbit over enemy planets, one force per planet. */
-  landers?: Lander[];
   /** This month's space battles you fought in (war.ts), for the orbit show. */
   battles?: BattleRecord[];
   /** The research queue and progress (techs themselves live on every colony's state). */
   research: Research;
-  /** The treasury: credits come from selling to other factions and pay for buying from them. A ledger, not cargo. */
-  credits: number;
   /** Recent deals between factions (yours, and rivals' you can see). */
   deals?: Deal[];
-  /** Goods you won't sell to visiting freighters. */
-  embargo?: Resource[];
-  /** Mining ships (bodies.ts): idle, or assigned to an asteroid belt. */
-  miners?: Miner[];
 }
-
-/** An AI faction: its own known systems, colonies and ships, plus how it feels about you. */
-export interface Rival {
+/** An AI faction: a side like yours, plus how it stands with you. */
+export interface Rival extends Faction {
   id: string;
-  known: number[];
-  colonies: Colony[];
-  ships: number;
   met: boolean;
   relation: number;
   pact: boolean;
-  fleet: Flight[];
-  yards: Yard[];
-  hulls?: Hull[];
-  nextId?: number;
-  warships?: Warship[];
-  avoid?: number[];
-  navy?: Fleet[];
-  /** At war with you since this month (null or missing: at peace). */
-  war?: { since: number; suing?: boolean } | null;
+  /** At war with you since this month (null: at peace). */
+  war: { since: number; suing?: boolean } | null;
   /** After a landing that was shot down or wiped out, no new troop ship before this month. */
   invadeAfter?: number;
-  landers?: Lander[];
-  credits?: number;
-  /** Its own lane and trade routes. */
-  routes?: Route[];
   /** Other rivals it has a trade pact with. */
-  partners?: string[];
-  embargo?: Resource[];
-  miners?: Miner[];
+  partners: string[];
+}
+
+/** A side by id ("player" is you), or undefined if it's gone. */
+export const factionOf = (e: Empire, id: string): Faction | undefined => (id === PLAYER ? e : e.rivals.find((r) => r.id === id));
+/** Change one side's holdings (fn gets the side and returns the fields that change). */
+export function patchFaction(e: Empire, id: string, fn: (f: Faction) => Partial<Faction>): Empire {
+  if (id === PLAYER) return { ...e, ...fn(e) };
+  return { ...e, rivals: e.rivals.map((r) => (r.id === id ? { ...r, ...fn(r) } : r)) };
 }
 
 /** The home system is system 0. */
@@ -140,7 +141,7 @@ export const colonyOn = (e: Empire, planet: number) => e.colonies.find((c) => c.
 /** A ship still in orbit (scanning, not yet landed), if any. */
 export const shipInOrbit = (e: Empire) => e.colonies.find((c) => !landed(c)) ?? null;
 /** Ships built but not yet sent anywhere. */
-export const shipsLeft = (e: Empire) => e.ships - e.colonies.length - (e.fleet ?? []).filter((f) => f.kind === "colony").length;
+export const shipsLeft = (e: Empire) => e.ships - e.colonies.length - e.fleet.filter((f) => f.kind === "colony").length;
 
 // ------------------------------------------------------------------ sides (for the mining berths, bodies.ts)
 export const playerSide = (e: Empire) => ({ id: PLAYER, colonies: e.colonies, miners: e.miners });
@@ -194,26 +195,19 @@ export const r2 = (x: number) => Math.round(x * 100) / 100;
 
 // ------------------------------------------------------------------ sides at war, and whose colony is whose
 /** Every side's colonies, labelled with who holds them ("player" or a rival id). */
-export const sideOf = (e: Empire, id: string) => (id === "player" ? e.colonies : e.rivals.find((r) => r.id === id)?.colonies ?? []);
+export const sideOf = (e: Empire, id: string) => factionOf(e, id)?.colonies ?? [];
 export const atWarWith = (e: Empire, a: string, b: string) => (a === b ? false : a === "player" ? !!e.rivals.find((r) => r.id === b)?.war : b === "player" ? !!e.rivals.find((r) => r.id === a)?.war : false);
 export const sideName = (id: string) => (id === "player" ? "you" : `the ${RIVAL_BY_ID[id]?.name ?? id}`);
 export const sides = (e: Empire) => ["player", ...e.rivals.map((r) => r.id)];
 export const techsOf = (e: Empire, id: string) => [...new Set(sideOf(e, id).flatMap((c) => c.state.techs))];
 
-export function setColony(e: Empire, owner: string, planet: number, state: GameState): Empire {
-  if (owner === "player") return { ...e, colonies: e.colonies.map((c) => (c.planet === planet ? { ...c, state } : c)) };
-  return { ...e, rivals: e.rivals.map((r) => (r.id === owner ? { ...r, colonies: r.colonies.map((c) => (c.planet === planet ? { ...c, state } : c)) } : r)) };
-}
-export function addColony(e: Empire, owner: string, c: Colony): Empire {
-  if (owner === "player") return { ...e, colonies: [...e.colonies, c] };
-  return { ...e, rivals: e.rivals.map((r) => (r.id === owner ? { ...r, colonies: [...r.colonies, c] } : r)) };
-}
-/** A colony is gone: with it its freighters, shipyard jobs and routes. */
+export const setColony = (e: Empire, owner: string, planet: number, state: GameState): Empire =>
+  patchFaction(e, owner, (f) => ({ colonies: f.colonies.map((c) => (c.planet === planet ? { ...c, state } : c)) }));
+export const addColony = (e: Empire, owner: string, c: Colony): Empire => patchFaction(e, owner, (f) => ({ colonies: [...f.colonies, c] }));
+/** A colony is gone: with it its freighters and shipyard jobs (and your routes from or to it). */
 export function dropColony(e: Empire, owner: string, planet: number): Empire {
-  const drop = <T extends { colonies: Colony[]; hulls?: Hull[]; yards?: Yard[] }>(x: T): T => ({ ...x, colonies: x.colonies.filter((c) => c.planet !== planet),
-    hulls: (x.hulls ?? []).filter((h) => h.home !== planet), yards: (x.yards ?? []).filter((y) => y.planet !== planet) });
-  if (owner === "player") return { ...drop(e), routes: e.routes.filter((r) => r.from !== planet && r.to !== planet) };
-  return { ...e, rivals: e.rivals.map((r) => (r.id === owner ? drop(r) : r)) };
+  return patchFaction(e, owner, (f) => ({ colonies: f.colonies.filter((c) => c.planet !== planet), hulls: f.hulls.filter((h) => h.home !== planet),
+    yards: f.yards.filter((y) => y.planet !== planet), ...(owner === PLAYER ? { routes: f.routes.filter((r) => r.from !== planet && r.to !== planet) } : {}) }));
 }
 
 // ------------------------------------------------------------------ empty colonies, and the end of the game
@@ -226,7 +220,7 @@ export function deserted(s: GameState): boolean {
   return s.pops < 0.05 && armyStrength(s) < 1 && cities(s) === 0 && !cityOrdered;
 }
 /** A side is gone when it holds no colony (landed, in orbit or a foothold) and has no colony ship in flight. */
-export const gone = (x: { colonies: Colony[]; fleet?: Flight[] }) => !x.colonies.length && !(x.fleet ?? []).some((f) => f.kind === "colony");
+export const gone = (x: Pick<Faction, "colonies" | "fleet">) => !x.colonies.length && !x.fleet.some((f) => f.kind === "colony");
 export interface Outcome { kind: "lost" | "won"; month: number }
 /** A troop landing: `units` came down on `block`, `lost` of them were shot down by `owner`'s cities. */
 /** A ground fight this month (march() in ground.ts), on which planet: for the news and the ring's effects. */
@@ -241,12 +235,9 @@ export interface Drop {
  *  the block they go down onto next month (-1: wherever suits, for rivals); without it they wait. */
 export interface Lander { planet: number; units: number; troops: Troops; drop?: number }
 
-export const shipsOf = (e: Empire, id: string) => (id === "player" ? e.warships ?? [] : e.rivals.find((r) => r.id === id)?.warships ?? []);
-export const landersOf = (e: Empire, id = "player") => (id === "player" ? e.landers ?? [] : e.rivals.find((r) => r.id === id)?.landers ?? []);
-export function setLanders(e: Empire, id: string, ls: Lander[]): Empire {
-  const v = ls.length ? ls : undefined;
-  return id === "player" ? { ...e, landers: v } : { ...e, rivals: e.rivals.map((r) => (r.id === id ? { ...r, landers: v } : r)) };
-}
+export const shipsOf = (e: Empire, id: string) => factionOf(e, id)?.warships ?? [];
+export const landersOf = (e: Empire, id = PLAYER) => factionOf(e, id)?.landers ?? [];
+export const setLanders = (e: Empire, id: string, ls: Lander[]): Empire => patchFaction(e, id, () => ({ landers: ls }));
 export const addTroops = (a: Troops, b: Troops): Troops => {
   const o = { ...a };
   for (const [k, v] of Object.entries(b) as [TroopId, number][]) o[k] = (o[k] ?? 0) + v;

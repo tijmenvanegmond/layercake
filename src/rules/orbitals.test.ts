@@ -78,7 +78,7 @@ test("cruisers need a Drydock, are tougher, and slow their fleet down", () => {
   e = withColony(e, a, apply({ ...s, orbitStock: { ...s.orbitStock, alloys: 1000, minerals: 1000 } }, { kind: "orbital", id: "shipyard2", block: yard, layer: 0 }));
   assert.equal(checkBuildWarship(e, a, "cruiser"), null);
   e = build(buildWarship(e, a, "cruiser"));
-  const c = e.warships!.find((w) => w.cls === "cruiser")!;
+  const c = e.warships.find((w) => w.cls === "cruiser")!;
   assert.ok(c, "a cruiser came off the slipway");
   assert.equal(c.hp, SHIP_CLASSES.cruiser.hp);
   assert.equal(maxHp(newWarship(1, 0)), SHIP_CLASSES.frigate.hp);

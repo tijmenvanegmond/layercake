@@ -213,7 +213,7 @@ export function aiTrade(x: Empire): Empire {
       // it buys from your depots, but never sells into them unasked (that would spend your credits)
       for (const c of homes) for (const k of LIFTABLE) for (const side of (h.id === PLAYER ? ["buy"] : ["sell", "buy"]) as ("sell" | "buy")[]) {
         const r = { from: c.planet, to: hc.planet, resource: k, rule: { kind: "fixed" as const, amount: FREIGHTER.hold }, trade: { side } };
-        const enough = side === "sell" ? spare(c.state, k, true) >= FREIGHTER.hold : spare(hc.state, k, h.id !== PLAYER) >= FREIGHTER.hold && !(h.embargo ?? []).includes(k);
+        const enough = side === "sell" ? spare(c.state, k, true) >= FREIGHTER.hold : spare(hc.state, k, h.id !== PLAYER) >= FREIGHTER.hold && !h.embargo.includes(k);
         if (!enough) continue;
         const score = gain({ ...r, id: -1, priority: 0 }) / (1 + travelTime(x.galaxy, c.planet, hc.planet) / 24);
         if (score > (best?.score ?? 0) && gain({ ...r, id: -1, priority: 0 }) >= MARKET.aiMargin && !checkRoute(x, r)) best = { r, score };

@@ -25,9 +25,9 @@ import { esc } from "./esc.ts";
 
 const sname = (s: number) => ui.empire.galaxy.systems[s]?.name ?? "?";
 const pname = (p: number) => planetOf(ui.empire.galaxy, p)?.name ?? "?";
-const ws = () => ui.empire.warships ?? [];
+const ws = () => ui.empire.warships;
 /** Your fleets that still have ships. */
-export const navy = () => (ui.empire.navy ?? []).filter((f) => shipsOf(ws(), f.id).length);
+export const navy = () => ui.empire.navy.filter((f) => shipsOf(ws(), f.id).length);
 const fleetById = (id: number | null) => (id === null ? undefined : navy().find((f) => f.id === id));
 const months = (m: number) => `${Math.max(0, m)} mo`;
 
@@ -42,7 +42,7 @@ export const STANCE_TEXT: Record<Stance, { icon: string; name: string; tip: stri
 export interface ArmyRow { kind: "waiting" | "flying" | "aboard"; planet: number; units: number; troops: Troops; fleet?: Fleet; arrive?: number; lander?: Lander }
 export function armies(): ArmyRow[] {
   const out: ArmyRow[] = landersOf(ui.empire).map((l) => ({ kind: "waiting", planet: l.planet, units: l.units, troops: l.troops, lander: l }));
-  for (const f of ui.empire.fleet ?? []) if (f.kind === "troops") out.push({ kind: "flying", planet: f.to, units: f.units ?? 0, troops: f.troops ?? {}, arrive: f.arrive });
+  for (const f of ui.empire.fleet) if (f.kind === "troops") out.push({ kind: "flying", planet: f.to, units: f.units ?? 0, troops: f.troops ?? {}, arrive: f.arrive });
   for (const f of navy()) if (f.army) out.push({ kind: "aboard", planet: f.army.to, units: f.army.units, troops: f.army.troops, fleet: f });
   return out;
 }
@@ -268,9 +268,9 @@ export function galaxyPlan() {
     out += `<circle class="sel-ring army" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="34"/>`;
     if (h !== null && h !== sysOf(p) && ui.empire.known.includes(h)) {
       const to = armyTarget(h), e0 = escortFor(p), why = checkMoveArmy(ui.empire, p, to, e0?.id);
-      const path = pathBetween(ui.empire.galaxy, sysOf(p), h, e0 ? [] : ui.empire.avoid ?? []);
+      const path = pathBetween(ui.empire.galaxy, sysOf(p), h, e0 ? [] : ui.empire.avoid);
       if (path.length) out += `<path class="plan-ghost ${why ? "bad" : ""}" d="${d(path.map(at))}"/>`;
-      out += label(at(h), why ?? `🪖 ${pname(to)} · ${months(e0 ? etaTo(ui.empire, e0.id, h) : travelTime(ui.empire.galaxy, p, to, ui.empire.avoid ?? []))}${e0 ? "" : " alone"}`, why ? "bad" : "ghost");
+      out += label(at(h), why ?? `🪖 ${pname(to)} · ${months(e0 ? etaTo(ui.empire, e0.id, h) : travelTime(ui.empire.galaxy, p, to, ui.empire.avoid))}${e0 ? "" : " alone"}`, why ? "bad" : "ghost");
     }
   }
   return out;

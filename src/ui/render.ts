@@ -123,7 +123,7 @@ export function renderBar(eco: Economy, st: GameState = ui.state) {
     setHtml("bar", `<span class="logo">LAYERCAKE</span><span class="goal">${msg}</span><span class="spacer"></span>${clockRuns() ? `<span class="speed">${sp}</span>` : ""}${nav}${research}${opts}`);
     return;
   }
-  const cr = `<span class="res" data-tipk="credits">💰<span class="v"><span><b>${fmt(ui.empire.credits ?? 0)}</b></span></span></span>`;
+  const cr = `<span class="res" data-tipk="credits">💰<span class="v"><span><b>${fmt(ui.empire.credits)}</b></span></span></span>`;
   setHtml("bar", `<span class="chips">${res}${w}${cr}</span><span class="spacer"></span>${goal}${time}${nav}${research}${opts}`);
 }
 

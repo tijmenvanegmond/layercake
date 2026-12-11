@@ -61,7 +61,7 @@ export function renderGalaxy() {
 export function renderGalaxySide() {
   const g = ui.empire.galaxy, known = ui.empire.known;
   // tabs, like the planet view's: one panel at a time
-  const fleets = (ui.empire.navy ?? []).filter((f) => (ui.empire.warships ?? []).some((w) => w.fleet === f.id)).length;
+  const fleets = ui.empire.navy.filter((f) => ui.empire.warships.some((w) => w.fleet === f.id)).length;
   const atWar = ui.empire.rivals.some((r) => r.war);
   const tabs: [GalaxyTab, string, string][] = [["fleets", "⚔ Fleets", fleets ? `${fleets}` : ""], ["factions", "⚑ Factions", atWar ? "!" : ""], ["trade", "💰 Trade", ""], ["freight", "📦 Freight", ""]];
   setHtml("tabs", tabs.map(([id, label, b]) => `<button data-gtab="${id}" class="${ui.gtab === id ? "on" : ""}">${label}${b ? `<span class="badge ${b === "!" ? "warn" : ""}">${b}</span>` : ""}</button>`).join(""));
@@ -125,8 +125,8 @@ function tradeOverview() {
     const ratio = m[k].price / (MARKET.base[k] ?? 1);
     return `<td class="${ratio > 1.25 ? "neg" : ratio < 0.8 ? "pos" : ""}" title="holds ${fmt(m[k].have)} · keeps back ${fmt(m[k].want)}">¢${m[k].price.toFixed(2)}</td>`;
   };
-  const embargo = e.embargo ?? [];
-  let html = `<h3 style="margin-top:10px">Trade</h3><div class="zero" style="font-size:12px" title="Prices follow supply and demand (red: scarce, green: glut). Visitors pay the host's price plus a tariff.">💰 <b class="pos">¢${fmt(e.credits ?? 0)}</b></div>`;
+  const embargo = e.embargo;
+  let html = `<h3 style="margin-top:10px">Trade</h3><div class="zero" style="font-size:12px" title="Prices follow supply and demand (red: scarce, green: glut). Visitors pay the host's price plus a tariff.">💰 <b class="pos">¢${fmt(e.credits)}</b></div>`;
   html += `<table class="market"><tr><th></th><th>You</th>${theirs.map(({ r }) => `<th style="color:${rcolor(r)}" title="${r.pact ? `pact · your tariff ${Math.round(tariff(r.relation) * 100)}%` : "no pact: no trade"}">${rname(r).split(" ")[0]}${r.pact ? "" : " ✕"}</th>`).join("")}<th title="Goods rival freighters may not buy from your depots">Embargo</th></tr>`
     + goods.map((k) => `<tr><td>${RES_SHORT[k]}</td>${cell(mine, k)}${theirs.map(({ m }) => cell(m, k)).join("")}`
       + `<td><button data-embargo="${k}" class="${embargo.includes(k) ? "on" : ""}" title="${embargo.includes(k) ? "Embargoed: rivals can't buy this from you. Click to lift" : "Embargo: stop rivals buying this from your depots"}">${embargo.includes(k) ? "🚫 on" : "off"}</button></td></tr>`).join("")
@@ -147,5 +147,5 @@ function factionRow(r: Rival) {
   const btn = warButtons(r, checkDeclare(ui.empire, r.id), checkPeace(ui.empire, r.id)) + " " + (r.war ? "" : r.pact ? `<button data-pact="${r.id}" data-on="0" title="Ending a pact costs relation">End pact</button>`
     : `<button data-pact="${r.id}" data-on="1" ${why ? `disabled title="${why}"` : ""}>Trade pact</button>`);
   return `<div class="faction"><span class="dot" style="background:${rcolor(r)}"></span><b>${rname(r)}</b> ${btn}`
-    + `<small><span class="mood ${m}">${m}</span> · relation ${Math.round(r.relation)} · ${r.colonies.length} ${r.colonies.length === 1 ? "colony" : "colonies"} · ¢${fmt(r.credits ?? 0)}${r.pact ? ` · pact: +${DIPLOMACY.pactResearch} 🔬/month per colony, trade at ${Math.round(tariff(r.relation) * 100)}% tariff` : ""}${atWarSince(r)}</small></div>`;
+    + `<small><span class="mood ${m}">${m}</span> · relation ${Math.round(r.relation)} · ${r.colonies.length} ${r.colonies.length === 1 ? "colony" : "colonies"} · ¢${fmt(r.credits)}${r.pact ? ` · pact: +${DIPLOMACY.pactResearch} 🔬/month per colony, trade at ${Math.round(tariff(r.relation) * 100)}% tariff` : ""}${atWarSince(r)}</small></div>`;
 }

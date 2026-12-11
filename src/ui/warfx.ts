@@ -39,8 +39,8 @@ function fleetAt(sideId: string, k: number, s: number): Pt | null {
 }
 
 export function warFeedback(was: Empire, now: Empire) {
-  const sides = [{ id: "player", was: was.warships ?? [], now: now.warships ?? [], fleet: [was.fleet ?? [], now.fleet ?? []] as const },
-    ...now.rivals.map((r) => { const o = was.rivals.find((x) => x.id === r.id); return { id: r.id, was: o?.warships ?? [], now: r.warships ?? [], fleet: [o?.fleet ?? [], r.fleet ?? []] as const }; })];
+  const sides = [{ id: "player", was: was.warships, now: now.warships, fleet: [was.fleet, now.fleet] as const },
+    ...now.rivals.map((r) => { const o = was.rivals.find((x) => x.id === r.id); return { id: r.id, was: o?.warships ?? [], now: r.warships, fleet: [o?.fleet ?? [], r.fleet] as const }; })];
   let booms = 0;
   // warships lost: an explosion where their fleet was
   sides.forEach((sd, k) => {

@@ -56,7 +56,7 @@ test("game over: lost with no colony and no colony ship once the clock runs; won
   assert.equal(gameOver({ ...dead, playOn: true }), null, "chose to keep playing");
   // a faction that is gone stays gone: it plays no more turns
   const later = tickEmpire(tickEmpire(dead));
-  assert.ok(later.rivals.every((r) => !r.colonies.length && !(r.fleet ?? []).length));
+  assert.ok(later.rivals.every((r) => !r.colonies.length && !r.fleet.length));
 });
 
 test("the economy is kept with its state: asking twice costs nothing and gives the same object", () => {

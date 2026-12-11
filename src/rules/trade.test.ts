@@ -131,11 +131,11 @@ test("deals warm relations, and goods and credits are conserved between the two 
   e = tickEmpire(e);
   const f = e.fleet.find((x) => x.kind === "trade")!;
   const at = { ...e, month: f.arrive };
-  const rel = at.rivals[0].relation, total = at.credits + at.rivals[0].credits!;
+  const rel = at.rivals[0].relation, total = at.credits + at.rivals[0].credits;
   const theirAlloys = theirs(at).state.orbitStock.alloys;
   const next = settleTrades(at, []);
   assert.equal(next.rivals[0].relation, rel + MARKET.warmth);
-  assert.ok(Math.abs(next.credits + next.rivals[0].credits! - total) < 0.01, "credits only change hands");
+  assert.ok(Math.abs(next.credits + next.rivals[0].credits - total) < 0.01, "credits only change hands");
   assert.equal(theirs(next).state.orbitStock.alloys, theirAlloys + 25);
 });
 
@@ -158,10 +158,10 @@ test("AI factions never sell into your depots unasked, and drop routes that stop
 test("rivals meet, sign their own pact, and trade over a long game", () => {
   let e = newEmpire(1);
   for (let k = 0; k < 480 && !(e.deals ?? []).length; k++) e = tickEmpire(e);
-  assert.ok(e.rivals.every((r) => (r.partners ?? []).length), "they found each other");
+  assert.ok(e.rivals.every((r) => r.partners.length), "they found each other");
   assert.ok((e.deals ?? []).some((d) => d.buyer !== "player" && d.seller !== "player"), "and traded");
-  assert.ok(e.rivals.every((r) => r.hulls!.length >= 1), "rivals have freighters");
-  assert.ok(e.rivals.every((r) => (r.credits ?? 0) >= 0));
+  assert.ok(e.rivals.every((r) => r.hulls.length >= 1), "rivals have freighters");
+  assert.ok(e.rivals.every((r) => r.credits >= 0));
 });
 
 test("saves from before trade migrate: treasuries, rival routes and a freighter for every rival", async () => {
@@ -172,5 +172,5 @@ test("saves from before trade migrate: treasuries, rival routes and a freighter 
   const s = migrate(JSON.parse(JSON.stringify(old)))!;
   assert.equal(s.version, SAVE_VERSION);
   assert.equal(s.empire.credits, MARKET.startCredits);
-  for (const r of s.empire.rivals) { assert.equal(r.hulls!.length, 1); assert.deepEqual(r.routes, []); assert.equal(r.credits, MARKET.startCredits); }
+  for (const r of s.empire.rivals) { assert.equal(r.hulls.length, 1); assert.deepEqual(r.routes, []); assert.equal(r.credits, MARKET.startCredits); }
 });

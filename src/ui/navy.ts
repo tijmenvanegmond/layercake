@@ -13,8 +13,8 @@ import { esc } from "./esc.ts";
 
 const sname = (s: number) => ui.empire.galaxy.systems[s]?.name ?? "?";
 const pname = (p: number) => planetOf(ui.empire.galaxy, p)?.name ?? "?";
-const navy = () => (ui.empire.navy ?? []).filter((f) => shipsOf(ui.empire.warships ?? [], f.id).length);
-const ws = () => ui.empire.warships ?? [];
+const navy = () => ui.empire.navy.filter((f) => shipsOf(ui.empire.warships, f.id).length);
+const ws = () => ui.empire.warships;
 
 /** A blocky hull gauge: ten pixels, lit by the share of hull left. */
 export function hullPips(share: number) {

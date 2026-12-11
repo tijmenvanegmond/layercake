@@ -1,7 +1,7 @@
 // Invasions and the ground war: forces waiting in orbit, drops, bombardment, and the monthly fighting on shared rings.
 import { GROUND } from "./data.ts";
 import { neighbours, newGame, settle as settleRing, structure } from "./engine.ts";
-import { addColony, addTroops, atWarWith, dropColony, landersOf, r2, setColony, setLanders, sharedViews, shareTechs, shipsOf, sideName, sideOf, sides, syncPlanets, techsOf } from "./factions.ts";
+import { addColony, addTroops, atWarWith, dropColony, factionOf, landersOf, patchFaction, r2, setColony, setLanders, sharedViews, shareTechs, shipsOf, sideName, sideOf, sides, syncPlanets, techsOf } from "./factions.ts";
 import type { Colony, Drop, Empire, Flight, GroundFight, Lander } from "./factions.ts";
 import { planetOf } from "./galaxy.ts";
 import { addStack, armyStrength, beachhead, beaten, coverOf, dropShare, dropSites, flakLosses, flakShare, freeSites, groundOrders, hitArmy, landingSite, march, raise, strength } from "./ground.ts";
@@ -81,11 +81,11 @@ export function landings(e: Empire, news: LogEntry[]): Empire {
   const month = e.month, gone = (f: Flight) => f.kind === "troops" && f.arrive <= month;
   let next: Empire = e.drops ? { ...e, drops: undefined } : e;
   for (const id of sides(e)) {
-    const fl = (id === "player" ? e.fleet : e.rivals.find((r) => r.id === id)!.fleet) ?? [];
+    const fl = factionOf(e, id)!.fleet;
     const due = fl.filter(gone);
     if (!due.length) continue;
     const rest = fl.filter((f) => !gone(f));
-    next = id === "player" ? { ...next, fleet: rest } : { ...next, rivals: next.rivals.map((r) => (r.id === id ? { ...r, fleet: rest } : r)) };
+    next = patchFaction(next, id, () => ({ fleet: rest }));
     const ls = [...landersOf(next, id)];
     for (const f of due) {
       const at = ls.findIndex((l) => l.planet === f.to);

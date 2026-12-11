@@ -264,8 +264,8 @@ export function shipSprite(cls: string, color: string, x: number, y: number, sca
 function orbitFleets(n: number): string {
   if (ui.colony === null || battleShowing()) return "";
   const planet = ui.colony;
-  const sides = [{ ws: over(ui.empire.warships ?? [], planet), color: holderColor("player"), who: "Your" },
-    ...ui.empire.rivals.filter((r) => ui.empire.known.includes(sysOf(planet))).map((r) => ({ ws: over(r.warships ?? [], planet), color: holderColor(r.id), who: `${RIVAL_BY_ID[r.id].name}${r.war ? " (at war)" : ""}` }))];
+  const sides = [{ ws: over(ui.empire.warships, planet), color: holderColor("player"), who: "Your" },
+    ...ui.empire.rivals.filter((r) => ui.empire.known.includes(sysOf(planet))).map((r) => ({ ws: over(r.warships, planet), color: holderColor(r.id), who: `${RIVAL_BY_ID[r.id].name}${r.war ? " (at war)" : ""}` }))];
   let out = "";
   for (const layer of [0, 1] as const) {
     let k = 0;

@@ -24,9 +24,9 @@ test("a shipyard builds warships from orbital goods", () => {
   assert.equal(colonyOn(e, a)!.state.orbitStock.alloys, before - WARSHIP.cost.alloys!);
   assert.match(checkBuildWarship(e, a)!, /busy/);
   e = build(e);
-  assert.equal(e.warships!.length, 1);
-  assert.equal(e.warships![0].at, sysOf(a));
-  assert.equal(e.warships![0].hp, WARSHIP.hp);
+  assert.equal(e.warships.length, 1);
+  assert.equal(e.warships[0].at, sysOf(a));
+  assert.equal(e.warships[0].hp, WARSHIP.hp);
 });
 
 test("battles over a planet: focused fire, the bigger fleet wins, defenders hit harder", () => {
@@ -87,11 +87,11 @@ test("defence platforms fight for their planet and keep it from being blockaded 
   e = withRival(e, { war: { since: 0 }, relation: -80, warships: [newWarship(500, sysOf(a), a, 0)] });
   e = tickEmpire(e);
   assert.ok(!colonyOn(e, a)!.state.blockaded, "the platform contests the orbit");
-  assert.equal(e.rivals[0].warships![0].hp, WARSHIP.hp - ORBITALS[ORBITALS.findIndex((o) => o.id === "defence")].guns!.attack * (1 + WAR.defence) - WARSHIP.attrition, "hit by the platform (it defends its home), and out of supply");
+  assert.equal(e.rivals[0].warships[0].hp, WARSHIP.hp - ORBITALS[ORBITALS.findIndex((o) => o.id === "defence")].guns!.attack * (1 + WAR.defence) - WARSHIP.attrition, "hit by the platform (it defends its home), and out of supply");
   assert.equal(colonyOn(e, a)!.state.orbitDamage![`${k}-1`], WARSHIP.attack);
-  const raider = e.rivals[0].warships![0];
+  const raider = e.rivals[0].warships[0];
   assert.ok(raider.to !== undefined && raider.to !== sysOf(a), "outgunned by the platform, the lone raider pulls back to repair");
-  assert.equal(e.rivals[0].navy![0].repairing, true);
+  assert.equal(e.rivals[0].navy[0].repairing, true);
   e = months(e, 3);
   e = months(e, 2);
   assert.equal(colonyOn(e, a)!.state.orbitDamage![`${k}-1`] ?? 0, 0, "and the platform repairs");
@@ -111,7 +111,7 @@ test("ships move between planets and layers in a system at once", () => {
   assert.match(checkStation(e, a, 0, a, 1)!, /No warships/);
   assert.match(checkStation(e, a, 1, pid((home + 1) % 12, 0), 1)!, /same system/);
   e = station(e, a, 1, other, 0);
-  assert.ok(e.warships!.every((w) => w.planet === other && w.layer === 0));
+  assert.ok(e.warships.every((w) => w.planet === other && w.layer === 0));
 });
 
 test("fleets fly along lanes and park at their target", () => {
@@ -120,10 +120,10 @@ test("fleets fly along lanes and park at their target", () => {
   e = { ...e, warships: ships(2, home), known: [...e.known, next] };
   assert.equal(checkMove(e, home, home), "Already there");
   e = moveFleet(e, home, next);
-  assert.ok(e.warships!.every((w) => w.to === next));
-  assert.ok(Math.abs(e.warships![0].arrive! - e.month - fleetTime(e.galaxy, home, next)) <= 1, "about the estimate (the real trip knows its planets)");
-  e = months(e, e.warships![0].arrive! - e.month);
-  assert.ok(e.warships!.every((w) => w.at === next && w.to === undefined));
+  assert.ok(e.warships.every((w) => w.to === next));
+  assert.ok(Math.abs(e.warships[0].arrive! - e.month - fleetTime(e.galaxy, home, next)) <= 1, "about the estimate (the real trip knows its planets)");
+  e = months(e, e.warships[0].arrive! - e.month);
+  assert.ok(e.warships.every((w) => w.at === next && w.to === undefined));
 });
 
 test("an enemy fleet alone in your system blockades and raids your colony", () => {
@@ -138,11 +138,11 @@ test("an enemy fleet alone in your system blockades and raids your colony", () =
   assert.ok(s.orbitStock.minerals <= minerals * (1 - WAR.raid) + 1, "raided");
   assert.equal(economy(s).launch.usedUp, 0, "launches stop");
   assert.ok(e.news.some((n) => /blockaded/.test(n.text)));
-  assert.equal(e.rivals[0].warships![0].hp, WARSHIP.hp, "the raiders live off the raid");
+  assert.equal(e.rivals[0].warships[0].hp, WARSHIP.hp, "the raiders live off the raid");
   // a fleet of yours there lifts it: battle first, and the blockade ends once they're gone
   e = { ...e, warships: ships(3, home) };
   e = months(e, 2);
-  assert.equal(e.rivals[0].warships!.length, 0);
+  assert.equal(e.rivals[0].warships.length, 0);
   assert.equal(colonyOn(e, a)!.state.blockaded, false);
 });
 
@@ -170,12 +170,12 @@ test("supply: warships pay upkeep and repair at home, and wither far away", () =
     navy: [1, 2].map((id) => ({ id, name: `${id}`, order: { kind: "hold" as const }, stance: "aggressive" as const })) };
   const alloys = colonyOn(e, a)!.state.orbitStock.alloys;
   e = tickEmpire(e);
-  const [h, f] = e.warships!;
+  const [h, f] = e.warships;
   assert.equal(h.hp, 10 + WARSHIP.repair);
   assert.equal(f.hp, WARSHIP.hp - WARSHIP.attrition);
   assert.ok(colonyOn(e, a)!.state.orbitStock.alloys < alloys, "upkeep paid from the depot");
   e = months(e, Math.ceil(WARSHIP.hp / WARSHIP.attrition));
-  assert.equal(e.warships!.length, 1, "the stranded ship is lost");
+  assert.equal(e.warships.length, 1, "the stranded ship is lost");
 });
 
 test("war and peace: declaring, and peace only after a while", () => {
@@ -202,7 +202,7 @@ test("a hostile rival arms itself by the same shipyard rules", () => {
   e = withRival(e, { relation: WAR.aiArmBelow - 5 });
   e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, colonies: r.colonies.map((c) => ({ ...c, state: withShipyard({ ...c.state, orbitStock: lots }) })) } : r)) };
   e = months(e, 2);
-  assert.ok((e.rivals[0].yards ?? []).some((y) => y.kind === "warship") || (e.rivals[0].warships ?? []).length > 0);
+  assert.ok(e.rivals[0].yards.some((y) => y.kind === "warship") || e.rivals[0].warships.length > 0);
 });
 
 test("a hostile, armed rival declares war and sends its fleet at your colonies", () => {
@@ -213,7 +213,7 @@ test("a hostile, armed rival declares war and sends its fleet at your colonies",
   assert.ok(e.rivals[0].war, "war declared");
   assert.ok(e.news.some((n) => /declared war/.test(n.text)));
   e = tickEmpire(e);
-  assert.ok(e.rivals[0].warships!.every((w) => w.to === sysOf(a)), "striking your system");
+  assert.ok(e.rivals[0].warships.every((w) => w.to === sysOf(a)), "striking your system");
   e = months(e, fleetTime(e.galaxy, theirs, sysOf(a)));
   assert.equal(colonyOn(e, a)!.state.blockaded, true);
 });

@@ -13,7 +13,7 @@ import type { GameState, Resource, Stock, SystemPlanet } from "./types.ts";
  *  (absent: idle at `at`, waiting for orders). */
 export interface Miner { id: number; at: number; belt?: number; arrive?: number }
 type Colonyish = { planet: number; state: GameState };
-type Side = { id: string; colonies: Colonyish[]; miners?: Miner[] };
+type Side = { id: string; colonies: Colonyish[]; miners: Miner[] };
 
 /** What kind of rock a belt is (by its seed): its extra per ship on top of BELT.yield. */
 export const beltKind = (p: SystemPlanet) => BELT.extras[p.seed % BELT.extras.length];
@@ -25,7 +25,7 @@ export function beltYield(p: SystemPlanet): Partial<Stock> {
 }
 /** Every side's ships assigned to this belt (arrived or on the way), by side ("player" or a rival id). */
 export function minersOn(sides: Side[], belt: number): { by: string; n: number }[] {
-  return sides.map((s) => ({ by: s.id, n: (s.miners ?? []).filter((m) => m.belt === belt).length })).filter((x) => x.n > 0);
+  return sides.map((s) => ({ by: s.id, n: s.miners.filter((m) => m.belt === belt).length })).filter((x) => x.n > 0);
 }
 /** Berths left on a belt. */
 export const berthsLeft = (g: Galaxy, sides: Side[], belt: number) => (planetOf(g, belt)?.size ?? 0) - minersOn(sides, belt).reduce((t, x) => t + x.n, 0);
@@ -45,29 +45,29 @@ export function checkAssign(g: Galaxy, sides: Side[], side: Side, known: number[
   if (!known.includes(sysOf(belt))) return "Survey this system first";
   if (!beltDepot(side, sysOf(belt))) return "Needs a colony in this system (its depot takes the ore)";
   if (berthsLeft(g, sides, belt) <= 0) return "No berths left on this belt";
-  if (!(side.miners ?? []).some((m) => m.belt === undefined)) return "No idle mining ship: build one at a shipyard";
+  if (!side.miners.some((m) => m.belt === undefined)) return "No idle mining ship: build one at a shipyard";
   return null;
 }
 /** Send the nearest idle mining ship to the belt; it starts work when it arrives. */
 export function assignMiner(g: Galaxy, side: Side, belt: number, month: number, avoid: readonly number[] = []): Miner[] {
-  const idle = (side.miners ?? []).filter((m) => m.belt === undefined);
+  const idle = side.miners.filter((m) => m.belt === undefined);
   const time = (m: Miner) => (m.at === belt ? 0 : travelTime(g, m.at, belt, avoid));
   const m = idle.reduce((a, b) => (time(b) < time(a) ? b : a));
-  return (side.miners ?? []).map((x) => (x === m ? { ...x, belt, arrive: month + time(m) } : x));
+  return side.miners.map((x) => (x === m ? { ...x, belt, arrive: month + time(m) } : x));
 }
 /** Take one ship off this belt (the one that got there last, or is still on its way): it waits there, idle. */
 export function recallMiner(side: Side, belt: number): Miner[] {
-  const on = (side.miners ?? []).filter((m) => m.belt === belt);
-  if (!on.length) return side.miners ?? [];
+  const on = side.miners.filter((m) => m.belt === belt);
+  if (!on.length) return side.miners;
   const m = on.reduce((a, b) => ((b.arrive ?? 0) >= (a.arrive ?? 0) ? b : a));
-  return (side.miners ?? []).map((x) => (x === m ? { id: x.id, at: belt } : x));
+  return side.miners.map((x) => (x === m ? { id: x.id, at: belt } : x));
 }
 
 /** A month of mining: each ship at its belt ships the belt's yield to the side's depot in that system (research goes
  *  down to the surface). Ships still on their way, or with no landed (or an blockaded) colony in the system, ship nothing. */
 export function mineMonth(g: Galaxy, side: Side, month: number): Colonyish[] {
   let colonies = side.colonies;
-  for (const m of side.miners ?? []) {
+  for (const m of side.miners) {
     if (m.belt === undefined || (m.arrive ?? 0) > month) continue;
     const p = planetOf(g, m.belt);
     if (!p) continue;
@@ -100,13 +100,13 @@ export function aiMiners(g: Galaxy, sides: Side[], side: Side, known: number[], 
     const sys = g.systems[s];
     for (let k = 0; k < sys.planets.length; k++) {
       const p = sys.planets[k], belt = pid(s, k);
-      if (p.kind !== "belt" || !known.includes(s) || (side.miners ?? []).filter((m) => m.belt === belt).length >= BELT.aiMiners || berthsLeft(g, sides, belt) <= 0) continue;
+      if (p.kind !== "belt" || !known.includes(s) || side.miners.filter((m) => m.belt === belt).length >= BELT.aiMiners || berthsLeft(g, sides, belt) <= 0) continue;
       const depot = beltDepot(side, s);
       if (!depot || (Object.entries(BELT.miner) as [Resource, number][]).some(([r, v]) => depot.state.orbitStock[r] < v)) continue;
       const orbitStock = { ...depot.state.orbitStock };
       for (const [r, v] of Object.entries(BELT.miner) as [Resource, number][]) orbitStock[r] -= v;
       return { colonies: side.colonies.map((c) => (c === depot ? { ...c, state: { ...c.state, orbitStock } } : c)),
-        miners: [...(side.miners ?? []), { id: nextId, at: depot.planet, belt, arrive: month + travelTime(g, depot.planet, belt) }] };
+        miners: [...side.miners, { id: nextId, at: depot.planet, belt, arrive: month + travelTime(g, depot.planet, belt) }] };
     }
   }
   return null;

@@ -2,7 +2,7 @@
 import { aiExport, aiMonth, aiShipyard, aiTrade } from "./ai.ts";
 import { CITY, COLONY_SHIP, DIPLOMACY, GROUND, MARKET, SURVEY_SHIP, WARSHIP } from "./data.ts";
 import { check, economy, LIFTABLE, order, techSum, tick } from "./engine.ts";
-import { addStock, empireTechs, landed, othersOn, r2, rivalName, shipsLeft, systemsOf } from "./factions.ts";
+import { addStock, empireTechs, landed, newFaction, othersOn, r2, rivalName, shipsLeft, systemsOf } from "./factions.ts";
 import type { Colony, Empire, Rival } from "./factions.ts";
 import { laneNeighbours, planetOf, sysOf } from "./galaxy.ts";
 import { armyStrength, flakLosses, strength } from "./ground.ts";
@@ -18,21 +18,21 @@ const WAR_FLEET = 3;
 const AI_SAVE_FROM = 6;
 /** The rival as an Empire, with you and the other rivals as its rivals, so it uses the same ship and survey rules. */
 export function asEmpire(e: Empire, r: Rival): Empire {
-  // how it sees you (pact, relation, your treasury and embargo, war) and the other rivals (pact if partners)
-  const you: Rival = { id: PLAYER, known: e.known, colonies: e.colonies, ships: e.ships, met: true, relation: r.relation, pact: r.pact, fleet: e.fleet, yards: e.yards,
-    warships: e.warships, war: r.war ?? null, credits: e.credits ?? 0, embargo: e.embargo ?? [] };
+  // how it sees you (pact, relation, your treasury and embargo, war) and the other rivals (pact if partners); what it
+  // doesn't see of yours (freighters, fleets, armies, miners) stays empty
+  const you: Rival = { ...newFaction(), id: PLAYER, known: e.known, colonies: e.colonies, ships: e.ships, met: true, relation: r.relation, pact: r.pact, fleet: e.fleet, yards: e.yards,
+    warships: e.warships, war: r.war, credits: e.credits, embargo: e.embargo, partners: [] };
   const others = e.rivals.filter((x) => x.id !== r.id).map((x) => {
-    const pact = (r.partners ?? []).includes(x.id);
+    const pact = r.partners.includes(x.id);
     return { ...x, met: pact || x.met, relation: MARKET.rivalRelation, pact };
   });
   // a pact shares charts: it knows where your colonies are
   const known = r.pact ? [...new Set([...r.known, ...systemsOf(e.colonies.filter(landed))])] : r.known;
-  return { galaxy: e.galaxy, known, colonies: r.colonies, ships: r.ships, routes: r.routes ?? [], rivals: [you, ...others], month: e.month, news: [],
-    fleet: r.fleet ?? [], yards: r.yards ?? [], hulls: r.hulls ?? [], nextId: r.nextId ?? 1, warships: r.warships ?? [], navy: r.navy ?? [], avoid: r.avoid ?? [], research: newResearch(),
-    credits: r.credits ?? 0, embargo: r.embargo ?? [] };
+  return { ...newFaction(), galaxy: e.galaxy, known, colonies: r.colonies, ships: r.ships, routes: r.routes, rivals: [you, ...others], month: e.month, news: [],
+    fleet: r.fleet, yards: r.yards, hulls: r.hulls, nextId: r.nextId, warships: r.warships, navy: r.navy, avoid: r.avoid, research: newResearch(),
+    credits: r.credits, embargo: r.embargo };
 }
 const backToRival = (r: Rival, x: Empire): Rival => ({ ...r, known: x.known, colonies: x.colonies, ships: x.ships, fleet: x.fleet, yards: x.yards, hulls: x.hulls, nextId: x.nextId, warships: x.warships, navy: x.navy, routes: x.routes, credits: x.credits });
-/** Credits a side's colonies earn this month selling spare power (once their batteries are full). */
 /** Credits a month from colonies: spare power sold, plus Market Cities. */
 export const powerSales = (colonies: Colony[]) => colonies.reduce((t, c) => t + (landed(c) ? economy(c.state).power.sold + economy(c.state).credits : 0), 0);
 export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: LogEntry[]): Rival {
@@ -43,7 +43,7 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
   for (const c of r.colonies) if (!settled.has(c.planet) && e.known.includes(sysOf(c.planet))) news.push({ tick: month, text: `The ${rivalName(r)} settled ${planetOf(e.galaxy, c.planet)!.name}`, kind: "bad" });
   // every month: play each planet, then let it grow
   // while it has no spare ship, the first colony saves up the ship's minerals instead of spending them
-  const saving = shipsLeft(asEmpire(e, r)) <= 0 && !(r.yards ?? []).length;
+  const saving = shipsLeft(asEmpire(e, r)) <= 0 && !r.yards.length;
   // ships are built in orbit: the first colony lifts what the next ship (and a survey craft) needs, keeping those goods back on the ground
   const want: Partial<Stock> = {};
   const arming = rivalArming(r);
@@ -63,27 +63,27 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
     return addStock(aiMonth(addStock(s, "minerals", -held), armed), "minerals", held);
   };
   let colonies = r.colonies.map((c, k) => ({ ...c, state: plan(c.state, k === 0) }));
-  r = { ...r, credits: r2((r.credits ?? 0) + powerSales(colonies)) };
+  r = { ...r, credits: r2(r.credits + powerSales(colonies)) };
   colonies = colonies.map((c) => ({ ...c, state: tick(c.state) }));
   if (r.pact) colonies = colonies.map((c) => (landed(c) ? { ...c, state: addStock(c.state, "research", DIPLOMACY.pactResearch) } : c));
   r = { ...r, colonies };
   // arming: any free shipyard with the goods builds a warship (same rules as yours)
-  if (r.war && !(r.yards ?? []).length) {
+  if (r.war && !r.yards.length) {
     // holding one of your colonies' orbits: send troops
     const x = asEmpire(e, r);
     // not straight after a failed landing, not while troops are on the way, and only with a fair chance of getting a
     // foothold: what would land after flak must match half the defenders (reinforcing a foothold is always worth it)
-    const ready = (r.invadeAfter ?? 0) <= month && !(r.fleet ?? []).some((f) => f.kind === "troops") && !(r.landers ?? []).length;
-    const target = ready ? e.colonies.find((c) => c.state.blockaded && (r.warships ?? []).some((w) => w.to === undefined && w.at === sysOf(c.planet))) : undefined;
+    const ready = (r.invadeAfter ?? 0) <= month && !r.fleet.some((f) => f.kind === "troops") && !r.landers.length;
+    const target = ready ? e.colonies.find((c) => c.state.blockaded && r.warships.some((w) => w.to === undefined && w.at === sysOf(c.planet))) : undefined;
     const yard = target && x.colonies.find((c) => !checkInvade(x, c.planet, target.planet));
     const foothold = target && r.colonies.some((c) => c.planet === target.planet);
     const load = (yard ? yard.state.troops : undefined) ?? {}, inf = GROUND.troopShip.units + techSum(empireTechs(x), "troopUnits");
     const lands = target ? strength({ units: inf, troops: load }) - flakLosses(target.state, inf, load).lost * 1.5 : 0;
     if (target && yard && (foothold || lands >= armyStrength(target.state) * GROUND.aiOdds)) r = backToRival(r, invade(x, yard.planet, target.planet));
   }
-  if (arming && !(r.yards ?? []).length) {
+  if (arming && !r.yards.length) {
     // every third ship is a cruiser where a Drydock can build one
-    const x = asEmpire(e, r), heavy = (r.warships ?? []).length % 3 === 2;
+    const x = asEmpire(e, r), heavy = r.warships.length % 3 === 2;
     const big = heavy ? x.colonies.find((c) => !checkBuildWarship(x, c.planet, "cruiser")) : undefined;
     const yard = big ?? x.colonies.find((c) => !checkBuildWarship(x, c.planet));
     if (yard) r = backToRival(r, buildWarship(x, yard.planet, big ? "cruiser" : "frigate"));
@@ -147,10 +147,10 @@ export function diplomacy(e: Empire, news: LogEntry[]): Empire {
   // rivals that have met each other trade under a pact of their own
   const holds = (r: Rival) => systemsOf(r.colonies);
   for (const a of rivals) for (const b of rivals) {
-    if (a.id >= b.id || (a.partners ?? []).includes(b.id)) continue;
+    if (a.id >= b.id || a.partners.includes(b.id)) continue;
     if (![...holds(b)].some((s) => a.known.includes(s)) && ![...holds(a)].some((s) => b.known.includes(s))) continue;
-    a.partners = [...(a.partners ?? []), b.id];
-    b.partners = [...(b.partners ?? []), a.id];
+    a.partners = [...a.partners, b.id];
+    b.partners = [...b.partners, a.id];
     if (a.met && b.met) news.push({ tick: e.month, text: `The ${rivalName(a)} and the ${rivalName(b)} signed a trade pact`, kind: "info" });
   }
   return { ...e, rivals, colonies };
