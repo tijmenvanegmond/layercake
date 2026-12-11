@@ -10,16 +10,9 @@ import type { GroundEvent } from "./ground.ts";
 import { borders, freeLand, holders, syncRing } from "./shared.ts";
 import type { GameState } from "./types.ts";
 import { newWarship } from "./war.ts";
-import { commandGround, dropAll, fly, richColony, troopsDown, withShipyard } from "./testkit.ts";
+import { commandGround, dropAll, flatRing, fly, richColony, troopsDown, withShipyard } from "./testkit.ts";
 
-/** A flat, fully scanned ring of n blocks with a level-1 city at each of `cities`. */
-function ring(cities: number[], n = 10): GameState {
-  const { e, a } = richColony();
-  const s = colonyOn(e, a)!.state;
-  const blocks = s.blocks.slice(0, n).map((b, i) => ({ ...b, terrain: "plains", height: 1, vision: 2 as const, owned: false, holder: undefined, taken: undefined,
-    district: cities.includes(i) ? "city" : null, building: null, level: cities.includes(i) ? 1 : 0, border: 3, growth: 0 }));
-  return settle({ ...s, blocks, orbit: blocks.map(() => [null, null]), queue: [], units: 0 });
-}
+const ring = flatRing;
 /** You (city on 0) and the Veyl (city on 5) on one ring of 10: you hold 8..2, they hold 3..7. */
 const pair = () => syncRing([{ by: "player", state: ring([0]) }, { by: "veyl", state: ring([5]) }]);
 
