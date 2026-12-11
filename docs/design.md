@@ -56,7 +56,7 @@ How each system is built and the calls Tijmen made along the way (dates are when
 - Troops: infantry (`units`, raised by cities) plus specialists in `troops` (armor, engineers, commandos; TROOPS) trained by buildings with `trains`; fights compare strength().
 - Defence buildings: flak, fort, shield, garrison fields on BuildingDef; they build only on the Military district (DistrictDef garrison/fort), and the Orbital/Siege Cannon (OrbitalDef.onDistrict) sits in low orbit over one.
 - Warships in low orbit with no enemy there hold Shield Domes down (breaching), and drops may also land on free land (freeSites).
-- The defender's cities and Flak Batteries shoot down part of each landing (flakLosses, commandos exempt); empire.drops records this month's landings, and src/ui/arcade.ts plays them out on the ring (one drop pod per unit, each streaking down on its own onto the block, exactly the rules' losses hit; the clock holds until it ends or is skipped). Landed troops form a stack on that block.
+- The defender's cities and Flak Batteries shoot down part of each landing (flakLosses, commandos exempt); empire.drops records this month's landings, and src/ui/arcade.ts plays them out on the ring (one drop pod per unit, each streaking down on its own onto the block, exactly the rules' losses hit; the clock holds until it ends or is skipped). Landed troops form a stack on that block. On a ring habitat (warpGeo.inv) the strip runs down past the rim to the ring's orbits (arcade LOW rows): pods climb over the rim from the transports outside, turn in the interior (RING_TURN_ROW) and come down onto the inner face; the rules are the same as on a planet.
 
 ## Saves, the clock and the end of the game
 

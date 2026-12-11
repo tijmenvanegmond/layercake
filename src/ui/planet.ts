@@ -14,7 +14,7 @@ import { activeSynergies, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queue
 import type { ActiveSynergy, Economy } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
 import { actionFor, hoverBlock, ui } from "./state.ts";
-import { ang, bands, CX, CY, DEPOSIT_BAND, labelClass, layerOf as bandOf, link, ORBIT_R0, orbitRadius, pt, rad, svg, T0, upright, wedge, xy } from "./util.ts";
+import { ang, bands, CX, CY, DEPOSIT_BAND, geo, labelClass, layerOf as bandOf, link, ORBIT_R0, orbitRadius, pt, rad, svg, T0, upright, wedge, xy } from "./util.ts";
 
 export function renderPlanet(eco: Economy) {
   const n = ui.state.blocks.length;
@@ -305,7 +305,12 @@ function dropMarks(n: number, planet: number): string {
     const hov = picking && ui.hover?.block === i && ui.hover.level === undefined;
     const [x, y] = xy(r, a), [x1, y1] = xy(r + 16, a + 0.05), [x2, y2] = xy(r + 16, a - 0.05);
     out += `<path class="dropmark ${set ? "set" : ""} ${hov ? "hover" : ""}" d="M${x.toFixed(1)},${y.toFixed(1)} L${x1.toFixed(1)},${y1.toFixed(1)} L${x2.toFixed(1)},${y2.toFixed(1)} Z"/>`;
-    if (set) { const [ox, oy] = xy(layerR(1), a); out += `<path class="dropline" d="M${ox.toFixed(1)},${oy.toFixed(1)} L${x.toFixed(1)},${y.toFixed(1)}"/>`; }
+    if (set) {
+      // on a ring habitat the pods come in over the rim a little to one side, turn in the open middle, and come down
+      // onto the inner face; on a planet they fall straight down
+      const [ox, oy] = xy(layerR(1), geo.inv ? a + 1.6 * Math.PI / n : a), [cx, cy] = xy(470, a + 0.6 * Math.PI / n);
+      out += `<path class="dropline" d="M${ox.toFixed(1)},${oy.toFixed(1)} ${geo.inv ? `Q${cx.toFixed(1)},${cy.toFixed(1)} ` : "L"}${x.toFixed(1)},${y.toFixed(1)}"/>`;
+    }
   }
   return out;
 }
