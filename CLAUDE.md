@@ -33,4 +33,5 @@ Standalone browser game: a planet as a ring of blocks (terrain / district / buil
 
 - Pixel style everywhere, no monthly yield popups, keep help text to a line or a tooltip: the game should be intuitive.
 - Small structures stay removed (clarity). Mid orbit stays removed: orbit is low and high. Block i and i + n/2 keep sharing an orbit lane (only the highlight went).
+- Districts level 1 to 3, cities 1 to 5 (2026-12-11); a level adds extras, there is no separate slot unlock.
 - Shared planets are the game's USP. Energy is one power pool per colony, not a good. Pops are one number per colony.

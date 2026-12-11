@@ -5,7 +5,7 @@ import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { shipsLeft } from "../rules/empire.ts";
 import { BASE_YIELD, POP, BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN_RADIUS, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { bodyOfClass, popGrowth, actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
+import { bodyOfClass, popGrowth, actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { GameState, Resource } from "../rules/types.ts";
@@ -278,7 +278,7 @@ export function yieldList(y: Partial<Record<string, number>>) {
 export const TOOL_TEXT: Record<BlockTool, [string, string]> = {
   scan: ["Scan", `Reveals ${2 * SCAN_RADIUS + 1} blocks.`],
   land: ["Land", "Your first city goes here."],
-  upgrade: ["Grow city", `+1 level (max ${CITY.maxLevel}): more pops, longer reach.`],
+  upgrade: ["Level up", `+1 district level (max ${CITY.maxLevel}).`],
   survey: ["Ground scan", "Reveals a block next to your land."],
   deep: ["Deep survey", "Reveals what's underground."],
   dig: ["Dig", `Lower a block one level for ${DIG.minerals}⛏ and dig out its deposit.`],
@@ -325,7 +325,7 @@ export function renderInfo(eco: Economy) {
   if (a) {
     const why = check(ui.state, a);
     if (why) html += `<div class="why">✗ ${why}</div>`;
-    else if (a.kind === "upgrade") html += `<div>L${ui.state.blocks[a.block].level + 1} · ${CITY.upgradeCost[ui.state.blocks[a.block].level + 1]}⛏ → ${yieldList(preview(ui.state, a)!)}/mo</div>`;
+    else if (a.kind === "upgrade") html += `<div>L${ui.state.blocks[a.block].level + 1} · ${costText(costOf(ui.state, a).surface)} → ${yieldList(preview(ui.state, a)!)}/mo</div>`;
     else if (a.kind === "orbital") html += `<div>${costText(orbitalCost(ui.state, a.id, a.block, a.layer))} → ${yieldList(preview(ui.state, a)!)}/mo</div>`;
     else if (ui.state.phase === "colony") html += `<div>→ ${yieldList(preview(ui.state, a)!)}/mo</div>`;
   }

@@ -62,7 +62,7 @@ export const DEPOSITS: DepositDef[] = [
 export const DISTRICTS: DistrictDef[] = [
   { id: "city", name: "City", short: "Ci", color: "#d9d4c7", terrain: ["plains", "fertile", "mountain", "water"], cost: 150,
     yield: { workers: 4, energy: -1 } },
-  { id: "industry", name: "Industrial", short: "In", color: "#c0563f", terrain: ["plains", "mountain", "ore", "water"], cost: 150,
+  { id: "industry", name: "Industrial", short: "In", color: "#c0563f", terrain: ["plains", "fertile", "mountain", "ore", "water"], cost: 150,
     yield: { workers: -2, minerals: -2, energy: -1, alloys: 2 } },
   { id: "farm", name: "Agricultural", short: "Ag", color: "#79b84a", terrain: ["plains", "fertile", "water"], cost: 100,
     yield: { workers: -2, food: 4 } },
@@ -122,7 +122,7 @@ export const BUILDINGS: BuildingDef[] = [
     effect: { add: { energy: -1 } }, desc: "Trains a commando every 4 months (up to 2)" },
 ];
 
-/** City focus (Tijmen 2026-12-10, "maybe city specialisations"): an upgraded city (two building slots) picks one. The
+/** City focus (Tijmen 2026-12-10, "maybe city specialisations"): a city of level LEVELS.slot2 picks one. The
  *  effect is on the city itself; each focus also has neighbour synergies below (Match.focus), so placement matters. */
 export const CITY_FOCI: CityFocusDef[] = [
   { id: "forge", name: "Forge City", short: "Frg", color: "#e0703a", desc: "+2 alloys from 1 mineral; neighbouring industry +50% alloys",
@@ -134,10 +134,39 @@ export const CITY_FOCI: CityFocusDef[] = [
   { id: "citadel", name: "Citadel", short: "Cit", color: "#b08070", desc: "+4 infantry, 2 months more to take, flak; +2 infantry next to a military district",
     effect: { add: { workers: -1 } }, garrison: 4, fort: 2, flak: 0.04 },
 ];
-/** Upgrading a district to two building slots: cost = district cost * mult, and sprawl on how many the colony has
- *  upgraded (built or queued) past `free`, a steeper ramp than districts so it can't snowball. Cities must be cityLevel first.
- *  A focus costs focusCost minerals (also to change it). */
-export const EXPAND = { mult: 1.5, free: 1, step: 0.25, tech: "dense_zoning", cityLevel: 2, focusCost: 120 };
+/** District levels (Tijmen 2026-12-11: "a level system which adds extras instead of a separate unlock for 2 buildings";
+ *  "maybe only 3 for districts, 5 for cities"). Every district starts at level 1 and levels up with an "upgrade" order:
+ *  districts up to `max`, cities up to CITY.maxLevel. A city's level is also its size (reach, housing, garrison, street
+ *  fighting: CITY); other districts grow their own output. What each level adds is in LEVEL_PERKS, the numbers are here. */
+export const LEVELS = {
+  max: 3,
+  /** Non-city districts: level L costs the district's cost * mult[L] minerals (cities pay CITY.upgradeCost[L]). */
+  mult: [0, 0, 0.8, 1.5],
+  /** Alloys a city pays for level L, on top. */
+  alloys: [0, 0, 0, 0, 30, 60],
+  /** Pops the colony needs before a non-city district reaches level L: more output means more jobs to fill. */
+  pops: [0, 0, 0, 6],
+  /** Non-city districts: their own yield (jobs and upkeep too) times this at level L. A Military district's garrison too. */
+  output: [0, 1, 1.5, 1.5],
+  /** The level that brings the second building slot (and a city's focus). */
+  slot2: 3,
+  /** Hub level (districts at hub, cities at cityHub): synergies landing on the block count hubBoost more (gains only),
+   *  and it takes hubFort months longer to take. */
+  hub: 3, cityHub: 4, hubBoost: 0.5, hubFort: 1,
+  /** A city's top level: its focus counts perkFocus times. */
+  perk: 5, perkFocus: 2,
+  /** City levels from techLevel up need this tech. */
+  tech: "dense_zoning", techLevel: 5,
+  /** A focus costs this many minerals (also to change it). */
+  focusCost: 120,
+};
+/** What each district level adds, for the menu (the numbers are in LEVELS and CITY). */
+export const LEVEL_PERKS: { level: number; text?: string; city: string }[] = [
+  { level: 2, text: "+50% output (and jobs)", city: "+2 housing, +1 reach" },
+  { level: 3, text: "Second building slot; hub: synergies here +50%, a month longer to take", city: "+2 housing, +1 reach, second building slot, picks a focus" },
+  { level: 4, city: "+2 housing, +1 reach, hub: synergies here +50%, a month longer to take" },
+  { level: 5, city: "+2 housing, +1 reach, its focus counts double" },
+];
 
 /** Excavating ruins pays out one of these (seeded per block: a deep survey shows which). */
 export const RUIN_FINDS: RuinFindDef[] = [
@@ -267,7 +296,7 @@ export const TECHS: TechDef[] = [
   { id: "ocean_platforms", name: "Ocean Platforms", branch: "surface", cost: 40, desc: "Districts can be built on water." },
   { id: "soil_science", name: "Soil Science", branch: "surface", cost: 50, desc: "Farms on fertile soil: +1 food." },
   { id: "arcology_project", name: "Arcology Project", branch: "surface", cost: 60, desc: "Unlocks the Arcology." },
-  { id: "dense_zoning", name: "Dense Zoning", branch: "surface", cost: 80, requires: ["arcology_project"], desc: "Districts can be upgraded to two building slots; upgraded cities pick a focus." },
+  { id: "dense_zoning", name: "Dense Zoning", branch: "surface", cost: 80, requires: ["arcology_project"], desc: "Cities can grow to level 5, where their focus counts double." },
   { id: "land_reclamation", name: "Land Reclamation", branch: "surface", cost: 120, requires: ["ocean_platforms"], desc: "Empty water can be drained into fertile soil." },
   { id: "vertical_farms", name: "Vertical Farms", branch: "surface", cost: 130, requires: ["soil_science", "arcology_project"], desc: "Unlocks the Vertical Farm, a city building." },
   { id: "dense_living", name: "Dense Living", branch: "surface", cost: 200, requires: ["arcology_project"], desc: "Arcologies: +2 workers." },
@@ -702,10 +731,10 @@ export const AUTO_LIFT = {
 /** Build times in months. One builder per colony works through the queue in order. */
 export const BUILD_TIME = {
   district: 3, city: 4, building: 4, terrain: 3, dig: 2,
-  /** City growth: base + the new level. */
+  /** A district level (a city growing too): base + the new level. */
   upgrade: 2,
-  /** Upgrading a district to two building slots, and giving a city its focus. */
-  expand: 4, focus: 2,
+  /** Giving a city its focus. */
+  focus: 2,
   /** Orbital: base + perLevel x the layer (0 low, 1 high; higher is slower). */
   orbital: 4, orbitalPerLevel: 4,
   /** Orders waiting at once. */
@@ -720,13 +749,13 @@ export const SCAN_RADIUS = 2;
  *  scanned (from orbit or by a ground scan): reach stops at the first unknown block. A step across a cliff counts as cliffSteps.
  *  Upgrading to level L costs upgradeCost[L] minerals; every level above 1 adds perLevel to the city's yield. */
 export const CITY = {
-  maxLevel: 4,
+  maxLevel: 5,
   baseReach: 1,
   /** A new city's border starts this many steps out, then grows one step every growMonths * (border) months. */
   startBorder: 1,
   growMonths: 6,
   cliffSteps: 2,
-  upgradeCost: [0, 0, 250, 450, 700],
+  upgradeCost: [0, 0, 250, 450, 700, 1000],
   perLevel: { workers: 2, energy: -1 },
 };
 /** Surface scan of a block next to one you hold: reveals terrain and height, so borders can grow into it. */

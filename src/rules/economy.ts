@@ -1,6 +1,6 @@
 // A colony's economy: synergies, yields, staffing, power, launches and food. economy() is memoised per state.
-import { AUTO_LIFT, CITY, DEPOT, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SYNERGIES, TERRAIN_BONUSES } from "./data.ts";
-import { actionName, baseYield, bodyOf, BUILDING_BY_ID, buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, hasBuilding, isCliff, isOrbital, matches, mateOf, ORBITAL_BY_ID, orbitals, techSum, TERRAIN_BY_ID, waitingFor } from "./ring.ts";
+import { AUTO_LIFT, CITY, DEPOT, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SYNERGIES, TERRAIN_BONUSES, LEVELS } from "./data.ts";
+import { actionName, baseYield, bodyOf, BUILDING_BY_ID, buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, hasBuilding, isCliff, isOrbital, matches, mateOf, ORBITAL_BY_ID, orbitals, techSum, TERRAIN_BY_ID, waitingFor, focusMult, isHub, levelOf } from "./ring.ts";
 import { OUTPUTS, RESOURCES } from "./types.ts";
 import type { Block, Effect, GameState, Layer, Lift, Mult, OrbitSynergyDef, Resource, Stock, SynergyDef, Yield } from "./types.ts";
 
@@ -131,10 +131,15 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], syn 
     // a held feature left standing (jungle, ruins) gives its "keep" yield
     if (!b.district && b.owned) for (const k of TERRAIN_BY_ID[b.terrain].keep ?? []) if (!k.tech || techs.includes(k.tech)) apply(i, k.effect, k.desc);
     if (!b.district) return;
-    const d = DISTRICT_BY_ID[b.district];
-    apply(i, { add: d.yield }, `${d.name} district`);
+    const d = DISTRICT_BY_ID[b.district], L = levelOf(b);
+    // a city's level adds CITY.perLevel below; other districts scale their own yield (jobs and upkeep too)
+    if (b.district === "city" || L <= 1) apply(i, { add: d.yield }, `${d.name} district`);
+    else apply(i, { add: scaleYield(d.yield, LEVELS.output[L]) }, `${d.name} district L${L}`);
     for (const id of buildingsOn(b)) { const bd = BUILDING_BY_ID[id]; apply(i, bd.effect, `${bd.name}: ${bd.desc}`); }
-    if (b.district === "city" && b.focus && FOCUS_BY_ID[b.focus]) { const f = FOCUS_BY_ID[b.focus]; apply(i, f.effect, `${f.name}: ${f.desc}`); }
+    if (b.district === "city" && b.focus && FOCUS_BY_ID[b.focus]) {
+      const f = FOCUS_BY_ID[b.focus], k = focusMult(b);
+      apply(i, k === 1 ? f.effect : { add: scaleYield(f.effect.add ?? {}, k), mult: f.effect.mult }, `${f.name}${k > 1 ? ` ×${k}` : ""}: ${f.desc}`);
+    }
     if (b.district === "city" && b.level > 1) {
       const per = CITY.perLevel as Yield, add: Yield = {};
       for (const [k, v] of Object.entries(per) as [keyof Yield, number][]) add[k] = v * (b.level - 1);
@@ -148,9 +153,11 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], syn 
       for (let k = 0; k < levels; k++) apply(i, tb.effect, tb.desc);
     }
   });
+  // a hub (isHub) takes more from the synergies that land on it (gains only)
+  const hub = (k: number, e: Effect | undefined) => (e && k < blocks.length && isHub(blocks[k]) ? boosted(e, 1 + LEVELS.hubBoost) : e);
   for (const s of syn) {
-    apply(s.a, s.synergy.onA, `${s.synergy.name}: ${s.synergy.desc}`);
-    apply(s.b, s.synergy.onB, `${s.synergy.name}: ${s.synergy.desc}`);
+    apply(s.a, hub(s.a, s.synergy.onA), `${s.synergy.name}: ${s.synergy.desc}`);
+    apply(s.b, hub(s.b, s.synergy.onB), `${s.synergy.name}: ${s.synergy.desc}`);
   }
   const at = orbitIndex(orbit);
   orbit.forEach((stack, block) => stack.forEach((id, level) => {
@@ -164,6 +171,20 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], syn 
     apply(at(s.b), s.synergy.onB, `${s.synergy.name}: ${s.synergy.desc}`);
   }
   return out;
+}
+
+/** Every number of a yield times k. */
+function scaleYield(y: Yield, k: number): Yield {
+  const out: Yield = {};
+  for (const [r, v] of Object.entries(y) as [keyof Yield, number][]) out[r] = Math.round(v * k * 100) / 100;
+  return out;
+}
+/** An effect's gains times k (positive adds and multipliers; costs stay as they are). */
+function boosted(e: Effect, k: number): Effect {
+  const add: Yield = {}, mult: Mult = {};
+  for (const [r, v] of Object.entries(e.add ?? {}) as [keyof Yield, number][]) add[r] = v > 0 ? Math.round(v * k * 100) / 100 : v;
+  for (const [r, v] of Object.entries(e.mult ?? {}) as [keyof Mult, number][]) mult[r] = v > 0 ? Math.round(v * k * 100) / 100 : v;
+  return { add, mult };
 }
 
 function finish(raw: ReturnType<typeof rawYields>, eff: (i: number, y: Yield) => number): Yield[] {
@@ -436,7 +457,7 @@ function economyOf(state: GameState): Economy {
 /** Credits a month from Market Cities (CityFocusDef.credits) and the synergies that pay credits, on lit blocks. */
 function focusCredits(blocks: Block[], syn: ActiveSynergy[], dark: Set<number>): number {
   let c = 0;
-  blocks.forEach((b, i) => { if (b.district === "city" && b.focus && !dark.has(i)) c += FOCUS_BY_ID[b.focus]?.credits ?? 0; });
+  blocks.forEach((b, i) => { if (b.district === "city" && b.focus && !dark.has(i)) c += (FOCUS_BY_ID[b.focus]?.credits ?? 0) * focusMult(b); });
   for (const s of syn) if (s.synergy.credits && !dark.has(s.a)) c += s.synergy.credits;
   return r2(c);
 }

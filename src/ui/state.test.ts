@@ -102,7 +102,7 @@ test("a version 19 save loads: districts keep one building slot, and stray upgra
   const s = migrate(JSON.parse(JSON.stringify({ version: 19, empire: { ...e, colonies }, colony: a })))!;
   assert.equal(s.version, SAVE_VERSION);
   const blocks = s.empire.colonies[0].state.blocks;
-  assert.ok(blocks.every((b) => !b.slots && !b.focus && !b.building2));
+  assert.ok(blocks.every((b) => (b as { slots?: number }).slots === undefined && !b.focus && !b.building2));
   assert.equal(blocks.filter((b) => b.district).length, e.colonies[0].state.blocks.filter((b) => b.district).length);
 });
 
@@ -191,4 +191,25 @@ test("regression: a rival's planet viewed from outside shows none of their troop
   assert.equal(ui.foreign, r.id);
   assert.equal(ui.state.stacks, undefined, "their stack is not drawn as yours");
   assert.equal(ui.state.units, 0);
+});
+
+test("a version 22 save loads with district levels: a two-slot district becomes level 3, the rest at least level 1", () => {
+  let e = newEmpire(5);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const city = e.colonies[0].state.blocks.findIndex((b) => b.district === "city");
+  const n = e.colonies[0].state.blocks.length;
+  const ind = (city + 1) % n, farm = (city + 2) % n;
+  const blocks = e.colonies[0].state.blocks.map((b, i) => (i === city ? { ...b, level: 2, slots: 2, focus: "forge" }
+    : i === ind ? { ...b, district: "industry", level: 0, slots: 2, building2: "recycler" } : i === farm ? { ...b, district: "farm", level: 0 } : b));
+  const queue = [{ action: { kind: "expand", block: farm }, left: 3 }];
+  const colonies = [{ ...e.colonies[0], state: { ...e.colonies[0].state, blocks, queue } }];
+  const s = migrate(JSON.parse(JSON.stringify({ version: 22, empire: { ...e, colonies }, colony: a })))!;
+  assert.equal(s.version, SAVE_VERSION);
+  const got = s.empire.colonies[0].state;
+  assert.deepEqual([got.blocks[city].level, got.blocks[city].focus], [3, "forge"]);
+  assert.deepEqual([got.blocks[ind].level, got.blocks[ind].building2], [3, "recycler"]);
+  assert.equal(got.blocks[farm].level, 1);
+  assert.ok(got.blocks.every((b) => !("slots" in b)));
+  assert.deepEqual(got.queue[0].action, { kind: "upgrade", block: farm });
 });

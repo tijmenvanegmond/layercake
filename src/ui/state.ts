@@ -21,7 +21,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 23;
+export const SAVE_VERSION = 24;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -184,6 +184,19 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   // v22 -> v23: you and the rivals share one Faction shape, every field present (before, many were optional and the
   // rules read them with ?? fallbacks). Missing ones get what the fallbacks gave.
   22: (s) => ({ ...s, version: 23, empire: allFields(s.empire) }),
+  // v23 -> v24: district levels (Tijmen 2026-12-11) replace the two-slot upgrade. Every district has a level (1 at least);
+  // one upgraded to two slots becomes level 3 (where the second slot now comes), a city keeping its higher level. A
+  // queued slot upgrade becomes a level-up order.
+  23: (s) => {
+    const block = (b: any) => {
+      const { slots, ...rest } = b;
+      return rest.district ? { ...rest, level: Math.max(rest.level ?? 0, 1, slots === 2 ? 3 : 0) } : rest;
+    };
+    const order = (o: any) => (o?.action?.kind === "expand" ? { ...o, action: { kind: "upgrade", block: o.action.block } } : o);
+    const colony = (c: any) => (c.state?.blocks ? { ...c, state: { ...c.state, blocks: c.state.blocks.map(block), ...(c.state.queue ? { queue: c.state.queue.map(order) } : {}) } } : c);
+    return { ...s, version: 24, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
+      rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
+  },
 };
 
 /** v22 -> v23: fill in every Faction field (and a rival's war and partners) the save left out. */

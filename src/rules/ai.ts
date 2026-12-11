@@ -1,7 +1,7 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
-import { CITY_FOCI, DISTRICTS, FREIGHTER, MARKET, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
-import { apply, check, countOrbital, orbitals, costOf, economy, freeSurface, launchCapacity, LIFTABLE, order, preview, setLift } from "./engine.ts";
+import { CITY_FOCI, DISTRICTS, LEVELS, FREIGHTER, MARKET, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
+import { apply, check, countOrbital, orbitals, costOf, economy, freeSurface, launchCapacity, levelOf, LIFTABLE, order, preview, setLift, slotsOf } from "./engine.ts";
 import type { Economy } from "./engine.ts";
 import type { Action, GameState } from "./types.ts";
 import { demobilise } from "./ground.ts";
@@ -99,7 +99,7 @@ export function aiMonth(s: GameState, armed = false): GameState {
     : apply(s, { kind: "district", id: "city", block: k }).blocks.filter((b) => b.owned).length - owned));
   const best = Math.max(...gains);
   if (best > 0) return order(s, { kind: "district", id: "city", block: gains.indexOf(best) });
-  const city = s.blocks.findIndex((_, k) => !check(s, { kind: "upgrade", block: k }));
+  const city = s.blocks.findIndex((b, k) => b.district === "city" && !check(s, { kind: "upgrade", block: k }));
   return city >= 0 ? order(s, { kind: "upgrade", block: city }) : s;
 }
 
@@ -112,13 +112,13 @@ function worth(d: Record<string, number>, e: Economy, credits = 0) {
     + (d.energy ?? 0) * (spare < 2 ? 1.5 : 0.4) + credits * 0.8;
 }
 /** Once there is minerals to spare (every 3 months, a short queue): the best economy building on a free slot; with no
- *  free slot, upgrade a built-up district to two slots; an upgraded city gets a focus (a Citadel when armed, else
+ *  free slot, level up a built-up district (toward its second slot); a city of level 3 gets a focus (a Citadel when armed, else
  *  whichever pays most where it stands). */
 export function aiDevelop(s: GameState, e: Economy = economy(s), armed = false): GameState {
   if (s.tick % 3 !== 0 || s.queue.length >= 2) return s;
   const own = (k: number) => s.blocks[k].owned && !s.blocks[k].holder;
   // a focus first: it is cheap and the upgrade is wasted without one
-  const city = s.blocks.findIndex((b, k) => own(k) && b.district === "city" && (b.slots ?? 1) > 1 && !b.focus);
+  const city = s.blocks.findIndex((b, k) => own(k) && b.district === "city" && slotsOf(b) > 1 && !b.focus);
   if (city >= 0) {
     const score = (id: string) => {
       const a = { kind: "focus" as const, id, block: city };
@@ -140,17 +140,19 @@ export function aiDevelop(s: GameState, e: Economy = economy(s), armed = false):
     if (v > 0.5 && (!pick || v > pick.v)) pick = { id, block, v };
   }
   if (pick) return order(s, { kind: "building", id: pick.id, block: pick.block });
-  // no slot worth filling: upgrade a district that already has its building (cities first, then industry)
-  const rank = (d: string | null) => ["city", "industry", "mine", "farm", "energy"].indexOf(d ?? "");
-  const up = s.blocks.map((b, k) => k).filter((k) => own(k) && s.blocks[k].building && rank(s.blocks[k].district) >= 0 && !check(s, { kind: "expand", block: k }))
-    .sort((x, y) => rank(s.blocks[x].district) - rank(s.blocks[y].district));
-  // ...and only where the second slot would hold something worth having
+  // no slot worth filling: level up a district that already has its building (industry first; cities grow in aiGrow)
+  const rank = (d: string | null) => ["industry", "mine", "farm", "energy"].indexOf(d ?? "");
+  const up = s.blocks.map((b, k) => k).filter((k) => own(k) && s.blocks[k].building && rank(s.blocks[k].district) >= 0 && !check(s, { kind: "upgrade", block: k }))
+    .sort((x, y) => rank(s.blocks[x].district) - rank(s.blocks[y].district) || levelOf(s.blocks[x]) - levelOf(s.blocks[y]));
+  // ...and only where the level pays: more output, or a second slot that would hold something worth having
   const worthIt = (k: number) => {
-    const t = apply({ ...s, stock: { ...s.stock, minerals: 1e6 } }, { kind: "expand", block: k });
+    const a = { kind: "upgrade" as const, block: k };
+    if (levelOf(s.blocks[k]) + 1 !== LEVELS.slot2) return worth(preview(s, a)!, e) > 0.5;
+    const t = apply({ ...s, stock: { ...s.stock, minerals: 1e6, alloys: 1e6 } }, a);
     return ECONOMY_BUILDINGS.some((id) => !check(t, { kind: "building", id, block: k }) && worth(preview(t, { kind: "building", id, block: k })!, e) > 0.5);
   };
   const k = up.slice(0, 4).find(worthIt);
-  return k !== undefined && spare({ kind: "expand", block: k }) ? order(s, { kind: "expand", block: k }) : s;
+  return k !== undefined && spare({ kind: "upgrade", block: k }) ? order(s, { kind: "upgrade", block: k }) : s;
 }
 
 /** No shipyard yet (built or queued): order one in low orbit (else high) over the first block that takes it. Goods missing in

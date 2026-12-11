@@ -1,5 +1,5 @@
 // Lookups and small helpers for a ring: blocks, bodies, orbit slots, neighbours, research sums, borders and the seeded rng.
-import { BASE_YIELD, BODIES, BUILDINGS, CITY, CITY_FOCI, CLIFF, DEEP_COST, DEPOSITS, DISTRICTS, MAX_BLOCKS, MIN_BLOCKS, ORBITALS, PLANET_CLASSES, RUIN_FINDS, TECHS, TERRAIN, TERRAIN_ACTIONS } from "./data.ts";
+import { BASE_YIELD, BODIES, BUILDINGS, CITY, CITY_FOCI, CLIFF, DEEP_COST, DEPOSITS, DISTRICTS, MAX_BLOCKS, MIN_BLOCKS, ORBITALS, PLANET_CLASSES, RUIN_FINDS, TECHS, TERRAIN, TERRAIN_ACTIONS, LEVELS, LEVEL_PERKS } from "./data.ts";
 import type { Action, Block, Body, BodyDef, GameState, Layer, LogEntry, Match, OrbitalDef, Output, Resource, Stock, Vision } from "./types.ts";
 
 const byId = <T extends { id: string }>(xs: T[]) => Object.fromEntries(xs.map((x) => [x.id, x])) as Record<string, T>;
@@ -16,10 +16,23 @@ export const FOCUS_BY_ID = byId(CITY_FOCI);
 /** The buildings on a block: its first slot, then the second on an upgraded district. */
 export const buildingsOn = (b: Block): string[] => (b.building2 ? (b.building ? [b.building, b.building2] : [b.building2]) : b.building ? [b.building] : []);
 export const hasBuilding = (b: Block, id: string) => b.building === id || b.building2 === id;
-/** Building slots on a block's district (1, or 2 once upgraded). */
-export const slotsOf = (b: Block) => (b.district ? b.slots ?? 1 : 0);
-/** What stands on a block (district, buildings, upgrade, focus, city level): copied when a block changes hands or views. */
-export const structure = (b: Block) => ({ district: b.district, building: b.building, building2: b.building2 ?? null, slots: b.slots, focus: b.focus, level: b.level });
+/** A district's level (1..LEVELS.max, cities 1..CITY.maxLevel; 0 without a district). Hand-built states may leave a non-city district at 0: that is 1. */
+export const levelOf = (b: Block) => (b.district ? Math.max(1, b.level) : 0);
+/** The most a district can level to. */
+export const maxLevelOf = (b: Block) => (b.district === "city" ? CITY.maxLevel : LEVELS.max);
+/** True from the level that makes a block a hub (LEVELS.hub, cities LEVELS.cityHub). */
+export const isHub = (b: Block) => !!b.district && levelOf(b) >= (b.district === "city" ? LEVELS.cityHub : LEVELS.hub);
+/** Building slots on a block's district (1, or 2 from level LEVELS.slot2). */
+export const slotsOf = (b: Block) => (b.district ? (levelOf(b) >= LEVELS.slot2 ? 2 : 1) : 0);
+/** How many times a city's focus counts (LEVELS.perkFocus at the top level). */
+export const focusMult = (b: Block) => (b.district === "city" && levelOf(b) >= LEVELS.perk ? LEVELS.perkFocus : 1);
+/** What a district's next level (or level `to`) adds, in words. */
+export const levelPerk = (district: string, to: number) => {
+  const p = LEVEL_PERKS.find((x) => x.level === to);
+  return p ? (district === "city" ? p.city : p.text ?? "") : "";
+};
+/** What stands on a block (district, buildings, level, focus): copied when a block changes hands or views. */
+export const structure = (b: Block) => ({ district: b.district, building: b.building, building2: b.building2 ?? null, focus: b.focus, level: b.level });
 /** Ground-war numbers a block's buildings and city focus add up to (fort, shield range, garrison, flak). */
 export function defenceOf(b: Block): { fort: number; shield: number; garrison: number; flak: number } {
   const out = { fort: 0, shield: -1, garrison: 0, flak: 0 };
@@ -29,8 +42,9 @@ export function defenceOf(b: Block): { fort: number; shield: number; garrison: n
     out.fort += bd.fort ?? 0; out.garrison += bd.garrison ?? 0; out.flak += bd.flak ?? 0;
     if (bd.shield !== undefined) out.shield = Math.max(out.shield, bd.shield);
   }
-  const f = b.district === "city" && b.focus ? FOCUS_BY_ID[b.focus] : undefined;
-  if (f) { out.fort += f.fort ?? 0; out.garrison += f.garrison ?? 0; out.flak += f.flak ?? 0; }
+  const f = b.district === "city" && b.focus ? FOCUS_BY_ID[b.focus] : undefined, k = focusMult(b);
+  if (f) { out.fort += (f.fort ?? 0) * k; out.garrison += (f.garrison ?? 0) * k; out.flak += (f.flak ?? 0) * k; }
+  if (isHub(b)) out.fort += LEVELS.hubFort;
   return out;
 }
 
@@ -207,8 +221,7 @@ export function actionName(a: Action): string {
     case "orbital": return ORBITAL_BY_ID[a.id].name;
     case "deorbit": return "Scrap";
     case "research": return TECH_BY_ID[a.id].name;
-    case "upgrade": return "City growth";
-    case "expand": return "District upgrade";
+    case "upgrade": return "Level up";
     case "focus": return FOCUS_BY_ID[a.id].name;
     case "dig": return "Dig";
     case "demolish": return "Demolish";
@@ -219,3 +232,4 @@ export function actionName(a: Action): string {
     case "extend": return "Ring extension";
   }
 }
+
