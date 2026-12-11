@@ -37,7 +37,8 @@ function zoomBy(f: number, cx: number, cy: number) {
   const v = ui.view, c = cams[v], box = stageBox(), max = MAX_ZOOM[v];
   const atOut = f < 1 && c.z <= 1.0001, atIn = f > 1 && c.z >= max - 0.0001;
   if (atOut || atIn) {
-    pressure = push(pressure, atOut ? -1 : 1, Math.abs(Math.log(f)) * 2.2, now);
+    // going down into a world takes less of a push than climbing out (Tijmen: zooming down to a planet should come sooner)
+    pressure = push(pressure, atOut ? -1 : 1, Math.abs(Math.log(f)) * (atIn && v === "system" ? 6 : 2.2), now);
     if (pushed(pressure)) { pressure = NO_PUSH; if (atOut ? levelOut() : levelIn(cx, cy)) { quietFrom = now; render(); } }
     return;
   }

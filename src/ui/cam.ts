@@ -6,7 +6,7 @@ export interface Cam { z: number; x: number; y: number }
 export const REST: Cam = { z: 1, x: 0, y: 0 };
 export type View = "galaxy" | "system" | "planet";
 /** How far each view zooms in. None zooms out past rest: further out is the next level up. */
-export const MAX_ZOOM: Record<View, number> = { galaxy: 4, system: 5, planet: 4 };
+export const MAX_ZOOM: Record<View, number> = { galaxy: 4, system: 2.2, planet: 4 };
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
