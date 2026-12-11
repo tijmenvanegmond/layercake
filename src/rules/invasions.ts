@@ -4,7 +4,7 @@ import { neighbours, newGame, settle as settleRing, structure } from "./engine.t
 import { addColony, addTroops, atWarWith, dropColony, factionOf, landersOf, patchFaction, r2, setColony, setLanders, sharedViews, shareTechs, shipsOf, sideName, sideOf, sides, syncPlanets, techsOf } from "./factions.ts";
 import type { Colony, Drop, Empire, Flight, GroundFight, Lander } from "./factions.ts";
 import { planetOf } from "./galaxy.ts";
-import { addStack, armyStrength, beachhead, beaten, coverOf, dropShare, dropSites, flakLosses, flakShare, freeSites, groundOrders, hitArmy, landingSite, march, raise, strength } from "./ground.ts";
+import { addStack, armyStrength, beachhead, beaten, coverOf, dropShare, dropSites, flakLosses, flakShare, freeSites, groundOrders, hitArmy, landingSite, march, raise, strength, strongEnough } from "./ground.ts";
 import type { Layer, LogEntry, TroopId, Troops } from "./types.ts";
 import { classOf, flying, layerOf, over, overPlanet, platformsOf } from "./war.ts";
 import type { Unit } from "./war.ts";
@@ -127,7 +127,9 @@ export function landings(e: Empire, news: LogEntry[]): Empire {
         if (lost && (mine || en.owner === "player")) news.push({ tick: month, text: mine ? `Enemy guns in high orbit over ${p.name} hit your waiting troop ships: ${lost} lost` : `Your guns over ${p.name} hit ${sideName(by)}'s waiting troop ships: ${lost} lost`, kind: mine ? "bad" : "good" });
         if (strength(l) < 1) continue;
       }
-      if (!mine && l.drop === undefined && en.target.state.blockaded) l = { ...l, drop: -1 };
+      // a rival goes down once the orbit is held and it has gathered enough (or to reinforce a foothold)
+      if (!mine && l.drop === undefined && en.target.state.blockaded
+        && (sideOf(next, by).some((c) => c.planet === l.planet) || strongEnough(en.target.state, l))) l = { ...l, drop: -1 };
       if (l.drop === undefined) { keep.push(l); continue; }
       const r = dropDown(next, by, l, en, news, drops);
       next = r.e;

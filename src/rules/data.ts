@@ -587,6 +587,8 @@ export const GROUND = {
    *  landing must be (after flak) against the defenders' strength before they try. */
   retryMonths: 12,
   aiOdds: 0.5,
+  /** Troop ships' worth a rival will gather in high orbit over one target before giving it up as too strong. */
+  aiGather: 5,
   /** Drops: troop ships wait in high orbit (out of reach of the ground and the pods' path) until you pick a block.
    *  Every enemy warship or platform in low orbit the pods fall past shoots down this much more, up to dropMax. */
   orbitFlak: 0.1,
