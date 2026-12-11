@@ -136,8 +136,9 @@ export function nextTarget(s: GameState, enemy: string): { block: number; cost: 
 }
 export const fronts = (s: GameState, enemy: string) => nextTarget(s, enemy) !== null;
 
-/** Block i changes hands: the winner's view takes it (by force), the loser's view marks it as the winner's. */
-function flip(winner: GameState, loser: GameState, wBy: string, i: number): [GameState, GameState] {
+/** Block i changes hands: the winner's view takes it (by force), the loser's view marks it as the winner's.
+ *  A city's people come with it; `deaths` of them die (a revolt: none). */
+export function flip(winner: GameState, loser: GameState, wBy: string, i: number, deaths = POP.cityDeaths): [GameState, GameState] {
   const src = loser.blocks[i];
   const w = winner.blocks.map((b, k) => (k === i ? { ...b, ...structure(src), holder: undefined, taken: true } : b));
   const l = loser.blocks.map((b, k) => (k === i ? { ...b, holder: wBy, owned: false, taken: undefined, border: 0, growth: 0 } : b));
@@ -145,7 +146,7 @@ function flip(winner: GameState, loser: GameState, wBy: string, i: number): [Gam
   if (src.district === "city" && loser.pops !== undefined) {
     const housed = loser.blocks.reduce((t, b) => t + (b.district === "city" && !b.holder ? cityHousing(b.level) : 0), 0);
     const caught = housed > 0 ? r2(loser.pops * cityHousing(src.level) / housed) : 0;
-    const joined = r2(caught * (1 - POP.cityDeaths));
+    const joined = r2(caught * (1 - deaths));
     loser = { ...loser, pops: r2(loser.pops - caught) };
     if (winner.pops !== undefined) winner = { ...winner, pops: r2(winner.pops + joined) };
   }

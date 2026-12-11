@@ -21,7 +21,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 24;
+export const SAVE_VERSION = 25;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -195,6 +195,12 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
     const order = (o: any) => (o?.action?.kind === "expand" ? { ...o, action: { kind: "upgrade", block: o.action.block } } : o);
     const colony = (c: any) => (c.state?.blocks ? { ...c, state: { ...c.state, blocks: c.state.blocks.map(block), ...(c.state.queue ? { queue: c.state.queue.map(order) } : {}) } } : c);
     return { ...s, version: 24, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
+      rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
+  },
+  // v24 -> v25: pop happiness (pops.ts). Every landed colony starts calm: no unrest, no war scars.
+  24: (s) => {
+    const colony = (c: any) => (c.state?.phase === "colony" ? { ...c, state: { ...c.state, unrest: c.state.unrest ?? 0, scars: c.state.scars ?? 0 } } : c);
+    return { ...s, version: 25, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
       rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
   },
 };

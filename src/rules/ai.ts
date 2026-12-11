@@ -1,10 +1,11 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
-import { CITY_FOCI, DISTRICTS, LEVELS, FREIGHTER, MARKET, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
+import { CITY_FOCI, DISTRICTS, HAPPY, LEVELS, FREIGHTER, MARKET, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
 import { apply, check, countOrbital, orbitals, costOf, economy, freeSurface, launchCapacity, levelOf, LIFTABLE, order, preview, setLift, slotsOf } from "./engine.ts";
 import type { Economy } from "./engine.ts";
 import type { Action, GameState } from "./types.ts";
 import { demobilise } from "./ground.ts";
+import { happiness } from "./pops.ts";
 import { sysOf, travelTime } from "./galaxy.ts";
 import { addRoute, checkRoute, hullsAt } from "./logistics.ts";
 import type { Route } from "./logistics.ts";
@@ -34,9 +35,10 @@ const DEFENCES = ["bunker", "flak_battery", "war_factory", "barracks", "rocket_b
  *  `armed` (at war or arming), it first fortifies: a defence or barracks building on a free slot, one at a time. */
 export function aiMonth(s: GameState, armed = false): GameState {
   if (s.phase !== "colony") return aiLand(s);
-  // a levy while at war (or arming) drafts more infantry; in peace they go back to work
-  if (armed && !s.levy && s.pops !== undefined) s = { ...s, levy: true };
-  else if (!armed && s.levy) s = demobilise(s);
+  // a levy while at war (or arming) drafts more infantry; in peace, or once it breeds unrest, they go back to work
+  const unrest = s.unrest ?? 0;
+  if (armed && !s.levy && s.pops !== undefined && unrest < HAPPY.ai.levyOff / 2) s = { ...s, levy: true };
+  else if (s.levy && (!armed || (unrest >= HAPPY.ai.levyOff && !s.scars))) s = demobilise(s); // never while fighting at home
   if (armed && !s.queue.some((o) => (o.action.kind === "building" && DEFENCES.includes(o.action.id)) || (o.action.kind === "district" && o.action.id === "military"))) {
     const have = new Set(s.blocks.filter((b) => b.owned && !b.holder).map((b) => b.building));
     const todo = DEFENCES.filter((x) => !have.has(x));
@@ -56,6 +58,11 @@ export function aiMonth(s: GameState, armed = false): GameState {
   if (armed && !countOrbital(s, "cannon") && !s.queue.some((o) => o.action.kind === "orbital" && o.action.id === "cannon")) {
     const k = s.blocks.findIndex((_, block) => !check(s, { kind: "orbital", id: "cannon", block, layer: 0 }));
     if (k >= 0) s = order(s, { kind: "orbital", id: "cannon", block: k, layer: 0 });
+  }
+  // unhappy people: a park on a city with a free slot, one at a time (in peace: defences come first)
+  if (!armed && happiness(s).value < HAPPY.ai.unhappy && !s.queue.some((o) => o.action.kind === "building" && o.action.id === "park")) {
+    const k = s.blocks.findIndex((_, block) => !check(s, { kind: "building", id: "park", block }));
+    if (k >= 0 && freeSurface(s, "minerals") - (costOf(s, { kind: "building", id: "park", block: k }).surface.minerals ?? 0) >= 60) s = order(s, { kind: "building", id: "park", block: k });
   }
   const e = economy(s);
   // housing first (pops grow into it), then food (growth eats it), then what the economy lacks
@@ -129,8 +136,8 @@ export function aiDevelop(s: GameState, e: Economy = economy(s), armed = false):
       const a = { kind: "focus" as const, id, block: city };
       if (check(s, a)) return -Infinity;
       if (id === "citadel") return armed ? Infinity : -1;
-      const d = preview(s, a)!;
-      return worth(d, e, economy(apply(s, a)).credits - e.credits);
+      const d = preview(s, a)!, glad = happiness(apply(s, a)).target - happiness(s).target;
+      return worth(d, e, economy(apply(s, a)).credits - e.credits) + (happiness(s).value < HAPPY.ai.unhappy ? glad : 0);
     };
     const best = CITY_FOCI.map((f) => f.id).sort((x, y) => score(y) - score(x))[0];
     if (score(best) > -Infinity) return order(s, { kind: "focus", id: best, block: city });

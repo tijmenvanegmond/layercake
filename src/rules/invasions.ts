@@ -1,5 +1,5 @@
 // Invasions and the ground war: forces waiting in orbit, drops, bombardment, and the monthly fighting on shared rings.
-import { GROUND } from "./data.ts";
+import { GROUND, HAPPY } from "./data.ts";
 import { neighbours, newGame, settle as settleRing, structure } from "./engine.ts";
 import { addColony, addTroops, atWarWith, dropColony, factionOf, landersOf, patchFaction, r2, setColony, setLanders, sharedViews, shareTechs, shipsOf, sideName, sideOf, sides, syncPlanets, techsOf } from "./factions.ts";
 import type { Colony, Drop, Empire, Flight, GroundFight, Lander } from "./factions.ts";
@@ -212,7 +212,8 @@ export function bombardment(e: Empire, news: LogEntry[] = []): Empire {
       if (!ships.length) continue;
       const power = ships.reduce((t, x) => t + x.attack, 0) * GROUND.bombard;
       const r = bombStructures(armyStrength(st) > 0 ? hitArmy(st, power) : st, ships);
-      next = setColony(next, en.owner, planet, r.fell ? settleRing(r.s) : r.s);
+      const hit = { ...r.s, scars: HAPPY.scars }; // a bombed colony remembers it (happiness)
+      next = setColony(next, en.owner, planet, r.fell ? settleRing(hit) : hit);
       if (r.fell && (by === "player" || en.owner === "player")) {
         const name = planetOf(e.galaxy, planet)?.name ?? "?";
         news.push({ tick: e.month, text: by === "player" ? `Your bombs knocked down ${r.fell} structure${r.fell > 1 ? "s" : ""} on ${name}` : `${sideName(by)} bombs knocked down ${r.fell} structure${r.fell > 1 ? "s" : ""} on ${name}`, kind: by === "player" ? "good" : "bad" });

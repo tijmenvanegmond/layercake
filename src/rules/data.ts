@@ -86,7 +86,7 @@ export const BUILDINGS: BuildingDef[] = [
   { id: "lab", name: "Research Campus", short: "Lab", districts: ["city"], cost: 150,
     effect: { add: { workers: -1, research: 3, energy: -1 } }, desc: "+3 research" },
   { id: "park", name: "Biosphere Park", short: "Prk", districts: ["city"], cost: 100,
-    effect: { add: { workers: 1, food: 1 } }, desc: "+1 worker, +1 food" },
+    effect: { add: { workers: 1, food: 1 } }, happy: 8, desc: "+1 worker, +1 food, +8 happiness" },
   { id: "foundry", name: "Foundry", short: "Fnd", districts: ["industry"], cost: 200,
     effect: { add: { workers: -1, minerals: -1, alloys: 2 } }, desc: "+2 alloys from 1 mineral" },
   { id: "recycler", name: "Recycler", short: "Rcy", districts: ["industry"], cost: 150,
@@ -133,8 +133,8 @@ export const CITY_FOCI: CityFocusDef[] = [
     effect: { add: { alloys: 2, minerals: -1, energy: -1 } } },
   { id: "academy", name: "Academy City", short: "Acd", color: "#6fa8e8", desc: "+3 research; +2 more next to a mine (core samples)",
     effect: { add: { research: 3, energy: -1 } } },
-  { id: "market", name: "Market City", short: "Mkt", color: "#e8c95a", desc: "+3 credits a month; +2 next to a farm, +1 next to industry",
-    effect: {}, credits: 3 },
+  { id: "market", name: "Market City", short: "Mkt", color: "#e8c95a", desc: "+3 credits a month; +2 next to a farm, +1 next to industry; +5 happiness",
+    effect: {}, credits: 3, happy: 5 },
   { id: "citadel", name: "Citadel", short: "Cit", color: "#b08070", desc: "+4 infantry, 2 months more to take, flak; +2 infantry next to a military district",
     effect: { add: { workers: -1 } }, garrison: 4, fort: 2, flak: 0.04 },
 ];
@@ -574,6 +574,57 @@ export const POP = {
   migrate: 0.1,
   /** A city taken in ground war: this share of the people it housed die; the rest stay and join the taker. */
   cityDeaths: 0.5,
+};
+
+/** Happiness (0..100 per colony, pops.ts happiness()): what pops feel, what unrest it breeds, and where they drift. */
+export const HAPPY = {
+  base: 50,
+  /** At or above this, pops are glad (the UI's smiling face). */
+  glad: 55,
+  /** Share of the pops without a home or without a job (beyond POP.idle): up to this much off. */
+  homeless: 30,
+  jobless: 30,
+  /** A new colony's pioneer spirit: this much at landing, fading to nothing over `months`. */
+  pioneer: { pts: 20, months: 36 },
+  /** Each city level above 1 (more amenities): this much, up to `comfortCap`. */
+  comfort: 2,
+  comfortCap: 12,
+  /** Parks and Market cities together add at most this much. */
+  cap: 16,
+  /** Blocks shed for want of power; the food store empty and short; a food surplus. */
+  brownout: 10,
+  starving: 25,
+  fed: 5,
+  /** An enemy fleet in orbit: holding high orbit only, or low orbit too. */
+  blockade: [10, 5],
+  /** Months of fear fighting or bombardment leaves; each month of it left costs `scar`, up to `scarCap`. */
+  scars: 6,
+  scar: 2,
+  scarCap: 10,
+  /** Each conquered city held (taken by force): this much, up to `occupiedCap`. */
+  occupied: 5,
+  occupiedCap: 15,
+  /** The levy (drafting more pops). */
+  levy: 10,
+  /** Happiness moves at most this many points a month toward what the colony gives (it never jumps). */
+  ease: 2,
+  /** Unrest builds while happiness is below `unrestBelow` (by the gap / `unrestRate` a month) and fades by `calm` above it. */
+  unrestBelow: 35,
+  unrestRate: 150,
+  calm: 0.05,
+  /** At full unrest every job runs this much slower. */
+  slow: 0.3,
+  /** A revolt (full unrest on a shared planet) leaves this much unrest behind. */
+  afterRevolt: 0.5,
+  /** Content pops drift to a neighbour this much happier or more: per point over it, this share of the pops wants to go. */
+  drift: 10,
+  driftShare: 0.003,
+  /** Migration to other planets in the system is this much slower than across a border on one ring. */
+  systemRate: 0.4,
+  /** A rival whose pops move to you: its relation drops this much per pop. */
+  poached: 1,
+  /** Rivals mind their people: below `unhappy` they build parks and like Market foci; at `levyOff` unrest the levy ends. */
+  ai: { unhappy: 45, levyOff: 0.4 },
 };
 
 export const GROUND = {
