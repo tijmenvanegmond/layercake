@@ -194,6 +194,7 @@ button.locked { opacity: .5; }
 /* ---- system map */
 .zone { fill: none; stroke: #5fd38a; stroke-opacity: .07; }
 .orbit-line { fill: none; stroke: #2a3050; stroke-width: 1.5; }
+#system .orbit-line, #system .moon-path, #system .claim, #system .ring-body, #system .halo { vector-effect: non-scaling-stroke; }
 .orbit-line.sel { stroke: #7fa8ff88; stroke-dasharray: 4 6; }
 .sun-glow { pointer-events: none; animation: sunpulse 4s ease-in-out infinite; transform-origin: 500px 500px; }
 @keyframes sunpulse { 50% { transform: scale(1.06); } }

@@ -13,6 +13,7 @@ import { orbitSpan } from "../rules/nav.ts";
 import { CLASS_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { GameState, Resource, SystemPlanet } from "../rules/types.ts";
 import { ui } from "./state.ts";
+import { cams, moving } from "./camera.ts";
 import { beltPanel, beltShips, minerButton, ringButton } from "./bodies.ts";
 import { renderTechs } from "./research.ts";
 import { $, CX, CY, fmt, RES_SHORT, setHtml, sysSvg, xy } from "./util.ts";
@@ -36,11 +37,16 @@ export const auR = (au: number) => {
 export const period = (k: number): number => { const p = ui.sys.planets[k]; return p?.parent !== undefined ? period(p.parent) : 70 + k * 45; };
 export const startAngle = (p: SystemPlanet): number => (p.parent !== undefined ? startAngle(ui.sys.planets[p.parent]) : p.seed % 360);
 export const planetR = (p: SystemPlanet) => (p.kind === "gas" ? 24 : p.kind === "moon" ? 3 + p.size * 0.5 : p.kind === "ring" ? 8 : 7 + p.size * 0.5);
+/** Zoomed in on the map, the orbits spread out but the bodies grow only a little (else gas giants swallow their
+ *  neighbours): bodies, moon distances and the star are drawn this much smaller in the map's own units. */
+export const bodyK = () => (moving() || ui.view !== "system" ? 1 : cams.system.z ** -0.8);
+/** A body's radius as drawn on the system map right now. */
+export const drawnR = (p: SystemPlanet) => planetR(p) * bodyK();
 /** A moon's (or ring habitat's) place beside its planet, before the planet's spin: distance and angle. */
 function satOffset(k: number): [number, number] {
   const p = ui.sys.planets[k], host = ui.sys.planets[p.parent!];
   const sibs = ui.sys.planets.map((q, j) => (q.parent === p.parent ? j : -1)).filter((j) => j >= 0), m = sibs.indexOf(k);
-  return [planetR(host) + 12 + m * 11, ((p.seed % 360) * Math.PI) / 180];
+  return [(planetR(host) + 12 + m * 11) * bodyK(), ((p.seed % 360) * Math.PI) / 180];
 }
 /** Where planet k is drawn right now (matches the CSS spin). */
 export function planetPos(k: number): [number, number] {
@@ -74,10 +80,10 @@ export function renderSystem() {
     out += `<circle class="orbit-line ${k === ui.selected ? "sel" : ""}" cx="${CX}" cy="${CY}" r="${orbitR(k).toFixed(1)}"/>`;
   });
   const sr = 26 + Math.min(40, star.luminosity * 6);
-  out += `<circle class="sun-glow" cx="${CX}" cy="${CY}" r="${sr * 3}" fill="url(#sun)"/><circle cx="${CX}" cy="${CY}" r="${sr * 0.55}" fill="${star.color}"/>`;
+  out += `<circle class="sun-glow" cx="${CX}" cy="${CY}" r="${sr * 3}" fill="url(#sun)"/><circle cx="${CX}" cy="${CY}" r="${(sr * 0.55 * Math.max(0.5, bodyK())).toFixed(1)}" fill="${star.color}"/>`;
   ui.sys.planets.forEach((p, k) => {
     if (p.kind === "belt") return;
-    const r = planetR(p);
+    const r = drawnR(p);
     let x = CX + orbitR(p.parent ?? k), y = CY, extra = "";
     if (p.parent !== undefined) { // beside its planet, with a faint path round it
       const [d, t] = satOffset(k);
@@ -87,8 +93,8 @@ export function renderSystem() {
     const cls = ["sys-planet", k === ui.selected ? "sel" : "", colonyOn(ui.empire, pid(ui.at, k)) ? "home" : "", p.kind].join(" ");
     const owner = rivalOn(ui.empire, pid(ui.at, k));
     out += `<g class="spin" style="animation-duration:${period(k)}s;animation-delay:-${(t % period(k)).toFixed(2)}s"><g transform="rotate(${startAngle(p)} ${CX} ${CY})">`
-      + extra + `<g class="${cls}" data-planet="${k}"><circle class="halo" cx="${x}" cy="${y}" r="${r + (p.parent !== undefined ? 5 : 9)}"/>`
-      + (owner ? `<circle class="claim" cx="${x}" cy="${y}" r="${r + 3}" stroke="${RIVAL_BY_ID[owner.id].color}"/>` : "")
+      + extra + `<g class="${cls}" data-planet="${k}"><circle class="halo" cx="${x}" cy="${y}" r="${(r + (p.parent !== undefined ? 5 : 9) * bodyK()).toFixed(1)}"/>`
+      + (owner ? `<circle class="claim" cx="${x}" cy="${y}" r="${(r + 3 * bodyK()).toFixed(1)}" stroke="${RIVAL_BY_ID[owner.id].color}"/>` : "")
       + (p.kind === "ring" ? `<circle class="ring-body" cx="${x}" cy="${y}" r="${r}" stroke="${planetColor(p)}"/>`
         : `<circle cx="${x}" cy="${y}" r="${r}" fill="${p.kind === "gas" ? "url(#gas)" : planetColor(p)}"/><circle class="shade" cx="${x}" cy="${y}" r="${r}"/>`)
       + `<title>${p.name}: ${className(p)}${sizeText(p)}</title></g></g></g>`;

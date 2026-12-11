@@ -11,7 +11,7 @@ import { openPlanet, showSystem } from "./input.ts";
 import { closeMenu } from "./menu.ts";
 import { render } from "./render.ts";
 import { ui } from "./state.ts";
-import { planetPos } from "./system.ts";
+import { planetPos, renderSystem } from "./system.ts";
 import { $, galaxySvg, sysSvg } from "./util.ts";
 
 const wrap = $("planet-wrap");
@@ -44,6 +44,7 @@ function zoomBy(f: number, cx: number, cy: number) {
   pressure = NO_PUSH;
   if (ui.menu) { closeMenu(); render(); } // the menu stands where it was opened, which no longer fits
   setCam(clampPan(zoomAt(c, f, cx - box.cx, cy - box.cy, max), box.side));
+  if (v === "system") renderSystem(); // bodies keep near their size on screen as the orbits spread (system.ts bodyK)
 }
 
 /** Out a level: planet to its system, system to the galaxy. */

@@ -22,7 +22,7 @@ import { checkMove, muster, musterSite, orderMove, setLevy, standDown } from "..
 import { moveHint, pickedStack } from "./ground.ts";
 import { withColony } from "../rules/empire.ts";
 import type { BlockTool, GalaxyTab, SideTab, Target, Tool } from "./state.ts";
-import { className, planetColor, planetPos, planetR, STAR_BY_ID } from "./system.ts";
+import { className, planetColor, planetPos, drawnR, STAR_BY_ID } from "./system.ts";
 import { toggleNav } from "./nav.ts";
 import { alerts } from "./alerts.ts";
 import { tipProvider } from "./tip.ts";
@@ -612,7 +612,7 @@ export function pickPlanet(k: number) {
   ui.selected = k;
   sfx.click();
   const [x, y] = planetPos(k);
-  ring(x, y, planetColor(ui.sys.planets[k]), planetR(ui.sys.planets[k]) + 40, 3);
+  ring(x, y, planetColor(ui.sys.planets[k]), drawnR(ui.sys.planets[k]) + 40, 3);
   render();
 }
 

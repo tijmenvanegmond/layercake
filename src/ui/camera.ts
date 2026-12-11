@@ -7,7 +7,7 @@ import { between, REST } from "./cam.ts";
 import type { Cam, View } from "./cam.ts";
 import { systemXY } from "./galaxy.ts";
 import { ui } from "./state.ts";
-import { planetPos, planetR } from "./system.ts";
+import { planetPos, drawnR } from "./system.ts";
 import { $, ringZoom } from "./util.ts";
 
 export const cams: Record<View, Cam> = { galaxy: { ...REST }, system: { ...REST }, planet: { ...REST } };
@@ -109,7 +109,7 @@ function anchorIn(pv: View, nv: View, prevId: number | null): { u: [number, numb
   if (pv === "galaxy") return { u: systemXY(nv === "system" ? ui.at : sysOf(ui.colony ?? 0)), r: 11 };
   if (pv === "system" && ui.colony !== null && sysOf(ui.colony) === ui.at && prevId === ui.at) {
     const k = idxOf(ui.colony), p = planetOf(ui.empire.galaxy, ui.colony);
-    return p ? { u: planetPos(k), r: planetR(p) } : null;
+    return p ? { u: planetPos(k), r: drawnR(p) } : null;
   }
   return null;
 }
@@ -118,5 +118,5 @@ function anchorOut(pv: View, nv: View, id: number): { u: [number, number]; r: nu
   const s = pv === "planet" ? sysOf(id) : id;
   if (nv === "galaxy") return { u: systemXY(s), r: 11 };
   const p = planetOf(ui.empire.galaxy, id);
-  return pv === "planet" && s === ui.at && p ? { u: planetPos(idxOf(id)), r: planetR(p) } : null;
+  return pv === "planet" && s === ui.at && p ? { u: planetPos(idxOf(id)), r: drawnR(p) } : null;
 }
