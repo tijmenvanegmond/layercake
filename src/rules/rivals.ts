@@ -1,0 +1,178 @@
+// Rival empires: each takes its turn through the player's rules (asEmpire), plus diplomacy and pacts.
+import { aiExport, aiMonth, aiShipyard, aiTrade } from "./ai.ts";
+import { CITY, COLONY_SHIP, DIPLOMACY, GROUND, MARKET, SURVEY_SHIP, WARSHIP } from "./data.ts";
+import { check, economy, LIFTABLE, order, techSum, tick } from "./engine.ts";
+import { addStock, empireTechs, landed, othersOn, r2, rivalName, shipsLeft, systemsOf } from "./factions.ts";
+import type { Colony, Empire, Rival } from "./factions.ts";
+import { laneNeighbours, planetOf, sysOf } from "./galaxy.ts";
+import { armyStrength, flakLosses, strength } from "./ground.ts";
+import { hostile } from "./invasions.ts";
+import { dispatch, withNearby } from "./logistics.ts";
+import { newResearch } from "./research.ts";
+import { arrivals, buildShip, buildWarship, checkBuildShip, checkBuildWarship, checkInvade, checkSend, checkSurvey, invade, sendShip, shipyards, survey, surveyable } from "./ships.ts";
+import { PLAYER } from "./trade.ts";
+import type { GameState, LogEntry, Stock } from "./types.ts";
+import { clampRel, rivalArming } from "./war.ts";
+
+const WAR_FLEET = 3;
+/** Rivals only hold minerals back for ships once they make at least this many a month. */
+const AI_SAVE_FROM = 6;
+/** The rival as an Empire, with you and the other rivals as its rivals, so it uses the same ship and survey rules. */
+export function asEmpire(e: Empire, r: Rival): Empire {
+  // how it sees you (pact, relation, your treasury and embargo, war) and the other rivals (pact if partners)
+  const you: Rival = { id: PLAYER, known: e.known, colonies: e.colonies, ships: e.ships, met: true, relation: r.relation, pact: r.pact, fleet: e.fleet, yards: e.yards,
+    warships: e.warships, war: r.war ?? null, credits: e.credits ?? 0, embargo: e.embargo ?? [] };
+  const others = e.rivals.filter((x) => x.id !== r.id).map((x) => {
+    const pact = (r.partners ?? []).includes(x.id);
+    return { ...x, met: pact || x.met, relation: MARKET.rivalRelation, pact };
+  });
+  // a pact shares charts: it knows where your colonies are
+  const known = r.pact ? [...new Set([...r.known, ...systemsOf(e.colonies.filter(landed))])] : r.known;
+  return { galaxy: e.galaxy, known, colonies: r.colonies, ships: r.ships, routes: r.routes ?? [], rivals: [you, ...others], month: e.month, news: [],
+    fleet: r.fleet ?? [], yards: r.yards ?? [], hulls: r.hulls ?? [], nextId: r.nextId ?? 1, warships: r.warships ?? [], navy: r.navy ?? [], avoid: r.avoid ?? [], research: newResearch(),
+    credits: r.credits ?? 0, embargo: r.embargo ?? [] };
+}
+const backToRival = (r: Rival, x: Empire): Rival => ({ ...r, known: x.known, colonies: x.colonies, ships: x.ships, fleet: x.fleet, yards: x.yards, hulls: x.hulls, nextId: x.nextId, warships: x.warships, navy: x.navy, routes: x.routes, credits: x.credits });
+/** Credits a side's colonies earn this month selling spare power (once their batteries are full). */
+/** Credits a month from colonies: spare power sold, plus Market Cities. */
+export const powerSales = (colonies: Colony[]) => colonies.reduce((t, c) => t + (landed(c) ? economy(c.state).power.sold + economy(c.state).credits : 0), 0);
+export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: LogEntry[]): Rival {
+  // its ships fly and its yards build by the same rules as yours (its own news stays private)
+  const theirNews: LogEntry[] = [];
+  const settled = new Set(r.colonies.map((c) => c.planet));
+  r = backToRival(r, withNearby(shipyards(arrivals(dispatch(withNearby(asEmpire(e, r))), theirNews), theirNews)));
+  for (const c of r.colonies) if (!settled.has(c.planet) && e.known.includes(sysOf(c.planet))) news.push({ tick: month, text: `The ${rivalName(r)} settled ${planetOf(e.galaxy, c.planet)!.name}`, kind: "bad" });
+  // every month: play each planet, then let it grow
+  // while it has no spare ship, the first colony saves up the ship's minerals instead of spending them
+  const saving = shipsLeft(asEmpire(e, r)) <= 0 && !(r.yards ?? []).length;
+  // ships are built in orbit: the first colony lifts what the next ship (and a survey craft) needs, keeping those goods back on the ground
+  const want: Partial<Stock> = {};
+  const arming = rivalArming(r);
+  for (const k of LIFTABLE) want[k] = (saving ? COLONY_SHIP.cost[k] ?? 0 : 0) + (SURVEY_SHIP.cost[k] ?? 0) + (arming ? (WARSHIP.cost[k] ?? 0) + 6 * (WARSHIP.upkeep[k] ?? 0) * WAR_FLEET : 0)
+    + (r.war ? GROUND.troopShip.cost[k] ?? 0 : 0);
+  const plan = (s: GameState, first: boolean) => {
+    const armed = !!r.war || arming;
+    if (!first || s.phase !== "colony") return aiExport(aiMonth(s, armed));
+    // ships come from a shipyard in orbit: the first colony puts one up before anything else
+    s = aiShipyard(s);
+    s = aiExport(s); // launches lift what its ships and builds wait for by themselves
+    const grown = s.blocks.some((b) => b.district === "city" && b.level >= COLONY_SHIP.minCityLevel);
+    // grow the economy before saving: a colony living on its base yield would save forever and never build
+    const keep = economy(s).net.minerals < AI_SAVE_FROM ? 0
+      : Math.max(0, (want.minerals ?? 0) - s.orbitStock.minerals) + (grown ? 0 : CITY.upgradeCost[COLONY_SHIP.minCityLevel]);
+    const held = Math.min(keep, s.stock.minerals);
+    return addStock(aiMonth(addStock(s, "minerals", -held), armed), "minerals", held);
+  };
+  let colonies = r.colonies.map((c, k) => ({ ...c, state: plan(c.state, k === 0) }));
+  r = { ...r, credits: r2((r.credits ?? 0) + powerSales(colonies)) };
+  colonies = colonies.map((c) => ({ ...c, state: tick(c.state) }));
+  if (r.pact) colonies = colonies.map((c) => (landed(c) ? { ...c, state: addStock(c.state, "research", DIPLOMACY.pactResearch) } : c));
+  r = { ...r, colonies };
+  // arming: any free shipyard with the goods builds a warship (same rules as yours)
+  if (r.war && !(r.yards ?? []).length) {
+    // holding one of your colonies' orbits: send troops
+    const x = asEmpire(e, r);
+    // not straight after a failed landing, not while troops are on the way, and only with a fair chance of getting a
+    // foothold: what would land after flak must match half the defenders (reinforcing a foothold is always worth it)
+    const ready = (r.invadeAfter ?? 0) <= month && !(r.fleet ?? []).some((f) => f.kind === "troops") && !(r.landers ?? []).length;
+    const target = ready ? e.colonies.find((c) => c.state.blockaded && (r.warships ?? []).some((w) => w.to === undefined && w.at === sysOf(c.planet))) : undefined;
+    const yard = target && x.colonies.find((c) => !checkInvade(x, c.planet, target.planet));
+    const foothold = target && r.colonies.some((c) => c.planet === target.planet);
+    const load = (yard ? yard.state.troops : undefined) ?? {}, inf = GROUND.troopShip.units + techSum(empireTechs(x), "troopUnits");
+    const lands = target ? strength({ units: inf, troops: load }) - flakLosses(target.state, inf, load).lost * 1.5 : 0;
+    if (target && yard && (foothold || lands >= armyStrength(target.state) * GROUND.aiOdds)) r = backToRival(r, invade(x, yard.planet, target.planet));
+  }
+  if (arming && !(r.yards ?? []).length) {
+    // every third ship is a cruiser where a Drydock can build one
+    const x = asEmpire(e, r), heavy = (r.warships ?? []).length % 3 === 2;
+    const big = heavy ? x.colonies.find((c) => !checkBuildWarship(x, c.planet, "cruiser")) : undefined;
+    const yard = big ?? x.colonies.find((c) => !checkBuildWarship(x, c.planet));
+    if (yard) r = backToRival(r, buildWarship(x, yard.planet, big ? "cruiser" : "frigate"));
+  }
+  // every half year: look over its trade routes (open a profitable one, drop the ones that no longer pay)
+  if ((month + i * 3) % MARKET.aiEvery === 0) r = backToRival(r, aiTrade(asEmpire(e, r)));
+  if ((month + i * 5) % DIPLOMACY.thinkEvery !== 0) return r;
+  // every so often: build a ship, settle a free world, or survey further out
+  // a shipyard needs a grown city: grow one if nothing qualifies yet
+  if (!r.colonies.some((c) => c.state.blocks.some((b) => b.district === "city" && b.level >= COLONY_SHIP.minCityLevel))) {
+    r = { ...r, colonies: r.colonies.map((c, k) => {
+      if (k !== 0) return c;
+      const city = c.state.blocks.findIndex((_, b) => !check(c.state, { kind: "upgrade", block: b }));
+      return city >= 0 ? { ...c, state: order(c.state, { kind: "upgrade", block: city }) } : c;
+    }) };
+  }
+  let x = asEmpire(e, r);
+  const yard = x.colonies.find((c) => !checkBuildShip(x, c.planet));
+  if (yard && shipsLeft(x) <= 0 && !x.yards.length) x = buildShip(x, yard.planet);
+  if (shipsLeft(x) > 0) {
+    const yours = systemsOf(e.colonies);
+    const targets = x.known.flatMap((s) => x.galaxy.systems[s].planets.map((p, k) => ({ p, id: s * 100 + k, s })))
+      .filter(({ id }) => !checkSend(x, id))
+      .sort((a, b) => Number(othersOn(x, a.id).length > 0) - Number(othersOn(x, b.id).length > 0) // free worlds first, then shared ones
+        || Number(yours.has(a.s)) - Number(yours.has(b.s)) || Number(b.p.zone === "temperate") - Number(a.p.zone === "temperate"));
+    if (targets.length) {
+      x = sendShip(x, targets[0].id); // it lands (aiLand) the month it arrives, in aiMonth
+    }
+  }
+  const next = surveyable(x)[0];
+  const from = [...x.colonies].sort((a, b) => b.state.orbitStock.alloys - a.state.orbitStock.alloys)[0];
+  if (next !== undefined && from && !checkSurvey(x, from.planet, next)) x = survey(x, from.planet, next);
+  return backToRival(r, x);
+}
+
+/** First contact, border friction, pact warmth, and the pact bonus for your colonies. */
+export function diplomacy(e: Empire, news: LogEntry[]): Empire {
+  const mine = systemsOf(e.colonies);
+  const near = (a: number, b: number) => a === b || laneNeighbours(e.galaxy, a).includes(b);
+  let colonies = e.colonies;
+  const rivals = e.rivals.map((r0) => {
+    const r = { ...r0 };
+    const theirs = systemsOf(r.colonies);
+    let { met, relation, pact } = r;
+    if (!met && ([...theirs].some((s) => e.known.includes(s)) || [...mine].some((s) => r.known.includes(s)))) {
+      met = true;
+      news.push({ tick: e.month, text: `First contact: the ${rivalName(r)}`, kind: "info" });
+    }
+    if (!met) return r;
+    let pairs = 0;
+    for (const a of mine) for (const b of theirs) if (near(a, b)) pairs++;
+    relation = clampRel(relation - pairs * DIPLOMACY.friction + (pact ? DIPLOMACY.pactWarmth : 0));
+    if (pact && relation < DIPLOMACY.pactMin) {
+      pact = false;
+      news.push({ tick: e.month, text: `The ${rivalName(r)} tore up the trade pact`, kind: "bad" });
+    }
+    if (pact) colonies = colonies.map((c) => (landed(c) ? { ...c, state: addStock(c.state, "research", DIPLOMACY.pactResearch) } : c));
+    if (relation < DIPLOMACY.hostile && r.relation >= DIPLOMACY.hostile) news.push({ tick: e.month, text: `The ${rivalName(r)} now count you as an enemy`, kind: "bad" });
+    return { ...r, met, relation, pact };
+  });
+  // rivals that have met each other trade under a pact of their own
+  const holds = (r: Rival) => systemsOf(r.colonies);
+  for (const a of rivals) for (const b of rivals) {
+    if (a.id >= b.id || (a.partners ?? []).includes(b.id)) continue;
+    if (![...holds(b)].some((s) => a.known.includes(s)) && ![...holds(a)].some((s) => b.known.includes(s))) continue;
+    a.partners = [...(a.partners ?? []), b.id];
+    b.partners = [...(b.partners ?? []), a.id];
+    if (a.met && b.met) news.push({ tick: e.month, text: `The ${rivalName(a)} and the ${rivalName(b)} signed a trade pact`, kind: "info" });
+  }
+  return { ...e, rivals, colonies };
+}
+
+export const mood = (r: Rival) => (r.relation < DIPLOMACY.hostile ? "hostile" : r.relation < 0 ? "wary" : r.relation < 40 ? "neutral" : "friendly");
+
+export function checkPact(e: Empire, id: string): string | null {
+  const r = e.rivals.find((x) => x.id === id);
+  if (!r || !r.met) return "You haven't met them";
+  if (r.pact) return "Already trading";
+  if (r.relation < DIPLOMACY.pactMin) return "They won't talk trade with you";
+  return null;
+}
+export function setPact(e: Empire, id: string, on: boolean): Empire {
+  if (on) { const why = checkPact(e, id); if (why) throw new Error(why); }
+  const r = e.rivals.find((x) => x.id === id)!;
+  const text = on ? `Trade pact signed with the ${rivalName(r)}` : `You ended the trade pact with the ${rivalName(r)}`;
+  return {
+    ...e,
+    rivals: e.rivals.map((x) => (x.id === id ? { ...x, pact: on, relation: on ? x.relation : clampRel(x.relation - 15) } : x)),
+    news: [...(e.news ?? []), { tick: e.month, text, kind: (on ? "good" : "bad") as LogEntry["kind"] }].slice(-30),
+  };
+}
