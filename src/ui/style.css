@@ -123,6 +123,7 @@ aside#side > * { flex-shrink: 0; }
 .link.bad { stroke: var(--bad); filter: drop-shadow(0 0 4px var(--bad)); }
 .scan-arc { fill: none; stroke: #b9d4ff; stroke-opacity: .7; stroke-width: 4; stroke-dasharray: 8 6; stroke-linecap: round; pointer-events: none; }
 .scan-arc.deep { stroke: #ffd36b; }
+.scan-arc.city { stroke: #7fa8ff; stroke-opacity: .3; stroke-width: 2; stroke-dasharray: none; }
 .link.new { stroke-dasharray: 6 5; animation: march 0.6s linear infinite; }
 .link.dim { opacity: .4; }
 @keyframes march { to { stroke-dashoffset: -11; } }
@@ -148,10 +149,10 @@ aside#side > * { flex-shrink: 0; }
 .pip.ghost circle { stroke-dasharray: 3 2; }
 .pip.hover circle { stroke: #fff; stroke-width: 3; }
 .pip-lbl { fill: #e6ebff; font-weight: 700; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
-.wedge.gain path.hit { stroke: #ffd36b; stroke-width: 2.5; }
+.wedge.gain path.hit { stroke: #ffd36b88; stroke-width: 1.5; }
 .wedge.gain path.empty { fill: #3a3420; }
 .wedge.pending path.empty { fill: #2a2617; opacity: .8; }
-.wedge.pending path.hit { stroke: #ffd36b55; }
+.wedge.pending path.hit { stroke: none; }
 
 /* ---- juice */
 .atmos { pointer-events: none; }
@@ -486,15 +487,15 @@ table.market button.on { background: #5a2a2a; }
 .manual summary { cursor: pointer; font-size: 13px; color: var(--dim); margin: 6px 0 2px; }
 
 /* ------------------------------------------------------------------ pixel ring (src/ui/pixel.ts): a canvas under the SVG */
-#pixels { position: absolute; pointer-events: none; image-rendering: pixelated; }
+#pixels, #pixcore { position: absolute; pointer-events: none; image-rendering: pixelated; }
 #planet.px .wedge path.hit { fill: transparent; stroke: none; }
 #planet.px .wedge.invalid { opacity: 1; }
 #planet.px .wedge.invalid path.hit { fill: #080a18; fill-opacity: .55; }
-#planet.px .wedge.valid path.hit { fill: #5fd38a; fill-opacity: .1; stroke: #5fd38a99; stroke-width: 2; }
+#planet.px .wedge.valid path.hit { fill: #5fd38a; fill-opacity: .05; stroke: none; }
 #planet.px .wedge.hover path.hit { stroke: #fff; stroke-width: 3; fill: #fff; fill-opacity: .06; }
 #planet.px .wedge.nb path.hit { stroke: #fff5; stroke-width: 1.5; }
-#planet.px .wedge.gain path.hit { fill: #ffd36b; fill-opacity: .14; stroke: #ffd36b; stroke-width: 2.5; }
-#planet.px .wedge.pending path.hit { fill: #ffd36b; fill-opacity: .07; }
+#planet.px .wedge.gain path.hit { fill: #ffd36b; fill-opacity: .12; stroke: #ffd36b88; stroke-width: 1.5; }
+#planet.px .wedge.pending path.hit { fill: #ffd36b; fill-opacity: .05; stroke: none; }
 #planet.px .wedge.scanwin path.hit { stroke: #7fa8ff; stroke-width: 3; fill: #7fa8ff; fill-opacity: .1; }
 #planet.px .wedge.scannew path.hit { fill: #b9d4ff; fill-opacity: .2; animation: none; }
 #menu .mz.feat { color: #d9c79a; font-size: 12px; }
@@ -706,3 +707,9 @@ table.over-stats td:last-child { text-align: right; color: var(--gold); font-var
 .pip.syn .seg.hit { stroke: var(--good); stroke-opacity: .35; }
 .pip.queued .seg { fill: #ffd36b; fill-opacity: .12; stroke: #ffd36b; stroke-opacity: .5; stroke-dasharray: 4 3; }
 #menu .mi.lvup:hover { border-image-source: var(--f-hover); }
+
+/* a picked city's range: a faint warm wash over the blocks it claims */
+.wedge.range:not(.hover) path.hit { stroke: #ffd36b44; stroke-width: 1.5; }
+#planet.px .wedge.range:not(.hover) path.hit { fill: #ffd36b; fill-opacity: .06; stroke: #ffd36b44; stroke-width: 1.5; }
+.core-hit { pointer-events: all; }
+.tsep { height: 1px; background: #ffffff1c; margin: 6px 0; }

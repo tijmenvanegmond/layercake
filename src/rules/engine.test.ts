@@ -3,7 +3,7 @@ import { aiLand, aiMonth } from "./ai.ts";
 import { flakShare, garrisonCap, stepCost } from "./ground.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activeSynergies, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, ruinFind, scanOf, scansOf, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
+import { activeSynergies, popNews, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, ruinFind, scanOf, scansOf, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
 import { BASE_YIELD, POP, POWER, EVENTS, AUTO_LIFT, BUILD_TIME, CITY_FOCI, LEVELS, LAUNCH, REFUND, BUILDINGS, CITY, DEPOSITS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCAN, DIG, DISTRICTS, MAX_BLOCKS, MAX_HEIGHT, MIN_BLOCKS, PLANET_CLASSES, RUIN_FINDS, SPRAWL, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
 import type { Block, GameState } from "./types.ts";
 
@@ -184,9 +184,23 @@ test("a new city's border starts 1 step out and grows month by month up to its r
   for (let t = 0; t < 50; t++) s = tick(s);
   assert.equal(s.blocks[4].border, 2, "stops at reach (level 1 + 1)");
   s = apply(s, { kind: "upgrade", block: 4 });
-  for (let t = 0; t < CITY.growMonths * 2; t++) s = tick(s);
-  assert.equal(s.blocks[4].border, 3, "upgrading lets it grow on, more slowly");
+  assert.equal(s.blocks[4].border, 3, "an upgrade claims its new reach at once (Tijmen 2026-12-11)");
   assert.ok(s.blocks[7].owned);
+});
+
+test("pop news: one line when a whole pop is gained or lost, not every month a count hovers round a whole number", () => {
+  // a count rocking round 5 (growth, then a levy or a migrant out, then growth again) is news only the first time
+  let shown: number | undefined, news = 0;
+  for (const [was, now] of [[4.9, 5.02], [5.02, 4.97], [4.97, 5.03], [5.03, 4.99], [4.99, 5.01]]) {
+    const n = popNews(shown, was, now); shown = n.shown; news += Math.abs(n.dir);
+  }
+  assert.equal(news, 1);
+  assert.deepEqual(popNews(5, 5.01, 4), { dir: -1, shown: 4 }, "a whole pop down is news");
+  assert.deepEqual(popNews(5, 6.2, 6.1), { dir: 1, shown: 6 });
+  // tick keeps the count it last reported
+  const spec = Array(12).fill("plains"); spec[0] = "plains/city";
+  const x = tick({ ...planet(spec, { food: 500 }), pops: 2.5, log: [] });
+  assert.equal(x.popsShown, 2);
 });
 
 test("new cities can be founded on any scanned land outside the borders", () => {

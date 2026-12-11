@@ -2,7 +2,7 @@
 import { BUILD_TIME, CITY, DIG, LAYERS, ORBIT_COST_STEP, POP, REFUND, RING, SPRAWL, LEVELS } from "./data.ts";
 import { coreLeft, coreMax } from "./core.ts";
 import { economy, LIFTABLE, r2 } from "./economy.ts";
-import { actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ruinFind, scanBlocked, scanOf, scanWith, settle, slotsOf, TECH_BY_ID, techBlocked, techMult, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, waitingFor, levelOf, maxLevelOf } from "./ring.ts";
+import { actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ruinFind, scanBlocked, scanOf, scanWith, settle, slotsOf, TECH_BY_ID, techBlocked, techMult, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, waitingFor, levelOf, maxLevelOf, reachOf } from "./ring.ts";
 import { RESOURCES } from "./types.ts";
 import type { Action, Block, GameState, OrbitalDef, Order, Output, Resource, Stock } from "./types.ts";
 
@@ -367,10 +367,14 @@ export function effect(state: GameState, a: Action): GameState {
     case "upgrade":
       b.level = levelOf(b) + 1;
       if (b.level === LEVELS.slot2) b.building2 ??= null;
+      // a city's new reach is claimed at once (Tijmen 2026-12-11): only a newly founded city grows out month by month
+      if (b.district === "city") { b.border = reachOf(b); b.growth = 0; }
       break;
     case "district":
       b.district = a.id; b.level = 1; b.border = a.id === "city" ? CITY.startBorder : 0; b.growth = 0;
       delete b.building2; delete b.focus;
+      // a military district comes with its base garrison, drafted from the pops above the reserve
+      if (a.id === "military") state = muster(state, DISTRICT_BY_ID.military.garrison ?? 0);
       break;
     case "building":
       if (!b.building && !footOn(state, a.block)) b.building = a.id; else b.building2 = a.id;
@@ -409,6 +413,13 @@ export function effect(state: GameState, a: Action): GameState {
       break;
   }
   return settle({ ...state, blocks, stock });
+}
+
+/** Up to `units` infantry join the garrison at once, drafted from the pops (never below the reserve). */
+function muster(s: GameState, units: number): GameState {
+  const n = s.pops === undefined ? units : Math.max(0, Math.min(units, Math.floor((s.pops - POP.reserve) / POP.infantry)));
+  if (n <= 0) return s;
+  return { ...s, units: r2((s.units ?? 0) + n), ...(s.pops !== undefined ? { pops: r2(s.pops - n * POP.infantry) } : {}) };
 }
 
 /** A ring habitat grows by two new segments (bare plains), one inserted at n/2 and one at the end: block i < n/2 keeps

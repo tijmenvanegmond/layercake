@@ -93,7 +93,7 @@ function step(now: number) {
     afterShow(() => render()); // troops hidden while their pods come down appear once they land
     // your first colony ship arriving anywhere: go straight to it
     const fresh = ui.empire.colonies.find((c) => !colonyOn(was, c.planet));
-    if (fresh && (ui.colony === null || !colonyOn(ui.empire, ui.colony))) {
+    if (fresh && (ui.colony === null || (!colonyOn(ui.empire, ui.colony) && ui.foreign !== "wild") || fresh.planet === ui.colony)) {
       Object.assign(ui, { colony: fresh.planet, at: sysOf(fresh.planet), selected: idxOf(fresh.planet), view: "planet", tool: { kind: "scan" }, pinned: null, menu: null });
       sfx.orbit(); setTimeout(sfx.scan, 250);
     }

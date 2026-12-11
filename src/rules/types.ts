@@ -473,6 +473,9 @@ export interface GameState {
   /** Population: one number for the colony (fractions grow into whole pops). Housing comes from blocks that give workers
    *  (cities), jobs from blocks that take them. Undefined (hand-built test states) means "exactly as many as housing". */
   pops?: number;
+  /** The whole pop count last reported in the log (undefined: the count now). Growth is news once it passes this and a
+   *  fall once a whole pop below it, so a count hovering round a whole number isn't news every month. */
+  popsShown?: number;
   /** Power stored in the colony's Battery Banks (up to their capacity). */
   charge?: number;
   /** Blocks switched off by hand: they draw no power and do nothing (housing halved), so the rest stays lit. */

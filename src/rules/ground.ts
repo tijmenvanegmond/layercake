@@ -1,8 +1,9 @@
 // Ground war on a ring: several factions' colonies on one planet fight over it, block by block, using the rules
 // borders follow. Pure. See shared.ts for how several factions share a ring.
 //
-// - Units: every city raises GROUND.raise infantry a month per level for its colony's garrison, up to GROUND.cap per
-//   level (+ Barracks, military districts, a Citadel), drafting POP.infantry pops per unit (POP.specialist per
+// - Units: every city and military district raises GROUND.raise infantry a month per level for its colony's garrison,
+//   up to GROUND.cap per city level (+ Barracks, military districts, a Citadel); a new military district musters its
+//   base garrison at once (actions.ts), drafting POP.infantry pops per unit (POP.specialist per
 //   specialist), never below POP.reserve pops. A levy doubles the rate and keeps POP.levy.cap times the garrison.
 //   Buildings with `trains` add armor, engineers and commandos (TROOPS).
 // - The garrison defends: it fights for every block the colony holds and never attacks. Troops that land, or are
@@ -28,6 +29,8 @@ const BUILDING = Object.fromEntries(BUILDINGS.map((b) => [b.id, b])) as Record<s
 const SPECIALISTS: TroopId[] = ["engineer", "commando", "armor"]; // the order they are lost in, after infantry
 export const POWER = Object.fromEntries(TROOPS.map((t) => [t.id, t.power])) as Record<TroopId | "infantry", number>;
 const cityLevels = (s: GameState) => s.blocks.reduce((t, b) => t + (b.district === "city" && !b.holder ? b.level : 0), 0);
+/** Levels of the districts that recruit: cities and military districts. */
+const recruiters = (s: GameState) => s.blocks.reduce((t, b) => t + ((b.district === "city" || b.district === "military") && own(b) ? levelOf(b) : 0), 0);
 /** The buildings standing on a colony's own blocks. */
 const buildings = (s: GameState) => s.blocks.flatMap((b) => (own(b) ? buildingsOn(b).flatMap((x) => (BUILDING[x] ? [BUILDING[x]] : [])) : []));
 /** City foci on a colony's own blocks (a Citadel), plus synergies that add garrison (a Citadel next to a military district). */
@@ -94,7 +97,7 @@ export function raise(s: GameState): GameState {
   // no recruits while the colony's food runs out within half a year: drafting its last farmers deepens the famine
   const food = economy(s).net.food;
   if (units < cap && !(food < 0 && s.stock.food + food * 6 < 0)) {
-    const want = Math.min(cap - units, GROUND.raise * cityLevels(s) * (s.levy ? POP.levy.raise : 1));
+    const want = Math.min(cap - units, GROUND.raise * recruiters(s) * (s.levy ? POP.levy.raise : 1));
     const n = r2(Math.min(want, draftable(s) / POP.infantry));
     if (n > 0) s = draft({ ...s, units: r2(units + n) }, n * POP.infantry);
   }

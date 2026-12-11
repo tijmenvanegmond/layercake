@@ -1,7 +1,7 @@
 // Tooltips for the top bar: each resource chip shows its last two years as a pixel graph and where this month's
 // change comes from; pops and credits get the same treatment. Numbers first, one line per source.
 
-import { baseYield, coreLeft, coreMax, coreRegen, coreStage, DISTRICT_BY_ID, BUILDING_BY_ID, economy, heatOf, isTap, ORBITAL_BY_ID, popGrowth, quakeChance, tapFactor, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { baseYield, bodyOfClass, CLASS_BY_ID, coreLeft, coreMax, coreRegen, coreStage, DISTRICT_BY_ID, BUILDING_BY_ID, economy, heatOf, isTap, ORBITAL_BY_ID, popGrowth, quakeChance, tapFactor, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { CORE } from "../rules/data.ts";
 import type { Economy } from "../rules/engine.ts";
 import type { GameState, Resource } from "../rules/types.ts";
@@ -11,6 +11,7 @@ import { happiness } from "../rules/pops.ts";
 import { historyOf, HISTORY_MONTHS } from "./history.ts";
 import { ui } from "./state.ts";
 import { tipProvider } from "./tip.ts";
+import { planetOf } from "../rules/galaxy.ts";
 import { fmt, moodFace, RES_COLOR, RES_NAME, RES_SHORT, signed } from "./util.ts";
 
 const BAR = 4, GAP = 1, H = 28;
@@ -142,6 +143,18 @@ function powerTip(): string {
     + (p.sold ? `<div class="pos">Selling spare power: +${fmt(p.sold)} 💰/mo</div>` : "");
 }
 
+/** The middle of the planet: which world this is, then its molten core (if it has one to speak of). */
+function middleTip(): string {
+  const s = ui.state, cls = CLASS_BY_ID[s.planetClass], ring = bodyOfClass(s.planetClass) === "ring";
+  const name = ui.colony !== null ? planetOf(ui.empire.galaxy, ui.colony)?.name ?? cls.name : cls.name;
+  const eco = s.phase === "colony" && !ui.foreign ? economy(s) : null;
+  return `<div class="th"><span>${name}</span><span>${cls.name}</span></div>`
+    + `<div class="tr"><span>${ring ? "Segments" : "Blocks"}</span><span>${s.blocks.length}</span></div>`
+    + (s.phase === "orbit" && !ui.foreign ? `<div class="tr"><span>Survey satellites left</span><span>${s.scansLeft}</span></div>` : "")
+    + (eco ? `<div class="tr"><span>Synergies active</span><span>${eco.synergies.length + eco.orbitSynergies.length}</span></div>` : "")
+    + (s.phase === "colony" && !ui.foreign && coreMax(s) ? `<div class="tsep"></div>${coreTip()}` : "");
+}
+
 /** The molten core (the middle of the planet): heat left, who draws on it, how long it lasts, and what cooling does. */
 function coreTip(): string {
   const s = ui.state, max = coreMax(s), left = coreLeft(s), heat = heatOf(s), stage = coreStage(heat);
@@ -169,7 +182,7 @@ tipProvider({
     if (k === "mood") return barColony().state.phase === "colony" ? moodTip() : "";
     if (k === "power") return barColony().state.phase === "colony" ? powerTip() : "";
     if (k === "credits") return creditsTip();
-    if (k === "core") return ui.state.phase === "colony" && coreMax(ui.state) ? coreTip() : "";
+    if (k === "core") return middleTip();
     return k in RES_NAME ? resTip(k as Resource) : "";
   },
   delay: 120,

@@ -5,7 +5,7 @@ import { build } from "./actions.ts";
 import { coreMonth } from "./core.ts";
 import { BODIES, EVENTS, EVENTS_EVERY, POP, SCAN, START_ORBIT, START_STOCK } from "./data.ts";
 import { economy, popGrowth, r2, zero } from "./economy.ts";
-import { CLASS_BY_ID, emptyOrbit, evenSize, growthNeeded, logged, pickWeighted, reachOf, rng, scansPending, settle, TERRAIN_BY_ID } from "./ring.ts";
+import { CLASS_BY_ID, emptyOrbit, evenSize, growthNeeded, logged, pickWeighted, popNews, reachOf, rng, scansPending, settle, TERRAIN_BY_ID } from "./ring.ts";
 import { RESOURCES } from "./types.ts";
 import type { Block, GameState, LogEntry, Resource, Vision } from "./types.ts";
 export * from "./ring.ts";
@@ -45,13 +45,15 @@ export function tick(state: GameState): GameState {
   const log: LogEntry[] = [];
   const t = state.tick + 1;
   // pops grow (eating food from the store), starve, or drift away when there is no room
-  let pops = state.pops;
+  let pops = state.pops, popsShown = state.popsShown;
   if (pops !== undefined) {
     const g = popGrowth(state, eco);
     stock.food = Math.max(0, r2(stock.food - g.food));
     pops = r2(Math.max(0, pops + g.change));
-    if (Math.floor(pops) > Math.floor(state.pops!)) log.push({ tick: t, text: `Your colony grew to ${Math.floor(pops)} pops`, kind: "good" });
-    else if (Math.floor(pops) < Math.floor(state.pops!) && g.why !== "levy") log.push({ tick: t, text: `Pops: ${g.why} (${Math.floor(pops)} left)`, kind: "bad" });
+    const note = popNews(state.popsShown, state.pops!, pops);
+    popsShown = note.shown;
+    if (note.dir > 0) log.push({ tick: t, text: `Your colony grew to ${Math.floor(pops)} pops`, kind: "good" });
+    else if (note.dir < 0 && g.why !== "levy") log.push({ tick: t, text: `Pops: ${g.why} (${Math.floor(pops)} left)`, kind: "bad" });
   }
   // a starving garrison goes home to work the fields: without this, soldiers kept eating a colony with no one left to farm
   let units = state.units;
@@ -97,7 +99,7 @@ export function tick(state: GameState): GameState {
   const browned = eco.power.shed.length > 0;
   if (browned && !state.browned) log.push({ tick: t, text: "Power short: blocks went dark", kind: "bad" });
   if (!browned && state.browned) log.push({ tick: t, text: "Power restored", kind: "good" });
-  let next = logged({ ...state, blocks, stock, orbitStock, tick: t, nextEvent, charge, flare: flare || undefined, browned: browned || undefined, ...(pops !== undefined ? { pops } : {}), ...(units !== state.units ? { units } : {}) }, ...log);
+  let next = logged({ ...state, blocks, stock, orbitStock, tick: t, nextEvent, charge, flare: flare || undefined, browned: browned || undefined, ...(pops !== undefined ? { pops, popsShown } : {}), ...(units !== state.units ? { units } : {}) }, ...log);
   if (changed || scansPending(next)) next = settle(next);
   next = coreMonth(next, new Set(eco.power.dark));
   return build(next);

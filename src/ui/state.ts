@@ -6,10 +6,10 @@ import { nearbyFor } from "../rules/logistics.ts";
 import { musterSite } from "../rules/ground.ts";
 import { groupLoose } from "../rules/navy.ts";
 import type { Empire } from "../rules/empire.ts";
-import { generateGalaxy, idxOf, sysOf } from "../rules/galaxy.ts";
-import { batteryCapacity, economy, goalReached, layerStacks, newGame, ORBITAL_BY_ID, orbitalSpent, refund } from "../rules/engine.ts";
+import { generateGalaxy, idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
+import { batteryCapacity, CLASS_BY_ID, economy, goalReached, layerStacks, newGame, ORBITAL_BY_ID, orbitalSpent, refund } from "../rules/engine.ts";
 import { FREIGHT, FREIGHTER, MARKET, START_ORBIT } from "../rules/data.ts";
-import type { Action, GameState, Layer, StarSystem } from "../rules/types.ts";
+import type { Action, GameState, Layer, StarSystem, SystemPlanet } from "../rules/types.ts";
 
 export type BlockTool = "demolish" | "dig" | "scan" | "land" | "upgrade";
 export type Tool =
@@ -313,6 +313,16 @@ const firstRocky = (x: StarSystem) => x.planets.find((p) => p.kind === "rocky")!
 /** A stand-in planet so views always have a GameState before any ship has gone anywhere. */
 const placeholder = (x: StarSystem) => { const p = firstRocky(x); return newGame(p.seed, p.size, p.planetClass); };
 
+/** Can this body be looked at as a ring (gas giants and belts have no ground to show)? */
+export const viewable = (p: SystemPlanet | undefined) => !!p && p.kind !== "gas" && p.kind !== "belt" && !!CLASS_BY_ID[p.planetClass];
+/** A world you have no colony on and no one you know holds: its ring as it is, nothing scanned. */
+const wild = new Map<number, GameState>();
+function wildView(e: Empire, id: number): GameState {
+  let s = wild.get(id);
+  if (!s) { const p = planetOf(e.galaxy, id)!; s = newGame(p.seed, p.size, p.planetClass); wild.set(id, s); }
+  return s;
+}
+
 const saved = load();
 let spare: GameState | null = null;
 
@@ -328,9 +338,10 @@ export const ui = {
   get sys(): StarSystem { return this.empire.galaxy.systems[this.at]; },
   /** The viewed colony's planet game. */
   /** The rival whose planet is being viewed (you have no colony there): look, don't touch. */
+  /** "wild": a world nobody you know of holds, looked at from orbit (unscanned, so all fog). */
   get foreign(): string | null {
     if (this.colony === null || colonyOn(this.empire, this.colony)) return null;
-    return rivalOn(this.empire, this.colony)?.id ?? null;
+    return (this.empire.known.includes(sysOf(this.colony)) ? rivalOn(this.empire, this.colony)?.id : undefined) ?? "wild";
   },
   get state(): GameState {
     const c = this.colony !== null ? colonyOn(this.empire, this.colony) : null;
@@ -338,9 +349,10 @@ export const ui = {
     if (!c && this.colony !== null) {
       const r = rivalOn(this.empire, this.colony), rc = r?.colonies.find((x) => x.planet === this.colony);
       // (their troops are theirs: drawn from othersOn, never as this view's own garrison or stacks)
-      if (r && rc) return { ...rc.state, blocks: rc.state.blocks.map((b) => (b.owned ? { ...b, owned: false, holder: r.id } : b)), queue: [], units: 0, troops: {}, stacks: undefined };
+      if (r && rc && this.empire.known.includes(sysOf(this.colony))) return { ...rc.state, blocks: rc.state.blocks.map((b) => (b.owned ? { ...b, owned: false, holder: r.id } : b)), queue: [], units: 0, troops: {}, stacks: undefined };
     }
     // the viewed colony sees the spare goods in the rest of its system's depots (orbital builds can count on them)
+    if (!c && this.colony !== null) return wildView(this.empire, this.colony);
     return c ? (c.state.phase === "colony" ? { ...c.state, nearby: nearbyFor(this.empire, c.planet) } : c.state) : (spare ??= placeholder(this.empire.galaxy.systems[0]));
   },
   set state(s: GameState) {
