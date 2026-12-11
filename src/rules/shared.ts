@@ -5,7 +5,7 @@
 // after every action: a block a faction owns in its own view (city reach, a district, or taken in war) is marked in
 // every other view with `holder` and a copy of what stands on it. The engine already treats holder blocks as foreign:
 // no yield, not owned, nothing can be built there, and city borders stop at them, so borders grow until they meet.
-import { refund, settle, structure } from "./engine.ts";
+import { refund, settle, sharedCore, structure } from "./engine.ts";
 import type { Block, GameState } from "./types.ts";
 
 export interface View { by: string; state: GameState }
@@ -30,6 +30,8 @@ export function holders(views: View[]): number[] {
 export function syncRing(views: View[]): GameState[] {
   if (views.length < 2) return views.map((v) => v.state);
   const who = holders(views);
+  // one molten core under all of them: what every view's taps drew this month comes off the same heat
+  const core = sharedCore(views.map((v) => v.state));
   return views.map((v, k) => {
     let changed = false;
     const blocks = v.state.blocks.map((b, i) => {
@@ -50,8 +52,9 @@ export function syncRing(views: View[]): GameState[] {
       if (next !== b) changed = true;
       return next;
     });
-    if (!changed) return v.state;
-    let s = settle({ ...v.state, blocks });
+    const heat = v.state.core === core && v.state.coreDrain === undefined ? {} : { core, coreDrain: undefined };
+    if (!changed) return "core" in heat ? { ...v.state, ...heat } : v.state;
+    let s = settle({ ...v.state, blocks, ...heat });
     // orders on land that is someone else's now are cancelled and refunded
     for (let q = (s.queue ?? []).length - 1; q >= 0; q--) {
       const a = s.queue[q].action;

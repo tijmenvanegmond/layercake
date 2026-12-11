@@ -1,7 +1,7 @@
 // The planet view: the ring as SVG wedges, cliffs, synergy arcs and the orbit stacks.
 import { armyOnRing, groundSvg, holderColor, holderName } from "./war.ts";
 import { idxOf, pid, planetOf } from "../rules/galaxy.ts";
-import { LAYERS, SCAN_RADIUS } from "../rules/data.ts";
+import { CORE, LAYERS, SCAN_RADIUS } from "../rules/data.ts";
 import { ORBITAL_ART, SHIP_ART, spriteUrl } from "./sprites.ts";
 import { battleShowing } from "./battle.ts";
 import { colonyOn, dropTargets, landersOf, over, RIVAL_BY_ID, rivalOn } from "../rules/empire.ts";
@@ -12,7 +12,7 @@ import { planetR } from "./system.ts";
 import { baseOf } from "./camera.ts";
 import { cityPops } from "../rules/pops.ts";
 import { STARS } from "../rules/data.ts";
-import { activeSynergies, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
+import { activeSynergies, coreMax, coreStage, heatOf, isTap, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
 import type { ActiveSynergy, Economy } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
 import { actionFor, hoverBlock, ui } from "./state.ts";
@@ -38,6 +38,7 @@ export function renderPlanet(eco: Economy) {
   const glow = cls.color, body = bodyOfClass(ui.state.planetClass);
   let out = `<defs><radialGradient id="core" cx="40%" cy="35%"><stop offset="0" stop-color="#3a4a7a"/><stop offset="1" stop-color="#121732"/></radialGradient>`
     + `<radialGradient id="atmos"><stop offset=".3" stop-color="${glow}" stop-opacity=".22"/><stop offset=".62" stop-color="${glow}" stop-opacity=".07"/><stop offset="1" stop-color="${glow}" stop-opacity="0"/></radialGradient>`
+    + `<radialGradient id="magma"><stop offset=".55" stop-color="#ff6a2a" stop-opacity="0"/><stop offset="1" stop-color="#ff8a32" stop-opacity=".9"/></radialGradient>`
     + `<radialGradient id="starglow"><stop offset="0" stop-color="#fff8e0"/><stop offset=".25" stop-color="${starColor()}"/><stop offset="1" stop-color="${starColor()}" stop-opacity="0"/></radialGradient></defs>`;
   // the context behind keeps its size on screen however big the ring draws (the stage scales with the block count)
   const q = (1 / baseOf("planet")).toFixed(3);
@@ -45,12 +46,17 @@ export function renderPlanet(eco: Economy) {
   // moons and belts have no air to glow
   if (body === "planet") out += `<circle class="atmos" cx="${CX}" cy="${CY}" r="470" fill="url(#atmos)"/>`;
   out += core(body, n);
+  // the molten core shows through the middle, dimming as it is drawn down (core.ts)
+  const heat = heatOf(ui.state);
+  if (heat > 0 && body !== "ring") out += `<circle cx="${CX}" cy="${CY}" r="146" fill="url(#magma)" opacity="${(0.15 + 0.4 * heat).toFixed(2)}" pointer-events="none"/>`;
   const title = ui.colony !== null ? planetOf(ui.empire.galaxy, ui.colony)!.name : cls.name;
   out += `<text class="core-text" x="${CX}" y="${CY - 18}" font-size="${body === "ring" ? 20 : 24}" font-weight="700">${title}</text>`;
   out += `<text class="core-text" x="${CX}" y="${CY + 8}" font-size="14" fill-opacity=".7">${cls.name} · ${n} ${body === "ring" ? "segments" : "blocks"}</text>`;
   out += ui.state.phase === "orbit"
     ? `<text class="core-text" x="${CX}" y="${CY + 30}" font-size="13" fill-opacity=".6">${ui.state.scansLeft} scan sweep${ui.state.scansLeft === 1 ? "" : "s"} left</text>`
     : `<text class="core-text" x="${CX}" y="${CY + 30}" font-size="13" fill-opacity=".6">${eco.synergies.length + eco.orbitSynergies.length} synergies active</text>`;
+
+  out += coreGauge(heat);
 
   for (let i = 0; i < n; i++) {
     const b = shown.blocks[i];
@@ -145,7 +151,25 @@ export function renderPlanet(eco: Economy) {
   out += renderOrbit(shown, eco);
   svg.innerHTML = out;
   pixelRing(shown.blocks, ui.state.phase === "colony", ui.colony !== null ? armyOnRing(ui.colony, ui.state) : [], eco.power.dark,
-    shown.orbit.map((o, i) => (isOrbital(o[0], "elevator") ? i : -1)).filter((i) => i >= 0), body);
+    shown.orbit.map((o, i) => (isOrbital(o[0], "elevator") ? i : -1)).filter((i) => i >= 0), body, heatOf(ui.state));
+}
+
+/** The molten core's gauge in the middle of the planet (core.ts): an arc of the heat left inside the disc, a notch where
+ *  taps start to fade, and a line of text; hovering the middle gives the core's tooltip (restip.ts). */
+function coreGauge(heat: number): string {
+  const max = coreMax(ui.state);
+  if (!max || ui.state.phase !== "colony") return "";
+  const R = 122, stage = coreStage(heat), col = stage === "hot" ? "#ff8a32" : stage === "cooling" ? "#d8482a" : "#5a5470";
+  // the arc runs clockwise from the top, a full circle when the core is full
+  const pt = (f: number, r = R) => { const a = -Math.PI / 2 + f * 2 * Math.PI; return `${(CX + r * Math.cos(a)).toFixed(1)},${(CY + r * Math.sin(a)).toFixed(1)}`; };
+  const arc = heat >= 0.999 ? `<circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="${col}" stroke-width="6"/>`
+    : heat > 0 ? `<path d="M${pt(0)} A${R},${R} 0 ${heat > 0.5 ? 1 : 0} 1 ${pt(heat)}" fill="none" stroke="${col}" stroke-width="6"/>` : "";
+  const f = CORE.fadeBelow, taps = ui.state.blocks.filter(isTap).length;
+  const word = stage === "hot" ? "hot" : stage === "cooling" ? "cooling" : "cold";
+  return `<g class="core-gauge" data-tipk="core"><circle cx="${CX}" cy="${CY}" r="140" fill="transparent"/>`
+    + `<circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="#000" stroke-opacity=".35" stroke-width="6"/>${arc}`
+    + `<path d="M${pt(f, R - 6)} L${pt(f, R + 6)}" stroke="#ffd070" stroke-width="2"/>`
+    + `<text class="core-text" x="${CX}" y="${CY + 56}" font-size="13" style="fill:${col}">Core ${Math.round(heat * 100)}% · ${word}${taps ? ` · ${taps} tap${taps > 1 ? "s" : ""}` : ""}</text></g>`;
 }
 
 /** The star's colour in the viewed system (a belt circles it: it sits in the middle of the belt's view). */

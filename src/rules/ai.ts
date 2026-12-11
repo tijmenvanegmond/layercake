@@ -1,7 +1,7 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
-import { CITY_FOCI, DISTRICTS, FREIGHTER, HAPPY, LEVELS, MARKET, ORBITALS, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
-import { apply, bodyOfClass, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, launchCapacity, levelOf, LIFTABLE, maxLevelOf, order, setLift, setPower, slotsOf } from "./engine.ts";
+import { CITY_FOCI, CORE, DISTRICTS, FREIGHTER, HAPPY, LEVELS, MARKET, ORBITALS, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
+import { apply, bodyOfClass, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, launchCapacity, levelOf, LIFTABLE, maxLevelOf, order, setLift, setPower, slotsOf } from "./engine.ts";
 import type { Economy } from "./engine.ts";
 import type { Action, GameState, Mult, Output, Resource, Yield } from "./types.ts";
 import { demobilise } from "./ground.ts";
@@ -187,7 +187,8 @@ function options(s: GameState, armed: boolean, sites = 1, keys?: Set<string>, on
     if (!b.district) { for (const id of ["farm", "energy", "mine", "industry", "city"]) add({ kind: "district", id, block: k }, id); return; }
     if (only === undefined && b.district !== "military" && levelOf(b) < maxLevelOf(b)) add({ kind: "upgrade", block: k }, `up ${b.district}`);
     const used = buildingsOn(b).length + (b.building === null && b.building2 ? 1 : 0);
-    if (used < slotsOf(b)) for (const id of ECONOMY_BUILDINGS) if (BUILDING_BY_ID[id].districts.includes(b.district)) add({ kind: "building", id, block: k }, id);
+    // no new Core Taps once the core has cooled this far (the ones standing keep drawing it down)
+    if (used < slotsOf(b)) for (const id of ECONOMY_BUILDINGS) if (BUILDING_BY_ID[id].districts.includes(b.district) && (id !== "core_tap" || heatOf(s) >= CORE.aiStop)) add({ kind: "building", id, block: k }, id);
     if (b.district === "city" && slotsOf(b) > 1 && !b.focus) for (const f of CITY_FOCI) if (f.id !== "citadel" || armed) add({ kind: "focus", id: f.id, block: k }, f.id);
   });
   if (only === undefined) s.orbit.forEach((slot, k) => ([0, 1] as const).forEach((layer) => {

@@ -29,6 +29,8 @@ export interface TerrainDef {
   heights: number[];
   /** Chance (0..1) per deposit type when seeding. */
   deposits: Record<string, number>;
+  /** With this tech known, districts that list this terrain can be built here despite the blocker (no landing still). */
+  buildTech?: string;
   /** A blocker: no district and no landing here. The text says why and what to do instead (clear it, tap it, keep it). */
   blocker?: string;
   /** What a held block of this terrain gives while nothing stands on it (the "keep it" choice). */
@@ -84,6 +86,11 @@ export interface BuildingDef {
   battery?: number;
   /** Happiness this building adds to its colony while lit (HAPPY.cap for all of them together). */
   happy?: number;
+  /** Only on blocks of these terrains, until `anyTerrainTech` is known. */
+  terrain?: string[];
+  anyTerrainTech?: string;
+  /** Taps the planet's molten core (core.ts): output scales with the heat left, and each lit one drains it. */
+  core?: boolean;
 }
 
 /** Ground troop types besides infantry (which cities raise, counted in GameState.units). */
@@ -472,6 +479,10 @@ export interface GameState {
   flare?: number;
   /** Last month ended with blocks shed for want of power (so the log says so once, not every month). */
   browned?: boolean;
+  /** Heat left in the planet's molten core (core.ts); undefined = untouched (full). Shared planets keep it in step. */
+  core?: number;
+  /** Heat this colony's taps drew this month, for syncing a shared core (cleared by the sync). */
+  coreDrain?: number;
   /** Levy: cities raise infantry faster and keep more, drafting pops for it. */
   levy?: boolean;
   /** Unrest (0..1, pops.ts): builds while happiness is low, slows every job (HAPPY.slow at 1); full unrest on a shared

@@ -1,5 +1,6 @@
 // Actions on a ring: what they cost and take, whether they're allowed (check), ordering them into the build queue, and applying them.
 import { BUILD_TIME, CITY, DIG, LAYERS, ORBIT_COST_STEP, POP, REFUND, RING, SCAN_RADIUS, SPRAWL, SURVEY_COST, LEVELS } from "./data.ts";
+import { coreLeft, coreMax } from "./core.ts";
 import { economy, LIFTABLE, r2 } from "./economy.ts";
 import { actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, deepCost, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ringDist, ruinFind, see, settle, slotsOf, TECH_BY_ID, techBlocked, techMult, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, touchesOwned, waitingFor, levelOf, maxLevelOf } from "./ring.ts";
 import { RESOURCES } from "./types.ts";
@@ -276,7 +277,7 @@ export function check(state: GameState, a: Action): string | null {
       if (!d) return "Unknown district";
       if (b.district) return "Block already has a district";
       if (d.tech && !state.techs.includes(d.tech)) return `Needs ${TECH_BY_ID[d.tech].name}`;
-      { const blocker = TERRAIN_BY_ID[b.terrain].blocker; if (blocker) return blocker; }
+      { const t = TERRAIN_BY_ID[b.terrain]; if (t.blocker && !(t.buildTech && state.techs.includes(t.buildTech))) return t.blocker; }
       const onDeposit = d.anyDeposit && b.deposit !== "none" && b.vision >= 2;
       if (!d.terrain.includes(b.terrain) && !onDeposit) return `Can't build ${d.name} on ${TERRAIN_BY_ID[b.terrain].name}${d.anyDeposit ? " without a deposit" : ""}`;
       const need = TERRAIN_BY_ID[b.terrain].needsTech;
@@ -292,6 +293,10 @@ export function check(state: GameState, a: Action): string | null {
         if (!first && !second) return foot && slotsOf(b) < 2 ? `The ${foot.name}'s foot takes this building slot` : slotsOf(b) < 2 ? `Block already has a building (level ${LEVELS.slot2} opens a second slot)` : "Both building slots are taken"; }
       if (hasBuilding(b, a.id)) return `Already has a ${bd.name}`;
       if (bd.tech && !state.techs.includes(bd.tech)) return `Needs ${TECH_BY_ID[bd.tech].name}`;
+      if (bd.terrain && !bd.terrain.includes(b.terrain) && !(bd.anyTerrainTech && state.techs.includes(bd.anyTerrainTech)))
+        return `${bd.name} only goes on ${bd.terrain.map((t) => TERRAIN_BY_ID[t].name.toLowerCase()).join(" or ")}${bd.anyTerrainTech ? ` (${TECH_BY_ID[bd.anyTerrainTech].name}: anywhere)` : ""}`;
+      if (bd.core && !coreMax(state)) return "No molten core here to tap";
+      if (bd.core && coreLeft(state) <= 0) return "The core is cold: nothing left to tap";
       return afford(state, a);
     }
     case "terrain": {
