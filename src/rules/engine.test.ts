@@ -276,6 +276,16 @@ test("survey satellite surveys blocks near the block below, further from higher 
   assert.deepEqual(u.blocks.map((b) => b.vision), [1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 1, 1]);
 });
 
+test("a survey satellite goes up over any block, held or not, while it has something new to scan", () => {
+  const spec = Array(16).fill("plains"); spec[0] = "plains/city";
+  let s = planet(spec, { minerals: 500 });
+  s.blocks.forEach((b, i) => { if (i >= 2 && i <= 14) { b.vision = 0; b.owned = false; } });
+  assert.equal(check(s, { kind: "orbital", id: "satellite", block: 8, layer: 1 }), null, "far out in the fog");
+  s = apply(s, { kind: "orbital", id: "satellite", block: 8, layer: 1 });
+  assert.deepEqual(s.blocks.map((b, i) => (b.vision === 2 ? i : -1)).filter((i) => i >= 5 && i <= 11), [5, 6, 7, 8, 9, 10, 11]);
+  assert.match(check(s, { kind: "orbital", id: "satellite", block: 8, layer: 0 })!, /Nothing new/);
+});
+
 test("goal: every block held and a structure in every lane", () => {
   const s = planet(Array(6).fill("plains"));
   const o = (...ids: (string | null)[][]) => ids.map((x) => [...x, null, null].slice(0, 2));

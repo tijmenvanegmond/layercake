@@ -247,7 +247,7 @@ export function actionName(a: Action): string {
     case "district": return `${DISTRICT_BY_ID[a.id].name} district`;
     case "building": return BUILDING_BY_ID[a.id].name;
     case "terrain": return TERRAIN_ACTION_BY_ID[a.id].name;
-    case "orbital": return ORBITAL_BY_ID[a.id].name;
+    case "orbital": return ORBITAL_BY_ID[a.id].name + (ORBITAL_BY_ID[a.id].oneShot ? ` (${a.layer ? "high, radius" : "low, radius"} ${(ORBITAL_BY_ID[a.id].scanRadius ?? 0) + a.layer})` : "");
     case "deorbit": return "Scrap";
     case "research": return TECH_BY_ID[a.id].name;
     case "upgrade": return "Level up";
