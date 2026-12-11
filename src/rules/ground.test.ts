@@ -328,7 +328,7 @@ test("rivals at war fortify: defences and barracks go up", () => {
 });
 
 test("regression: a landing shot down to the last pod captures nothing and nothing 'falls'", () => {
-  let { e, a, target } = siege();
+  let { e, target } = siege();
   // heavy defences: flak batteries on big cities
   e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, colonies: r.colonies.map((c) => (c.planet === target ? { ...c, state: { ...c.state,
     blocks: c.state.blocks.map((b) => (b.owned && !b.holder ? { ...b, level: b.district === "city" ? 8 : b.level, building: "flak_battery" } : b)) } } : c)) } : r)) };
@@ -346,7 +346,7 @@ test("regression: a landing shot down to the last pod captures nothing and nothi
 });
 
 test("regression: a beachhead wiped out says so, not that a colony fell", () => {
-  let { e, a, target } = siege();
+  let { e, target } = siege();
   // their colony is strong on the ground; two of your troops get through and are wiped out
   e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, colonies: r.colonies.map((c) => (c.planet === target ? { ...c, state: { ...c.state, units: 40 } } : c)) } : r)) };
   e = troopsDown(e, target, 3);
@@ -367,7 +367,7 @@ test("rivals wait after a failed landing before sending troops again", () => {
 });
 
 test("regression: one line for a landing beaten as it touches down, and no troops linger off the ring", () => {
-  let { e, a, target } = siege();
+  let { e, target } = siege();
   e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, colonies: r.colonies.map((c) => (c.planet === target ? { ...c, state: { ...c.state, units: 40 } } : c)) } : r)) };
   e = troopsDown(e, target, 9);
   for (let m = 0; m < 12; m++) {
@@ -383,7 +383,7 @@ test("regression: one line for a landing beaten as it touches down, and no troop
 });
 
 test("regression: a foothold that took a city and was then thrown back is a failed landing, not a fallen colony", () => {
-  let { e, a, target } = siege();
+  let { e, target } = siege();
   e = troopsDown(e, target, 6);
   e = tickEmpire(e);
   const c = colonyOn(e, target)!;

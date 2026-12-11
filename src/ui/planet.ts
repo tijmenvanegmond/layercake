@@ -14,7 +14,7 @@ import { activeSynergies, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queue
 import type { ActiveSynergy, Economy } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
 import { actionFor, hoverBlock, ui } from "./state.ts";
-import { INV, ang, bands, CX, CY, DEPOSIT_BAND, labelClass, layerOf as bandOf, link, ORBIT_R0, ORBIT_STEP, orbitRadius, pt, rad, svg, T0, upright, wedge, xy } from "./util.ts";
+import { ang, bands, CX, CY, DEPOSIT_BAND, labelClass, layerOf as bandOf, link, ORBIT_R0, orbitRadius, pt, rad, svg, T0, upright, wedge, xy } from "./util.ts";
 
 export function renderPlanet(eco: Economy) {
   const n = ui.state.blocks.length;

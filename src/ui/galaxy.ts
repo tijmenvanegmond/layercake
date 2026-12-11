@@ -1,8 +1,7 @@
 // The galaxy map: star systems on the galaxy ring, FTL lanes, and the side panel for surveying.
 import type { GalaxyTab } from "./state.ts";
-import { SURVEY_SHIP } from "../rules/data.ts";
 import { checkDeclare, checkPeace, checkPact, checkSurvey, surveyCost, HOME, landed, mood, RIVAL_BY_ID, surveyable, travelTime } from "../rules/empire.ts";
-import { fleetList, flights, galaxyShips } from "./fleet.ts";
+import { fleetList, flights } from "./fleet.ts";
 import type { Rival } from "../rules/empire.ts";
 import { DIPLOMACY } from "../rules/data.ts";
 import { pid, planetOf, sysOf } from "../rules/galaxy.ts";

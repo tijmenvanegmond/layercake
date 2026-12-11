@@ -1,7 +1,7 @@
 // Trade tests: markets and prices, trade routes to foreign depots, settling deals, tariffs, relations, AI trade, saves.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FREIGHTER, MARKET } from "./data.ts";
+import { MARKET } from "./data.ts";
 import { addRoute, asEmpire, checkRoute, colonyOn, newEmpire, powerSales, setPact, tickEmpire, withColony } from "./empire.ts";
 import type { Colony, Empire } from "./empire.ts";
 import { sysOf, travelTime } from "./galaxy.ts";

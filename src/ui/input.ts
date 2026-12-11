@@ -1,12 +1,12 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
-import { BELT, RING, COLONY_SHIP, FREIGHTER, SCAN_RADIUS, TERRAIN_ACTIONS, WARSHIP } from "../rules/data.ts";
+import { BELT, RING, SCAN_RADIUS, TERRAIN_ACTIONS } from "../rules/data.ts";
 import { actionName, cancelOrder, order, setLift, setPower, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
 import type { Order, Stance } from "../rules/navy.ts";
 import { buildMiner, buildRing, checkAssignMiner, checkBuildMiner, checkBuildRing, recallFromBelt, sendMiner, checkDisband, checkRaiseArmy, disbandArmy, raiseArmy } from "../rules/empire.ts";
 import { attackFleet, commandTo, pickArmy, pickFleet, refreshPlan } from "./command.ts";
 import { buildWarship, warshipMonths, checkBuildWarship, checkDeclare, checkDrop, checkInvade, checkPeace, declareWar, dropOdds, invade, offerPeace, orderDrop } from "../rules/empire.ts";
-import { addRoute, buildShip, colonyOn, rivalOn, landed, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID, shipMonths } from "../rules/empire.ts";
+import { addRoute, buildShip, colonyOn, rivalOn, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID, shipMonths } from "../rules/empire.ts";
 import { openResearch } from "./research.ts";
 import { quote } from "../rules/trade.ts";
 import { idxOf, pid, planetOf, sysOf } from "../rules/galaxy.ts";
@@ -24,13 +24,12 @@ import { withColony } from "../rules/empire.ts";
 import type { BlockTool, GalaxyTab, SideTab, Target, Tool } from "./state.ts";
 import { className, planetColor, planetPos, planetR, STAR_BY_ID } from "./system.ts";
 import { toggleNav } from "./nav.ts";
-import { px } from "./icons.ts";
 import { alerts } from "./alerts.ts";
 import { tipProvider } from "./tip.ts";
 import { holderName } from "./war.ts";
 import { economy } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
-import { $, CX, CY, rad, galaxySvg, layerAt, ORBIT_R0, ORBIT_STEP, RES_SHORT, signed, svg, sysSvg } from "./util.ts";
+import { $, CX, CY, galaxySvg, layerAt, RES_SHORT, signed, svg, sysSvg } from "./util.ts";
 
 // ------------------------------------------------------------------ tooltip
 export function toolName(t: NonNullable<Tool>) {

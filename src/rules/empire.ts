@@ -1,6 +1,8 @@
 // The empire: a generated galaxy, the systems you know, and every colony in it. Each colony is a full planet game
 // (its own ring, stock and borders); the empire ticks them together, shares research between them,
 // and runs freight routes. Pure, like the engine.
+// This file holds a new game and the monthly tick; the rest lives in factions.ts (shapes, sides, shared planets),
+// ships.ts (flights, yards, surveys, miners), armies.ts, rivals.ts and invasions.ts, all re-exported here.
 import { aiLand } from "./ai.ts";
 import { unloadArmies } from "./armies.ts";
 import { COLONY_SHIP, MARKET, RIVALS, SHARED } from "./data.ts";
@@ -9,7 +11,6 @@ import { deserted, dropColony, gone, HOME, landed, r2, RIVAL_BY_ID, rivalName, s
 import type { Empire, Outcome, Rival } from "./factions.ts";
 import { generateGalaxy, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
-import { cities } from "./ground.ts";
 import { bombardment, groundWar, landings } from "./invasions.ts";
 import { dispatch, newHull, withNearby } from "./logistics.ts";
 import { besidesRepairs, navyMonth } from "./navy.ts";

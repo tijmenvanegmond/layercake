@@ -6,7 +6,6 @@ import { addStock, empireTechs, landed, othersOn, r2, rivalName, shipsLeft, syst
 import type { Colony, Empire, Rival } from "./factions.ts";
 import { laneNeighbours, planetOf, sysOf } from "./galaxy.ts";
 import { armyStrength, flakLosses, strength } from "./ground.ts";
-import { hostile } from "./invasions.ts";
 import { dispatch, withNearby } from "./logistics.ts";
 import { newResearch } from "./research.ts";
 import { arrivals, buildShip, buildWarship, checkBuildShip, checkBuildWarship, checkInvade, checkSend, checkSurvey, invade, sendShip, shipyards, survey, surveyable } from "./ships.ts";

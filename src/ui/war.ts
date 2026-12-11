@@ -2,10 +2,9 @@
 // The rules live in ../rules/war.ts; this only draws them and offers the buttons (handled in input.ts).
 import { BUILDINGS, GROUND, LAYERS, POP, SHARED, SHIP_CLASSES } from "../rules/data.ts";
 import type { ShipClass } from "../rules/data.ts";
-import { armyStrength, draftable, flakLosses, flakShare, fronts, garrisonCap, strength } from "../rules/ground.ts";
-import { neighbours } from "../rules/engine.ts";
+import { armyStrength, draftable, fronts, garrisonCap } from "../rules/ground.ts";
 import type { Troops } from "../rules/types.ts";
-import { checkRaiseArmy, bombarding, breaching, dropOdds, exposedAt, landersOf, checkBuildWarship, warshipMonths, checkInvade, colonyOn, landed, othersOn, over, RIVAL_BY_ID, rivalOn, shipyardsAt, stationed, travelTime } from "../rules/empire.ts";
+import { checkRaiseArmy, bombarding, dropOdds, exposedAt, landersOf, checkBuildWarship, warshipMonths, checkInvade, colonyOn, landed, othersOn, over, RIVAL_BY_ID, rivalOn, shipyardsAt, stationed, travelTime } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { classOf, layerOf, maxHp, overPlanet } from "../rules/war.ts";
@@ -13,7 +12,7 @@ import type { Warship } from "../rules/war.ts";
 import type { Resource } from "../rules/types.ts";
 import { systemXY } from "./galaxy.ts";
 import { planetPos } from "./system.ts";
-import { ang, bands, CX, CY, T0, wedge, xy } from "./util.ts";
+import { ang, bands, CX, CY, T0, xy } from "./util.ts";
 import { stacksPanel, stacksSvg } from "./ground.ts";
 import { landingBlock } from "./arcade.ts";
 import type { GameState } from "../rules/types.ts";

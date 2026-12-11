@@ -1,9 +1,9 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
 import { CITY_FOCI, DISTRICTS, FREIGHTER, MARKET, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
-import { apply, check, countOrbital, orbitals, costOf, economy, freeSurface, launchCapacity, LIFTABLE, order, preview, setLift, waitingFor } from "./engine.ts";
+import { apply, check, countOrbital, orbitals, costOf, economy, freeSurface, launchCapacity, LIFTABLE, order, preview, setLift } from "./engine.ts";
 import type { Economy } from "./engine.ts";
-import type { Action, GameState, Resource, Stock } from "./types.ts";
+import type { Action, GameState } from "./types.ts";
 import { demobilise } from "./ground.ts";
 import { sysOf, travelTime } from "./galaxy.ts";
 import { addRoute, checkRoute, hullsAt } from "./logistics.ts";

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BELT, BODIES, RING } from "./data.ts";
 import { beltYield, minerIncome } from "./bodies.ts";
-import { activeSynergies, apply, check, economy, extendCost, isCliff, launchCapacity, mateOf, newGame, order, territory } from "./engine.ts";
+import { apply, check, economy, extendCost, launchCapacity, mateOf, newGame, order } from "./engine.ts";
 import { buildMiner, buildRing, checkAssignMiner, checkBuildMiner, checkBuildRing, checkSend, colonyOn, minersAt, newEmpire, recallFromBelt, sendMiner, tickEmpire, withColony } from "./empire.ts";
 import type { Empire } from "./empire.ts";
 import { pid, planetOf } from "./galaxy.ts";

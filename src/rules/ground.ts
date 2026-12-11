@@ -206,7 +206,6 @@ export function beachhead(fresh: GameState, enemyView: GameState, enemyBy: strin
 }
 
 // ------------------------------------------------------------------ ground stacks
-const heads = (x: { units: number; troops: Troops }) => x.units + Object.values(x.troops).reduce((t: number, v) => t + (v ?? 0), 0);
 const addT = (a: Troops, b: Troops): Troops => {
   const o = { ...a };
   for (const [k, v] of Object.entries(b) as [TroopId, number][]) if (v) o[k] = (o[k] ?? 0) + v;

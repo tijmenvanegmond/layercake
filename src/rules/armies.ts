@@ -1,6 +1,5 @@
 // Armies: troop ships waiting in high orbit (Landers), raised at a colony and moved alone or under escort.
 import { GROUND } from "./data.ts";
-import { tick } from "./engine.ts";
 import { addTroops, colonyOn, landed, landersOf, r2, setLanders, withColony } from "./factions.ts";
 import type { Empire, Flight } from "./factions.ts";
 import { pathBetween, planetOf, sysOf, travelTime } from "./galaxy.ts";
@@ -9,7 +8,7 @@ import { enemyOn } from "./invasions.ts";
 import { sendFleet } from "./navy.ts";
 import { pay, takeCrew, troopCheck } from "./ships.ts";
 import type { LogEntry } from "./types.ts";
-import { flying, over } from "./war.ts";
+import { flying } from "./war.ts";
 
 // ------------------------------------------------------------------ armies
 // An army is your troop ships waiting in high orbit over a planet (a Lander; one per planet, they stack). Raise one at

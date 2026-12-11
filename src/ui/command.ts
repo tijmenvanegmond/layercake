@@ -23,11 +23,9 @@ import { sfx, toast } from "./fx.ts";
 import { CX, CY, RES_SHORT, setHtml } from "./util.ts";
 import { esc } from "./esc.ts";
 
-const YOU = "#ffd36b";
 const sname = (s: number) => ui.empire.galaxy.systems[s]?.name ?? "?";
 const pname = (p: number) => planetOf(ui.empire.galaxy, p)?.name ?? "?";
 const ws = () => ui.empire.warships ?? [];
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 /** Your fleets that still have ships. */
 export const navy = () => (ui.empire.navy ?? []).filter((f) => shipsOf(ws(), f.id).length);
 const fleetById = (id: number | null) => (id === null ? undefined : navy().find((f) => f.id === id));

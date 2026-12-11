@@ -2,7 +2,7 @@
 import { aiMiners, assignMiner, checkAssign, mineMonth, minersOn, recallMiner, ringBody, ringColony } from "./bodies.ts";
 import { BELT, BODIES, COLONY_SHIP, DIPLOMACY, GROUND, HULLS, POP, RING, SHIP_CLASSES, SURVEY_SHIP } from "./data.ts";
 import type { ShipClass } from "./data.ts";
-import { bodyOfClass, newGame, ORBITAL_BY_ID, orbitals, TECH_BY_ID, techMult, techSum, tick, yardsBlocked } from "./engine.ts";
+import { bodyOfClass, newGame, ORBITAL_BY_ID, orbitals, TECH_BY_ID, techMult, techSum, yardsBlocked } from "./engine.ts";
 import { allSides, colonyOn, empireTechs, gone, HOME, landed, othersOn, playerSide, rivalOn, shipInOrbit, shipsLeft, sideName, systemsOf, withColony } from "./factions.ts";
 import type { Colony, Empire, Flight, Rival, Yard } from "./factions.ts";
 import { laneNeighbours, pathBetween, pid, planetOf, sysOf, travelTime } from "./galaxy.ts";
@@ -150,7 +150,6 @@ export function checkBuildFreighter(e: Empire, planet: number, hull = "freighter
   const h = HULL_BY_ID[hull];
   if (!h) return "Unknown hull";
   if (h.tech && !empireTechs(e).includes(h.tech)) return `Needs ${TECH_BY_ID[h.tech].name}`;
-  const c = colonyOn(e, planet);
   const busy = yardCheck(e, planet);
   if (busy) return busy;
   const short = lacks(available(e, planet), h.cost);

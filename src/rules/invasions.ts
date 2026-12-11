@@ -1,10 +1,10 @@
 // Invasions and the ground war: forces waiting in orbit, drops, bombardment, and the monthly fighting on shared rings.
 import { GROUND } from "./data.ts";
-import { neighbours, newGame, settle as settleRing, structure, tick } from "./engine.ts";
-import { addColony, addTroops, atWarWith, dropColony, gone, landed, landersOf, r2, setColony, setLanders, sharedViews, shareTechs, shipsOf, sideName, sideOf, sides, syncPlanets, techsOf } from "./factions.ts";
+import { neighbours, newGame, settle as settleRing, structure } from "./engine.ts";
+import { addColony, addTroops, atWarWith, dropColony, landersOf, r2, setColony, setLanders, sharedViews, shareTechs, shipsOf, sideName, sideOf, sides, syncPlanets, techsOf } from "./factions.ts";
 import type { Colony, Drop, Empire, Flight, GroundFight, Lander } from "./factions.ts";
 import { planetOf } from "./galaxy.ts";
-import { addStack, armyStrength, beachhead, beaten, cities, coverOf, dropShare, dropSites, flakLosses, flakShare, freeSites, groundOrders, hitArmy, landingSite, march, raise, strength } from "./ground.ts";
+import { addStack, armyStrength, beachhead, beaten, coverOf, dropShare, dropSites, flakLosses, flakShare, freeSites, groundOrders, hitArmy, landingSite, march, raise, strength } from "./ground.ts";
 import type { Layer, LogEntry, TroopId, Troops } from "./types.ts";
 import { classOf, flying, layerOf, over, overPlanet, platformsOf } from "./war.ts";
 import type { Unit } from "./war.ts";
@@ -142,7 +142,7 @@ export function landings(e: Empire, news: LogEntry[]): Empire {
 function dropDown(e: Empire, by: string, l: Lander, en: { owner: string; target: Colony }, news: LogEntry[], drops: Drop[]): { e: Empire; kept?: Lander } {
   const p = planetOf(e.galaxy, l.planet)!, mine = by === "player", { owner, target } = en, month = e.month;
   const found = sideOf(e, by).find((c) => c.planet === l.planet);
-  const hb = found?.state.blocks ?? [], n = hb.length;
+  const hb = found?.state.blocks ?? [];
   const ours = (i: number) => !!hb[i]?.owned && !hb[i].holder;
   const block = l.drop! < 0 ? bestDrop(e, l.planet, by) : l.drop!;
   const br = breaching(e, l.planet, by);

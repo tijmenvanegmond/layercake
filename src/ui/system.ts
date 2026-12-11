@@ -3,10 +3,10 @@ import { checkBuildFreighter, warshipMonths, checkBuildShip, HULL_BY_ID, shipMon
 import { deliveriesTo, docked, hullsAt, routeStatus } from "../rules/logistics.ts";
 import type { Route } from "../rules/logistics.ts";
 import { hostOf, quote } from "../rules/trade.ts";
-import { fleetList, flights, systemShips } from "./fleet.ts";
+import { fleetList, flights } from "./fleet.ts";
 import { systemPlan } from "./command.ts";
 import { jumpPoints, renderMovers } from "./movers.ts";
-import { COLONY_SHIP, FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT, STARS, SYSTEM, WARSHIP, GROUND } from "../rules/data.ts";
+import { COLONY_SHIP, FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT, STARS, SYSTEM, GROUND } from "../rules/data.ts";
 import { blockadeLine, invadePanel, sharedLine, systemFleets, warLine } from "./war.ts";
 import { pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import { orbitSpan } from "../rules/nav.ts";

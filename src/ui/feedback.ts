@@ -2,7 +2,7 @@
 import { activeSynergies, DEPOSIT_BY_ID, DISTRICT_BY_ID, economy, FOCUS_BY_ID, goalReached, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { ActiveSynergy } from "../rules/engine.ts";
 import { RESOURCES } from "../rules/types.ts";
-import type { Action, GameState, Resource } from "../rules/types.ts";
+import type { Action, GameState } from "../rules/types.ts";
 import { burst, flashPath, floatText, pulse, ring, sfx, shake, toast } from "./fx.ts";
 import { ui } from "./state.ts";
 import type { Target } from "./state.ts";

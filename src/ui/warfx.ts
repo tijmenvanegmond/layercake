@@ -2,8 +2,6 @@
 import { RIVAL_BY_ID } from "../rules/empire.ts";
 import type { Empire, Flight } from "../rules/empire.ts";
 import { idxOf, sysOf } from "../rules/galaxy.ts";
-import { neighbours } from "../rules/engine.ts";
-import { strength } from "../rules/ground.ts";
 import { LIFTABLE } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
 import { centerOf, wholePath } from "./feedback.ts";

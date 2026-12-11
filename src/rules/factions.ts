@@ -12,7 +12,6 @@ import { knownTechs } from "./research.ts";
 import type { Research } from "./research.ts";
 import { syncRing } from "./shared.ts";
 import type { View } from "./shared.ts";
-import { survey } from "./ships.ts";
 import { PLAYER } from "./trade.ts";
 import type { Deal } from "./trade.ts";
 import type { GameState, LogEntry, Resource, Stock, TroopId, Troops } from "./types.ts";

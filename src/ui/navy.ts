@@ -6,7 +6,7 @@ import { checkMerge, checkOrder, checkSendFleet, checkSplit, etaTo, hullShare, l
 import { RIVAL_BY_ID } from "../rules/empire.ts";
 import { STANCE_TEXT } from "./command.ts";
 import type { Fleet, Order } from "../rules/navy.ts";
-import { fleetTime, layerOf, overPlanet } from "../rules/war.ts";
+import { layerOf, overPlanet } from "../rules/war.ts";
 import type { Layer } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { esc } from "./esc.ts";
