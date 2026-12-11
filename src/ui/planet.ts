@@ -14,7 +14,7 @@ import { activeSynergies, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queue
 import type { ActiveSynergy, Economy } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
 import { actionFor, hoverBlock, ui } from "./state.ts";
-import { ang, bands, CX, CY, DEPOSIT_BAND, geo, labelClass, layerOf as bandOf, link, ORBIT_R0, orbitRadius, pt, rad, svg, T0, upright, wedge, xy } from "./util.ts";
+import { ang, bands, CX, CY, DEPOSIT_BAND, geo, hubR, labelClass, layerOf as bandOf, link, ORBIT_R0, orbitRadius, pt, rad, ringFace, svg, T0, upright, wedge, xy } from "./util.ts";
 
 export function renderPlanet(eco: Economy) {
   const n = ui.state.blocks.length;
@@ -153,8 +153,9 @@ function core(body: string, n: number): string {
     let o = "";
     // spokes meet the rim on the seams between segments, spaced evenly round the ring
     const d = [8, 7, 6, 5, 4, 3, 2].find((x) => n % x === 0 && n / x >= 2) ?? 2;
-    for (let k = 0; k < d; k++) { const a = ang(n, (k * n) / d) - Math.PI / n; o += `<path class="spoke" d="M${CX + 70 * Math.cos(a)},${CY + 70 * Math.sin(a)} L${CX + 458 * Math.cos(a)},${CY + 458 * Math.sin(a)}"/>`; }
-    return o + `<circle class="hub" cx="${CX}" cy="${CY}" r="72"/><circle class="hub-in" cx="${CX}" cy="${CY}" r="40"/>`;
+    const h = hubR(), rim = geo.inv - 182;
+    for (let k = 0; k < d; k++) { const a = ang(n, (k * n) / d) - Math.PI / n; o += `<path class="spoke" d="M${CX + (h - 2) * Math.cos(a)},${CY + (h - 2) * Math.sin(a)} L${CX + rim * Math.cos(a)},${CY + rim * Math.sin(a)}"/>`; }
+    return o + `<circle class="hub" cx="${CX}" cy="${CY}" r="${h.toFixed(1)}"/><circle class="hub-in" cx="${CX}" cy="${CY}" r="${(h * 0.55).toFixed(1)}"/>`;
   }
   return `<circle cx="${CX}" cy="${CY}" r="146" fill="url(#core)" stroke="#2a3050" stroke-width="2"/>`;
 }
@@ -301,14 +302,14 @@ function dropMarks(n: number, planet: number): string {
   if (l.drop !== undefined && l.drop >= 0 && !blocks.includes(l.drop)) blocks.push(l.drop);
   let out = "";
   for (const i of blocks) {
-    const a = ang(n, i), r = bands(shown.blocks[i]?.height ?? 0).building[1] + 26, set = l.drop === i;
+    const a = ang(n, i), r = bands(shown.blocks[i]?.height ?? 0).building[1] + (geo.inv ? 12 : 26), set = l.drop === i;
     const hov = picking && ui.hover?.block === i && ui.hover.level === undefined;
     const [x, y] = xy(r, a), [x1, y1] = xy(r + 16, a + 0.05), [x2, y2] = xy(r + 16, a - 0.05);
     out += `<path class="dropmark ${set ? "set" : ""} ${hov ? "hover" : ""}" d="M${x.toFixed(1)},${y.toFixed(1)} L${x1.toFixed(1)},${y1.toFixed(1)} L${x2.toFixed(1)},${y2.toFixed(1)} Z"/>`;
     if (set) {
       // on a ring habitat the pods come in over the rim a little to one side, turn in the open middle, and come down
       // onto the inner face; on a planet they fall straight down
-      const [ox, oy] = xy(layerR(1), geo.inv ? a + 1.6 * Math.PI / n : a), [cx, cy] = xy(470, a + 0.6 * Math.PI / n);
+      const [ox, oy] = xy(layerR(1), geo.inv ? a + 1.6 * Math.PI / n : a), [cx, cy] = xy(geo.inv - ringFace() * 0.5, a + 0.6 * Math.PI / n);
       out += `<path class="dropline" d="M${ox.toFixed(1)},${oy.toFixed(1)} ${geo.inv ? `Q${cx.toFixed(1)},${cy.toFixed(1)} ` : "L"}${x.toFixed(1)},${y.toFixed(1)}"/>`;
     }
   }

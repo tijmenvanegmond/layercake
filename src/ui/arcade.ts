@@ -8,7 +8,7 @@
 import { ui } from "./state.ts";
 import { battleShowing } from "./battle.ts";
 import { surfaceRow, TILE, R0 } from "./pixel.ts";
-import { svg } from "./util.ts";
+import { ringFace, svg } from "./util.ts";
 import { makeWarp, warpGeo } from "./warp.ts";
 import type { Warp } from "./warp.ts";
 import { hideOverlay, makeOverlay } from "./overlay.ts";
@@ -18,8 +18,9 @@ const ROW = 5, AH = 70; // rows of 5 units from the deposit band out to the edge
  *  (screen 600..490). Rows count from the deposit band, so these are -LOW..-1. */
 const LOW = 22, ROWS = AH + LOW;
 const T_POD = 1.7, T_RING = 2.6, T_SPREAD = 2.6, SPEED = 95; // seconds one pod falls (or climbs over a ring's rim and comes down), over how long the pods leave orbit, flak speed in pixels/s
-/** A ring's high orbit as a row (screen radius 574, past the rim), and where the pods turn in the open interior. */
-const RING_ORBIT_ROW = -17, RING_TURN_ROW = 58;
+/** A ring's high orbit as a row (r 66, past the rim), and where the pods turn in the open interior (most of the way
+ *  from the inner face to the hub, on a ring of any size). */
+const RING_ORBIT_ROW = -17, turnRow = () => Math.round((warpGeo.inv - 0.6 * ringFace() - R0) / ROW);
 const MAX_PODS = 120;
 const rgba = (hex: string, a = 255) => { const v = [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16)); return ((a << 24) | (v[2] << 16) | (v[1] << 8) | v[0]) >>> 0; };
 const FIRE = ["#ffffff", "#fff3a0", "#ffd060", "#ff9a3a", "#e0502a", "#8a3a3a", "#4a3a44"].map((c) => rgba(c));
@@ -42,7 +43,7 @@ type Pod = { k: number; kind: PodKind; t0: number; x0: number; xt: number; x1: n
 type Shot = { t0: number; t1: number; x0: number; y0: number; x1: number; y1: number; hit: boolean; heavy?: boolean };
 type Spark = { x: number; y: number; vx: number; vy: number; t0: number; life: number; dust?: boolean };
 type Show = {
-  n: number; W: number; sub: number; target: number; ring: boolean; T: number; heights: number[]; color: number; dark: number; guns: number[]; batteries: number[]; domes: number[];
+  n: number; W: number; sub: number; target: number; ring: boolean; T: number; turn: number; heights: number[]; color: number; dark: number; guns: number[]; batteries: number[]; domes: number[];
   pods: Pod[]; shots: Shot[]; sparks: Spark[]; t: number; end: number; done: () => void; skirmish: boolean;
 };
 
@@ -83,7 +84,7 @@ const colOf = (block: number) => block * TILE + 8;
 const pxAt = (n: number, r: number) => (2 * Math.PI * r) / (n * TILE);
 /** Strip pixels are cut this many times finer round the ring than the ground's art, so pods and sparks stay square
  *  where they fly (small rings and habitats stretch a strip pixel wide). */
-const subOf = (n: number, ring: boolean) => Math.max(1, Math.round(pxAt(n, ring ? 330 : 400) / ROW));
+const subOf = (n: number, ring: boolean) => Math.max(1, Math.round(pxAt(n, ring ? warpGeo.inv - 250 : 400) / ROW));
 /** Where a city's gun stands: on its art's left (mirrored on a ring, whose tiles are drawn flipped). */
 const gunX = (s: Show, block: number) => block * TILE + (s.ring ? 13 : 2);
 /** Shortest signed column distance round the ring. */
@@ -104,9 +105,9 @@ function podAt(s: Show, p: Pod, t: number): [number, number] {
   if (s.ring) {
     const u = progress(s, p, t);
     // out from the transports past the rim, over the ground and into the open middle, easing to a turn there
-    if (u < 0.5) { const v = u / 0.5; return [p.x0 + (p.xt - p.x0) * v, RING_ORBIT_ROW + (RING_TURN_ROW - RING_ORBIT_ROW) * Math.sin((v * Math.PI) / 2)]; }
+    if (u < 0.5) { const v = u / 0.5; return [p.x0 + (p.xt - p.x0) * v, RING_ORBIT_ROW + (s.turn - RING_ORBIT_ROW) * Math.sin((v * Math.PI) / 2)]; }
     const f = fallOf(s, p, t);
-    return [p.xt + (p.x1 - p.xt) * Math.min(1, f / 0.93), RING_TURN_ROW - (RING_TURN_ROW - land) * f];
+    return [p.xt + (p.x1 - p.xt) * Math.min(1, f / 0.93), s.turn - (s.turn - land) * f];
   }
   const top = AH + 6, f = fallOf(s, p, t);
   return [p.x0 + (p.x1 - p.x0) * Math.min(1, f / 0.93), top - (top - land) * f];
@@ -127,13 +128,13 @@ export function playDrop(opts: { target: number; pods: { kind: PodKind; hit: boo
   list.forEach((x, k) => {
     const x1 = colOf(opts.target) + (((k * 7) % 13) - 6);
     // on a ring they come over the rim off to one side, so the climb and the fall don't overlap
-    const x0 = ring ? x1 + side * (70 + Math.random() * 40) / pxAt(n, 490) : x1 + side * (18 + Math.random() * 26);
-    pods.push({ k, kind: x.kind, t0: 0.3 + k * gap + Math.random() * gap * 0.6, x0, xt: x1 + side * (25 + Math.random() * 20) / pxAt(n, 250), x1, dieAt: null, dead: false, down: false });
+    const x0 = ring ? x1 + side * (70 + Math.random() * 40) / pxAt(n, warpGeo.inv - 150) : x1 + side * (18 + Math.random() * 26);
+    pods.push({ k, kind: x.kind, t0: 0.3 + k * gap + Math.random() * gap * 0.6, x0, xt: x1 + side * (25 + Math.random() * 20) / pxAt(n, ringFace() * 0.8), x1, dieAt: null, dead: false, down: false });
   });
   const doomed = list.map((x, k) => (x.hit ? k : -1)).filter((k) => k >= 0);
   const guns = [...opts.guns, ...opts.batteries];
   const lastDown = pods.reduce((m, p) => Math.max(m, p.t0 + T), 0);
-  const s: Show = { n, W, sub: subOf(n, ring), target: opts.target, ring, T, heights, color: rgba(opts.color), dark: rgba(shade(opts.color)), guns, batteries: opts.batteries, domes: opts.domes, pods, shots: [], sparks: [], t: 0, end: lastDown + 1.1, done: opts.done, skirmish: false };
+  const s: Show = { n, W, sub: subOf(n, ring), target: opts.target, ring, T, turn: turnRow(), heights, color: rgba(opts.color), dark: rgba(shade(opts.color)), guns, batteries: opts.batteries, domes: opts.domes, pods, shots: [], sparks: [], t: 0, end: lastDown + 1.1, done: opts.done, skirmish: false };
   // a doomed pod is hit somewhere on its way down, before the retro burn (on a ring: inside, once it has turned)
   const [h0, h1] = ring ? [0.58, 0.8] : [0.3, 0.7], [m0, m1] = ring ? [0.4, 0.9] : [0.2, 0.8];
   for (const k of doomed) pods[k].dieAt = pods[k].t0 + T * (h0 + Math.random() * (h1 - h0));
@@ -159,7 +160,7 @@ export function playSkirmish(fronts: [number, number][], colorA: string, colorB:
   ensure();
   const blocks = ui.state.blocks, n = blocks.length;
   const heights = blocks.map((b) => (b.vision >= 1 ? b.height : 1));
-  const s: Show = { n, W: n * TILE, sub: subOf(n, warpGeo.inv > 0), target: fronts[0][0], ring: warpGeo.inv > 0, T: T_POD, heights, color: rgba(colorA), dark: rgba(colorB), guns: [], batteries: [], domes: [], pods: [], shots: [], sparks: [], t: 0, end: 1.6, done: () => {}, skirmish: true };
+  const s: Show = { n, W: n * TILE, sub: subOf(n, warpGeo.inv > 0), target: fronts[0][0], ring: warpGeo.inv > 0, T: T_POD, turn: 0, heights, color: rgba(colorA), dark: rgba(colorB), guns: [], batteries: [], domes: [], pods: [], shots: [], sparks: [], t: 0, end: 1.6, done: () => {}, skirmish: true };
   for (const [a, b] of fronts.slice(0, 4)) for (let k = 0; k < 6; k++) {
     const [from, to] = k % 2 ? [b, a] : [a, b], t0 = Math.random() * 0.9;
     const x0 = colOf(from) + (Math.random() * 6 - 3), y0 = surfaceRow(heights[from]) + 2 + Math.random() * 3;
@@ -246,7 +247,7 @@ function draw(s: Show) {
     const [x, y] = podAt(s, p, t), f = fallOf(s, p, t), sprite = PODS[p.kind], half = (sprite[0].length - 1) / 2, burn = f >= 0.93 && t < podEnd(s, p);
     if (f < 0) {
       // climbing over a ring's rim: engines firing behind it, back toward the orbit it left (cold: no air out there)
-      const dx = (p.x0 - p.xt) / (RING_TURN_ROW - RING_ORBIT_ROW);
+      const dx = (p.x0 - p.xt) / (s.turn - RING_ORBIT_ROW);
       for (let k = 1; k <= 5; k++) put(x + dx * k, y - sprite.length - k + 1, p.kind === "commando" ? STEALTH : k < 3 ? FLAME[(fr + k + p.k) % 2] : EXHAUST);
     } else if (f < 0.93 && p.kind !== "commando") {
       // re-entry: a hot shield under the pod and a trail back up the way it came
