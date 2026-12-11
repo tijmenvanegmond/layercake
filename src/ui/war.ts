@@ -8,6 +8,7 @@ import { checkRaiseArmy, bombarding, dropOdds, exposedAt, landersOf, checkBuildW
 import type { Rival } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { classOf, layerOf, maxHp, overPlanet } from "../rules/war.ts";
+import { CLASS_BY_ID } from "../rules/engine.ts";
 import type { Warship } from "../rules/war.ts";
 import type { Resource } from "../rules/types.ts";
 import { systemXY } from "./galaxy.ts";
@@ -151,8 +152,15 @@ export function invadePanel(planet: number) {
 /** The side panel on a rival's planet (looking only): who holds it, its orbit and the fleets over it, and with a war
  *  on, the invasion controls. */
 export function foreignPanel(planet: number) {
-  const r = rivalOn(ui.empire, planet);
-  if (!r) return "";
+  const r = ui.foreign === "wild" ? undefined : rivalOn(ui.empire, planet);
+  if (!r) {
+    // a world nobody you know of holds: what it is, and how to learn more
+    const p = planetOf(ui.empire.galaxy, planet)!, kind = p.kind === "moon" ? "Moon" : p.kind === "ring" ? "Ring habitat" : "World";
+    const cls = CLASS_BY_ID[p.planetClass], coming = ui.empire.fleet.some((f) => f.to === planet);
+    return `<h3>${p.name}</h3><div style="font-size:12px">${kind} · ${cls?.name ?? p.planetClass} · ${ui.state.blocks.length} blocks</div>`
+      + `<div class="hint" style="margin-top:6px">${coming ? "🚀 Your colony ship is on its way: it scans the ground before it lands." : "Unscanned: send a colony ship here to scan and settle it."}</div>`
+      + orbitFleetLine(planet);
+  }
   const s = r.colonies.find((c) => c.planet === planet)!.state, def = RIVAL_BY_ID[r.id];
   const held = s.blocks.filter((b) => b.owned).length, built = s.orbit.flat().filter(Boolean).length;
   let html = `<h3 style="color:${def.color}">${planetOf(ui.empire.galaxy, planet)!.name}</h3>`

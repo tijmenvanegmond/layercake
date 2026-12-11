@@ -418,8 +418,46 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
   return buf;
 }
 
+// ------------------------------------------------------------------ core
+/** The core's art pixels across (a disc of radius R0, at the strip's own pixel size, so the two meet seamlessly). */
+const CORE_PX = Math.round((2 * R0) / ROW);
+/** A small bright heart, darker molten bands, and the mantle's bright shades again at the edge, where the strip's mantle
+ *  takes over. */
+const CORE_HOT = ["#ffe7a0", "#ffd070", "#ff8a32", "#d8482a", "#a83228", "#8a2430"];
+
+/** The planet's core as pixel art, the same molten stuff as the mantle in the strip: a small bright heart, then bands of
+ *  slowly swirling currents with dark crust drifting through, brightening again at the edge to meet the mantle. A
+ *  cooling core runs a shade darker with more crust; a dead core (or a small moon's) is cold rock. */
+export function drawCore(frame: number, heat: number, body: string): Uint8ClampedArray<ArrayBuffer> {
+  const S = CORE_PX, c = (S - 1) / 2, buf = new Uint8ClampedArray(S * S * 4);
+  const cold = body === "moon" || heat <= 0, cool = heat < 0.5 ? 1 : 0;
+  // a cooling core also dims as a whole
+  const dim = cold ? 1 : 0.7 + 0.25 * Math.min(1, heat * 1.6);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const dx = x - c, dy = y - c, d = Math.hypot(dx, dy) / (S / 2);
+    if (d > 1) continue;
+    const a = Math.atan2(dy, dx), k = hash(x * 61 + y * 7);
+    let col: string;
+    if (cold) {
+      // cold rock: dark layered shells, a few dull flecks
+      const shell = Math.floor(d * 5 + Math.sin(a * 3) * 0.3);
+      col = k < 0.04 ? P.pebble : shell % 2 ? P.deep1 : k < 0.5 ? P.deep2 : P.crust;
+    } else {
+      // currents swirl round the heart (slower further in); plates of crust drift through the middle bands
+      const flow = Math.sin(a * 4 + d * 8 - frame * 0.08) + Math.sin(a * 2 - d * 5 + frame * 0.05);
+      const band = d < 0.14 ? 0 : d < 0.3 ? 1 : d < 0.5 ? 2 : d < 0.68 ? 3 : d < 0.86 ? 4 : 2;
+      const idx = Math.max(0, Math.min(5, band + cool + (flow > 1.3 ? -1 : flow < -1.2 ? 1 : 0)));
+      const plate = d > 0.32 && d < 0.84 && hash(Math.floor((a + frame * 0.004) * 12) * 13 + Math.floor(d * 10) * 7) < 0.08 + 0.15 * cool;
+      col = plate ? (k < 0.3 ? P.crust : P.crack) : CORE_HOT[idx];
+    }
+    const [r, g, b] = rgb(col), o = (y * S + x) * 4;
+    buf[o] = NIGHT[0] + (r - NIGHT[0]) * dim; buf[o + 1] = NIGHT[1] + (g - NIGHT[1]) * dim; buf[o + 2] = NIGHT[2] + (b - NIGHT[2]) * dim; buf[o + 3] = 255;
+  }
+  return buf;
+}
+
 // ------------------------------------------------------------------ canvas
-let canvas: HTMLCanvasElement | null = null, warp: Warp | null = null;
+let canvas: HTMLCanvasElement | null = null, warp: Warp | null = null, coreCv: HTMLCanvasElement | null = null;
 let current: { blocks: Block[]; colony: boolean; army: Soldier[]; dark: number[]; tethers: number[]; body: string; heat: number; key: string; ver: number } | null = null;
 let ver = 0;
 let shown = "";
@@ -432,6 +470,9 @@ function ensureCanvas() {
   canvas.id = "pixels";
   $("stage").insertBefore(canvas, svg);
   warp = makeWarp(canvas, R0, R1);
+  coreCv = document.createElement("canvas");
+  coreCv.id = "pixcore"; coreCv.width = coreCv.height = CORE_PX;
+  $("stage").insertBefore(coreCv, svg);
   return canvas;
 }
 
@@ -451,7 +492,9 @@ window.addEventListener("resize", () => { measure(); shown = ""; draw(); });
 
 function draw() {
   const cv = ensureCanvas(), on = active();
+  const coreOn = on && !!current && current.body !== "ring" && !warpGeo.inv;
   if (cv.style.display !== (on ? "" : "none")) { cv.style.display = on ? "" : "none"; shown = ""; }
+  if (coreCv!.style.display !== (coreOn ? "" : "none")) { coreCv!.style.display = coreOn ? "" : "none"; shown = ""; }
   if (!on || !current) return;
   const now = performance.now(), paused = ui.speed === 0 || !current.colony;
   if (artLast && !paused) artT += Math.min(1, (now - artLast) / 1000);
@@ -468,6 +511,11 @@ function draw() {
   if (key === shown) return;
   shown = key;
   Object.assign(cv.style, { width: `${side}px`, height: `${side}px`, left: `${(box.w - side) / 2}px`, top: `${(box.h - side) / 2}px` });
+  if (coreOn) {
+    const k = (2 * R0) / 1000, cs = side * k;
+    Object.assign(coreCv!.style, { width: `${cs}px`, height: `${cs}px`, left: `${(box.w - cs) / 2}px`, top: `${(box.h - cs) / 2}px` });
+    coreCv!.getContext("2d")!.putImageData(new ImageData(drawCore(frame, current.heat, current.body), CORE_PX, CORE_PX), 0, 0);
+  }
   warp!.resize(size);
   warp!.draw(drawStrip(current.blocks, frame, light, current.colony, current.army, current.dark, current.tethers, current.body, current.heat), current.blocks.length, H);
 }

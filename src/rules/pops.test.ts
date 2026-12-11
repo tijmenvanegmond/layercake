@@ -1,7 +1,7 @@
 // Population: growth, staffing, recruitment, war losses and migration. Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GROUND, POP } from "./data.ts";
+import { DISTRICTS, GROUND, POP } from "./data.ts";
 import { apply, check, economy, newGame, popGrowth, settle, tick } from "./engine.ts";
 import type { Empire } from "./empire.ts";
 import { buildShip, checkBuildShip, checkInvade, colonyOn, crewFrom, invade, tickEmpire, troopShipUnits, withColony } from "./empire.ts";
@@ -184,4 +184,19 @@ test("rivals manage it too: a levy while at war, stood down in peace", () => {
   assert.ok(e.rivals[0].colonies.filter((c) => c.state.phase === "colony").every((c) => c.state.levy), "at war: levy");
   assert.ok(e.rivals[1].colonies.every((c) => !c.state.levy), "at peace: no levy");
   assert.ok(e.rivals.every((r) => r.colonies.every((c) => c.state.phase !== "colony" || typeof c.state.pops === "number")));
+});
+
+test("a military district comes with its base garrison, drafted from the pops, and raises infantry like a city", () => {
+  const { e, a } = richColony(), c = colonyOn(e, a)!.state;
+  const i = c.blocks.findIndex((b) => b.owned && b.district !== "city");
+  const s = settle({ ...c, blocks: c.blocks.map((b, k) => (k === i ? { ...b, terrain: "plains", district: null, building: null, level: 0 } : b)) });
+  const units = s.units ?? 0, pops = s.pops!;
+  assert.equal(check(s, { kind: "district", id: "military", block: i }), null);
+  const m = apply(s, { kind: "district", id: "military", block: i });
+  const base = DISTRICTS.find((d) => d.id === "military")!.garrison!;
+  assert.equal(m.units, units + base, "its garrison is there at once");
+  assert.ok(Math.abs(m.pops! - (pops - base * POP.infantry)) < 0.01, "drafted from the pops");
+  // and it recruits: with room to spare, a month raises more than the cities alone would
+  const empty = { ...m, units: 0 }, cities = { ...s, units: 0 };
+  assert.ok(raise(empty).units! > raise(cities).units!, "a military district recruits too");
 });

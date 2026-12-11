@@ -120,6 +120,15 @@ export function pickWeighted(weights: Record<string, number>, r: number): string
 }
 
 const LOG_CAP = 30;
+/** Is the pop count's change from `was` to `now` news? Up once it passes the whole count last reported (`shown`), down
+ *  once it is a whole pop below it; `shown` is the count to remember next. */
+export function popNews(shown: number | undefined, was: number, now: number): { dir: 1 | -1 | 0; shown: number } {
+  const s = shown ?? Math.floor(was);
+  if (Math.floor(now) > s) return { dir: 1, shown: Math.floor(now) };
+  if (now <= s - 1) return { dir: -1, shown: Math.floor(now) };
+  return { dir: 0, shown: s };
+}
+
 export function logged(s: GameState, ...entries: LogEntry[]): GameState {
   return { ...s, log: [...(s.log ?? []), ...entries].slice(-LOG_CAP) };
 }

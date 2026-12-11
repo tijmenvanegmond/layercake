@@ -6,7 +6,7 @@
 import { aiLand } from "./ai.ts";
 import { unloadArmies } from "./armies.ts";
 import { COLONY_SHIP, HAPPY, MARKET, RIVALS, SHARED } from "./data.ts";
-import { newGame, tick } from "./engine.ts";
+import { newGame, popNews, tick } from "./engine.ts";
 import { deserted, newFaction, dropColony, gone, HOME, landed, r2, RIVAL_BY_ID, rivalName, setColony, sharedViews, sideName, sideOf, sides, syncPlanets } from "./factions.ts";
 import type { Empire, Outcome, Rival } from "./factions.ts";
 import { generateGalaxy, planetOf, sysOf } from "./galaxy.ts";
@@ -171,16 +171,20 @@ function migration(e: Empire, news: LogEntry[]): Empire {
     tally(moves);
   }
   if (lost.size) next = { ...next, rivals: next.rivals.map((r) => (lost.has(r.id) ? { ...r, relation: clampRel(r.relation - HAPPY.poached * lost.get(r.id)!) } : r)) };
-  // news when a whole pop came or went (the player is told about their own people)
+  // news when a whole pop came or went (the player is told about their own people), one line a month for all colonies;
+  // growth and starvation already ran in tick(): only report what migration did
+  const came: string[] = [], left: string[] = [];
   for (const c of next.colonies) {
     const was = before.get(c.planet), now = c.state.pops ?? 0;
-    if (was === undefined || rose.has(c.planet) || Math.floor(was) === Math.floor(now) || Math.abs(now - was) < 0.01) continue;
+    if (was === undefined || rose.has(c.planet) || Math.abs(now - was) < 0.01) continue;
+    const note = popNews(c.state.popsShown, was, now);
+    if (note.shown !== c.state.popsShown) next = setColony(next, "player", c.planet, { ...c.state, popsShown: note.shown });
     const name = planetOf(e.galaxy, c.planet)!.name;
-    const grew = now > was && Math.floor(now) > Math.floor(was);
-    // growth and starvation already ran in tick(): only report what migration did
-    if (grew) news.push({ tick: e.month, text: `${name}: settlers moved into your cities`, kind: "good" });
-    else if (now < was) news.push({ tick: e.month, text: `${name}: your people are leaving for happier places`, kind: "bad" });
+    if (note.dir > 0 && now > was) came.push(name);
+    else if (note.dir < 0 && now < was) left.push(name);
   }
+  if (came.length) news.push({ tick: e.month, text: `Settlers moved into your cities on ${came.join(", ")}`, kind: "good" });
+  if (left.length) news.push({ tick: e.month, text: `Your people are leaving ${left.join(", ")} for happier places`, kind: "bad" });
   return next;
 }
 

@@ -72,9 +72,10 @@ export const DISTRICTS: DistrictDef[] = [
   { id: "energy", name: "Generator", short: "En", color: "#e8c33a", terrain: ["plains", "mountain", "geothermal", "water", "volcano"], cost: 100,
     yield: { workers: -2, energy: 4 } },
   // Military (Tijmen 2026-12-10): barracks, bunkers, flak, domes and the orbital cannon go here and nowhere else.
-  // A bare one still holds 2 more infantry and takes the enemy a month longer.
+  // A bare one comes with a base garrison of 4 infantry (Tijmen 2026-12-11: drafted at once when it is built), holds
+  // that many more, raises infantry like a city of its level, and takes the enemy a month longer.
   { id: "military", name: "Military", short: "Mil", color: "#8a6a5a", terrain: ["plains", "fertile", "mountain", "ore", "crater"], cost: 100,
-    yield: { workers: -1, energy: -1 }, garrison: 2, fort: 1 },
+    yield: { workers: -1, energy: -1 }, garrison: 4, fort: 1 },
 ];
 
 export const BUILDINGS: BuildingDef[] = [

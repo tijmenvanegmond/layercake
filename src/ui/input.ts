@@ -8,7 +8,7 @@ import type { Order, Stance } from "../rules/navy.ts";
 import { buildMiner, buildRing, checkAssignMiner, checkBuildMiner, checkBuildRing, recallFromBelt, sendMiner, checkDisband, checkRaiseArmy, disbandArmy, raiseArmy } from "../rules/empire.ts";
 import { attackFleet, commandTo, pickArmy, pickFleet, refreshPlan } from "./command.ts";
 import { buildWarship, warshipMonths, checkBuildWarship, checkDeclare, checkDrop, checkInvade, checkPeace, declareWar, dropOdds, invade, offerPeace, orderDrop } from "../rules/empire.ts";
-import { addRoute, buildShip, colonyOn, rivalOn, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID, shipMonths } from "../rules/empire.ts";
+import { addRoute, buildShip, colonyOn, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID, shipMonths } from "../rules/empire.ts";
 import { openResearch } from "./research.ts";
 import { quote } from "../rules/trade.ts";
 import { idxOf, pid, planetOf, sysOf } from "../rules/galaxy.ts";
@@ -19,7 +19,7 @@ import { checkWin, feedback, orderFeedback, reject } from "./feedback.ts";
 import { closeMenu, menuAction, menuEl, openMenu } from "./menu.ts";
 import { ring, sfx, shake, toast, toggleMute } from "./fx.ts";
 import { HOTKEYS, render, renderNewGame, TOOL_TEXT, toolKey } from "./render.ts";
-import { actionFor, clockRuns, resetEmpire, rewind, rewindPoint, sameTarget, save, saveArt, ui } from "./state.ts";
+import { actionFor, clockRuns, resetEmpire, rewind, rewindPoint, sameTarget, save, saveArt, ui, viewable } from "./state.ts";
 import { checkMove, muster, musterSite, orderMove, setLevy, standDown } from "../rules/ground.ts";
 import { moveHint, pickedStack } from "./ground.ts";
 import { withColony } from "../rules/empire.ts";
@@ -671,10 +671,11 @@ export function showSystem(s: number) {
   ui.selected = ui.colony !== null && sysOf(ui.colony) === s ? idxOf(ui.colony) : null;
 }
 
-/** Double-click a planet: go to your colony there, or to the ship you sent; otherwise just select it. */
+/** Double-click a planet (or zoom into it): any world with ground opens, yours to work, anyone else's to look at;
+ *  a gas giant or a belt is just selected. */
 export function openPlanet(k: number) {
   const id = pid(ui.at, k);
-  if (colonyOn(ui.empire, id) || (rivalOn(ui.empire, id) && ui.empire.known.includes(ui.at))) { viewColony(id); sfx.click(); }
+  if (colonyOn(ui.empire, id) || viewable(ui.sys.planets[k])) { viewColony(id); sfx.click(); }
   else { ui.selected = k; }
 }
 
@@ -682,7 +683,7 @@ export function openPlanet(k: number) {
 function goUp() {
   if (ui.view === "planet") {
     if (ui.tool && ui.state.phase === "colony") ui.tool = null;
-    else if (ui.colony !== null && ui.state.phase === "colony") showSystem(sysOf(ui.colony));
+    else if (ui.colony !== null && (ui.state.phase === "colony" || ui.foreign)) showSystem(sysOf(ui.colony));
   } else if (ui.view === "system") {
     if (ui.selected !== null) ui.selected = null; else { ui.view = "galaxy"; ui.gsel = ui.at; }
   } else ui.gsel = null;
