@@ -1,7 +1,7 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
-import { CITY_FOCI, DISTRICTS, LEVELS, FREIGHTER, MARKET, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
-import { apply, check, countOrbital, orbitals, costOf, economy, freeSurface, launchCapacity, levelOf, LIFTABLE, order, preview, setLift, slotsOf } from "./engine.ts";
+import { CITY_FOCI, CORE, DISTRICTS, LEVELS, FREIGHTER, MARKET, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
+import { apply, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, launchCapacity, levelOf, LIFTABLE, order, preview, setLift, slotsOf } from "./engine.ts";
 import type { Economy } from "./engine.ts";
 import type { Action, GameState } from "./types.ts";
 import { demobilise } from "./ground.ts";
@@ -134,6 +134,8 @@ export function aiDevelop(s: GameState, e: Economy = economy(s), armed = false):
   const spare = (a: Action) => freeSurface(s, "minerals") - (costOf(s, a).surface.minerals ?? 0) >= 60;
   let pick: { id: string; block: number; v: number } | null = null;
   for (const id of ECONOMY_BUILDINGS) {
+    // no new Core Taps once the core has cooled this far (the ones standing keep drawing it down)
+    if (id === "core_tap" && heatOf(s) < CORE.aiStop) continue;
     const block = s.blocks.findIndex((_, k) => own(k) && !check(s, { kind: "building", id, block: k }));
     if (block < 0 || !spare({ kind: "building", id, block })) continue;
     const v = worth(preview(s, { kind: "building", id, block })!, e);

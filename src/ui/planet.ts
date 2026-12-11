@@ -10,7 +10,7 @@ import { sysOf } from "../rules/galaxy.ts";
 import { pixelRing } from "./pixel.ts";
 import { cityPops } from "../rules/pops.ts";
 import { STARS } from "../rules/data.ts";
-import { activeSynergies, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
+import { activeSynergies, heatOf, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
 import type { ActiveSynergy, Economy } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
 import { actionFor, hoverBlock, ui } from "./state.ts";
@@ -36,11 +36,15 @@ export function renderPlanet(eco: Economy) {
   const glow = cls.color, body = bodyOfClass(ui.state.planetClass);
   let out = `<defs><radialGradient id="core" cx="40%" cy="35%"><stop offset="0" stop-color="#3a4a7a"/><stop offset="1" stop-color="#121732"/></radialGradient>`
     + `<radialGradient id="atmos"><stop offset=".3" stop-color="${glow}" stop-opacity=".22"/><stop offset=".62" stop-color="${glow}" stop-opacity=".07"/><stop offset="1" stop-color="${glow}" stop-opacity="0"/></radialGradient>`
+    + `<radialGradient id="magma"><stop offset=".55" stop-color="#ff6a2a" stop-opacity="0"/><stop offset="1" stop-color="#ff8a32" stop-opacity=".9"/></radialGradient>`
     + `<radialGradient id="starglow"><stop offset="0" stop-color="#fff8e0"/><stop offset=".25" stop-color="${starColor()}"/><stop offset="1" stop-color="${starColor()}" stop-opacity="0"/></radialGradient></defs>`;
   out += backdrop(body);
   // moons and belts have no air to glow
   if (body === "planet") out += `<circle class="atmos" cx="${CX}" cy="${CY}" r="470" fill="url(#atmos)"/>`;
   out += core(body, n);
+  // the molten core shows through the middle, dimming as it is drawn down (core.ts)
+  const heat = heatOf(ui.state);
+  if (heat > 0 && body !== "ring") out += `<circle cx="${CX}" cy="${CY}" r="146" fill="url(#magma)" opacity="${(0.15 + 0.4 * heat).toFixed(2)}" pointer-events="none"/>`;
   const title = ui.colony !== null ? planetOf(ui.empire.galaxy, ui.colony)!.name : cls.name;
   out += `<text class="core-text" x="${CX}" y="${CY - 18}" font-size="${body === "ring" ? 20 : 24}" font-weight="700">${title}</text>`;
   out += `<text class="core-text" x="${CX}" y="${CY + 8}" font-size="14" fill-opacity=".7">${cls.name} · ${n} ${body === "ring" ? "segments" : "blocks"}</text>`;
@@ -141,7 +145,7 @@ export function renderPlanet(eco: Economy) {
   out += renderOrbit(shown, eco);
   svg.innerHTML = out;
   pixelRing(shown.blocks, ui.state.phase === "colony", ui.colony !== null ? armyOnRing(ui.colony, ui.state) : [], eco.power.dark,
-    shown.orbit.map((o, i) => (isOrbital(o[0], "elevator") ? i : -1)).filter((i) => i >= 0), body);
+    shown.orbit.map((o, i) => (isOrbital(o[0], "elevator") ? i : -1)).filter((i) => i >= 0), body, heatOf(ui.state));
 }
 
 /** The star's colour in the viewed system (a belt circles it: it sits in the middle of the belt's view). */

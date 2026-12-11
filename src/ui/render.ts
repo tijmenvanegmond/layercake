@@ -5,7 +5,7 @@ import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { shipsLeft } from "../rules/empire.ts";
 import { BASE_YIELD, POP, BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN_RADIUS, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { bodyOfClass, popGrowth, actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
+import { coreLeft, coreMax, coreStage, heatOf, isTap, bodyOfClass, popGrowth, actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { GameState, Resource } from "../rules/types.ts";
@@ -96,11 +96,19 @@ function powerChip(eco: Economy) {
     + `<span class="orb ${p.net < 0 && p.charge < 1 ? "short" : ""}">🔋${fmt(p.charge)}/${p.capacity}</span></span></span>`;
 }
 const r1 = (x: number) => Math.round(x * 10) / 10;
+/** The molten core in the top bar, once it matters: you can tap it, someone does, or it has been drawn on (core.ts). */
+function coreChip(st: GameState) {
+  const max = coreMax(st);
+  if (!max || !(st.techs.includes("lava_foundations") || st.core !== undefined || st.blocks.some(isTap))) return "";
+  const heat = heatOf(st), stage = coreStage(heat);
+  return `<span class="res ${stage === "hot" ? "" : "short"}" data-tipk="core">🌋<span class="v"><span><b>${Math.round(heat * 100)}%</b></span>`
+    + `<span class="orb ${stage === "hot" ? "" : "short"}">${Math.round(coreLeft(st))}/${max}</span></span></span>`;
+}
 
 export function renderBar(eco: Economy, st: GameState = ui.state) {
   const landedHere = st.phase === "colony";
   const chips = RESOURCES.map((k) => chip(k, eco, landedHere, st));
-  if (landedHere) chips.splice(1, 0, powerChip(eco));
+  if (landedHere) chips.splice(1, 0, powerChip(eco), coreChip(st));
   const res = chips.join("");
   const g = popGrowth(st, eco);
   const w = landedHere ? `<span class="res pops" data-tipk="pops">👥<span class="v"><span><b>${Math.floor(eco.pops)}/${eco.housing}</b> <span class="d ${g.change > 0 ? "pos" : g.change < 0 ? "neg" : "zero"}">${g.change ? signed(g.change) : ""}</span></span>`

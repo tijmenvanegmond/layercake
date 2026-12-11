@@ -2,6 +2,7 @@
 // This file holds a new planet and the monthly tick; the rest lives in ring.ts (lookups and block helpers),
 // economy.ts (yields, power, launches, food) and actions.ts (costs, check, order, apply, preview), all re-exported here.
 import { build } from "./actions.ts";
+import { coreMonth } from "./core.ts";
 import { BODIES, EVENTS, EVENTS_EVERY, POP, SCANS, START_ORBIT, START_STOCK } from "./data.ts";
 import { economy, popGrowth, r2, zero } from "./economy.ts";
 import { CLASS_BY_ID, emptyOrbit, evenSize, growthNeeded, logged, pickWeighted, reachOf, rng, settle, TERRAIN_BY_ID } from "./ring.ts";
@@ -10,6 +11,7 @@ import type { Block, GameState, LogEntry, Resource, Vision } from "./types.ts";
 export * from "./ring.ts";
 export * from "./economy.ts";
 export * from "./actions.ts";
+export * from "./core.ts";
 
 /** A fresh planet, still unseen: the colony ship is in orbit. Terrain is seeded by class but hidden by fog. */
 export function newGame(seed: number, size: number, planetClass: string): GameState {
@@ -97,5 +99,6 @@ export function tick(state: GameState): GameState {
   if (!browned && state.browned) log.push({ tick: t, text: "Power restored", kind: "good" });
   let next = logged({ ...state, blocks, stock, orbitStock, tick: t, nextEvent, charge, flare: flare || undefined, browned: browned || undefined, ...(pops !== undefined ? { pops } : {}), ...(units !== state.units ? { units } : {}) }, ...log);
   if (changed) next = settle(next);
+  next = coreMonth(next, new Set(eco.power.dark));
   return build(next);
 }

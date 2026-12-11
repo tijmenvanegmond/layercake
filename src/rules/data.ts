@@ -19,7 +19,8 @@ export const TERRAIN: TerrainDef[] = [
   { id: "geothermal", name: "Geothermal Vent", color: "#c9762a", heights: [1, 2], deposits: { crystals: 0.25 } },
   // Features: blockers you clear, tap or keep. Each one is a choice, not just a hole in the map.
   { id: "volcano", name: "Volcano", color: "#a8402c", heights: [2, 3], deposits: { crystals: 0.35, minerals: 0.2 },
-    blocker: "A live volcano: nothing settles on it. Keep it for energy (Magma Taps) and minerals (Volcanic Drilling)",
+    blocker: "A live volcano: nothing settles on it until Lava Foundations. Keep it for energy (Magma Taps) and minerals (Volcanic Drilling)",
+    buildTech: "lava_foundations",
     keep: [{ effect: { add: { energy: 3 } }, desc: "Magma Taps: kept volcano +3 energy", tech: "magma_taps" },
       { effect: { add: { minerals: 2, research: 1 } }, desc: "Volcanic Drilling: kept volcano +2 minerals, +1 research", tech: "volcanic_drilling" }] },
   { id: "jungle", name: "Jungle", color: "#2e6b3c", heights: [1], deposits: { minerals: 0.05, oil: 0.08 },
@@ -62,13 +63,13 @@ export const DEPOSITS: DepositDef[] = [
 export const DISTRICTS: DistrictDef[] = [
   { id: "city", name: "City", short: "Ci", color: "#d9d4c7", terrain: ["plains", "fertile", "mountain", "water"], cost: 150,
     yield: { workers: 4, energy: -1 } },
-  { id: "industry", name: "Industrial", short: "In", color: "#c0563f", terrain: ["plains", "fertile", "mountain", "ore", "water"], cost: 150,
+  { id: "industry", name: "Industrial", short: "In", color: "#c0563f", terrain: ["plains", "fertile", "mountain", "ore", "water", "volcano"], cost: 150,
     yield: { workers: -2, minerals: -2, energy: -1, alloys: 2 } },
   { id: "farm", name: "Agricultural", short: "Ag", color: "#79b84a", terrain: ["plains", "fertile", "water"], cost: 100,
     yield: { workers: -2, food: 4 } },
-  { id: "mine", name: "Mining", short: "Mi", color: "#9a8fa6", terrain: ["mountain", "ore", "crater"], anyDeposit: true, cost: 100,
+  { id: "mine", name: "Mining", short: "Mi", color: "#9a8fa6", terrain: ["mountain", "ore", "crater", "volcano"], anyDeposit: true, cost: 100,
     yield: { workers: -2, minerals: 4, energy: -1 } },
-  { id: "energy", name: "Generator", short: "En", color: "#e8c33a", terrain: ["plains", "mountain", "geothermal", "water"], cost: 100,
+  { id: "energy", name: "Generator", short: "En", color: "#e8c33a", terrain: ["plains", "mountain", "geothermal", "water", "volcano"], cost: 100,
     yield: { workers: -2, energy: 4 } },
   // Military (Tijmen 2026-12-10): barracks, bunkers, flak, domes and the orbital cannon go here and nowhere else.
   // A bare one still holds 2 more infantry and takes the enemy a month longer.
@@ -105,8 +106,10 @@ export const BUILDINGS: BuildingDef[] = [
     effect: { mult: { energy: 0.5 } }, desc: "+50% power here" },
   { id: "vertical_farm", name: "Vertical Farm", short: "VFm", districts: ["city"], cost: 150, tech: "vertical_farms",
     effect: { add: { food: 3, energy: -1 } }, desc: "+3 food in the city" },
-  { id: "core_tap", name: "Core Tap", short: "Tap", districts: ["mine"], cost: 300, tech: "core_tap",
-    effect: { add: { energy: 6, minerals: 2 } }, desc: "+6 power, +2 minerals from the mantle" },
+  // planet tapping (core.ts): a bore down to the molten core. Big output, but it drains the planet's core for everyone on it
+  { id: "core_tap", name: "Core Tap", short: "Tap", districts: ["mine", "energy"], cost: 300, tech: "core_tap",
+    terrain: ["volcano"], anyTerrainTech: "mantle_bores", core: true,
+    effect: { add: { energy: 8, minerals: 4, alloys: 1 } }, desc: "+8 power, +4 minerals, +1 alloy from the molten core. Drains the core" },
   // defences and barracks (ground war, ground.ts): military districts only
   { id: "flak_battery", name: "Flak Battery", short: "Flk", districts: ["military"], cost: 120, flak: 0.08,
     effect: { add: { energy: -1 } }, desc: "Shoots down 8% more of every landing on this planet" },
@@ -185,6 +188,8 @@ export const TERRAIN_BONUSES: TerrainBonusDef[] = [
   { district: "energy", minHeight: 2, perLevel: true, effect: { add: { energy: 1 } }, desc: "Wind on high ground: +1 energy per level above 1" },
   { district: "farm", minHeight: 3, effect: { mult: { food: -0.5 } }, desc: "Farming on peaks: -50% food" },
   { district: "energy", terrain: "geothermal", effect: { add: { energy: 3 } }, desc: "Generator on a vent: +3 energy" },
+  { district: "energy", terrain: "volcano", effect: { add: { energy: 4 } }, desc: "Generator on a volcano: +4 energy (lava heat)" },
+  { district: "industry", terrain: "volcano", effect: { add: { alloys: 1 } }, desc: "Industry on a volcano: +1 alloy (forge heat)" },
   { district: "mine", terrain: "mountain", effect: { add: { minerals: 1 } }, desc: "Mine in the mountains: +1 mineral" },
   { district: "city", terrain: "mountain", effect: { add: { workers: -1 } }, desc: "City in the mountains: -1 worker" },
   { district: "farm", terrain: "water", effect: { add: { food: 1 } }, desc: "Aquaculture: +1 food" },
@@ -318,7 +323,12 @@ export const TECHS: TechDef[] = [
     desc: "Volcanoes you keep give +2 minerals and +1 research." },
   { id: "resonance_cutting", name: "Resonance Cutting", branch: "deep", cost: 180, requires: ["crystal_lattices"],
     desc: "Crystal spires can be harvested: +150 research and a crystal deposit left behind." },
-  { id: "core_tap", name: "Core Tap", branch: "deep", cost: 320, requires: ["geothermal_taps", "crystal_lattices"], desc: "Unlocks the Core Tap, a mine building that reaches the mantle." },
+  { id: "lava_foundations", name: "Lava Foundations", branch: "deep", cost: 150, requires: ["magma_taps"],
+    desc: "Generators, mines and industry can be built on volcanoes (generators +4 power, industry +1 alloy there)." },
+  { id: "core_tap", name: "Core Tap", branch: "deep", cost: 320, requires: ["lava_foundations", "geothermal_taps"],
+    desc: "Unlocks the Core Tap on a volcano's mine or generator: big output that drains the planet's molten core." },
+  { id: "mantle_bores", name: "Mantle Bores", branch: "deep", cost: 400, requires: ["core_tap", "crystal_lattices"],
+    desc: "Core Taps can go on any mine or generator, not only on volcanoes." },
   { id: "war_orbital_defence", name: "Orbital Defence", branch: "military", cost: 120,
     desc: "Unlocks Defence Platforms, the Orbital Cannon (on a military district) and the Shield Dome." },
   { id: "war_siege", name: "Siege Doctrine", branch: "military", cost: 200, requires: ["war_orbital_defence"], mods: { warshipMonths: 1 },
@@ -846,6 +856,30 @@ export const DEFENCE = { repair: 10 };
 /** The colony itself: a small base yield so a bad start never softlocks. */
 export const BASE_YIELD = { minerals: 2, energy: 2, food: 2, research: 1 };
 /** Sizes are rounded to even numbers so the orbit lane's two ends both sit over a block. */
+/** The planet's molten core (core.ts): heat that Core Taps draw on. Every view of a shared planet draws on the same core.
+ *  Heat = blocks x perBlock x the class's (or body's) factor. Taps run at full output down to `fadeBelow` of the heat, then
+ *  fall off to nothing; below `quakeBelow` quakes shake buildings near taps; at zero the core is dead: volcanoes go extinct
+ *  (mountains) and vents go quiet (plains). A tidal moon's giant kneads heat back in (`regen` a month). */
+export const CORE = {
+  perBlock: 10,
+  classMult: { volcanic: 1.6, lava_moon: 1.2, barren: 0.6, arctic: 0.9 } as Record<string, number>,
+  bodyMult: { planet: 1, moon: 0.5, belt: 0, ring: 0 } as Record<string, number>,
+  regen: { lava_moon: 0.6 } as Record<string, number>,
+  /** Heat a lit tap draws a month. */
+  tapDrain: 1,
+  fadeBelow: 0.5,
+  quakeBelow: 0.5,
+  /** Chance a month of a quake, per tap, at no heat left (scaled down toward quakeBelow), capped at quakeMax. */
+  quake: 0.06,
+  quakeMax: 0.4,
+  /** Quakes hit buildings within this many steps of a tap. */
+  quakeReach: 2,
+  /** What each terrain turns into once the core is dead. */
+  dead: { volcano: "mountain", geothermal: "plains" } as Record<string, string>,
+  /** Rivals stop putting up new taps below this much heat. */
+  aiStop: 0.6,
+};
+
 export const MIN_BLOCKS = 12;
 /** The biggest gas giants. */
 export const MAX_BLOCKS = 64;

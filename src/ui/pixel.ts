@@ -3,7 +3,7 @@
 // pixel becomes a crisp curved tile. The canvas sits under the SVG ring, which keeps the hit areas, outlines,
 // synergy arcs and orbit. Animation frames tick 6 times a second of unpaused play; each block animates in its own short
 // bursts (blockFrame), so the ring never moves all at once.
-import { DISTRICT_BY_ID, FOCUS_BY_ID, levelOf, maxLevelOf, slotsOf, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { DISTRICT_BY_ID, FOCUS_BY_ID, isTap, levelOf, maxLevelOf, slotsOf, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { Block } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { $, svg } from "./util.ts";
@@ -117,7 +117,8 @@ const BUILDING: Record<string, Sprite> = {
   refinery: { rows: ["....A", "....F", "....s", ".oo.s", "oooos", "oooos", "sSsSs"] },
   power_plant: { rows: ["..e..", ".eee.", "vvvvv", "vYvYv", "vvvvv"], smoke: [[2, 5, "steam"]] },
   vertical_farm: { rows: [".vvv.", ".lgl.", ".vvv.", ".gla.", ".vvv.", ".lgl.", ".vvv.", ".viv."] },
-  core_tap: { rows: ["..s..", ".s.s.", ".sFs.", "s.F.s", "s.F.s", "SSFSS"] },
+  // a drill derrick over the bore, lava pumping up its middle, a hot beacon on top
+  core_tap: { rows: ["..A..", "..s..", ".sFs.", ".sFs.", "s.F.s", "sSFSs", "SSFSS", "kFFFk"], smoke: [[0, 4, "steam"]] },
   // defences and barracks
   flak_battery: { rows: ["S...S", ".S.S.", "..k..", ".kkk.", "SkLkS", "SSSSS"] },
   bunker: { rows: [".NNN.", "NNNNN", "NkkkN", "NNNNN"] },
@@ -146,8 +147,9 @@ const HULL = 9;
 
 /** Draw the strip for these blocks, lit by a sun at angle `light`; `colony` dims land you don't hold. Blocks in `dark`
  *  have no power: every light and window is out, nothing smokes or blinks, and the block sits a little darker.
- *  `tethers`: blocks with a space elevator overhead (its foot stands in the building slot, its cable runs up out of the strip). */
-export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet"): Uint8ClampedArray {
+ *  `tethers`: blocks with a space elevator overhead (its foot stands in the building slot, its cable runs up out of the strip).
+ *  `heat`: what is left of the molten core (core.ts): the mantle dims as it cools and goes dark once it is dead. */
+export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet", heat = 1): Uint8ClampedArray {
   const n = blocks.length, W = n * TILE, buf = new Uint8ClampedArray(W * H * 4);
   const unlit = new Set(dark);
   let f = 1, dim = 1, x0 = 0, out = false;
@@ -213,11 +215,13 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     const X = (x: number) => i * TILE + x; // column round the whole ring, so patterns run on across blocks
     for (let x = 0; x < TILE; x++) for (let r = 0; r < s; r++) {
       const k = hash(i * 977 + x * 31 + r * 7);
-      if (r < 4 && body === "moon") { px(x, r, k < 0.5 ? P.deep2 : P.crust); continue; } // a small moon's core is cold
+      if (r < 4 && (body === "moon" || heat <= 0)) { px(x, r, k < 0.5 ? P.deep2 : P.crust); continue; } // a small moon's core is cold, and so is a dead one
       if (r < 3) { // the mantle glows on its own: slow bright currents, dark cracks
         const flow = Math.sin(X(x) * 0.31 + frame * 0.35 + r * 1.7) + Math.sin(X(x) * 0.13 - frame * 0.2);
         const crack = r === 2 && hash(X(x) * 13) < 0.18;
-        glow(x, r, crack ? P.crack : MANTLE[Math.max(0, Math.min(3, r + (flow > 1.1 ? -1 : flow < -1.2 ? 1 : 0)))]);
+        // a cooling core runs a shade darker, with more crust between the currents
+        const cool = heat < 0.5 ? 1 : 0, crust = cool && hash(X(x) * 5 + r) < 0.3;
+        glow(x, r, crack || crust ? P.crack : MANTLE[Math.max(0, Math.min(3, r + cool + (flow > 1.1 ? -1 : flow < -1.2 ? 1 : 0)))]);
         continue;
       }
       if (r === 3) { if (hash(X(x) * 7 + frame) < 0.04) glow(x, r, P.ember); else px(x, r, P.crust); continue; }
@@ -256,6 +260,12 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       }
     }
     if (!seen) return;
+    // ---- a Core Tap's bore: a lined shaft from under its building down through the crust to the mantle, lava rising up it
+    if (isTap(b)) for (let r = 3; r < s; r++) {
+      px(12, r, P.steel2); px(14, r, P.steel2);
+      if (heat <= 0) px(13, r, P.dark);
+      else glow(13, r, (r + bf) % 4 === 0 ? P.lava2 : r < 7 ? MANTLE[1] : P.lava);
+    }
     // ---- terrain features
     const t = b.terrain, built = !!b.district;
     if (t === "water") for (let x = 0; x < TILE; x++) { px(x, s - 1, (x + bf) % 6 === 0 ? P.foam : P.water); if ((x + bf) % 5 === 0) px(x, s - 2, P.water); }
@@ -269,7 +279,11 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       const sw = (bf + cx) % 4 === 0 ? 1 : 0;
       for (let dx = -2; dx <= 2; dx++) for (let r = 0; r < h - Math.abs(dx); r++) px(cx + dx + (r > 2 ? sw : 0), s + 2 + r, r > h - 3 ? P.leaf2 : dx < 0 ? P.leaf : dx > 0 ? P.leaf3 : P.leaf);
     }
-    if (t === "volcano") {
+    if (t === "volcano" && built) { // built over: the cone is levelled into a crust of cooled lava, still glowing in its cracks
+      for (let x = 0; x < TILE; x++) { px(x, s - 1, P.crust); if (hash(X(x) * 3) < 0.25) glow(x, s - 1, (bf + x) % 4 ? P.lava : P.lava2); }
+      puff(1, s, "ash", 1);
+    }
+    if (t === "volcano" && !built) {
       for (let r = 0; r < 12; r++) { const hw = 7 - r * 0.45; for (let x = Math.round(8 - hw); x <= Math.round(7 + hw); x++) px(x, s + r, x < 8 ? P.cone2 : P.cone); }
       for (const [x, r] of [[7, 11], [8, 11], [7, 9], [6, 7], [9, 8], [10, 5], [5, 4]]) glow(x, s + r, (bf + x + r) % 3 ? P.lava : P.lava2);
       puff(7, s + 12, "ash", 0); puff(8, s + 13, "ash", 3);
@@ -402,7 +416,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
 
 // ------------------------------------------------------------------ canvas
 let canvas: HTMLCanvasElement | null = null, warp: Warp | null = null;
-let current: { blocks: Block[]; colony: boolean; army: Soldier[]; dark: number[]; tethers: number[]; body: string; key: string; ver: number } | null = null;
+let current: { blocks: Block[]; colony: boolean; army: Soldier[]; dark: number[]; tethers: number[]; body: string; heat: number; key: string; ver: number } | null = null;
 let ver = 0;
 let shown = "";
 /** Seconds of unpaused play: animations hold still while paused and never restart on a re-render. */
@@ -421,9 +435,9 @@ function ensureCanvas() {
 const active = () => ui.view === "planet" && ui.art.pixel;
 
 /** Called by renderPlanet with the blocks to show (the ghost preview included). Redraws only if they changed. */
-export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet") {
-  const key = JSON.stringify(blocks) + colony + JSON.stringify(army) + dark.join(",") + "|" + tethers.join(",") + body + warpGeo.inv;
-  if (current?.key !== key) current = { blocks, colony, army, dark, tethers, body, key, ver: ++ver };
+export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet", heat = 1) {
+  const key = JSON.stringify(blocks) + colony + JSON.stringify(army) + dark.join(",") + "|" + tethers.join(",") + body + warpGeo.inv + "|" + heat;
+  if (current?.key !== key) current = { blocks, colony, army, dark, tethers, body, heat, key, ver: ++ver };
   draw();
 }
 
@@ -450,7 +464,7 @@ function draw() {
   shown = key;
   Object.assign(cv.style, { width: `${side}px`, height: `${side}px`, left: `${(box.w - side) / 2}px`, top: `${(box.h - side) / 2}px` });
   warp!.resize(size);
-  warp!.draw(drawStrip(current.blocks, frame, light, current.colony, current.army, current.dark, current.tethers, current.body), current.blocks.length, H);
+  warp!.draw(drawStrip(current.blocks, frame, light, current.colony, current.army, current.dark, current.tethers, current.body, current.heat), current.blocks.length, H);
 }
 
 function loop() { draw(); requestAnimationFrame(loop); }
