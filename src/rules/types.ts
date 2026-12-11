@@ -188,8 +188,10 @@ export interface TechMods {
   depotMult?: number;
   /** Extra launch capacity up per month at every colony (down gets twice this, like the rest). */
   launchUp?: number;
-  /** Cities scan deep (deposits too) across their whole scan radius, when above 0. */
-  cityDeepScan?: number;
+  /** Blocks added to a survey's radius. */
+  surveyScan?: number;
+  /** Blocks added to a deep scan's radius. */
+  deepScan?: number;
   /** Survey ships cost this fraction of their price. */
   surveyCostMult?: number;
   /** Months taken off building a colony ship. */
@@ -282,8 +284,8 @@ export interface OrbitalDef {
   grounded?: boolean;
   /** Multiplier applied to the anchor block (the block under this end of the lane). */
   anchor?: Effect;
-  /** On build: deep-scans every block within this many steps of the anchor, plus one per layer up (see SCAN). */
-  scanRadius?: number;
+  /** On build: scans round the block below, a survey from high orbit or a deep scan from low (see SCAN). */
+  scanner?: boolean;
   /** Orbit storage it adds to the colony's depot. */
   storage?: number;
   /** A shipyard: ships it works on at once, and whether it can build cruisers. */

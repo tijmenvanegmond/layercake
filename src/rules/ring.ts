@@ -137,37 +137,49 @@ export function logged(s: GameState, ...entries: LogEntry[]): GameState {
 export function see(blocks: Block[], i: number, v: Vision) { if (blocks[i].vision < v) blocks[i].vision = v; }
 
 // ------------------------------------------------------------------ scanning
-/** One scan: everything within `radius` blocks of `block` is seen to `depth` (1 surface, 2 deep). Every source is one:
- *  the colony ship's sweeps, each city, survey satellites (see SCAN). */
-export interface Scan { block: number; radius: number; depth: 1 | 2; by: "ship" | "city" | "satellite" }
+/** One scan: everything within `radius` blocks of `block` is seen to `depth` (1 survey: surface, 2 deep: underground
+ *  too). Survey satellites (also the ones a colony ship carries) and cities make them (see SCAN). */
+export interface Scan { block: number; radius: number; depth: 1 | 2; by: "city" | "satellite" }
+/** A survey's or a deep scan's radius with these techs known. */
+export const scanRadius = (techs: string[], depth: 1 | 2) => (depth > 1 ? SCAN.deep + techSum(techs, "deepScan") : SCAN.survey + techSum(techs, "surveyScan"));
+/** A satellite's scan over block i from this orbit layer: high (1) surveys, low (0) scans deep. */
+export const satelliteScan = (techs: string[], block: number, layer: number): Scan => {
+  const depth = layer > 0 ? 1 : 2;
+  return { block, radius: scanRadius(techs, depth), depth, by: "satellite" };
+};
+/** Why a satellite scan can't go here, or null: a survey only over unknown ground, and either only if it shows something new. */
+export function scanBlocked(s: GameState, sc: Scan): string | null {
+  if (sc.depth === 1 && s.blocks[sc.block].vision > 0) return "Already surveyed: a survey goes over unknown ground";
+  const n = s.blocks.length;
+  return s.blocks.some((x, i) => x.vision < sc.depth && ringDist(n, i, sc.block) <= sc.radius) ? null : "Nothing new to scan from here";
+}
 /** Apply a scan. Mutates the given (already copied) blocks. */
 export function scanWith(blocks: Block[], sc: Scan) {
   const n = blocks.length;
   for (let i = 0; i < n; i++) if (ringDist(n, i, sc.block) <= sc.radius) see(blocks, i, sc.depth);
 }
-/** What a city of this level scans: one block past its full reach, deep once the colony knows Deep Core Sensors. */
-export const cityScan = (b: Block, block: number, techs: string[]): Scan =>
-  ({ block, radius: reachOf(b) + SCAN.cityBeyond, depth: techSum(techs, "cityDeepScan") > 0 ? 2 : 1, by: "city" });
+/** What a city of this level sees: the surface, one block past its full reach. */
+export const cityScan = (b: Block, block: number): Scan => ({ block, radius: reachOf(b) + SCAN.cityBeyond, depth: 1, by: "city" });
 /** The colony's standing scans: every city it holds (an enemy-held city scans nothing for you). */
 export const scansOf = (s: GameState): Scan[] =>
-  s.blocks.flatMap((b, i) => (b.district === "city" && !b.holder && s.phase === "colony" ? [cityScan(b, i, s.techs)] : []));
-/** Whether a standing scan would show something new (a city grew, or Deep Core Sensors came in): then `settle`. */
+  s.blocks.flatMap((b, i) => (b.district === "city" && !b.holder && s.phase === "colony" ? [cityScan(b, i)] : []));
+/** Whether a city's scan would show something new: then `settle`. */
 export const scansPending = (s: GameState) =>
   scansOf(s).some((sc) => s.blocks.some((b, i) => b.vision < sc.depth && ringDist(s.blocks.length, i, sc.block) <= sc.radius));
-/** The scan an action would make, if any: a colony-ship sweep, a survey satellite going up, or a city landing, founded or grown. */
+/** The scan an action would make, if any: a colony ship's survey satellite, a survey satellite going up, or a city landing, founded or grown. */
 export function scanOf(s: GameState, a: Action): Scan | null {
-  if (a.kind === "scan") return { block: a.block, radius: SCAN.ship, depth: 1, by: "ship" };
-  if (a.kind === "orbital") { const r = ORBITAL_BY_ID[a.id]?.scanRadius; return r === undefined ? null : { block: a.block, radius: r + a.layer, depth: 2, by: "satellite" }; }
+  if (a.kind === "scan") return satelliteScan(s.techs, a.block, 1);
+  if (a.kind === "orbital") return ORBITAL_BY_ID[a.id]?.scanner ? satelliteScan(s.techs, a.block, a.layer) : null;
   const b = s.blocks[a.kind === "land" || a.kind === "district" || a.kind === "upgrade" ? a.block : -1];
   if (!b) return null;
-  if (a.kind === "land" || (a.kind === "district" && a.id === "city")) return cityScan({ ...b, district: "city", level: 1 }, a.block, s.techs);
-  if (a.kind === "upgrade" && b.district === "city") return cityScan({ ...b, level: levelOf(b) + 1 }, a.block, s.techs);
+  if (a.kind === "land" || (a.kind === "district" && a.id === "city")) return cityScan({ ...b, district: "city", level: 1 }, a.block);
+  if (a.kind === "upgrade" && b.district === "city") return cityScan({ ...b, level: levelOf(b) + 1 }, a.block);
   return null;
 }
 
 // ------------------------------------------------------------------ research
 /** Sum of an additive tech modifier over the techs known. */
-export const techSum = (techs: string[], k: "depotMult" | "launchUp" | "colonyShipMonths" | "tenders" | "warshipMonths" | "troopUnits" | "cityDeepScan") =>
+export const techSum = (techs: string[], k: "depotMult" | "launchUp" | "colonyShipMonths" | "tenders" | "warshipMonths" | "troopUnits" | "surveyScan" | "deepScan") =>
   techs.reduce((t, id) => t + (TECH_BY_ID[id]?.mods?.[k] ?? 0), 0);
 /** Product of a multiplying tech modifier over the techs known (1 when none). */
 export const techMult = (techs: string[], k: "surveyCostMult" | "clearMult") =>
@@ -256,14 +268,14 @@ export function actionName(a: Action): string {
     case "district": return `${DISTRICT_BY_ID[a.id].name} district`;
     case "building": return BUILDING_BY_ID[a.id].name;
     case "terrain": return TERRAIN_ACTION_BY_ID[a.id].name;
-    case "orbital": return ORBITAL_BY_ID[a.id].name + (ORBITAL_BY_ID[a.id].oneShot ? ` (${a.layer ? "high, radius" : "low, radius"} ${(ORBITAL_BY_ID[a.id].scanRadius ?? 0) + a.layer})` : "");
+    case "orbital": return ORBITAL_BY_ID[a.id].scanner ? (a.layer ? "Survey (wide, surface)" : "Deep scan (narrow, underground)") : ORBITAL_BY_ID[a.id].name;
     case "deorbit": return "Scrap";
     case "research": return TECH_BY_ID[a.id].name;
     case "upgrade": return "Level up";
     case "focus": return FOCUS_BY_ID[a.id].name;
     case "dig": return "Dig";
     case "demolish": return "Demolish";
-    case "scan": return "Scan";
+    case "scan": return "Survey satellite";
     case "land": return "Landing";
     case "extend": return "Ring extension";
   }

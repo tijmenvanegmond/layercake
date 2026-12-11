@@ -15,10 +15,11 @@ import type { Empire } from "./empire.ts";
 /** Scan the ring evenly, then land where the first city's border reaches the most land. */
 export function aiLand(s: GameState): GameState {
   const n = s.blocks.length;
-  // (a block held by someone else's troops can't be scanned: skip it)
-  for (let k = 0; s.phase === "orbit" && s.scansLeft > 0 && k < 3 * n; k++) {
-    const a = { kind: "scan", block: Math.floor((k * n) / 3) % n } as const;
-    if (!check(s, a)) s = apply(s, a);
+  // survey evenly round the ring, then wherever is still unknown (held or already surveyed blocks are skipped)
+  const order = [0, 1, 2].map((k) => Math.floor((k * n) / 3)).concat(s.blocks.map((_, k) => k));
+  for (const block of order) {
+    if (s.phase !== "orbit" || s.scansLeft <= 0) break;
+    if (!check(s, { kind: "scan", block })) s = apply(s, { kind: "scan", block });
   }
   const reach = (k: number) => (check(s, { kind: "land", block: k }) ? -1 : apply(s, { kind: "land", block: k }).blocks.filter((b) => b.owned).length);
   const sites = s.blocks.map((_, k) => reach(k));

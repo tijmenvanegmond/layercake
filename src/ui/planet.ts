@@ -117,13 +117,13 @@ export function renderPlanet(eco: Economy) {
     out += `</g>`;
   }
 
-  // scanning: no standing arcs (they read as noise over a built-up ring); the picked city's scan, faint, and the
-  // hovered action's scan, brighter
+  // scanning: no standing arcs; the picked city's own scan as a faint line, and the hovered action's scan as a dashed
+  // arc just outside the ring (just past the tallest building: the pixel art sits lower than the classic bands)
   if (body !== "ring") {
-    const r = pixel ? 330 : 376; // just past the tallest building: the pixel art sits lower than the classic bands
-    const mine = city === null ? undefined : scansOf(ui.state).find((sc) => sc.by === "city" && sc.block === city);
-    if (mine && !foot) out += scanArc(n, mine, r, "scan-arc");
-    if (foot) out += scanArc(n, foot, r + 6, "scan-arc new");
+    const r = pixel ? 346 : 392;
+    const mine = city === null ? undefined : scansOf(ui.state).find((sc) => sc.block === city);
+    if (mine && !foot) out += scanArc(n, mine, r, "scan-arc city");
+    if (foot) out += scanArc(n, foot, r, `scan-arc${foot.depth > 1 ? " deep" : ""}`);
   }
 
   // construction: scaffolding over blocks with a queued order, with months left
@@ -248,7 +248,7 @@ const openOver = (s: GameState, i: number) => {
 
 /** An arc over the blocks a scan covers (a full circle once it wraps the ring). */
 function scanArc(n: number, sc: Scan, r: number, cls: string): string {
-  const what = `${sc.by === "city" ? "City" : sc.by === "ship" ? "Colony ship" : "Survey satellite"} scan: radius ${sc.radius}, ${sc.depth > 1 ? "deep" : "surface"}`;
+  const what = `${sc.by === "city" ? "City" : sc.depth > 1 ? "Deep" : "Survey"} scan: radius ${sc.radius}, ${sc.depth > 1 ? "deep" : "surface"}`;
   if (2 * sc.radius + 1 >= n) return `<circle class="${cls}" cx="${CX}" cy="${CY}" r="${rad(r)}"><title>${what}</title></circle>`;
   const a = ang(n, sc.block), half = (Math.PI / n) * (2 * sc.radius + 1);
   return `<path class="${cls}" d="M${pt(r, a - half)} A${rad(r)},${rad(r)} 0 ${2 * half > Math.PI ? 1 : 0} 1 ${pt(r, a + half)}"><title>${what}</title></path>`;

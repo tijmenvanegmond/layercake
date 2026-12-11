@@ -113,5 +113,5 @@ recordHistory(ui.empire);
 renderNewGame();
 render();
 if (ui.colony === null && !ui.empire.fleet.length) toast(`${ui.sys.name}: pick a world to settle.`);
-else if (ui.state.phase === "orbit" && ui.state.scansLeft > 0) toast("In orbit: scan, then land.");
+else if (ui.state.phase === "orbit" && ui.state.scansLeft > 0) toast("In orbit: survey with your satellites, then land.");
 requestAnimationFrame(frame);
