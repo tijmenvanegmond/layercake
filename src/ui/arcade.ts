@@ -6,7 +6,7 @@
 // Esc, Space or the Skip button ends it. On a ring habitat (drawn inside out) the transports wait outside the rim: the pods
 // climb over the rim into the open interior, turn there, and come down onto the inner face (Tijmen 2026-12-11).
 import { ui } from "./state.ts";
-import { battleShowing } from "./battle.ts";
+import { battleShowing, skipBattle } from "./battle.ts";
 import { surfaceRow, TILE, R0 } from "./pixel.ts";
 import { ringFace, svg } from "./util.ts";
 import { makeWarp, warpGeo } from "./warp.ts";
@@ -71,6 +71,10 @@ export function afterShow(fn: () => void) { if (showing()) later.push(fn); else 
 
 /** Stop the show now; its ending (the landing effects) still runs. */
 export function skip() { if (show) finish(); }
+/** End whatever show is up, landing and space battle both (main.ts: one that got stuck). */
+export function skipShows() {
+  try { skipBattle(); } finally { if (show) { show = null; looping = false; hideOverlay({ canvas, hud }); flushLater(); } }
+}
 
 function finish() {
   const s = show!; show = null;
@@ -194,7 +198,12 @@ function burst(s: Show, x: number, y: number, k: number, speed: number, dust = f
 let looping = false;
 function startLoop() { if (!looping) { looping = true; requestAnimationFrame(frame); } }
 
+/** One frame of the show. If drawing it throws, the show ends there (its ending still runs): a show left up holds the
+ *  galaxy clock, which looked like the game had stopped. */
 function frame(now: number) {
+  try { play(now); } catch (err) { looping = false; if (show) { try { finish(); } finally { show = null; } } throw err; }
+}
+function play(now: number) {
   const s = show;
   if (!s) { looping = false; return; }
   const dt = Math.min(0.05, (now - last) / 1000); last = now;

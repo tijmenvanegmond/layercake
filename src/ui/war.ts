@@ -17,7 +17,7 @@ import { stacksPanel, stacksSvg } from "./ground.ts";
 import { landingBlock } from "./arcade.ts";
 import type { GameState } from "../rules/types.ts";
 import { ui } from "./state.ts";
-import { blockadeOrders, layerOrders } from "./navy.ts";
+import { blockadeOrders, layerOrders, rallyOrders } from "./navy.ts";
 import { systemSpot } from "./movers.ts";
 import { RES_SHORT } from "./util.ts";
 
@@ -168,8 +168,9 @@ export function blockadeLine(k: number) {
   const who = ui.empire.rivals.filter((r) => over(r.warships, k).length).map((r) => RIVAL_BY_ID[r.id].name).join(", ");
   const d = c.state.siege ?? 0;
   const what = d === 0 ? "launches stop, freighters can't reach this depot, the shipyards wait, and raiders take a tenth of the depot every month"
-    : d === 1 ? "freighters can't reach this depot and the shipyards wait; launches still run" : "freighters can't reach this depot; launches and shipyards still run";
-  return `<div class="blockade">⛔ Blockaded from ${LAYERS[d].name.toLowerCase()}${who ? ` by the ${who}` : ""}: the surface still works, but ${what}. Send warships, or build defence platforms, to break it.</div>`;
+    : "freighters can't reach this depot; launches and shipyards still run";
+  const rally = rallyOrders(k);
+  return `<div class="blockade">⛔ Blockaded from ${LAYERS[d].name.toLowerCase()}${who ? ` by the ${who}` : ""}: the surface still works, but ${what}. Fight back: send warships, or put an Orbital Cannon on a military district (paid from the ground).${rally ? `<div class="row" style="margin-top:6px">${rally}</div>` : ""}</div>`;
 }
 
 /** The orbit over this colony's planet: who has warships in which layer, and buttons to move yours in the system here. */

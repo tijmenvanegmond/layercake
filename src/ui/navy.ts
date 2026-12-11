@@ -105,3 +105,13 @@ export function layerOrders(k: number) {
     return `<div class="orbit-row"><b>${esc(f.name)}</b> ⚔${ms.length} ${btns}${p !== k ? ` <small class="zero">over ${pname(p)}</small>` : ""}</div>`;
   }).join("");
 }
+
+/** On a blockaded colony of yours: send each fleet that isn't here to break it (high orbit over the planet). */
+export function rallyOrders(planet: number) {
+  const s = sysOf(planet);
+  const away = navy().filter((f) => !members(ws(), f.id).every((w) => w.to === undefined && w.at === s && w.planet === planet));
+  return away.map((f) => {
+    const why = checkSendFleet(ui.empire, f.id, s);
+    return `<button data-fleetsend="${f.id}" data-fto="${s}" data-fplanet="${planet}" data-flayer="1" ${why ? `disabled title="${why}"` : `title="Fly here and fight the blockade (${etaTo(ui.empire, f.id, s)} months)"`}>⚔ Send ${esc(f.name)}</button>`;
+  }).join("");
+}

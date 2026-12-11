@@ -121,7 +121,12 @@ function burst(s: Show, x: number, y: number, k: number, speed: number, color?: 
 let looping = false;
 function startLoop() { if (!looping) { looping = true; requestAnimationFrame(frame); } }
 
+/** One frame of the show. If drawing it throws, the show ends there (its ending still runs): a show left up holds the
+ *  galaxy clock, which looked like the game had stopped. */
 function frame(now: number) {
+  try { play(now); } catch (err) { looping = false; if (show) { try { finish(); } finally { show = null; } } throw err; }
+}
+function play(now: number) {
   const s = show;
   if (!s) { looping = false; return; }
   const dt = Math.min(0.05, (now - last) / 1000); last = now;

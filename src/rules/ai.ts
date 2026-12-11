@@ -14,7 +14,11 @@ import type { Empire } from "./empire.ts";
 /** Scan the ring evenly, then land where the first city's border reaches the most land. */
 export function aiLand(s: GameState): GameState {
   const n = s.blocks.length;
-  for (let k = 0; s.phase === "orbit" && s.scansLeft > 0; k++) s = apply(s, { kind: "scan", block: Math.floor((k * n) / 3) % n });
+  // spread the scans round the ring, skipping blocks it can't scan (held by someone's troops on a shared planet)
+  for (let k = 0; s.phase === "orbit" && s.scansLeft > 0 && k < 3 * n; k++) {
+    const block = (Math.floor((k * n) / 3) + Math.floor(k / 3)) % n;
+    if (!check(s, { kind: "scan", block })) s = apply(s, { kind: "scan", block });
+  }
   const reach = (k: number) => (check(s, { kind: "land", block: k }) ? -1 : apply(s, { kind: "land", block: k }).blocks.filter((b) => b.owned).length);
   const sites = s.blocks.map((_, k) => reach(k));
   const best = sites.indexOf(Math.max(...sites));
@@ -76,6 +80,7 @@ export function aiMonth(s: GameState, armed = false): GameState {
     && !s.blocks.some((_, k) => !check(s, { kind: "district", id: "industry", block: k }))) {
     const spare = (d: string) => (d === "energy" ? e.power.supply - e.power.demand >= 6 : d === "farm" ? e.net.food >= 6 : false);
     const k = s.blocks.findIndex((b, k) => b.district && !b.building && spare(b.district) && !s.queue.length
+      && !check(s, { kind: "demolish", block: k }) // not one an enemy's troops hold on a shared planet
       && !check(apply(s, { kind: "demolish", block: k }), { kind: "district", id: "industry", block: k }));
     if (k >= 0) s = order(apply(s, { kind: "demolish", block: k }), { kind: "district", id: "industry", block: k });
   }
