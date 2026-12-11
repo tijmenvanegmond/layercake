@@ -27,6 +27,13 @@ _Draft 2, 2026-12-06. Direction chosen by Tijmen: **B. Radial 4X**, a full galax
    - **Federation:** a galactic union through diplomacy.
    - **Dominion:** conquest.
 
+## Pop happiness and migration between factions (2026-12-11, Tijmen: "what if pops could migrate, this would mean implementing pop happiness though"; all reversible)
+- Happiness is one 0-100 score per colony, derived (not stored) from what the colony already is, with the breakdown in the tooltip; a face chip sits next to pops.
+- Low happiness breeds unrest that slows jobs (up to 30%); at full unrest on a shared planet a city defects to a clearly happier neighbour with its people. A colony keeps its last city (it only strikes).
+- Content pops drift to a neighbour more than 10 happier: same ring first, then the system's other planets, slower. Rivals resent losing people to you (relation per pop).
+- War rallies people: no levy penalty while war scars last. New colonies get a pioneer bonus that fades over three years, so a fresh, jobless colony isn't born in unrest.
+- Later: a planetary council vote and sabotage on shared planets.
+
 ## Design calls made (2026-12-06, while Tijmen was away; all reversible)
 
 - **A stockpile per planet**, joined by freight routes. Each route carries 1 to 10 units of one resource a month and costs 0.2 energy per unit at the source, with at most 2 routes out of each colony.

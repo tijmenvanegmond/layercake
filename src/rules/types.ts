@@ -78,6 +78,8 @@ export interface BuildingDef {
   trains?: { troop: TroopId; every: number; max: number };
   /** Power this building stores: it covers shortfalls and refills from spare power (POWER). */
   battery?: number;
+  /** Happiness this building adds to its colony while lit (HAPPY.cap for all of them together). */
+  happy?: number;
 }
 
 /** Ground troop types besides infantry (which cities raise, counted in GameState.units). */
@@ -151,6 +153,8 @@ export interface CityFocusDef {
   effect: Effect;
   /** Credits a month (see Economy.credits). */
   credits?: number;
+  /** Happiness this focus adds to its colony while lit, as on BuildingDef. */
+  happy?: number;
   /** Ground war, as on BuildingDef: more infantry, months more to take the block, share of landings shot down. */
   garrison?: number;
   fort?: number;
@@ -464,6 +468,11 @@ export interface GameState {
   browned?: boolean;
   /** Levy: cities raise infantry faster and keep more, drafting pops for it. */
   levy?: boolean;
+  /** Unrest (0..1, pops.ts): builds while happiness is low, slows every job (HAPPY.slow at 1); full unrest on a shared
+   *  planet makes a city defect to a happier neighbour. */
+  unrest?: number;
+  /** War scars: months left of the fear that fighting or bombardment on this planet left (happiness, HAPPY.scars). */
+  scars?: number;
   /** Old automatic front progress (before ground stacks, save v22); unused, kept so old saves type-check. */
   push?: Record<string, number>;
   tick: number;

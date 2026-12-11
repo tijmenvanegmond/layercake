@@ -22,7 +22,8 @@ import { deliveriesTo } from "../rules/logistics.ts";
 import { actionFor, clockRuns, ui } from "./state.ts";
 import type { BlockTool, SideTab, Tool } from "./state.ts";
 import { deliveryLines, hullLine, renderSystem, renderSystemSide, shipButton, systemOrbitLine } from "./system.ts";
-import { $, fmt, geo, INV, RES_SHORT, galaxySvg, ringZoom, setHtml, signed, svg, sysSvg } from "./util.ts";
+import { $, fmt, geo, INV, moodFace, RES_SHORT, galaxySvg, ringZoom, setHtml, signed, svg, sysSvg } from "./util.ts";
+import { happiness } from "../rules/pops.ts";
 import { ringLine } from "./bodies.ts";
 
 // ------------------------------------------------------------------ render
@@ -96,6 +97,13 @@ function powerChip(eco: Economy) {
 }
 const r1 = (x: number) => Math.round(x * 10) / 10;
 
+/** How the colony's pops feel, and its unrest (the tooltip says why). */
+function moodChip(st: GameState): string {
+  const h = happiness(st).value, u = st.unrest ?? 0;
+  return `<span class="res mood ${u >= 0.5 ? "short" : ""}" data-tipk="mood">${moodFace(h)}<span class="v"><b>${h}</b>`
+    + `<span class="orb ${u > 0 ? "short" : ""}">${u > 0 ? `unrest ${Math.round(u * 100)}%` : "calm"}</span></span></span>`;
+}
+
 export function renderBar(eco: Economy, st: GameState = ui.state) {
   const landedHere = st.phase === "colony";
   const chips = RESOURCES.map((k) => chip(k, eco, landedHere, st));
@@ -103,7 +111,7 @@ export function renderBar(eco: Economy, st: GameState = ui.state) {
   const res = chips.join("");
   const g = popGrowth(st, eco);
   const w = landedHere ? `<span class="res pops" data-tipk="pops">👥<span class="v"><span><b>${Math.floor(eco.pops)}/${eco.housing}</b> <span class="d ${g.change > 0 ? "pos" : g.change < 0 ? "neg" : "zero"}">${g.change ? signed(g.change) : ""}</span></span>`
-    + `<span class="orb ${eco.staffing < 1 ? "short" : ""}">⚒${Math.round(eco.staffing * 100)}%</span></span></span>` : "";
+    + `<span class="orb ${eco.staffing < 1 ? "short" : ""}">⚒${Math.round(eco.staffing * 100)}%</span></span></span>` + moodChip(st) : "";
   const sp = [0, 1, 3].map((s) => `<button data-speed="${s}" class="ib ${ui.speed === s ? "on" : ""}" title="${s === 0 ? "Pause (Space)" : s === 1 ? "Play" : "Fast"}">${s === 0 ? "⏸" : s === 1 ? "▶" : "⏩"}</button>`).join("");
   const n = st.blocks.length;
   const held = st.blocks.filter((b) => b.owned).length;

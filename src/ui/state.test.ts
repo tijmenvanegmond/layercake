@@ -213,3 +213,16 @@ test("a version 22 save loads with district levels: a two-slot district becomes 
   assert.ok(got.blocks.every((b) => !("slots" in b)));
   assert.deepEqual(got.queue[0].action, { kind: "upgrade", block: farm });
 });
+
+test("a version 24 save loads with pop happiness: every landed colony starts calm, and plays on", () => {
+  let e = newEmpire(7);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const old = JSON.parse(JSON.stringify({ version: 24, empire: e, colony: a }));
+  const s = migrate(old)!;
+  assert.equal(s.version, SAVE_VERSION);
+  for (const c of [...s.empire.colonies, ...s.empire.rivals.flatMap((r) => r.colonies)]) if (c.state.phase === "colony") assert.deepEqual([c.state.unrest, c.state.scars], [0, 0]);
+  let x = s.empire;
+  for (let m = 0; m < 12; m++) x = tickEmpire(x);
+  assert.equal(x.month, s.empire.month + 12);
+});

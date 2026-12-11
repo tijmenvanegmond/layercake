@@ -1,4 +1,5 @@
 // Shared UI helpers: DOM access, number formatting, resource labels and the ring geometry.
+import { HAPPY } from "../rules/data.ts";
 import type { ActiveSynergy } from "../rules/engine.ts";
 import type { Block, Match, Output } from "../rules/types.ts";
 import { px } from "./icons.ts";
@@ -36,6 +37,8 @@ export function setHtml(id: string, html: string) {
 document.addEventListener("change", (ev) => { const t = ev.target as HTMLElement; if (t.tagName === "SELECT") t.blur(); });
 
 export const fmt = (x: number) => (Math.abs(x) >= 100 ? Math.round(x).toString() : (Math.round(x * 10) / 10).toString());
+/** A face for a colony's happiness (px() draws it): glad, so-so, or unhappy enough to breed unrest. */
+export const moodFace = (h: number) => (h >= HAPPY.glad ? "😊" : h >= HAPPY.unrestBelow ? "😐" : "😠");
 export const signed = (x: number) => `<span class="${x > 0 ? "pos" : x < 0 ? "neg" : "zero"}">${x > 0 ? "+" : ""}${fmt(x)}</span>`;
 
 // ------------------------------------------------------------------ geometry

@@ -23,6 +23,12 @@ const S: Record<string, Sprite> = {
     "...kk...", "..kkkk..", ".kGgggk.", ".kggggk.", ".kGgggk.", ".kggggk.", ".kggggk.", ".kkkkkk."] },
   plug: { rows: [
     "..k..k..", "..k..k..", ".kkkkkk.", ".khhhhk.", ".khhhhk.", "..khhk..", "...kk...", "...kk..."] },
+  happy: { rows: [
+    "..kkkk..", ".kyyyyk.", "kykyykyk", "kyyyyyyk", "kykyykyk", "kyykkyyk", ".kyyyyk.", "..kkkk.."] },
+  meh: { pal: { y: "#e8c060" }, rows: [
+    "..kkkk..", ".kyyyyk.", "kykyykyk", "kyyyyyyk", "kyyyyyyk", "kykkkkyk", ".kyyyyk.", "..kkkk.."] },
+  angry: { pal: { y: "#e8804a" }, rows: [
+    "..kkkk..", ".kyyyyk.", "kkyyyykk", "kykyykyk", "kyyyyyyk", "kyykkyyk", ".kkyykk.", "..kkkk.."] },
   credits: { pal: { o: "#c99a20" }, rows: [
     "..kkkk..", ".kyyyyk.", "kyYoyyok", "kyYyoyyk", "kyYyyoyk", "kyyoyyok", ".koyyok.", "..kkkk.."] },
   orbit: { rows: [
@@ -91,7 +97,7 @@ const EMOJI: Record<string, string> = {
   "🛰": "orbit", "🏔": "surface", "⛰": "surface", "⚒": "build", "🏗": "build", "⏳": "wait", "📦": "crate", "🚀": "rocket", "🏠": "home",
   "☀": "star", "🪐": "planet", "🌌": "galaxy", "🔊": "soundOn", "🔇": "soundOff", "⏸": "pause", "▶": "play", "⏩": "fast",
   "⬆": "up", "⬇": "down", "✕": "close", "✦": "synergy", "⚠": "warn", "🔒": "lock", "⏱": "clock", "🤖": "auto", "🚚": "freighter",
-  "⚔": "swords",
+  "⚔": "swords", "😊": "happy", "😐": "meh", "😠": "angry",
 };
 const EMOJI_RE = new RegExp(`(${Object.keys(EMOJI).map((e) => e.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\uFE0F?`, "gu");
 

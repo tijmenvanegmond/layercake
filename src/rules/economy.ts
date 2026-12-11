@@ -1,5 +1,5 @@
 // A colony's economy: synergies, yields, staffing, power, launches and food. economy() is memoised per state.
-import { AUTO_LIFT, CITY, DEPOT, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SYNERGIES, TERRAIN_BONUSES, LEVELS } from "./data.ts";
+import { AUTO_LIFT, CITY, DEPOT, HAPPY, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SYNERGIES, TERRAIN_BONUSES, LEVELS } from "./data.ts";
 import { actionName, baseYield, bodyOf, BUILDING_BY_ID, buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, hasBuilding, isCliff, isOrbital, matches, mateOf, ORBITAL_BY_ID, orbitals, techSum, TERRAIN_BY_ID, waitingFor, focusMult, isHub, levelOf } from "./ring.ts";
 import { OUTPUTS, RESOURCES } from "./types.ts";
 import type { Block, Effect, GameState, Layer, Lift, Mult, OrbitSynergyDef, Resource, Stock, SynergyDef, Yield } from "./types.ts";
@@ -280,7 +280,9 @@ function economyOf(state: GameState): Economy {
     const pops = state.pops ?? housing;
     return { housing, demand, pops, staffing: demand > 0 ? Math.min(1, pops / demand) : 1 };
   };
-  const staffedBy = (staffing: number) => (i: number) => ((raw[i].add.workers ?? 0) < 0 ? staffing : 1);
+  // unrest (pops.ts) slows every job
+  const calm = 1 - HAPPY.slow * Math.min(1, Math.max(0, state.unrest ?? 0));
+  const staffedBy = (staffing: number) => (i: number) => ((raw[i].add.workers ?? 0) < 0 ? staffing * calm : 1);
   // the grid: a solar flare halves generators; a dark block's yield is gone but for half its housing
   const flare = (state.flare ?? 0) > 0;
   const lit = (ys: Yield[], dark: Set<number>) => ys.map((y, i) => {

@@ -1,5 +1,5 @@
 // Invasions and the ground war: forces waiting in orbit, drops, bombardment, and the monthly fighting on shared rings.
-import { GROUND } from "./data.ts";
+import { GROUND, HAPPY } from "./data.ts";
 import { neighbours, newGame, settle as settleRing, structure } from "./engine.ts";
 import { addColony, addTroops, atWarWith, dropColony, factionOf, landersOf, patchFaction, r2, setColony, setLanders, sharedViews, shareTechs, shipsOf, sideName, sideOf, sides, syncPlanets, techsOf } from "./factions.ts";
 import type { Colony, Drop, Empire, Flight, GroundFight, Lander } from "./factions.ts";
@@ -195,7 +195,7 @@ export function bombardment(e: Empire): Empire {
       const en = enemyOn(next, by, planet)!;
       if (armyStrength(en.target.state) <= 0) continue;
       const power = over(low, planet, 0).reduce((t, w) => t + classOf(w).attack, 0) * GROUND.bombard;
-      next = setColony(next, en.owner, planet, hitArmy(en.target.state, power));
+      next = setColony(next, en.owner, planet, { ...hitArmy(en.target.state, power), scars: HAPPY.scars });
     }
   }
   return next;
