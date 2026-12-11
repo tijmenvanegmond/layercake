@@ -107,8 +107,9 @@ export function renderPlanet(eco: Economy) {
 
   // scanning: every city's standing scan as a faint arc just outside the ring, the hovered action's scan brighter
   if (body !== "ring") {
-    scansOf(ui.state).forEach((sc, k) => { out += scanArc(n, sc, 376 + (k % 3) * 5, "scan-arc"); });
-    if (foot) out += scanArc(n, foot, 392, "scan-arc new");
+    const r = pixel ? 330 : 376; // just past the tallest building: the pixel art sits lower than the classic bands
+    scansOf(ui.state).forEach((sc, k) => { out += scanArc(n, sc, r + (k % 3) * 5, "scan-arc"); });
+    if (foot) out += scanArc(n, foot, r + 16, "scan-arc new");
   }
 
   // construction: scaffolding over blocks with a queued order, with months left
