@@ -326,8 +326,8 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       if (d === "farm") for (let x = 0; x < TILE; x++) px(x, s, (x + bf) % 3 ? P.crop : P.crop2);
       sprite(DISTRICT[d], dx, s);
     } else if (d) rect(dx, s, 8, 3, DISTRICT_BY_ID[d]?.color ?? P.wall);
-    // the district's level: a gold pip per level above 1 up its left edge (a red cap at the top level)
-    if (d) for (let k = 0, L = levelOf(b); k < L - 1; k++) glow(dx - 2, s + 1 + k * 2, k === LEVELS.max - 2 ? P.red : P.lit);
+    // the district's level: a 2-pixel gold pip per level above 1 up its left edge (a red cap at the top level)
+    if (d) for (let k = 0, L = levelOf(b); k < L - 1; k++) for (const c of [dx - 3, dx - 2]) glow(c, s + 1 + k * 2, k === LEVELS.max - 2 ? P.red : P.lit);
     // an upgraded district stacks its second building on the first (on a steel deck), or on the arcology's roof
     const both = [b.building, b.building2].filter((x): x is string => !!x && (x === "arcology" || !!BUILDING[x]));
     let stack = tethers.includes(i) ? s + 5 : s; // the elevator's foot holds the first slot

@@ -103,7 +103,6 @@ function blockCard(s: GameState, i: number): string {
   const credits = f?.credits ? f.credits * focusMult(b) : 0;
   const def = defenceText(defenceOf(b), d.fort ?? 0, Math.round((d.garrison ?? 0) * (b.district === "city" ? 1 : LEVELS.output[L] ?? 1)));
   const state = be?.dark ? `<span class="ch neg">dark: no power</span>` : be && be.efficiency < 0.995 ? `<span class="ch neg">staffed ${Math.round(be.efficiency * 100)}%</span>` : "";
-  const next = L < maxOf(b) ? `<div class="cn">Next <b>L${L + 1}</b>: ${levelPerk(b.district, L + 1)}</div>` : `<div class="cn">Top level</div>`;
   return `<div class="card" style="--dc:${f?.color ?? d.color}">`
     + `<div class="ct"><span class="sw"></span><b>${name}</b><span class="cl">L${L}</span>${pips(L, maxOf(b))}</div>`
     + `<div class="cs">${slot(b.building, 0)}${slot(b.building2, 1)}</div>`
@@ -111,7 +110,7 @@ function blockCard(s: GameState, i: number): string {
     + (f ? `<div class="cf">✦ ${f.desc}${focusMult(b) > 1 ? ` <b>×${focusMult(b)}</b>` : ""}</div>` : "")
     + (syn.length ? `<div class="cf">✦ ${[...new Set(syn)].join(", ")}</div>` : "")
     + (def ? `<div class="cf">⚔ ${def}</div>` : "")
-    + next + `</div>`;
+    + `</div>`;
 }
 
 // ------------------------------------------------------------------ one choice
@@ -127,7 +126,7 @@ function title(s: GameState, a: Action): string {
   const b = blockOf(s, a);
   switch (a.kind) {
     case "deorbit": return `Scrap ${ORBITAL_BY_ID[s.orbit[a.block][a.layer]!].name} (half back)`;
-    case "upgrade": return b.district === "city" ? `Grow city to level ${levelOf(b) + 1}` : `Level up to L${levelOf(b) + 1}`;
+    case "upgrade": return b.district === "city" ? `Grow city to L${levelOf(b) + 1}` : `Level up to L${levelOf(b) + 1}`;
     case "demolish": return b.building2 ? `Demolish ${BUILDING_BY_ID[b.building2].name}` : b.building ? `Demolish ${BUILDING_BY_ID[b.building].name}` : "Demolish district";
     case "focus": return b.focus ? `Refocus: ${FOCUS_BY_ID[a.id].name}` : FOCUS_BY_ID[a.id].name;
     case "district": return a.id === "city" && !b.owned ? "Found a new city" : actionName(a);
