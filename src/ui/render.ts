@@ -22,7 +22,7 @@ import { deliveriesTo } from "../rules/logistics.ts";
 import { actionFor, clockRuns, ui } from "./state.ts";
 import type { BlockTool, SideTab, Tool } from "./state.ts";
 import { deliveryLines, hullLine, renderSystem, renderSystemSide, shipButton, systemOrbitLine } from "./system.ts";
-import { $, fmt, geo, INV, RES_SHORT, galaxySvg, ringZoom, setHtml, signed, svg, sysSvg } from "./util.ts";
+import { $, fmt, geo, RES_SHORT, galaxySvg, ringInv, ringZoom, setHtml, signed, svg, sysSvg } from "./util.ts";
 import { ringLine } from "./bodies.ts";
 
 // ------------------------------------------------------------------ render
@@ -56,9 +56,10 @@ function draw() {
   galaxySvg.style.display = ui.view === "galaxy" ? "" : "none";
   // bigger planets draw as bigger rings: the stage (ring, pixels, effects, battles) scales with the block count
   // (the CSS `scale` property, not `transform`: screen shake animates `transform`, which would drop the zoom mid-shake)
-  const zoom = ui.view === "planet" ? ringZoom(ui.state.blocks.length) : 1, sc = zoom === 1 ? "" : String(zoom);
-  // a ring habitat is drawn inside out (ground on the rim, facing in; orbit round the hub)
-  geo.inv = ui.view === "planet" && bodyOfClass(ui.state.planetClass) === "ring" ? INV : 0;
+  // a ring habitat is drawn inside out (ground on the rim, facing in; orbit round the hub), its size set by its segments
+  const habitat = ui.view === "planet" && bodyOfClass(ui.state.planetClass) === "ring";
+  geo.inv = habitat ? ringInv(ui.state.blocks.length) : 0;
+  const zoom = ui.view === "planet" && !habitat ? ringZoom(ui.state.blocks.length) : 1, sc = zoom === 1 ? "" : String(zoom);
   if ($("stage").style.scale !== sc) $("stage").style.scale = sc;
   if (ui.view === "galaxy") { sysSvg.style.display = "none"; renderGalaxy(); renderGalaxySide(); renderResearch(); return; }
   if (sysView) { renderSystem(); renderSystemSide(); renderResearch(); return; }

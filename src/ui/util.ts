@@ -50,23 +50,29 @@ export const D_W = 50;
 export const B_W = 46;
 export const GAP = 4;
 /** How big a ring of n blocks draws, relative to the biggest (32+ blocks fill the view): a 12-block world is 60%,
- *  a 6-block moon 48%. */
+ *  a 6-block moon 48%. Not ring habitats: ringInv sizes those. */
 export const ringZoom = (n: number) => (n < 12 ? 0.6 - 0.02 * (12 - n) : Math.min(1, 0.6 + (0.4 * (n - 12)) / 20));
-/** Ring habitats are drawn inside out: radius r goes to INV - r, so the ground is the outer rim and faces in, and
- *  orbit (the hub) is in the middle. Everything radial goes through xy/pt/wedge/rad, so the whole view follows. */
-export const INV = 640;
+/** Ring habitats are drawn inside out: radius r goes to inv - r, so the ground is the outer rim and faces in, and
+ *  orbit (the hub) is in the middle. Everything radial goes through xy/pt/wedge/rad, so the whole view follows.
+ *  inv grows with the segments (Tijmen 2026-12-11: small rings stretched their tiles): a ring of 6 has its rim at 290,
+ *  one of 26 or more at 490, so a segment stays about as wide on screen whatever the ring's size. */
+export const ringInv = (n: number) => Math.max(440, Math.min(640, 440 + (n - 6) * 10));
+/** Screen radius of a ring habitat's inner face (the tops of its buildings) and of its hub. */
+export const ringFace = () => warpGeo.inv - 334;
+export const hubR = () => Math.min(72, ringFace() * 0.55);
 export { warpGeo as geo } from "./warp.ts";
 export const rad = (r: number) => (warpGeo.inv ? warpGeo.inv - r : r);
 /** Degrees to turn a sprite at ring angle `a` so its top faces away from the ground. */
 export const upright = (a: number) => ((a * 180) / Math.PI + (warpGeo.inv ? -90 : 90)).toFixed(1);
 export const ORBIT_R0 = 402;
-/** A ring habitat's two orbits, on screen: out past its rim (its ground faces in), with a gap. */
-export const RING_ORBIT_R0 = 518, RING_ORBIT_STEP = 56;
+/** A ring habitat's two orbits: out past its rim (its ground faces in), with a gap. Before rad(), low orbit is at
+ *  r 122 and high at 66 whatever the ring's size (on screen: 28 and 84 past the rim). */
+export const RING_ORBIT = 122, RING_ORBIT_STEP = 56;
 /** An orbit layer's radius before rad(): round a planet, or out past a ring habitat's rim. */
-export const orbitRadius = (layer: number) => (warpGeo.inv ? warpGeo.inv - (RING_ORBIT_R0 + layer * RING_ORBIT_STEP) : ORBIT_R0 + layer * ORBIT_STEP);
+export const orbitRadius = (layer: number) => (warpGeo.inv ? RING_ORBIT - layer * RING_ORBIT_STEP : ORBIT_R0 + layer * ORBIT_STEP);
 /** The orbit layer at this distance from the centre on screen (inside the low orbit: high, where fleets park by default). */
 export function layerAt(r: number): 0 | 1 {
-  const [r0, step] = warpGeo.inv ? [RING_ORBIT_R0, RING_ORBIT_STEP] : [ORBIT_R0, ORBIT_STEP];
+  const [r0, step] = warpGeo.inv ? [warpGeo.inv - RING_ORBIT, RING_ORBIT_STEP] : [ORBIT_R0, ORBIT_STEP];
   return r >= r0 - step / 2 ? (Math.max(0, Math.min(1, Math.round((r - r0) / step))) as 0 | 1) : 1;
 }
 export const ORBIT_STEP = 60;
