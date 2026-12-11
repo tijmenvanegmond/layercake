@@ -2,6 +2,7 @@
 // It moves the whole stage (maps, pixel ring, effects, shows) with the CSS `scale` and `translate` properties, so
 // everything inside keeps its own 1000-unit view and hit testing still works; screen shake uses `transform`, apart.
 import { planetOf, sysOf, idxOf } from "../rules/galaxy.ts";
+import { bodyOfClass } from "../rules/engine.ts";
 import { between, REST } from "./cam.ts";
 import type { Cam, View } from "./cam.ts";
 import { systemXY } from "./galaxy.ts";
@@ -18,8 +19,8 @@ export function stageBox() {
   const r = $("planet-wrap").getBoundingClientRect(), w = r.width - 8, h = r.height - 8;
   return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, side: Math.max(1, Math.min(w, h)) };
 }
-/** The view's own scale before the camera: bigger planets draw as bigger rings. */
-const baseOf = (v: View) => (v === "planet" ? ringZoom(ui.state.blocks.length) : 1);
+/** The view's own scale before the camera: bigger planets draw as bigger rings (a ring habitat sizes itself: util ringInv). */
+export const baseOf = (v: View) => (v === "planet" && bodyOfClass(ui.state.planetClass) !== "ring" ? ringZoom(ui.state.blocks.length) : 1);
 /** Where view point u (in the view's 1000 units) is on screen, from the stage's middle, under camera c. */
 function onScreen(v: View, u: [number, number], c: Cam, side: number): [number, number] {
   const k = baseOf(v) * c.z * side / 1000;

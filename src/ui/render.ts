@@ -22,7 +22,7 @@ import { deliveriesTo } from "../rules/logistics.ts";
 import { actionFor, clockRuns, ui } from "./state.ts";
 import type { BlockTool, SideTab, Tool } from "./state.ts";
 import { deliveryLines, hullLine, renderSystem, renderSystemSide, shipButton, systemOrbitLine } from "./system.ts";
-import { $, fmt, geo, INV, RES_SHORT, galaxySvg, setHtml, signed, svg, sysSvg } from "./util.ts";
+import { $, fmt, geo, RES_SHORT, galaxySvg, ringInv, setHtml, signed, svg, sysSvg } from "./util.ts";
 import { ringLine } from "./bodies.ts";
 import { syncCamera } from "./camera.ts";
 
@@ -55,10 +55,11 @@ function draw() {
   renderNav();
   if (ui.view !== "planet") renderMenu();
   galaxySvg.style.display = ui.view === "galaxy" ? "" : "none";
+  // a ring habitat is drawn inside out (ground on the rim, facing in; orbit round the hub), its size set by its segments
+  const habitat = ui.view === "planet" && bodyOfClass(ui.state.planetClass) === "ring";
+  geo.inv = habitat ? ringInv(ui.state.blocks.length) : 0;
   // the camera: zoom and pan, the zoom between levels, and bigger planets drawn as bigger rings (camera.ts)
   syncCamera();
-  // a ring habitat is drawn inside out (ground on the rim, facing in; orbit round the hub)
-  geo.inv = ui.view === "planet" && bodyOfClass(ui.state.planetClass) === "ring" ? INV : 0;
   if (ui.view === "galaxy") { sysSvg.style.display = "none"; renderGalaxy(); renderGalaxySide(); renderResearch(); return; }
   if (sysView) { renderSystem(); renderSystemSide(); renderResearch(); return; }
   renderPlanet(eco);

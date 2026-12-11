@@ -9,13 +9,14 @@ import { classOf, layerOf } from "../rules/war.ts";
 import { sysOf } from "../rules/galaxy.ts";
 import { LIGHT, pixelRing } from "./pixel.ts";
 import { planetR } from "./system.ts";
+import { baseOf } from "./camera.ts";
 import { cityPops } from "../rules/pops.ts";
 import { STARS } from "../rules/data.ts";
 import { activeSynergies, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
 import type { ActiveSynergy, Economy } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
 import { actionFor, hoverBlock, ui } from "./state.ts";
-import { ang, bands, CX, CY, DEPOSIT_BAND, labelClass, layerOf as bandOf, link, ORBIT_R0, orbitRadius, pt, rad, ringZoom, svg, T0, upright, wedge, xy } from "./util.ts";
+import { ang, bands, CX, CY, DEPOSIT_BAND, geo, hubR, labelClass, layerOf as bandOf, link, ORBIT_R0, orbitRadius, pt, rad, ringFace, svg, T0, upright, wedge, xy } from "./util.ts";
 
 export function renderPlanet(eco: Economy) {
   const n = ui.state.blocks.length;
@@ -39,7 +40,7 @@ export function renderPlanet(eco: Economy) {
     + `<radialGradient id="atmos"><stop offset=".3" stop-color="${glow}" stop-opacity=".22"/><stop offset=".62" stop-color="${glow}" stop-opacity=".07"/><stop offset="1" stop-color="${glow}" stop-opacity="0"/></radialGradient>`
     + `<radialGradient id="starglow"><stop offset="0" stop-color="#fff8e0"/><stop offset=".25" stop-color="${starColor()}"/><stop offset="1" stop-color="${starColor()}" stop-opacity="0"/></radialGradient></defs>`;
   // the context behind keeps its size on screen however big the ring draws (the stage scales with the block count)
-  const q = (1 / ringZoom(n)).toFixed(3);
+  const q = (1 / baseOf("planet")).toFixed(3);
   out += `<g transform="translate(${CX} ${CY}) scale(${q}) translate(${-CX} ${-CY})">${backdrop(body)}</g>`;
   // moons and belts have no air to glow
   if (body === "planet") out += `<circle class="atmos" cx="${CX}" cy="${CY}" r="470" fill="url(#atmos)"/>`;
@@ -156,8 +157,9 @@ function core(body: string, n: number): string {
     let o = "";
     // spokes meet the rim on the seams between segments, spaced evenly round the ring
     const d = [8, 7, 6, 5, 4, 3, 2].find((x) => n % x === 0 && n / x >= 2) ?? 2;
-    for (let k = 0; k < d; k++) { const a = ang(n, (k * n) / d) - Math.PI / n; o += `<path class="spoke" d="M${CX + 70 * Math.cos(a)},${CY + 70 * Math.sin(a)} L${CX + 458 * Math.cos(a)},${CY + 458 * Math.sin(a)}"/>`; }
-    return o + `<circle class="hub" cx="${CX}" cy="${CY}" r="72"/><circle class="hub-in" cx="${CX}" cy="${CY}" r="40"/>`;
+    const h = hubR(), rim = geo.inv - 182;
+    for (let k = 0; k < d; k++) { const a = ang(n, (k * n) / d) - Math.PI / n; o += `<path class="spoke" d="M${CX + (h - 2) * Math.cos(a)},${CY + (h - 2) * Math.sin(a)} L${CX + rim * Math.cos(a)},${CY + rim * Math.sin(a)}"/>`; }
+    return o + `<circle class="hub" cx="${CX}" cy="${CY}" r="${h.toFixed(1)}"/><circle class="hub-in" cx="${CX}" cy="${CY}" r="${(h * 0.55).toFixed(1)}"/>`;
   }
   return `<circle cx="${CX}" cy="${CY}" r="146" fill="url(#core)" stroke="#2a3050" stroke-width="2"/>`;
 }
@@ -337,11 +339,16 @@ function dropMarks(n: number, planet: number): string {
   if (l.drop !== undefined && l.drop >= 0 && !blocks.includes(l.drop)) blocks.push(l.drop);
   let out = "";
   for (const i of blocks) {
-    const a = ang(n, i), r = bands(shown.blocks[i]?.height ?? 0).building[1] + 26, set = l.drop === i;
+    const a = ang(n, i), r = bands(shown.blocks[i]?.height ?? 0).building[1] + (geo.inv ? 12 : 26), set = l.drop === i;
     const hov = picking && ui.hover?.block === i && ui.hover.level === undefined;
     const [x, y] = xy(r, a), [x1, y1] = xy(r + 16, a + 0.05), [x2, y2] = xy(r + 16, a - 0.05);
     out += `<path class="dropmark ${set ? "set" : ""} ${hov ? "hover" : ""}" d="M${x.toFixed(1)},${y.toFixed(1)} L${x1.toFixed(1)},${y1.toFixed(1)} L${x2.toFixed(1)},${y2.toFixed(1)} Z"/>`;
-    if (set) { const [ox, oy] = xy(layerR(1), a); out += `<path class="dropline" d="M${ox.toFixed(1)},${oy.toFixed(1)} L${x.toFixed(1)},${y.toFixed(1)}"/>`; }
+    if (set) {
+      // on a ring habitat the pods come in over the rim a little to one side, turn in the open middle, and come down
+      // onto the inner face; on a planet they fall straight down
+      const [ox, oy] = xy(layerR(1), geo.inv ? a + 1.6 * Math.PI / n : a), [cx, cy] = xy(geo.inv - ringFace() * 0.5, a + 0.6 * Math.PI / n);
+      out += `<path class="dropline" d="M${ox.toFixed(1)},${oy.toFixed(1)} ${geo.inv ? `Q${cx.toFixed(1)},${cy.toFixed(1)} ` : "L"}${x.toFixed(1)},${y.toFixed(1)}"/>`;
+    }
   }
   return out;
 }
