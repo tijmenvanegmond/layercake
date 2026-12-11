@@ -598,7 +598,7 @@ test("new blockers: cleared only with their research, each one pays or leaves so
   for (const t of ["toxic_marsh", "crystal_spires", "chasm", "wreck"]) assert.ok(PLANET_CLASSES.some((c) => (c.weights[t] ?? 0) > 0), t);
 });
 
-test("district levels: output grows, level 3 opens a second slot, pops and Dense Zoning gate the top", () => {
+test("district levels: output grows, level 3 opens a second slot and makes a hub, pops gate it, 3 is the top", () => {
   let s = planet(["plains/city", "plains/industry/foundry", "plains/industry/foundry", "mountain/mine"], { minerals: 5000, alloys: 500 });
   s = { ...s, pops: 30 };
   const ind = DISTRICTS.find((d) => d.id === "industry")!;
@@ -620,16 +620,10 @@ test("district levels: output grows, level 3 opens a second slot, pops and Dense
   assert.equal(s.blocks[1].building, "foundry"); assert.equal(s.blocks[1].building2, "recycler");
   assert.ok(economy(s).net.minerals > was, "the second building yields");
   assert.match(check(s, { kind: "building", id: "foundry", block: 1 })!, /Both/);
-  // level 4 costs alloys too and makes a hub: a month longer to take
-  assert.ok((costOf(s, { kind: "upgrade", block: 1 }).surface.alloys ?? 0) > 0);
-  const fort = defenceOf(s.blocks[1]).fort;
-  s = apply(s, { kind: "upgrade", block: 1 });
-  assert.equal(defenceOf(s.blocks[1]).fort, fort + LEVELS.hubFort);
-  // level 5 needs Dense Zoning, then doubles the district's own yield; nothing past it
-  assert.match(check(s, { kind: "upgrade", block: 1 })!, /Dense Zoning/);
-  s = apply({ ...s, techs: [LEVELS.tech] }, { kind: "upgrade", block: 1 });
-  assert.equal(rawYields(s.blocks)[1].sources[0], "Industrial district L5");
-  assert.match(check(s, { kind: "upgrade", block: 1 })!, /top level/);
+  // level 3 is a hub: a month longer to take; and the top for districts
+  assert.equal(defenceOf(s.blocks[1]).fort, defenceOf(s.blocks[2]).fort + LEVELS.hubFort);
+  assert.equal(rawYields(s.blocks)[1].sources[0], "Industrial district L3");
+  assert.match(check({ ...s, techs: [LEVELS.tech] }, { kind: "upgrade", block: 1 })!, /top level/);
   // demolish takes the second building, then the first, then the district (and its level)
   s = apply(s, { kind: "demolish", block: 1 });
   assert.equal(s.blocks[1].building2, null); assert.equal(s.blocks[1].building, "foundry");
@@ -639,15 +633,15 @@ test("district levels: output grows, level 3 opens a second slot, pops and Dense
   assert.equal(apply(s, { kind: "district", id: "farm", block: 1 }).blocks[1].level, 1);
 });
 
-test("a hub (level 4) takes half again from the synergies that land on it", () => {
-  // a mine next to a Foundry feeds it (ore feed, +2 alloys); at level 4 the industry takes +3
+test("a hub (district level 3) takes half again from the synergies that land on it", () => {
+  // a mine next to a Foundry feeds it (ore feed, +2 alloys); at level 3 the industry takes +3 (its own output is x1.5 at both)
   let s = planet(["mountain/mine", "plains/industry/foundry", "plains/-", "plains/-"], { minerals: 5000, alloys: 500 });
   s = { ...s, pops: 30 };
-  const l3 = [1, 2].reduce((t) => apply(t, { kind: "upgrade", block: 1 }), s);
+  const l2 = apply(s, { kind: "upgrade", block: 1 });
+  assert.ok(activeSynergies(l2.blocks).some((x) => x.synergy.id === "ore_feed" && x.b === 1));
+  const l3 = apply(l2, { kind: "upgrade", block: 1 });
   assert.equal(levelOf(l3.blocks[1]), 3);
-  assert.ok(activeSynergies(l3.blocks).some((x) => x.synergy.id === "ore_feed" && x.b === 1));
-  const l4 = apply(l3, { kind: "upgrade", block: 1 });
-  assert.equal(rawYields(l4.blocks)[1].add.alloys! - rawYields(l3.blocks)[1].add.alloys!, 2 * LEVELS.hubBoost);
+  assert.equal(rawYields(l3.blocks)[1].add.alloys! - rawYields(l2.blocks)[1].add.alloys!, 2 * LEVELS.hubBoost);
 });
 
 test("city focus: from city level 3, each focus pays and has a neighbour synergy; level 5 doubles it", () => {

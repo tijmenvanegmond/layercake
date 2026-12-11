@@ -21,16 +21,20 @@ export const FOCUS_BY_ID = byId(CITY_FOCI);
 /** The buildings on a block: its first slot, then the second on an upgraded district. */
 export const buildingsOn = (b: Block): string[] => (b.building2 ? (b.building ? [b.building, b.building2] : [b.building2]) : b.building ? [b.building] : []);
 export const hasBuilding = (b: Block, id: string) => b.building === id || b.building2 === id;
-/** A district's level (1..LEVELS.max; 0 without a district). Hand-built states may leave a non-city district at 0: that is 1. */
+/** A district's level (1..LEVELS.max, cities 1..CITY.maxLevel; 0 without a district). Hand-built states may leave a non-city district at 0: that is 1. */
 export const levelOf = (b: Block) => (b.district ? Math.max(1, b.level) : 0);
+/** The most a district can level to. */
+export const maxLevelOf = (b: Block) => (b.district === "city" ? CITY.maxLevel : LEVELS.max);
+/** True from the level that makes a block a hub (LEVELS.hub, cities LEVELS.cityHub). */
+export const isHub = (b: Block) => !!b.district && levelOf(b) >= (b.district === "city" ? LEVELS.cityHub : LEVELS.hub);
 /** Building slots on a block's district (1, or 2 from level LEVELS.slot2). */
 export const slotsOf = (b: Block) => (b.district ? (levelOf(b) >= LEVELS.slot2 ? 2 : 1) : 0);
 /** How many times a city's focus counts (LEVELS.perkFocus at the top level). */
-export const focusMult = (b: Block) => (levelOf(b) >= LEVELS.perk ? LEVELS.perkFocus : 1);
+export const focusMult = (b: Block) => (b.district === "city" && levelOf(b) >= LEVELS.perk ? LEVELS.perkFocus : 1);
 /** What a district's next level (or level `to`) adds, in words. */
 export const levelPerk = (district: string, to: number) => {
   const p = LEVEL_PERKS.find((x) => x.level === to);
-  return p ? (district === "city" ? p.city : p.text) : "";
+  return p ? (district === "city" ? p.city : p.text ?? "") : "";
 };
 /** What stands on a block (district, buildings, level, focus): copied when a block changes hands or views. */
 export const structure = (b: Block) => ({ district: b.district, building: b.building, building2: b.building2 ?? null, focus: b.focus, level: b.level });
@@ -45,7 +49,7 @@ export function defenceOf(b: Block): { fort: number; shield: number; garrison: n
   }
   const f = b.district === "city" && b.focus ? FOCUS_BY_ID[b.focus] : undefined, k = focusMult(b);
   if (f) { out.fort += (f.fort ?? 0) * k; out.garrison += (f.garrison ?? 0) * k; out.flak += (f.flak ?? 0) * k; }
-  if (levelOf(b) >= LEVELS.hub) out.fort += LEVELS.hubFort;
+  if (isHub(b)) out.fort += LEVELS.hubFort;
   return out;
 }
 
@@ -396,8 +400,8 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], syn 
       for (let k = 0; k < levels; k++) apply(i, tb.effect, tb.desc);
     }
   });
-  // a hub (district level LEVELS.hub) takes more from the synergies that land on it (gains only)
-  const hub = (k: number, e: Effect | undefined) => (e && k < n && levelOf(blocks[k]) >= LEVELS.hub ? boosted(e, 1 + LEVELS.hubBoost) : e);
+  // a hub (isHub) takes more from the synergies that land on it (gains only)
+  const hub = (k: number, e: Effect | undefined) => (e && k < n && isHub(blocks[k]) ? boosted(e, 1 + LEVELS.hubBoost) : e);
   for (const s of syn) {
     apply(s.a, hub(s.a, s.synergy.onA), `${s.synergy.name}: ${s.synergy.desc}`);
     apply(s.b, hub(s.b, s.synergy.onB), `${s.synergy.name}: ${s.synergy.desc}`);
@@ -1084,8 +1088,8 @@ export function check(state: GameState, a: Action): string | null {
   if (a.kind === "upgrade") {
     if (!b.district || !b.owned || b.holder) return "Needs a district you hold";
     const L = levelOf(b) + 1;
-    if (L > (b.district === "city" ? CITY.maxLevel : LEVELS.max)) return b.district === "city" ? "Already the biggest city" : "Already the top level";
-    if (L >= LEVELS.techLevel && !state.techs.includes(LEVELS.tech)) return `Needs ${TECH_BY_ID[LEVELS.tech].name}`;
+    if (L > maxLevelOf(b)) return b.district === "city" ? "Already the biggest city" : "Already the top level";
+    if (b.district === "city" && L >= LEVELS.techLevel && !state.techs.includes(LEVELS.tech)) return `Needs ${TECH_BY_ID[LEVELS.tech].name}`;
     const pops = LEVELS.pops[L] ?? 0;
     if (b.district !== "city" && pops && economy(state).pops < pops) return `Needs ${pops} pops in the colony`;
     return busy(state, a.block) ?? afford(state, a);

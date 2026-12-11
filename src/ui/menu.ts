@@ -3,8 +3,8 @@
 // A block with a district opens on its card (level, slots, this month's yield, jobs, power, focus, synergies, defence);
 // hovering a choice shows its full stats in the one pixel tooltip (what it makes and uses, what the colony gains, the
 // level track for a level-up).
-import { BUILDINGS, CITY, CITY_FOCI, DISTRICTS, LAYERS, LEVELS, ORBITALS, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { bodyOf, fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, levelOf, levelPerk, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { BUILDINGS, CITY_FOCI, DISTRICTS, LAYERS, LEVELS, ORBITALS, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { bodyOf, fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, levelOf, levelPerk, maxLevelOf, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { Action, Block, Effect, GameState, Layer, Resource, Stock, Yield } from "../rules/types.ts";
 import { ui } from "./state.ts";
@@ -61,7 +61,7 @@ const costChips = (c: { surface: Partial<Stock>; orbit: Partial<Stock> }) => [
 /** Level pips: filled up to `level`, the next one outlined when `next`, the top one red. */
 const pips = (level: number, max: number, next = false) => `<span class="lv">${Array.from({ length: max }, (_, k) =>
   `<i class="${k < level ? "on" : k === level && next ? "nx" : ""}${k === max - 1 ? " top" : ""}"></i>`).join("")}</span>`;
-const maxOf = (b: Block) => (b.district === "city" ? CITY.maxLevel : LEVELS.max);
+const maxOf = maxLevelOf;
 /** A yield as stat chips: goods, power (supply or load), and workers (housing or jobs). */
 function yieldChips(y: Yield | undefined, credits = 0): string {
   if (!y) return "";
@@ -152,7 +152,7 @@ function levelTrack(b: Block, s: GameState): string {
   const L = levelOf(b), max = maxOf(b);
   return Array.from({ length: max }, (_, k) => k + 1).map((lv) => {
     const text = lv === 1 ? (b.district === "city" ? "A town: 4 housing" : "The district as built") : levelPerk(b.district!, lv);
-    const lock = lv > L && lv >= LEVELS.techLevel && !s.techs.includes(LEVELS.tech) ? " 🔒" : "";
+    const lock = b.district === "city" && lv > L && lv >= LEVELS.techLevel && !s.techs.includes(LEVELS.tech) ? " 🔒" : "";
     return `<div class="tv ${lv <= L ? "done" : lv === L + 1 ? "nx" : ""}"><span class="tl">L${lv}</span><span>${text}${lock}</span></div>`;
   }).join("");
 }
