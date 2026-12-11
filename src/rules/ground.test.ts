@@ -314,6 +314,8 @@ test("troop types: strength, losses infantry first, armor pushes, engineers cros
 
 test("rivals at war fortify: defences and barracks go up", () => {
   let { e } = siege();
+  // their cities scan past their borders, so before the war they may have spent their stock on an outpost: give them some to fortify with
+  e = { ...e, rivals: e.rivals.map((x, i) => (i ? x : { ...x, colonies: x.colonies.map((c) => ({ ...c, state: { ...c.state, stock: { ...c.state.stock, minerals: c.state.stock.minerals + 300 } } })) })) };
   const DEF = ["bunker", "flak_battery", "war_factory", "barracks", "shield_dome", "commando_school"];
   const fortified = (x: Empire) => x.rivals[0].colonies.some((c) => c.state.blocks.some((b) => b.building && DEF.includes(b.building)) || c.state.queue.some((o) => (o.action.kind === "building" && DEF.includes(o.action.id)) || (o.action.kind === "district" && o.action.id === "military")));
   for (let m = 0; m < 24 && !fortified(e); m++) e = tickEmpire(e);

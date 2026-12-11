@@ -73,11 +73,6 @@ export function aiMonth(s: GameState, armed = false): GameState {
   const w = needs(s, e);
   const useful = [w.minerals >= 1.5 && "mine", w.food >= 0.5 && "farm", w.energy >= 1.5 && "energy", w.minerals < 3 && "industry"].filter((x) => x) as string[];
   const room = s.blocks.some((b, k) => !b.district && useful.some((id) => !check(rich, { kind: "district", id, block: k })));
-  // short of minerals with no ground for mines: deep-survey held land for deposits (mines work any block with one)
-  if (w.minerals >= 1.5 && !s.blocks.some((_, k) => !check(rich, { kind: "district", id: "mine", block: k }))) {
-    const k = s.blocks.findIndex((b, k) => b.owned && !b.district && !check(s, { kind: "deep", block: k }));
-    if (k >= 0) s = apply(s, { kind: "deep", block: k });
-  }
   // a full ring with no alloys: rebuild a surplus generator or farm as industry (the one bit of replanning it does)
   if (e.net.alloys <= 0 && !s.blocks.some((b) => b.district === "industry") && s.stock.minerals >= DISTRICTS.find((d) => d.id === "industry")!.cost
     && !s.blocks.some((_, k) => !check(s, { kind: "district", id: "industry", block: k }))) {
@@ -96,9 +91,7 @@ export function aiMonth(s: GameState, armed = false): GameState {
       if (k >= 0) { s = order(s, { kind: "terrain", id: t.id, block: k }); break; }
     }
   }
-  // out of room: scan past the border (new cities need scanned land), found a city there, else grow one
-  const edge = s.blocks.findIndex((_, k) => !check(s, { kind: "survey", block: k }));
-  if (edge >= 0) s = apply(s, { kind: "survey", block: edge });
+  // out of room for what we want: found a city on land our cities' scans show past the border, else grow one
   if (s.queue.some((o) => o.action.kind === "district" && o.action.id === "city")) return s;
   const owned = s.blocks.filter((b) => b.owned).length;
   const gains = s.blocks.map((_, k) => (check(s, { kind: "district", id: "city", block: k }) ? 0
@@ -220,9 +213,14 @@ export function aiRank(s: GameState, e: Economy = economy(s), armed = false) {
   const score = (list: { a: Action; key: string }[]) => list.filter(({ a }) => (eats(a) <= 0 || eats(a) + 4 <= room) && makes(a) >= 0.1).map(({ a, key }) => {
     let v = gain(rich, a, w);
     if (a.kind === "orbital" && ORBITAL_BY_ID[a.id].lift && tight) v += 3; // an elevator when launches run short
-    if (a.kind === "upgrade" && levelOf(s.blocks[a.block]) + 1 === LEVELS.slot2) {
-      const up = apply(rich, a);
-      v += 0.7 * Math.max(0, ...options(up, armed, 1, undefined, a.block).map((b) => gain(up, b.a, w)));
+    if (a.kind === "upgrade" && levelOf(s.blocks[a.block]) < LEVELS.slot2) {
+      // a level toward the second slot: worth most of the best it could then hold (a step short of it, half that), so
+      // cities don't sit at level 1 once every level-up on its own pays too little (seen once cities scan their own land)
+      let up = apply(rich, a);
+      const steps = LEVELS.slot2 - levelOf(up.blocks[a.block]);
+      for (let k = 0; k < steps && !check(up, a); k++) up = apply(up, a);
+      if (levelOf(up.blocks[a.block]) >= LEVELS.slot2)
+        v += (steps ? 0.35 : 0.7) * Math.max(0, ...options(up, armed, 1, undefined, a.block).map((b) => gain(up, b.a, w)));
     }
     return { a, key, v, score: v / price(s, a) };
   }).filter((x) => x.v > 0.3);

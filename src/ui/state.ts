@@ -11,7 +11,7 @@ import { batteryCapacity, economy, goalReached, layerStacks, newGame, ORBITAL_BY
 import { FREIGHT, FREIGHTER, MARKET, START_ORBIT } from "../rules/data.ts";
 import type { Action, GameState, Layer, StarSystem } from "../rules/types.ts";
 
-export type BlockTool = "demolish" | "dig" | "scan" | "land" | "upgrade" | "survey" | "deep";
+export type BlockTool = "demolish" | "dig" | "scan" | "land" | "upgrade";
 export type Tool =
   | { kind: "district" | "building" | "terrain" | "orbital"; id: string }
   | { kind: BlockTool }

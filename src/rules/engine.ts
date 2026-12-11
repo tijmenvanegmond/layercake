@@ -3,9 +3,9 @@
 // economy.ts (yields, power, launches, food) and actions.ts (costs, check, order, apply, preview), all re-exported here.
 import { build } from "./actions.ts";
 import { coreMonth } from "./core.ts";
-import { BODIES, EVENTS, EVENTS_EVERY, POP, SCANS, START_ORBIT, START_STOCK } from "./data.ts";
+import { BODIES, EVENTS, EVENTS_EVERY, POP, SCAN, START_ORBIT, START_STOCK } from "./data.ts";
 import { economy, popGrowth, r2, zero } from "./economy.ts";
-import { CLASS_BY_ID, emptyOrbit, evenSize, growthNeeded, logged, pickWeighted, reachOf, rng, settle, TERRAIN_BY_ID } from "./ring.ts";
+import { CLASS_BY_ID, emptyOrbit, evenSize, growthNeeded, logged, pickWeighted, reachOf, rng, scansPending, settle, TERRAIN_BY_ID } from "./ring.ts";
 import { RESOURCES } from "./types.ts";
 import type { Block, GameState, LogEntry, Resource, Vision } from "./types.ts";
 export * from "./ring.ts";
@@ -31,7 +31,7 @@ export function newGame(seed: number, size: number, planetClass: string): GameSt
   // every planet gets at least one decent landing site
   if (!blocks.some((b) => b.terrain === "plains" || b.terrain === "fertile")) Object.assign(blocks[Math.floor(r() * n)], { terrain: "plains", height: 1 });
   const orbit = blocks.map(emptyOrbit);
-  return { seed, planetClass, phase: "orbit", scansLeft: SCANS, blocks, orbit, stock: { ...START_STOCK },
+  return { seed, planetClass, phase: "orbit", scansLeft: SCAN.sweeps, blocks, orbit, stock: { ...START_STOCK },
     orbitStock: { ...START_ORBIT }, lifts: [], queue: [], techs: [], tick: 0, pops: 0,
     log: [], nextEvent: EVENTS_EVERY.max };
 }
@@ -98,7 +98,7 @@ export function tick(state: GameState): GameState {
   if (browned && !state.browned) log.push({ tick: t, text: "Power short: blocks went dark", kind: "bad" });
   if (!browned && state.browned) log.push({ tick: t, text: "Power restored", kind: "good" });
   let next = logged({ ...state, blocks, stock, orbitStock, tick: t, nextEvent, charge, flare: flare || undefined, browned: browned || undefined, ...(pops !== undefined ? { pops } : {}), ...(units !== state.units ? { units } : {}) }, ...log);
-  if (changed) next = settle(next);
+  if (changed || scansPending(next)) next = settle(next);
   next = coreMonth(next, new Set(eco.power.dark));
   return build(next);
 }

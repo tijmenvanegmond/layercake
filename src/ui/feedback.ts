@@ -117,6 +117,10 @@ export function feedback(before: GameState, after: GameState, a: Action) {
 function actionFx(before: GameState, after: GameState, a: Exclude<Action, { kind: "research" } | { kind: "extend" }>): [number, number] {
   const i = a.block, n = after.blocks.length, b = after.blocks[i];
   let [x, y] = centerOf(i);
+  // whatever scanned (a sweep, a satellite, a city landing, founded or grown): the blocks it showed light up outward
+  if (n === before.blocks.length) after.blocks.forEach((bb, j) => {
+    if (bb.vision > before.blocks[j].vision) setTimeout(() => flashPath(bb.vision > 1 && before.blocks[j].vision > 0 ? wedge(n, j, DEPOSIT_BAND) : bandPath(j, "terrain"), "#7fa8ff"), ringDist(n, i, j) * 90);
+  });
   switch (a.kind) {
     case "district": {
       const d = DISTRICT_BY_ID[a.id];
@@ -151,21 +155,7 @@ function actionFx(before: GameState, after: GameState, a: Exclude<Action, { kind
       break;
     case "scan": {
       [x, y] = centerOf(i, "terrain");
-      after.blocks.forEach((bb, j) => { if (bb.vision > before.blocks[j].vision) setTimeout(() => flashPath(bandPath(j, "terrain"), "#7fa8ff"), ringDist(n, i, j) * 90); });
       ring(x, y, "#7fa8ff", 160, 3, 900); sfx.scan();
-      break;
-    }
-    case "survey":
-      [x, y] = centerOf(i, "terrain");
-      flashPath(bandPath(i, "terrain"), "#7fa8ff"); ring(x, y, "#7fa8ff", 60, 3); sfx.scan();
-      floatText(x, y - 20, `${TERRAIN_BY_ID[b.terrain].name} · h${b.height}`, "#cfe0ff", { size: 18 });
-      break;
-    case "deep": {
-      [x, y] = centerOf(i, "deposit");
-      const dep = DEPOSIT_BY_ID[b.deposit];
-      flashPath(wedge(n, i, DEPOSIT_BAND), dep.color); ring(x, y, dep.color, 70, 4); sfx.scan();
-      floatText(x, y - 20, b.deposit === "none" ? "nothing down here" : `${dep.name}!`, b.deposit === "none" ? "#8a90a8" : "#ffd36b", { size: 20 });
-      if (b.deposit !== "none") { burst(x, y, dep.color, 14, 40); setTimeout(sfx.good, 250); }
       break;
     }
     case "land":

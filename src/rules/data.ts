@@ -175,7 +175,7 @@ export const LEVEL_PERKS: { level: number; text?: string; city: string }[] = [
   { level: 5, city: "+2 housing, +1 reach, its focus counts double" },
 ];
 
-/** Excavating ruins pays out one of these (seeded per block: a deep survey shows which). */
+/** Excavating ruins pays out one of these (seeded per block: a deep scan shows which). */
 export const RUIN_FINDS: RuinFindDef[] = [
   { id: "archive", weight: 3, gain: { research: 120 }, text: "an archive of the old builders: +120 research" },
   { id: "cache", weight: 2, gain: { alloys: 60 }, text: "a sealed alloy cache: +60 alloys" },
@@ -318,7 +318,7 @@ export const TECHS: TechDef[] = [
   // Deep
   { id: "prospecting", name: "Prospecting", branch: "deep", cost: 40, desc: "Mines on mineral deposits: +1 mineral." },
   { id: "deep_excavation", name: "Deep Excavation", branch: "deep", cost: 80, requires: ["prospecting"], desc: "Mountain peaks (height 3) can be dug down." },
-  { id: "deep_core", name: "Deep Core Sensors", branch: "deep", cost: 90, requires: ["prospecting"], desc: "Deep surveys cost half.", mods: { deepCostMult: 0.5 } },
+  { id: "deep_core", name: "Deep Core Sensors", branch: "deep", cost: 90, requires: ["prospecting"], desc: "Cities scan deep: deposits show across their whole scan radius.", mods: { cityDeepScan: 1 } },
   { id: "geothermal_taps", name: "Geothermal Taps", branch: "deep", cost: 140, requires: ["deep_excavation"], desc: "Generators on vents: +2 energy." },
   { id: "crystal_lattices", name: "Crystal Lattices", branch: "deep", cost: 150, requires: ["deep_core"], desc: "Mines on rare crystals: +2 research." },
   { id: "magma_taps", name: "Magma Taps", branch: "deep", cost: 110, requires: ["prospecting"],
@@ -358,7 +358,7 @@ export const TERRAIN_ACTIONS: TerrainActionDef[] = [
   { id: "fill_crater", name: "Fill crater", from: "crater", to: "plains", cost: 40, minerals: 0, height: 1, months: 3,
     desc: "Level the crater into plains at height 1" },
   { id: "excavate", name: "Excavate ruins", from: "ruins", to: "plains", cost: 30, minerals: 0, months: 4, find: true,
-    desc: "Dig the ruins out once for what they hold (a deep survey shows what), leaving plains" },
+    desc: "Dig the ruins out once for what they hold (a deep scan shows what), leaving plains" },
   { id: "detox", name: "Clean marsh", from: "toxic_marsh", to: "fertile", tech: "bioremediation", cost: 90, minerals: 0, height: 1, months: 6, clear: true,
     desc: "Clean the marsh into fertile soil at height 1. Slow: 6 months" },
   { id: "harvest_spires", name: "Harvest spires", from: "crystal_spires", to: "plains", tech: "resonance_cutting", cost: 60, minerals: 0, height: 2, months: 4,
@@ -813,11 +813,14 @@ export const BUILD_TIME = {
 };
 
 // ------------------------------------------------------------------ landing
-/** Orbital scan sweeps before landing; each reveals terrain and height of the block clicked and SCAN_RADIUS either side. */
-export const SCANS = 3;
-export const SCAN_RADIUS = 2;
-/** Cities claim land: a city of level L holds every block within L + baseReach steps, but only blocks that have been
- *  scanned (from orbit or by a ground scan): reach stops at the first unknown block. A step across a cliff counts as cliffSteps.
+/** Scanning works one way for every source: a scanner over a block sees every block within its radius, at the surface
+ *  (terrain and height) or deep (the deposit too). The sources: the colony ship in orbit (`sweeps` sweeps of radius
+ *  `ship` before landing), every city (always on: `cityBeyond` blocks past its full reach, so its border never waits on
+ *  fog; deep with Deep Core Sensors) and survey satellites (deep, radius in ORBITALS, +1 from high orbit, one-shot).
+ *  Held land is always seen deep. */
+export const SCAN = { sweeps: 3, ship: 2, cityBeyond: 1 };
+/** Cities claim land: a city of level L holds every block within L + baseReach steps (and scans one further, see SCAN).
+ *  A step across a cliff counts as cliffSteps.
  *  Upgrading to level L costs upgradeCost[L] minerals; every level above 1 adds perLevel to the city's yield. */
 export const CITY = {
   maxLevel: 5,
@@ -829,10 +832,6 @@ export const CITY = {
   upgradeCost: [0, 0, 250, 450, 700, 1000],
   perLevel: { workers: 2, energy: -1 },
 };
-/** Surface scan of a block next to one you hold: reveals terrain and height, so borders can grow into it. */
-export const SURVEY_COST = 10; // minerals
-/** Deep survey of any block you've seen: reveals the deposit underneath. Needed before founding a city outside your borders. */
-export const DEEP_COST = 30; // minerals (half with Deep Core Sensors)
 
 // ------------------------------------------------------------------ events
 export const EVENTS_EVERY = { min: 20, max: 35 }; // months between events
@@ -858,7 +857,7 @@ export const LAYERS = [
 ] as const;
 /** The eight orbital structures. Most upgrade in place: an upgrade is its own entry (`from` the level below, `cost` is
  *  the step's price), so a slot holds one id and the rest of the rules read that entry. `kind` is the family id.
- *  Survey satellites are one-shot: they survey when done and come down (they never take a slot). */
+ *  Survey satellites are one-shot: they scan when done and come down (they never take a slot). */
 export const ORBITALS: OrbitalDef[] = [
   { id: "depot", kind: "depot", level: 1, name: "Orbital Depot", short: "Dep", cost: { minerals: 60, alloys: 20 }, effect: {}, layers: [0, 1], storage: 600,
     desc: "Stores 600 more goods in orbit (each colony starts with 400)" },
@@ -872,8 +871,8 @@ export const ORBITALS: OrbitalDef[] = [
     desc: "Also builds cruisers" },
   { id: "shipyard3", kind: "shipyard", level: 3, from: "shipyard2", name: "Fleet Yard", short: "Yrd", cost: { minerals: 100, alloys: 100 }, effect: { add: { energy: -2 } }, layers: [0, 1], yard: { jobs: 2, cruisers: true }, tech: "war_siege",
     desc: "Works on two ships at once" },
-  { id: "satellite", kind: "satellite", level: 1, name: "Survey Satellite", short: "Sat", cost: { minerals: 100 }, surveyRadius: 2, layers: [1, 0], oneShot: true,
-    effect: {}, desc: "Surveys every block within 2 of the block below, +1 from high orbit, then deorbits" },
+  { id: "satellite", kind: "satellite", level: 1, name: "Survey Satellite", short: "Sat", cost: { minerals: 100 }, scanRadius: 2, layers: [1, 0], oneShot: true,
+    effect: {}, desc: "Deep-scans every block within 2 of the block below, 3 from high orbit, then deorbits" },
   { id: "solar", kind: "solar", level: 1, name: "Solar Array", short: "Sol", cost: { alloys: 30 }, effect: { add: { energy: 4 } }, layers: [1, 0], desc: "+4 power to the colony below" },
   { id: "solar2", kind: "solar", level: 2, from: "solar", name: "Solar Wing", short: "Sol", cost: { alloys: 40 }, effect: { add: { energy: 9 } }, layers: [1, 0], desc: "+9 power" },
   { id: "solar3", kind: "solar", level: 3, from: "solar2", name: "Solar Crown", short: "Sol", cost: { alloys: 60 }, effect: { add: { energy: 15 } }, layers: [1, 0], tech: "orbital_logistics", desc: "+15 power" },
