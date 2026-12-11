@@ -388,13 +388,11 @@ export interface Block {
   deposit: string;
   district: string | null;
   building: string | null;
-  /** Building slots the district has: absent = 1; 2 once upgraded (an "expand" action). */
-  slots?: number;
-  /** The second building, on an upgraded district. */
+  /** The second building, on a district of level LEVELS.slot2 or more. */
   building2?: string | null;
-  /** An upgraded city's specialisation (CITY_FOCI id). */
+  /** A city's specialisation (CITY_FOCI id), from level LEVELS.slot2. */
   focus?: string;
-  /** City level (1..CITY.maxLevel) when the district is a city, else 0. A city claims blocks within `level` steps. */
+  /** District level (1..LEVELS.max; 0 without a district; levelOf reads it). A city claims blocks within `level` steps. */
   level: number;
   /** City border: how many steps it has grown so far (up to its reach), and months of growth toward the next step. */
   border: number;
@@ -495,9 +493,7 @@ export type Action =
   | { kind: "scan"; block: number }
   | { kind: "land"; block: number }
   | { kind: "upgrade"; block: number }
-  /** Upgrade a district to two building slots. */
-  | { kind: "expand"; block: number }
-  /** Give an upgraded city a focus (or change it). */
+  /** Give a city of level LEVELS.slot2 a focus (or change it). */
   | { kind: "focus"; id: string; block: number }
   | { kind: "survey"; block: number }
   | { kind: "deep"; block: number }

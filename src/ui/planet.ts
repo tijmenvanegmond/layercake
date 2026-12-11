@@ -10,7 +10,7 @@ import { sysOf } from "../rules/galaxy.ts";
 import { pixelRing } from "./pixel.ts";
 import { cityPops } from "../rules/pops.ts";
 import { STARS } from "../rules/data.ts";
-import { activeSynergies, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, mateOf, ORBITAL_BY_ID, ringDist, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
+import { activeSynergies, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
 import type { ActiveSynergy, Economy } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
 import { actionFor, hoverBlock, ui } from "./state.ts";
@@ -67,11 +67,11 @@ export function renderPlanet(eco: Economy) {
     out += `<g class="${classes}" data-i="${i}" ${isGhost ? 'opacity=".8"' : ""}>`;
     const d = b.district ? DISTRICT_BY_ID[b.district] : null;
     const bd = b.building ? BUILDING_BY_ID[b.building] : null, bd2 = b.building2 ? BUILDING_BY_ID[b.building2] : null;
-    const fo = b.district === "city" && b.focus ? FOCUS_BY_ID[b.focus] : null, two = (b.slots ?? 1) > 1;
+    const fo = b.district === "city" && b.focus ? FOCUS_BY_ID[b.focus] : null;
     const t = TERRAIN_BY_ID[b.terrain];
     const ruin = b.terrain === "ruins" && b.vision >= 2 ? ` · excavating finds ${ruinFind(ui.state.seed, i).text}` : "";
     const terrTip = seen ? `${t.name}, height ${b.height}${t.blocker ? `. ${t.blocker}` : ""}${ruin}` : "Unknown: scan it from orbit";
-    const what = [d ? `${fo ? fo.name : d.name}${d.id === "city" ? ` (level ${b.level})` : ""}${two ? ", upgraded" : ""}` : "", bd?.name ?? "", bd2?.name ?? ""].filter(Boolean).join(" · ");
+    const what = [d ? `${fo ? fo.name : d.name} (level ${levelOf(b)})` : "", bd?.name ?? "", bd2?.name ?? ""].filter(Boolean).join(" · ");
     if (pixel) {
       // the pixel canvas draws the block; this is just its hit area and outline
       const dep = b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "Deposit not surveyed";
@@ -88,10 +88,10 @@ export function renderPlanet(eco: Economy) {
       }
       if (seen) out += `<path class="hit" d="${wedge(n, i, bb.terrain)}" fill="${t.color}"><title>${terrTip}</title></path>` + lbl(...bb.terrain, `${t.name.slice(0, 2)}${"ʼ".repeat(b.height)}`, t.color);
       else out += `<path class="hit fog" d="${wedge(n, i, bb.terrain)}"><title>${terrTip}</title></path>` + lbl(...bb.terrain, "?", "#20243a");
-      const dl = d ? (d.id === "city" ? `${fo ? fo.short : d.short}${b.level}` : d.short) + (two ? "+" : "") : "";
+      const dl = d ? `${d.id === "city" && fo ? fo.short : d.short}${levelOf(b)}` : "";
       out += d ? `<path class="hit" d="${wedge(n, i, bb.district)}" fill="${fo ? fo.color : d.color}"><title>${what}</title></path>` + lbl(...bb.district, dl, fo ? fo.color : d.color)
         : `<path class="hit empty" d="${wedge(n, i, bb.district)}"/>`;
-      const bl = [bd?.short, bd2?.short].filter(Boolean).join("/") + (two && (!bd || !bd2) ? "/·" : "");
+      const bl = [bd?.short, bd2?.short].filter(Boolean).join("/") + (slotsOf(b) > 1 && (!bd || !bd2) ? "/·" : "");
       out += bd || bd2 ? `<path class="hit" d="${wedge(n, i, bb.building)}" fill="#8fb0ff"/>` + lbl(...bb.building, bl, "#8fb0ff")
         : `<path class="hit empty" d="${wedge(n, i, bb.building)}"/>`;
     }

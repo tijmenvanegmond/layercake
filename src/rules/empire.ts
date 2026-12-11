@@ -775,7 +775,7 @@ function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: LogEntry
   if (!r.colonies.some((c) => c.state.blocks.some((b) => b.district === "city" && b.level >= COLONY_SHIP.minCityLevel))) {
     r = { ...r, colonies: r.colonies.map((c, k) => {
       if (k !== 0) return c;
-      const city = c.state.blocks.findIndex((_, b) => !check(c.state, { kind: "upgrade", block: b }));
+      const city = c.state.blocks.findIndex((x, b) => x.district === "city" && !check(c.state, { kind: "upgrade", block: b }));
       return city >= 0 ? { ...c, state: order(c.state, { kind: "upgrade", block: city }) } : c;
     }) };
   }

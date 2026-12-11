@@ -12,7 +12,7 @@ export interface View { by: string; state: GameState }
 
 const mine = (b: Block) => b.owned && !b.holder;
 const same = (a: Block, b: Block) => a.terrain === b.terrain && a.height === b.height && a.deposit === b.deposit && a.district === b.district
-  && a.building === b.building && (a.building2 ?? null) === (b.building2 ?? null) && a.slots === b.slots && a.focus === b.focus && a.level === b.level && a.holder === b.holder && a.vision === b.vision && a.owned === b.owned && !a.taken === !b.taken;
+  && a.building === b.building && (a.building2 ?? null) === (b.building2 ?? null) && a.focus === b.focus && a.level === b.level && a.holder === b.holder && a.vision === b.vision && a.owned === b.owned && !a.taken === !b.taken;
 
 /** Who holds each block of a shared ring: an index into `views`, or -1 for free land.
  *  Two claims on one block: a block taken in war beats everything, then a district beats bare reach, then the earlier view wins. */
@@ -44,7 +44,7 @@ export function syncRing(views: View[]): GameState[] {
         // free again: what its last holder left (if that colony is still here), else the land is cleared
         // (nobody's district is a ruin, so it is cleared; terrain work its last holder did stays)
         const last = views.find((x) => x.by === b.holder)?.state.blocks[i];
-        next = { ...b, holder: undefined, district: null, building: null, building2: null, slots: undefined, focus: undefined, level: 0, terrain: last?.terrain ?? b.terrain, height: last?.height ?? b.height };
+        next = { ...b, holder: undefined, district: null, building: null, building2: null, focus: undefined, level: 0, terrain: last?.terrain ?? b.terrain, height: last?.height ?? b.height };
       }
       if (next !== b && same(next, b)) next = b;
       if (next !== b) changed = true;

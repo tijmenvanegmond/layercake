@@ -1,13 +1,17 @@
 // The context build menu: click a block or an orbit slot and see only what can go there.
 // Options that almost fit (short of goods, a missing tech, a busy builder) are greyed with the reason; the rest are hidden.
-import { BUILDINGS, CITY_FOCI, DISTRICTS, LAYERS, ORBITALS, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { bodyOf, fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, economy, ruinFind, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
+// A block with a district opens on its card (level, slots, this month's yield, jobs, power, focus, synergies, defence);
+// hovering a choice shows its full stats in the one pixel tooltip (what it makes and uses, what the colony gains, the
+// level track for a level-up).
+import { BUILDINGS, CITY, CITY_FOCI, DISTRICTS, LAYERS, LEVELS, ORBITALS, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { bodyOf, fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, levelOf, levelPerk, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
-import type { Action, GameState, Layer, Resource, Stock } from "../rules/types.ts";
+import type { Action, Block, Effect, GameState, Layer, Resource, Stock, Yield } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import type { Target } from "./state.ts";
-import { $, fmt, RES_SHORT } from "./util.ts";
+import { $, fmt, RES_SHORT, signed } from "./util.ts";
 import { px } from "./icons.ts";
+import { tipProvider } from "./tip.ts";
 
 export const menuEl = $("menu");
 let items: Action[] = [];
@@ -18,7 +22,8 @@ export function closeMenu() { ui.menu = null; ui.preview = null; menuEl.style.di
 export const menuAction = (k: number) => items[k] ?? null;
 
 const lots = Object.fromEntries(RESOURCES.map((k) => [k, 1e9])) as Stock;
-/** Shown greyed when the only problem is something you can fix: goods, tech, a busy builder. */
+const rich = (s: GameState): GameState => ({ ...s, stock: lots, orbitStock: lots, queue: [] });
+/** Shown greyed when the only problem is something you can fix: goods, tech, pops, a busy builder. */
 const fixable = (why: string) => /^Needs |Under construction|queue full|Already building|building slot below free|^Deep-survey|^Grow the city/.test(why);
 
 /** A built structure's slot: its next level (if any), then scrapping it. */
@@ -37,9 +42,9 @@ function candidates(s: GameState, t: Target): [string, Action[]][] {
   const b = s.blocks[block];
   return [
     ["Scan", [{ kind: "survey", block }, { kind: "deep", block }]],
-    ["City", [{ kind: "upgrade", block }, { kind: "district", id: "city", block }]],
+    ["Level", b.district ? [{ kind: "upgrade", block }] : []],
+    ["City", [{ kind: "district", id: "city", block }]],
     ["Focus", b.district === "city" ? CITY_FOCI.map((f) => ({ kind: "focus", id: f.id, block }) as Action) : []],
-    ["Upgrade", b.district ? [{ kind: "expand", block }] : []],
     ["Districts", DISTRICTS.filter((d) => d.id !== "city").map((d) => ({ kind: "district", id: d.id, block }))],
     ["Buildings", b.district ? BUILDINGS.map((x) => ({ kind: "building", id: x.id, block })) : []],
     ["Shape the land", [...TERRAIN_ACTIONS.map((x) => ({ kind: "terrain", id: x.id, block }) as Action), { kind: "dig", block }]],
@@ -47,53 +52,157 @@ function candidates(s: GameState, t: Target): [string, Action[]][] {
   ];
 }
 
-const costText = (c: { surface: Partial<Stock>; orbit: Partial<Stock> }) => [
-  ...Object.entries(c.surface).map(([k, v]) => `${v}${RES_SHORT[k as Resource]}`),
-  ...Object.entries(c.orbit).map(([k, v]) => `${v}${RES_SHORT[k as Resource]}🛰`),
-].join(" ");
+// ------------------------------------------------------------------ small pieces
+const chip = (v: number, unit: string, cls?: string) => `<span class="ch ${cls ?? (v > 0 ? "pos" : v < 0 ? "neg" : "zero")}">${v > 0 ? "+" : ""}${fmt(v)}${unit}</span>`;
+const costChips = (c: { surface: Partial<Stock>; orbit: Partial<Stock> }) => [
+  ...Object.entries(c.surface).map(([k, v]) => `<span class="ch cost">${v}${RES_SHORT[k as Resource]}</span>`),
+  ...Object.entries(c.orbit).map(([k, v]) => `<span class="ch cost">${v}${RES_SHORT[k as Resource]}🛰</span>`),
+].join("");
+/** Level pips: filled up to `level`, the next one outlined when `next`, the top one red. */
+const pips = (level: number, max: number, next = false) => `<span class="lv">${Array.from({ length: max }, (_, k) =>
+  `<i class="${k < level ? "on" : k === level && next ? "nx" : ""}${k === max - 1 ? " top" : ""}"></i>`).join("")}</span>`;
+const maxOf = (b: Block) => (b.district === "city" ? CITY.maxLevel : LEVELS.max);
+/** A yield as stat chips: goods, power (supply or load), and workers (housing or jobs). */
+function yieldChips(y: Yield | undefined, credits = 0): string {
+  if (!y) return "";
+  const out = OUTPUTS.filter((r) => r !== "energy" && Math.abs(y[r] ?? 0) >= 0.05).map((r) => chip(y[r]!, RES_SHORT[r]));
+  if (credits) out.push(chip(credits, "💰"));
+  const e = y.energy ?? 0, w = y.workers ?? 0;
+  if (Math.abs(e) >= 0.05) out.push(e > 0 ? `<span class="ch pos">⚡${fmt(e)} supply</span>` : `<span class="ch neg">⚡${fmt(-e)} load</span>`);
+  if (Math.abs(w) >= 0.05) out.push(w > 0 ? `<span class="ch hs">👥${fmt(w)} housing</span>` : `<span class="ch jb">👷${fmt(-w)} jobs</span>`);
+  return out.join("");
+}
+/** An effect's own numbers, as tooltip rows: makes, uses, power, people, bonuses. */
+function effectRows(e: Effect | undefined, credits = 0): string {
+  const y = e?.add ?? {}, rows: string[] = [];
+  const makes = OUTPUTS.filter((r) => r !== "energy" && (y[r] ?? 0) > 0), uses = OUTPUTS.filter((r) => r !== "energy" && (y[r] ?? 0) < 0);
+  if (makes.length || credits) rows.push(row("Makes", makes.map((r) => chip(y[r]!, RES_SHORT[r])).join("") + (credits ? chip(credits, "💰") : "")));
+  if (uses.length) rows.push(row("Uses", uses.map((r) => chip(y[r]!, RES_SHORT[r])).join("")));
+  if (y.energy) rows.push(row("Power", y.energy > 0 ? `<span class="ch pos">⚡${fmt(y.energy)} supply</span>` : `<span class="ch neg">⚡${fmt(-y.energy)} load</span>`));
+  if (y.workers) rows.push(row(y.workers > 0 ? "Housing" : "Jobs", y.workers > 0 ? `<span class="ch hs">👥${fmt(y.workers)}</span>` : `<span class="ch jb">👷${fmt(-y.workers)}</span>`));
+  const m = Object.entries(e?.mult ?? {}).filter(([, v]) => v);
+  if (m.length) rows.push(row("Boosts", m.map(([r, v]) => `<span class="ch ${v! > 0 ? "pos" : "neg"}">${v! > 0 ? "+" : ""}${Math.round(v! * 100)}%${RES_SHORT[r as Resource]}</span>`).join("")));
+  return rows.join("");
+}
+const row = (label: string, html: string) => `<div class="tr"><span class="tk">${label}</span><span>${html}</span></div>`;
+const defenceText = (d: ReturnType<typeof defenceOf>, fort = 0, garrison = 0) => [
+  d.fort + fort ? `+${d.fort + fort} mo to take` : "", d.garrison + garrison ? `+${d.garrison + garrison} infantry` : "",
+  d.flak ? `flak ${Math.round(d.flak * 100)}%` : "", d.shield >= 0 ? `dome ${d.shield}` : ""].filter(Boolean).join(" · ");
 
+// ------------------------------------------------------------------ the block's card
+function blockCard(s: GameState, i: number): string {
+  const b = s.blocks[i];
+  if (!b.district || b.holder) return "";
+  const d = DISTRICT_BY_ID[b.district], L = levelOf(b), f = b.district === "city" && b.focus ? FOCUS_BY_ID[b.focus] : undefined;
+  const eco = economy(s), be = eco.blocks[i];
+  const name = f ? f.name : b.district === "city" ? "City" : `${d.name} district`;
+  // slots: what stands in each, a free deck, or the level that opens it
+  const slot = (id: string | null | undefined, k: number) => k >= slotsOf(b) ? `<span class="sl lock">🔒 L${LEVELS.slot2}</span>`
+    : id ? `<span class="sl">${BUILDING_BY_ID[id]?.name ?? id}</span>` : `<span class="sl free">free slot</span>`;
+  const syn = eco.synergies.filter((x) => x.a === i || x.b === i).map((x) => x.synergy.name);
+  const credits = f?.credits ? f.credits * focusMult(b) : 0;
+  const def = defenceText(defenceOf(b), d.fort ?? 0, Math.round((d.garrison ?? 0) * (b.district === "city" ? 1 : LEVELS.output[L] ?? 1)));
+  const state = be?.dark ? `<span class="ch neg">dark: no power</span>` : be && be.efficiency < 0.995 ? `<span class="ch neg">staffed ${Math.round(be.efficiency * 100)}%</span>` : "";
+  const next = L < maxOf(b) ? `<div class="cn">Next <b>L${L + 1}</b>: ${levelPerk(b.district, L + 1)}</div>` : `<div class="cn">Top level</div>`;
+  return `<div class="card" style="--dc:${f?.color ?? d.color}">`
+    + `<div class="ct"><span class="sw"></span><b>${name}</b><span class="cl">L${L}</span>${pips(L, maxOf(b))}</div>`
+    + `<div class="cs">${slot(b.building, 0)}${slot(b.building2, 1)}</div>`
+    + `<div class="cy">${yieldChips(be?.yield, credits) || `<span class="zero">no yield</span>`}${state}</div>`
+    + (f ? `<div class="cf">✦ ${f.desc}${focusMult(b) > 1 ? ` <b>×${focusMult(b)}</b>` : ""}</div>` : "")
+    + (syn.length ? `<div class="cf">✦ ${[...new Set(syn)].join(", ")}</div>` : "")
+    + (def ? `<div class="cf">⚔ ${def}</div>` : "")
+    + next + `</div>`;
+}
+
+// ------------------------------------------------------------------ one choice
+/** What the colony's month changes by once the action is done (goods and credits), for a state that can afford it. */
+function delta(s: GameState, a: Action, why: string | null): { y: Yield; credits: number } | null {
+  const base = why ? rich(s) : s, p = preview(base, a);
+  if (!p) return null;
+  const credits = a.kind === "focus" || a.kind === "upgrade" ? Math.round((economy(apply(base, a)).credits - economy(base).credits) * 10) / 10 : 0;
+  return { y: p as Yield, credits };
+}
+const blockOf = (s: GameState, a: Action) => s.blocks["block" in a ? a.block : 0];
+function title(s: GameState, a: Action): string {
+  const b = blockOf(s, a);
+  switch (a.kind) {
+    case "deorbit": return `Scrap ${ORBITAL_BY_ID[s.orbit[a.block][a.layer]!].name} (half back)`;
+    case "upgrade": return b.district === "city" ? `Grow city to level ${levelOf(b) + 1}` : `Level up to L${levelOf(b) + 1}`;
+    case "demolish": return b.building2 ? `Demolish ${BUILDING_BY_ID[b.building2].name}` : b.building ? `Demolish ${BUILDING_BY_ID[b.building].name}` : "Demolish district";
+    case "focus": return b.focus ? `Refocus: ${FOCUS_BY_ID[a.id].name}` : FOCUS_BY_ID[a.id].name;
+    case "district": return a.id === "city" && !b.owned ? "Found a new city" : actionName(a);
+    case "orbital": return ORBITAL_BY_ID[a.id].from ? `Upgrade to ${ORBITAL_BY_ID[a.id].name} <small>L${ORBITAL_BY_ID[a.id].level}</small>` : actionName(a);
+    default: return actionName(a);
+  }
+}
 function itemHtml(s: GameState, a: Action, k: number, why: string | null) {
-  const time = buildTime(s, a), c = costText(costOf(s, a));
-  const wait = time ? queueEta(s, s.queue.length - 1) : 0;
-  const p = preview(why ? { ...s, stock: lots, orbitStock: lots, queue: [] } : s, a);
-  const moved = p ? OUTPUTS.filter((r) => Math.abs(p[r]) >= 0.05) : [];
-  // credits aren't goods: a Market City's earnings show beside them
-  const base = why ? { ...s, stock: lots, orbitStock: lots, queue: [] } : s;
-  const cr = a.kind === "focus" && p ? Math.round((economy(apply(base, a)).credits - economy(base).credits) * 10) / 10 : 0;
-  const delta = [...moved.map((r) => `${p![r] > 0 ? "+" : ""}${fmt(p![r])}${RES_SHORT[r]}`), ...(cr ? [`${cr > 0 ? "+" : ""}${fmt(cr)}💰`] : [])].join(" ");
-  const deltaHtml = [...moved.map((r) => `<span class="${p![r] > 0 ? "pos" : "neg"}">${p![r] > 0 ? "+" : ""}${fmt(p![r])}${RES_SHORT[r]}</span>`),
-    ...(cr ? [`<span class="${cr > 0 ? "pos" : "neg"}">${cr > 0 ? "+" : ""}${fmt(cr)}💰</span>`] : [])].join(" ");
-  const name = a.kind === "deorbit" ? `Scrap ${ORBITAL_BY_ID[s.orbit[a.block][a.layer]!].name} (half back)` : a.kind === "upgrade" ? `Grow city to level ${s.blocks[a.block].level + 1}` : a.kind === "demolish" ? (s.blocks[a.block].building2 ? `Demolish ${BUILDING_BY_ID[s.blocks[a.block].building2!].name}` : s.blocks[a.block].building ? `Demolish ${BUILDING_BY_ID[s.blocks[a.block].building!].name}` : "Demolish district")
-    : a.kind === "expand" ? "Second building slot"
-    : a.kind === "focus" && s.blocks[a.block].focus ? `Refocus: ${FOCUS_BY_ID[a.id].name}`
-    : a.kind === "district" && a.id === "city" && !s.blocks[a.block].owned ? "Found a new city"
-    : a.kind === "orbital" && ORBITAL_BY_ID[a.id].from ? `Upgrade to ${ORBITAL_BY_ID[a.id].name} <small>L${ORBITAL_BY_ID[a.id].level}</small>` : actionName(a);
-  const timeText = time ? `⏱ ${time} mo${wait ? ` (+${wait} queued)` : ""}` : "instant";
-  const desc = a.kind === "orbital" ? ORBITAL_BY_ID[a.id].desc : a.kind === "terrain" ? TERRAIN_ACTIONS.find((x) => x.id === a.id)!.desc
-    : a.kind === "focus" ? FOCUS_BY_ID[a.id].desc + (FOCUS_BY_ID[a.id].credits ? " (credits)" : "")
-    : a.kind === "expand" ? `Upgrades the district to two buildings${s.blocks[a.block].district === "city" ? "; the city can then take a focus" : ""}` : "";
-  const title = [delta && `When done: ${delta} per month`, desc].filter(Boolean).join(". ").replace(/"/g, "&quot;");
-  return `<button class="mi ${why ? "off" : ""}" data-mi="${k}" title="${title}"><span class="mn">${name}</span>`
-    + `<small>${[c, timeText].filter(Boolean).join(" · ")}</small>${deltaHtml ? `<small class="md">${deltaHtml} /mo</small>` : ""}`
+  const time = buildTime(s, a), wait = time ? queueEta(s, s.queue.length - 1) : 0;
+  const dl = delta(s, a, why);
+  const chips = dl ? yieldChips(Object.fromEntries(OUTPUTS.map((r) => [r, dl.y[r as keyof Yield] ?? 0])) as Yield, dl.credits) : "";
+  const timeText = time ? `⏱${time}${wait ? `+${wait}` : ""}` : "";
+  const b = blockOf(s, a);
+  const perk = a.kind === "upgrade" && b.district ? `<small class="mp">${pips(levelOf(b), maxOf(b), true)} ${levelPerk(b.district, levelOf(b) + 1)}</small>` : "";
+  return `<button class="mi ${why ? "off" : ""}${a.kind === "upgrade" ? " lvup" : ""}" data-mi="${k}">`
+    + `<span class="mh"><span class="mn">${title(s, a)}</span><span class="mc">${costChips(costOf(s, a))}${timeText ? `<span class="ch tm">${timeText}</span>` : ""}</span></span>`
+    + perk + (chips ? `<small class="md">${chips}</small>` : "")
     + `${why ? `<small class="why">✗ ${why}</small>` : ""}</button>`;
 }
 
+// ------------------------------------------------------------------ a choice's full stats (the tooltip)
+function levelTrack(b: Block, s: GameState): string {
+  const L = levelOf(b), max = maxOf(b);
+  return Array.from({ length: max }, (_, k) => k + 1).map((lv) => {
+    const text = lv === 1 ? (b.district === "city" ? "A town: 4 housing" : "The district as built") : levelPerk(b.district!, lv);
+    const lock = lv > L && lv >= LEVELS.techLevel && !s.techs.includes(LEVELS.tech) ? " 🔒" : "";
+    return `<div class="tv ${lv <= L ? "done" : lv === L + 1 ? "nx" : ""}"><span class="tl">L${lv}</span><span>${text}${lock}</span></div>`;
+  }).join("");
+}
+function itemTip(s: GameState, a: Action): string {
+  const why = check(s, a), b = blockOf(s, a);
+  const time = buildTime(s, a), c = costOf(s, a), dl = delta(s, a, why);
+  let head = title(s, a), desc = "", own = "";
+  switch (a.kind) {
+    case "district": { const d = DISTRICT_BY_ID[a.id]; own = effectRows({ add: d.yield }); desc = d.garrison || d.fort ? `Holds ${d.garrison ?? 0} more infantry; ${d.fort ?? 0} month longer to take` : ""; break; }
+    case "building": { const x = BUILDING_BY_ID[a.id]; desc = x.desc; own = effectRows(x.effect); break; }
+    case "focus": { const f = FOCUS_BY_ID[a.id], k = focusMult(b); desc = f.desc + (k > 1 ? ` (×${k} at L${LEVELS.perk})` : ""); own = effectRows(f.effect, (f.credits ?? 0)); break; }
+    case "orbital": { const o = ORBITAL_BY_ID[a.id]; desc = o.desc ?? ""; own = effectRows(o.effect); break; }
+    case "terrain": desc = TERRAIN_ACTIONS.find((x) => x.id === a.id)!.desc; break;
+    case "upgrade": head = `${title(s, a)}`; break;
+  }
+  let html = `<div class="th"><b>${head}</b></div>`;
+  if (desc) html += `<div class="tl">${desc}</div>`;
+  if (a.kind === "upgrade" && b.district) html += `<div class="th sub"><b>Levels</b>${pips(levelOf(b), maxOf(b), true)}</div>${levelTrack(b, s)}`;
+  if (own) html += `<div class="th sub"><b>Its own numbers</b></div>${own}`;
+  const gain = dl ? yieldChips(dl.y, dl.credits) : "";
+  if (gain) html += `<div class="th sub"><b>Colony, per month</b></div><div class="tc">${gain}</div>`;
+  const cost = costChips(c);
+  html += `<div class="th sub"><b>Cost</b><span>${cost || "free"}${time ? ` <span class="ch tm">⏱ ${time} mo</span>` : ""}</span></div>`;
+  if (why) html += `<div class="neg">✗ ${why}</div>`;
+  return html;
+}
+tipProvider({
+  match: (el) => (ui.menu ? el.closest("#menu [data-mi]") : null),
+  html: (anchor) => { const a = menuAction(Number(anchor.getAttribute("data-mi"))); return a && ui.menu ? itemTip(ui.state, a) : ""; },
+  delay: 250,
+});
+
+// ------------------------------------------------------------------ header
 function headerHtml(s: GameState, t: Target) {
   const n = s.blocks.length, b = s.blocks[t.block];
   if (t.level !== undefined) {
     const o = s.orbit[t.block], cap = launchCapacity(s);
     const slots = ([1, 0] as const).map((l) => `${l === t.level ? "<b>" : ""}${LAYERS[l].short}: ${o[l] ? `${ORBITAL_BY_ID[o[l]!].name}${ORBITAL_BY_ID[o[l]!].level > 1 ? ` L${ORBITAL_BY_ID[o[l]!].level}` : ""}` : "free"}${l === t.level ? "</b>" : ""}`).join(" · ");
+    const here = o[t.level] ? economy(s).orbit[t.block]?.[t.level] : null;
     return `<h4>${LAYERS[t.level].name} over block ${t.block + 1} <small>lane with block ${mateOf(n, t.block) + 1}</small></h4>`
-      + `<div class="mz">${slots}</div><div class="mz">Paid from orbit 🛰 (launch ⬆${cap.up}/mo) · ${LAYERS[t.level].desc}</div>`;
+      + `<div class="mz">${slots}</div>${here ? `<div class="cy">${yieldChips(here.yield)}</div>` : ""}<div class="mz">Paid from orbit 🛰 (launch ⬆${cap.up}/mo) · ${LAYERS[t.level].desc}</div>`;
   }
   const bits = b.vision === 0 ? ["unknown ground"] : [TERRAIN_BY_ID[b.terrain].name + (b.height ? ` h${b.height}` : ""),
-    b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "underground unknown", b.district ? (b.district === "city" && b.focus ? FOCUS_BY_ID[b.focus].name : DISTRICT_BY_ID[b.district].name) + (b.district === "city" ? ` L${b.level}` : "") + ((b.slots ?? 1) > 1 ? " ⬆" : "") : "",
-    ...[b.building, b.building2].map((x) => (x ? BUILDING_BY_ID[x].name : ""))];
+    b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "underground unknown"];
   const tr = TERRAIN_BY_ID[b.terrain];
   const feature = b.vision === 0 ? "" : [tr.blocker ? `${tr.blocker}.` : "", b.terrain === "ruins" && b.vision >= 2 ? `Excavating finds ${ruinFind(s.seed, t.block).text}.` : b.terrain === "ruins" ? "A deep survey shows what excavating would find." : "",
     b.owned && !b.district ? (tr.keep ?? []).filter((k) => !k.tech || s.techs.includes(k.tech)).map((k) => `${k.desc}.`).join(" ") : ""].filter(Boolean).join(" ");
-  return `<h4>Block ${t.block + 1} <small>${b.owned ? "yours" : "outside your borders"}</small></h4><div class="mz">${bits.filter(Boolean).join(" · ")}</div>`
-    + (feature ? `<div class="mz feat">${feature}</div>` : "");
+  return `<h4>Block ${t.block + 1} <small>${b.owned ? "yours" : "outside your borders"}</small></h4><div class="mz">${bits.join(" · ")}</div>`
+    + (feature ? `<div class="mz feat">${feature}</div>` : "") + blockCard(s, t.block);
 }
 
 export function renderMenu() {
@@ -116,7 +225,7 @@ export function renderMenu() {
   for (const [group, acts] of candidates(s, t)) {
     const rows = acts.map((a) => {
       const why = check(s, a);
-      if (why) { const base = check({ ...s, stock: lots, orbitStock: lots, queue: [] }, a); if (base && !fixable(base)) return ""; if (!fixable(why)) return ""; }
+      if (why) { const base = check(rich(s), a); if (base && !fixable(base)) return ""; if (!fixable(why)) return ""; }
       items.push(a);
       return itemHtml(s, a, items.length - 1, why);
     }).join("");
