@@ -520,5 +520,31 @@ function draw() {
   warp!.draw(drawStrip(current.blocks, frame, light, current.colony, current.army, current.dark, current.tethers, current.body, current.heat), current.blocks.length, H);
 }
 
+// ------------------------------------------------------------------ one block, straight
+const tiles = new Map<string, string>();
+let tileCv: HTMLCanvasElement | null = null;
+/** One block of the ring as it is drawn there, but upright and flat (for the block's popup and tooltip): its own column
+ *  of the strip, in full daylight, cropped to the art above the empty sky. "" before the ring is drawn. */
+export function tileArt(i: number): string {
+  if (!current || i < 0 || i >= current.blocks.length) return "";
+  const key = `${current.ver}:${i}`;
+  let url = tiles.get(key);
+  if (url !== undefined) return url;
+  if (tiles.size > 64) tiles.clear();
+  const n = current.blocks.length, W = n * TILE;
+  // the sun straight over this block, so the picture is never in the planet's night
+  const strip = drawStrip(current.blocks, 0, Math.PI + (2 * Math.PI * i) / n, current.colony, current.army, current.dark, current.tethers, current.body, current.heat);
+  let top = H;
+  for (let y = 0; y < H && top === H; y++) for (let x = 0; x < TILE; x++) if (strip[(y * W + i * TILE + x) * 4 + 3]) { top = y; break; }
+  const h = Math.max(1, H - Math.max(0, top - 2)), y0 = H - h, img = new ImageData(TILE, h);
+  for (let y = 0; y < h; y++) img.data.set(strip.subarray(((y0 + y) * W + i * TILE) * 4, ((y0 + y) * W + i * TILE + TILE) * 4), y * TILE * 4);
+  tileCv ??= document.createElement("canvas");
+  tileCv.width = TILE; tileCv.height = h;
+  tileCv.getContext("2d")!.putImageData(img, 0, 0);
+  url = tileCv.toDataURL();
+  tiles.set(key, url);
+  return url;
+}
+
 function loop() { draw(); requestAnimationFrame(loop); }
 requestAnimationFrame(loop);
