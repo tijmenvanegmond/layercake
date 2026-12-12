@@ -1,10 +1,9 @@
 // War in the UI: warship lines on colony panels, fleets on the galaxy map, and the fleet orders on the galaxy panel.
 // The rules live in ../rules/war.ts; this only draws them and offers the buttons (handled in input.ts).
 import { BUILDINGS, GROUND, LAYERS, POP, SHARED, SHIP_CLASS_IDS, SHIP_CLASSES } from "../rules/data.ts";
-import type { ShipClass } from "../rules/data.ts";
 import { armyStrength, draftable, fronts, garrisonCap } from "../rules/ground.ts";
 import type { Troops } from "../rules/types.ts";
-import { checkRaiseArmy, bombarding, dropOdds, exposedAt, landersOf, checkBuildWarship, warshipMonths, checkInvade, colonyOn, landed, othersOn, over, RIVAL_BY_ID, rivalOn, shipyardsAt, stationed, travelTime } from "../rules/empire.ts";
+import { bombarding, dropOdds, exposedAt, landersOf, checkInvade, colonyOn, landed, othersOn, over, RIVAL_BY_ID, rivalOn, stationed, travelTime } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { classOf, layerOf, maxHp, overPlanet } from "../rules/war.ts";
@@ -24,28 +23,19 @@ import { RES_SHORT } from "./util.ts";
 
 const YOU = "#ffd36b";
 const sname = (s: number) => ui.empire.galaxy.systems[s]?.name ?? "?";
-const costOf = (c: ShipClass) => Object.entries(SHIP_CLASSES[c].cost).map(([r, v]) => `${v}${RES_SHORT[r as Resource]}`).join(" ");
 const hull = (ws: Warship[]) => `${Math.round((ws.reduce((t, w) => t + w.hp, 0) / ws.reduce((t, w) => t + maxHp(w), 0)) * 100)}%`;
 /** "3 frigates, 1 cruiser". */
 export const shipMix = (ws: readonly Warship[]) => SHIP_CLASS_IDS.map((c) => [c, ws.filter((w) => (w.cls ?? "frigate") === c).length] as const)
   .filter(([, n]) => n).map(([c, n]) => `${n} ${SHIP_CLASSES[c].name.toLowerCase()}${n > 1 ? "s" : ""}`).join(", ");
-function buildButton(k: number, c: ShipClass) {
-  const d = SHIP_CLASSES[c], why = checkBuildWarship(ui.empire, k, c);
-  if (shipyardsAt(ui.empire, k).size < d.yard) return ""; // a bigger hull than these yards build: say so below instead
-  return ` <button data-buildwarship="${k}" data-cls="${c}" ${why ? "disabled" : ""} title="${why ?? `${d.name}: ${d.desc}. Hull ${d.hp}, hits ${d.attack}, ${d.perHop} mo a lane. ${costOf(c)} from orbit, ${warshipMonths(ui.empire, c)} months. Upkeep ${d.upkeep.alloys}⚙ a month`}">+ ${d.name} <small>${costOf(c)}🛰</small></button>`;
-}
 /** Enemy (at-war) rivals you can see at a system: you see fleets in systems you know. */
 const enemiesAt = (s: number) => (ui.empire.known.includes(s) ? ui.empire.rivals.filter((r) => stationed(r.warships, s).length) : []);
 
-/** Warships at this colony's system, and a button to build one at its shipyard. */
-export function warLine(k: number) {
+/** The Forces tab: your warships in this colony's system and over it, the garrison and armies, any ground war
+ *  and a blockade. Building warships and armies is the Yard tab's job. */
+export function militaryPanel(k: number) {
   const s = sysOf(k), mine = stationed(ui.empire.warships, s);
-  const yards = shipyardsAt(ui.empire, k);
-  const yard = ui.empire.yards.find((y) => y.planet === k && y.kind === "warship");
-  return `<div class="hulls">⚔ ${mine.length ? shipMix(mine) : "no warships"} in ${sname(s)}${mine.length ? ` (hull ${hull(mine)})` : ""}`
-    + (yard ? ` · ${SHIP_CLASSES[yard.cls ?? "frigate"].name.toLowerCase()} in ${yard.left} mo` : "") + (yards.free ? SHIP_CLASS_IDS.map((c) => buildButton(k, c)).join("") : "")
-    + `</div>${yards.total ? `<div class="zero" style="font-size:12px">🛠 ${yards.total} slipway${yards.total > 1 ? "s" : ""} in orbit, ${yards.free} free${yards.size >= 3 ? "" : yards.size === 2 ? " · upgrade to a Fleet Yard for battleships" : " · upgrade to a Drydock for cruisers"}</div>` : `<div class="zero" style="font-size:12px">🛠 No Space Shipyard yet</div>`}`
-    + `${orbitFleetLine(k)}${groundLine(k)}${blockadeLine(k)}`;
+  return `${blockadeLine(k)}<h3>Warships <span class="sub">${sname(s)}</span></h3><div class="hulls">⚔ ${mine.length ? `${shipMix(mine)} (hull ${hull(mine)})` : "none in this system"}</div>`
+    + `${orbitFleetLine(k)}<h3>Ground</h3>${groundLine(k)}`;
 }
 
 export const holderColor = (id: string) => (id === "player" ? YOU : RIVAL_BY_ID[id]?.color ?? "#e06060");
@@ -83,9 +73,8 @@ export function groundLine(k: number) {
   if (!s || s.phase !== "colony") return "";
   const spare = draftable(s);
   let html = `<div class="hulls" title="Cities raise ${GROUND.raise} infantry a month per level, up to ${GROUND.cap} per level (Barracks hold more). Every recruit is drafted from your pops: ${POP.infantry} pop per infantry, ${POP.specialist} per specialist, and never below ${POP.reserve} pops. War Factories, Barracks and Commando Schools train the specialists; they ride along on troop ships from here, and troop ships take their infantry from the garrison first.">🪖 Garrison ${units(s.units ?? 0)}/${units(garrisonCap(s))} infantry${mix(s.troops)}${spare < 1 ? ` <span class="neg">· no pops to draft</span>` : ""}</div>`;
-  const army = landersOf(ui.empire).find((l) => l.planet === k), raise = checkRaiseArmy(ui.empire, k);
-  html += `<div class="row"><button data-raisearmy="${k}" ${raise ? `disabled title="${raise}"` : `title="A troop ship (${GROUND.troopShip.units} infantry from the garrison, then pops, plus the specialists here) that waits in high orbit as an army: pick it in the outliner and right-click where it should go"`}>🪖 Raise an army <small>${Object.entries(GROUND.troopShip.cost).map(([r, v]) => `${v}${RES_SHORT[r as Resource]}`).join(" ")}🛰</small></button>`
-    + (army ? `<button data-armycard="${k}" title="Pick it">🪖 ${units(army.units)} waiting in orbit</button>` : "") + `</div>`;
+  const army = landersOf(ui.empire).find((l) => l.planet === k);
+  html += `<div class="row">${army ? `<button data-armycard="${k}" title="Pick it">🪖 Army of ${units(army.units)} waiting in orbit</button>` : ""}<button data-goyard title="Armies are troop ships: raise one at the shipyard">🪖 Raise an army ›</button></div>`;
   html += `<button data-levy="${s.levy ? "off" : "on"}" class="${s.levy ? "on" : ""}" title="${s.levy ? `Stand the levy down: infantry over the normal cap go home and work again` : `Levy: cities raise infantry ${POP.levy.raise}x as fast and keep ${POP.levy.cap}x the garrison, drafting more of your pops`}">${s.levy ? "📯 Levy on: stand down" : "📯 Call a levy"}</button>`;
   for (const o of othersOn(ui.empire, k)) {
     const r = ui.empire.rivals.find((x) => x.id === o.by)!, held = s.blocks.filter((b) => b.holder === o.by).length;

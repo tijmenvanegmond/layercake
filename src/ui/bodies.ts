@@ -1,10 +1,10 @@
-// UI for the bodies that aren't planets: an asteroid belt's panel and its mining ships on the system map, the
-// shipyard's mining ship and ring buttons, and the ring habitat's extend line.
-import { BELT, BODIES, RING } from "../rules/data.ts";
+// UI for the bodies that aren't planets: an asteroid belt's panel and its mining ships on the system map, and the
+// ring habitat's extend line. (Mining ships and rings are built from the shipyard panel, yard.ts.)
+import { BODIES, RING } from "../rules/data.ts";
 import { beltKind, beltYield, minerIncome } from "../rules/bodies.ts";
-import { checkAssignMiner, checkBuildMiner, checkBuildRing, minersAt, RIVAL_BY_ID } from "../rules/empire.ts";
+import { checkAssignMiner, minersAt, RIVAL_BY_ID } from "../rules/empire.ts";
 import { bodyOfClass, check, extendCost, queueEta } from "../rules/engine.ts";
-import { planetOf, sysOf } from "../rules/galaxy.ts";
+import { planetOf } from "../rules/galaxy.ts";
 import type { GameState, Resource, Stock } from "../rules/types.ts";
 import { holderColor } from "./war.ts";
 import { ui } from "./state.ts";
@@ -41,28 +41,10 @@ export function beltShips(belt: number, cx: number, cy: number, r: number): stri
   return out;
 }
 
-/** The shipyard's mining ship button, with how many of yours are idle. */
-export function minerButton(k: number): string {
-  const yard = ui.empire.yards.find((y) => y.kind === "miner" && y.planet === k);
-  if (yard) return `<div class="hulls">⛏ Mining ship on the slipway: ${yard.left} mo</div>`;
-  const why = checkBuildMiner(ui.empire, k), idle = ui.empire.miners.filter((m) => m.belt === undefined).length;
-  if (why && /shipyard/i.test(why) && !ui.empire.miners.length) return "";
-  return `<div class="hulls">⛏ ${ui.empire.miners.length} mining ship${ui.empire.miners.length === 1 ? "" : "s"} (${idle} idle) <button data-buildminer="${k}" ${why ? "disabled" : ""} title="${why ?? `A mining ship: assign it to an asteroid belt on the system map. ${costText(BELT.miner)} from orbit, ${BELT.minerMonths} months`}">+ Mining ship <small>${costText(BELT.miner)}🛰</small></button></div>`;
-}
-
 /** A ring habitat's line in the side panel: its size, and growing it by two segments. */
 export function ringLine(s: GameState): string {
   if (bodyOfClass(s.planetClass) !== "ring" || s.phase !== "colony") return "";
   const k = (s.queue ?? []).findIndex((o) => o.action.kind === "extend"), why = check(s, { kind: "extend" });
   if (k >= 0) return `<div class="ringline">💍 Ring habitat · ${s.blocks.length} segments · growing two more: ${queueEta(s, k)} mo</div>`;
   return `<div class="ringline">💍 Ring habitat · ${s.blocks.length} segments <button data-extend ${why ? `disabled title="${why}"` : `title="Two new segments of bare plains, one each side of the ring"`}>+2 segments <small>${costText(extendCost(s))} · ${RING.extend.months} mo${why ? ` · ${why}` : ""}</small></button></div>`;
-}
-
-/** The shipyard's ring button (shown once Habitat Rings is known, or a ring is on the slipway). */
-export function ringButton(k: number): string {
-  const yard = ui.empire.yards.find((y) => y.kind === "ring" && sysOf(y.planet) === sysOf(k));
-  if (yard) return yard.planet === k ? `<div class="qrow active"><span class="qfill" style="width:${Math.round(((RING.buildMonths - Math.min(yard.left, RING.buildMonths)) / RING.buildMonths) * 100)}%"></span><span>💍 Ring habitat on the slipway</span><span class="eta">${yard.left} mo</span></div>` : "";
-  if (!ui.state.techs.includes(RING.tech) && !ui.empire.colonies.some((c) => c.state.techs.includes(RING.tech))) return "";
-  const why = checkBuildRing(ui.empire, k);
-  return `<button data-buildring="${k}" ${why ? "disabled" : ""} title="${why ?? `A spinning ring of ${BODIES.ring.size.min} segments round this planet, lived in from the inside. Grow it later two segments at a time`}">💍 Build a ring habitat <small>${costText(RING.cost)}🛰 · ⏱ ${RING.buildMonths} mo${why ? ` · ${why}` : ""}</small></button>`;
 }

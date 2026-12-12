@@ -408,7 +408,9 @@ export const ui = {
   over: null as Outcome | null,
 };
 export type GalaxyTab = "fleets" | "factions" | "trade" | "freight";
-export type SideTab = "colony" | "logistics" | "research" | "synergies";
+export type SideTab = "colony" | "yard" | "military" | "logistics" | "synergies";
+/** The side tabs in order, for the Q W E R Y keys. On the system map a picked colony shows the middle three. */
+export const SIDE_TABS: SideTab[] = ["colony", "yard", "military", "logistics", "synergies"];
 
 function loadArt(): { pixel: boolean; night: boolean } {
   const fresh = { pixel: true, night: false };

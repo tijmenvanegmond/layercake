@@ -1,21 +1,22 @@
 // The system map: the star, orbits and planets, and the side panel for picking a world.
-import { checkBuildFreighter, warshipMonths, checkBuildShip, HULL_BY_ID, shipMonths, checkSend, colonyOn, eta, landed, systemOrbit, launchSite, RIVAL_BY_ID, rivalOn, routeThroughput, shipInOrbit, shipsLeft, travelTime } from "../rules/empire.ts";
+import { checkSend, colonyOn, eta, landed, systemOrbit, launchSite, RIVAL_BY_ID, rivalOn, routeThroughput, shipInOrbit, shipsLeft, travelTime } from "../rules/empire.ts";
 import { deliveriesTo, docked, hullsAt, routeStatus } from "../rules/logistics.ts";
 import type { Route } from "../rules/logistics.ts";
 import { hostOf, quote } from "../rules/trade.ts";
 import { fleetList, flights } from "./fleet.ts";
 import { systemPlan } from "./command.ts";
 import { jumpPoints, renderMovers } from "./movers.ts";
-import { COLONY_SHIP, FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT, SHIP_CLASSES, STARS, SYSTEM, GROUND } from "../rules/data.ts";
-import { blockadeLine, invadePanel, sharedLine, systemFleets, warLine } from "./war.ts";
+import { FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT, STARS, SYSTEM } from "../rules/data.ts";
+import { invadePanel, militaryPanel, sharedLine, systemFleets } from "./war.ts";
 import { laneNeighbours, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import { orbitSpan } from "../rules/nav.ts";
 import { CLASS_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
-import type { GameState, Resource, SystemPlanet } from "../rules/types.ts";
+import type { GameState, SystemPlanet } from "../rules/types.ts";
 import { ui } from "./state.ts";
+import type { SideTab } from "./state.ts";
 import { cams, moving } from "./camera.ts";
-import { beltPanel, beltShips, minerButton, ringButton } from "./bodies.ts";
-import { renderTechs } from "./research.ts";
+import { beltPanel, beltShips } from "./bodies.ts";
+import { systemYards, yardPanel } from "./yard.ts";
 import { $, CX, CY, fmt, RES_SHORT, setHtml, sysSvg, xy } from "./util.ts";
 
 // ------------------------------------------------------------------ system view
@@ -172,26 +173,17 @@ export function routeRow(r: Route, k: number | null) {
     + `<span class="rbtns"><button data-prio="${r.id}" data-d="1" title="Higher priority: gets freighters first">▲${r.priority}</button><button data-prio="${r.id}" data-d="-1" title="Lower priority">▼</button><button data-unroute="${r.id}" title="Cancel route">✕</button></span></div>`;
 }
 
-/** Freighters at a colony: how many, docked or away, and a button to build another. */
+/** Freighters at a colony: how many, docked or away (they're built at the shipyard). */
 export function hullLine(k: number) {
   const hs = hullsAt(ui.empire, k), home = hs.filter((h) => docked(ui.empire, h)).length;
-  const yard = ui.empire.yards.find((y) => y.planet === k && y.kind === "freighter");
   const holds = [...new Set(hs.map((h) => h.hold))].sort((a, b) => a - b).join("/") || FREIGHTER.hold;
-  // the plain freighter, plus every researched hull type (a locked type shows once its tech is known)
-  const types = Object.values(HULL_BY_ID).filter((h) => !h.tech || ui.state.techs.includes(h.tech) || colonyOn(ui.empire, k)?.state.techs.includes(h.tech));
-  const button = (h: (typeof types)[number]) => {
-    const why = checkBuildFreighter(ui.empire, k, h.id), cost = Object.entries(h.cost).map(([r, v]) => `${v}${RES_SHORT[r as Resource]}`).join(" ");
-    return ` <button data-buildfreighter="${k}" data-hull="${h.id}" ${why ? "disabled" : ""} title="${why ?? `Build a ${h.name.toLowerCase()} (hold ${h.hold}): ${cost} from orbit, ${h.buildMonths} months`}">+ ${h.name} <small>${cost}🛰</small></button>`;
-  };
-  return `<div class="hulls">🚚 ${hs.length} freighter${hs.length === 1 ? "" : "s"} (${home} docked, hold ${holds})`
-    + (yard ? ` · ${HULL_BY_ID[yard.hull ?? "freighter"].name.toLowerCase()} in ${yard.left} mo` : types.map(button).join("")) + `</div>`;
+  return `<div class="hulls">🚚 ${hs.length} freighter${hs.length === 1 ? "" : "s"} (${home} docked, hold ${holds}) <button data-goyard title="Freighters are built at the shipyard">+ Build ›</button></div>`;
 }
 
 function freightPanel(k: number) {
   const routes = ui.empire.routes.filter((r) => r.from === k || r.to === k);
   const others = ui.empire.colonies.filter((c) => landed(c) && sysOf(c.planet) !== sysOf(k));
-  let html = `<h3 style="margin-top:10px">Freight</h3>${hullLine(k)}${deliveryLines(k)}`
-    ;
+  let html = `<h3>Freight</h3>${hullLine(k)}${deliveryLines(k)}`;
   html += routes.map((r) => routeRow(r, k)).join("");
   html += tradeForm(k);
   if (!others.length) return html + `<div class="zero" style="font-size:12px" title="Fees ${FREIGHT.creditsPerUnit * INTERSTELLAR_FREIGHT_MULT} credits a unit">Lane routes open once you settle another system.</div>`;
@@ -237,39 +229,23 @@ export function systemOrbitLine(s: number) {
     + `${moving.length ? `<small>in flight between depots: ${moving.map((k) => `${fmt(o.moving[k])}${RES_SHORT[k]}`).join(" ")}</small>` : ""}${depots}</div>`;
 }
 
-export function shipButton(k: number) {
-  const yard = ui.empire.yards.find((y) => y.planet === k);
-  if (yard && yard.waiting && Object.values(yard.waiting).some((v) => (v ?? 0) > 0)) return `<div class="qrow active"><span>⏳ Shipyard (${yard.kind ?? "colony"} ${yard.kind === "freighter" ? "" : "ship"}) waiting for ${Object.entries(yard.waiting).filter(([, v]) => (v ?? 0) > 0).map(([r, v]) => `${fmt(v!)}${RES_SHORT[r as Resource]}`).join(" ")}</span></div>${deliveryLines(k)}`;
-  if (yard && yard.kind === "troops") return `<div class="qrow active"><span class="qfill" style="width:${Math.round(((GROUND.troopShip.buildMonths - yard.left) / GROUND.troopShip.buildMonths) * 100)}%"></span><span>🪖 Troop ship on the slipway</span><span class="eta">${yard.left} mo</span></div>`;
-  if (yard && yard.kind === "warship") { const m = warshipMonths(ui.empire, yard.cls); return `<div class="qrow active"><span class="qfill" style="width:${Math.round(((m - Math.min(yard.left, m)) / m) * 100)}%"></span><span>⚔ ${SHIP_CLASSES[yard.cls ?? "frigate"].name} on the slipway</span><span class="eta">${yard.left} mo</span></div>`; }
-  if (yard && yard.kind !== "freighter") return `<div class="qrow active"><span class="qfill" style="width:${Math.round(((shipMonths(ui.empire) - Math.min(yard.left, shipMonths(ui.empire))) / shipMonths(ui.empire)) * 100)}%"></span><span>🚀 Colony ship on the slipway</span><span class="eta">${yard.left} mo</span></div>`;
-  const why = checkBuildShip(ui.empire, k);
-  const cost = Object.entries(COLONY_SHIP.cost).map(([r, v]) => `${v} ${RES_SHORT[r as Resource]}`).join(" ");
-  return `<button data-buildship="${k}" class="big" ${why ? "disabled" : ""} title="${why ?? ""}">🚀 Build a colony ship <small>${cost} in orbit · ⏱ ${shipMonths(ui.empire)} mo${why ? ` · ${why}` : ""}</small></button>`;
-}
-
 function fleetBlock() {
   const here = flights().filter(({ f }) => sysOf(f.from) === ui.at || sysOf(f.to) === ui.at);
   return here.length ? `<h3 style="margin-top:10px">In flight</h3>${fleetList(here)}` : "";
 }
 
+/** The tabs a picked colony shows on the system map: its yard, its military, its freight. */
+const SYSTEM_TABS: [SideTab, string, string][] = [["yard", "🛠 Yard", "W"], ["military", "⚔ Forces", "E"], ["logistics", "📦 Freight", "R"]];
+const systemTab = (): SideTab => (SYSTEM_TABS.some(([t]) => t === ui.tab) ? ui.tab : "yard");
+
 export function renderSystemSide() {
   const star = STAR_BY_ID[ui.sys.star];
-  const spare = shipsLeft(ui.empire);
-  const badge = (k: number) => {
-    const o = rivalOn(ui.empire, pid(ui.at, k));
-    if (o) return ` <span style="color:${RIVAL_BY_ID[o.id].color}">⚑</span>`;
-    const c = colonyOn(ui.empire, pid(ui.at, k)); return c ? (landed(c) ? " 🏠" : " 🚀") : ""; };
-  const sub = (p: SystemPlanet, k: number) => {
-    const c = colonyOn(ui.empire, pid(ui.at, k));
-    if (c && landed(c)) return `month ${c.state.tick} · ${c.state.blocks.filter((b) => b.owned).length}/${c.state.blocks.length} blocks held`;
-    return `${className(p)}${sizeText(p, " · ")}${p.parent !== undefined ? ` · round ${ui.sys.planets[p.parent].name}` : ` · ${p.orbit} AU`}`;
-  };
+  const spare = shipsLeft(ui.empire), n = ui.empire.colonies.filter(landed).length;
+  // the system as a whole: its depots, your yards in it (click one to build there), ships coming and going.
+  // (The planets are listed in the left-hand sidebar and on the map.)
   setHtml("tools", `<h3>${ui.sys.name} system · ${star.name}</h3>${systemOrbitLine(ui.at)}`
-    + `<div class="zero" style="font-size:12px;margin-bottom:6px">${ui.empire.colonies.filter(landed).length} ${ui.empire.colonies.filter(landed).length === 1 ? "colony" : "colonies"} · ${spare > 0 ? `<b class="pos">${spare} colony ship${spare > 1 ? "s" : ""} ready</b>` : "no spare colony ship"}</div>`
-    + `<div class="plist">${ui.sys.planets.map((p, k) =>
-    `<button data-planet="${k}" class="${k === ui.selected ? "on" : ""}"><span class="dot" style="background:${planetColor(p)}"></span><b>${p.name}</b>${badge(k)}<small>${sub(p, k)}</small></button>`).join("")}</div>`
-    + fleetBlock());
+    + `<div class="zero" style="font-size:12px;margin-bottom:6px">${n} ${n === 1 ? "colony" : "colonies"} · ${spare > 0 ? `<b class="pos">${spare} colony ship${spare > 1 ? "s" : ""} ready</b>` : "no spare colony ship"}</div>`
+    + systemYards(ui.at) + fleetBlock());
   let html = "";
   const p = ui.selected !== null ? ui.sys.planets[ui.selected] : null;
   if (!p) html = ui.empire.colonies.length ? `<h3>${ui.sys.name}</h3><div>Click a planet to see it. Tab cycles through your colonies, then the system and galaxy maps.</div>`
@@ -290,7 +266,9 @@ export function renderSystemSide() {
       if (here && landed(here)) {
         html += `<div style="margin-top:4px">${stockLine(here.state)}</div>`;
         html += `<button data-goto class="big">Go to this colony (month ${here.state.tick})</button>`;
-        html += blockadeLine(id) + shipButton(id) + minerButton(id) + ringButton(id) + warLine(id) + freightPanel(id);
+        const tab = systemTab();
+        html += `<nav class="subtabs">${SYSTEM_TABS.map(([t, label, key]) => `<button data-tab="${t}" class="${t === tab ? "on" : ""}" title="${key}">${label}</button>`).join("")}</nav>`;
+        html += tab === "yard" ? yardPanel(id, false) : tab === "military" ? militaryPanel(id) : freightPanel(id);
       } else {
         html += `<div style="margin-top:4px">${CLASS_BY_ID[p.planetClass].desc}</div><div class="zero" style="font-size:12px;margin-top:4px">Expected terrain: ${terrainMix(p)}</div>`;
         const why = checkSend(ui.empire, id);
@@ -306,6 +284,5 @@ export function renderSystemSide() {
     }
   }
   setHtml("info", html);
-  renderTechs();
   setHtml("synergies", "");
 }

@@ -19,7 +19,7 @@ import { checkWin, feedback, orderFeedback, reject } from "./feedback.ts";
 import { closeMenu, menuAction, menuEl, openMenu } from "./menu.ts";
 import { ring, sfx, shake, toast, toggleMute } from "./fx.ts";
 import { HOTKEYS, render, renderNewGame, TOOL_TEXT, toolKey } from "./render.ts";
-import { actionFor, clockRuns, resetEmpire, rewind, rewindPoint, sameTarget, save, saveArt, ui, viewable } from "./state.ts";
+import { actionFor, clockRuns, resetEmpire, SIDE_TABS, rewind, rewindPoint, sameTarget, save, saveArt, ui, viewable } from "./state.ts";
 import { checkMove, muster, musterSite, orderMove, setLevy, standDown } from "../rules/ground.ts";
 import { moveHint, pickedStack } from "./ground.ts";
 import { withColony } from "../rules/empire.ts";
@@ -230,9 +230,10 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "?" || (e.key === "/" && e.shiftKey)) { ui.help = !ui.help; render(); return; }
   if (k === "N") { ui.tray = !ui.tray; sfx.click(); render(); return; }
   if (k === "F") { cycleFleet(); render(); return; }
-  const tabKey = ["Q", "W", "E", "R"].indexOf(k);
-  if (tabKey >= 0 && ui.view === "galaxy") { ui.gtab = (["fleets", "factions", "trade", "freight"] as const)[tabKey]; sfx.click(); render(); return; }
-  if (tabKey >= 0 && ui.view === "planet" && ui.state.phase === "colony") { ui.tab = (["colony", "logistics", "research", "synergies"] as const)[tabKey]; sfx.click(); render(); return; }
+  const tabKey = ["Q", "W", "E", "R", "Y"].indexOf(k);
+  if (tabKey >= 0 && tabKey < 4 && ui.view === "galaxy") { ui.gtab = (["fleets", "factions", "trade", "freight"] as const)[tabKey]; sfx.click(); render(); return; }
+  if (tabKey >= 0 && ui.view === "planet" && ui.state.phase === "colony" && !ui.foreign) { ui.tab = SIDE_TABS[tabKey]; sfx.click(); render(); return; }
+  if (tabKey >= 1 && tabKey <= 3 && ui.view === "system") { ui.tab = SIDE_TABS[tabKey]; sfx.click(); render(); return; }
   if (e.key === " ") { e.preventDefault(); if (clockRuns()) { ui.speed = ui.speed ? 0 : 1; sfx.click(); render(); } return; }
   if (e.key === "Tab" && ui.empire.colonies.length) { e.preventDefault(); cycleView(); render(); return; }
   if (k === "M") { toast(toggleMute() ? "🔇 Sound off" : "🔊 Sound on"); render(); return; }
@@ -259,6 +260,7 @@ document.addEventListener("click", (e) => {
     pickTool(k === "district" || k === "building" || k === "terrain" || k === "orbital" ? { kind: k, id: id! } : { kind: k as BlockTool });
   } else if (el.dataset.speed) { ui.speed = Number(el.dataset.speed); sfx.click(); }
   else if (el.dataset.tab) { ui.tab = el.dataset.tab as SideTab; sfx.click(); }
+  else if (el.dataset.goyard !== undefined) { ui.tab = "yard"; sfx.click(); }
   else if (el.dataset.gtab) { ui.gtab = el.dataset.gtab as GalaxyTab; sfx.click(); }
   else if (el.dataset.tray !== undefined) { ui.tray = !ui.tray; ui.opts = false; sfx.click(); }
   else if (el.dataset.help !== undefined) { ui.help = !ui.help; sfx.click(); }
@@ -327,7 +329,8 @@ document.addEventListener("click", (e) => {
     if (why) { sfx.error(); toast(why, "bad"); }
     else { ui.empire = survey(ui.empire, from, target); save(); sfx.scan(); const f = ui.empire.fleet[ui.empire.fleet.length - 1]; toast(`🛰 Survey ship launched: reaches the system in ${f.arrive - f.depart} months`, "good"); }
   }
-  else if (el.dataset.planet) { pickPlanet(Number(el.dataset.planet)); return; }
+  else if (el.dataset.planet) { if (el.dataset.yardpick !== undefined) ui.tab = "yard"; pickPlanet(Number(el.dataset.planet)); return; }
+  else if (el.dataset.placeyard) { viewColony(Number(el.dataset.placeyard)); ui.tab = "colony"; pickTool({ kind: "orbital", id: "shipyard" }); }
   else if (el.dataset.colonize !== undefined && ui.selected !== null) colonize(ui.selected);
   else if (el.dataset.goto !== undefined) { viewColony(pid(ui.at, ui.selected!)); sfx.click(); }
   else if (el.dataset.buildminer) {
