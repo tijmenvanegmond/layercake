@@ -63,13 +63,13 @@ export const DEPOSITS: DepositDef[] = [
 export const DISTRICTS: DistrictDef[] = [
   { id: "city", name: "City", short: "Ci", color: "#d9d4c7", terrain: ["plains", "fertile", "mountain", "water"], cost: 150,
     yield: { workers: 4, energy: -1 } },
-  { id: "industry", name: "Industrial", short: "In", color: "#c0563f", terrain: ["plains", "fertile", "mountain", "ore", "water", "volcano"], cost: 150,
+  { id: "industry", name: "Industrial", short: "In", color: "#c0563f", terrain: ["plains", "fertile", "ore", "water"], cost: 150,
     yield: { workers: -2, minerals: -2, energy: -1, alloys: 2 } },
   { id: "farm", name: "Agricultural", short: "Ag", color: "#79b84a", terrain: ["plains", "fertile", "water"], cost: 100,
     yield: { workers: -2, food: 4 } },
   { id: "mine", name: "Mining", short: "Mi", color: "#9a8fa6", terrain: ["mountain", "ore", "crater", "volcano"], anyDeposit: true, cost: 100,
     yield: { workers: -2, minerals: 4, energy: -1 } },
-  { id: "energy", name: "Generator", short: "En", color: "#e8c33a", terrain: ["plains", "mountain", "geothermal", "water", "volcano"], cost: 100,
+  { id: "energy", name: "Generator", short: "En", color: "#e8c33a", terrain: ["plains", "mountain", "geothermal", "volcano"], cost: 100,
     yield: { workers: -2, energy: 4 } },
   // Military (Tijmen 2026-12-10): barracks, bunkers, flak, domes and the orbital cannon go here and nowhere else.
   // A bare one comes with a base garrison of 4 infantry (Tijmen 2026-12-11: drafted at once when it is built), holds
@@ -167,7 +167,7 @@ export const LEVELS = {
   /** City levels from techLevel up need this tech. */
   tech: "dense_zoning", techLevel: 5,
   /** A focus costs this many minerals (also to change it). */
-  focusCost: 120,
+  focusCost: 200,
 };
 /** What each district level adds, for the menu (the numbers are in LEVELS and CITY). */
 export const LEVEL_PERKS: { level: number; text?: string; city: string }[] = [
@@ -452,7 +452,7 @@ export const STARS: StarDef[] = [
 /** Colony ships: you start with one; more are built at a colony with a grown city. */
 export const COLONY_SHIP = {
   start: 1,
-  cost: { minerals: 200, alloys: 60, food: 50 } as Partial<Stock>,
+  cost: { minerals: 200, alloys:100, food: 100 } as Partial<Stock>,
   minCityLevel: 2,
   /** Months in the shipyard. */
   buildMonths: 6,
@@ -509,7 +509,7 @@ export const FREIGHT = {
   /** Cargo per trip for a "fixed" route (capped by the hold). */
   amounts: [5, 10, 25, 50],
   /** Stock levels for a "keep" route: top the destination up to this. */
-  keepLevels: [50, 100, 200, 500],
+  keepLevels: [100, 250, 500, 2000],
   /** In-system hauls wait until they can carry at least this much (or all that is asked, if less). */
   shareMin: 10,
   /** Routes allowed out of one colony. */
@@ -702,7 +702,7 @@ export const GROUND = {
   /** In a month of fighting, each side loses this share of the other side's units (simultaneous). */
   attrition: 0.2,
   /** A troop ship: built at a shipyard from orbital goods, it lands `units` on an enemy colony whose orbit you hold. */
-  troopShip: { cost: { alloys: 30, food: 40, minerals: 20 } as Partial<Stock>, buildMonths: 3, units: 10 },
+  troopShip: { cost: { alloys: 30, food: 40, minerals: 50 } as Partial<Stock>, buildMonths: 3, units: 10 },
   /** Months of winning to take one block: 1, +1 across a cliff, + the city's level for a city. */
   cliffExtra: 1,
   /** City defences shoot down landing troops: this share per city level the defender holds on the ring, up to flakMax. */
@@ -857,10 +857,10 @@ export const AUTO_LIFT = {
   buffer: { minerals: 40, alloys: 20 } as Partial<Stock>,
   keepSurface: 50,
   /** The depot targets a colony can pick for a good. A target you set is also a request: freighters fill it. */
-  targets: [0, 20, 50, 100, 200, 500],
+  targets: [0, 100, 250, 500, 2000],
 };
 
-/** Specialised worlds (GameState.plan, per good). Export: launches lift everything the surface has beyond a reserve,
+/** Specialised worlds (GameState.plan, per good).W Export: launches lift everything the surface has beyond a reserve,
  *  and the system's freighters take it where it is asked for. Import: the depot asks for enough to keep the surface
  *  stocked, and launches bring it down as it arrives (down is free). Both scale with what the surface uses a month. */
 export const PLAN = {
@@ -900,7 +900,7 @@ export const SCAN = { sweeps: 3, survey: 3, deep: 1, cityBeyond: 1 };
  *  Upgrading to level L costs upgradeCost[L] minerals; every level above 1 adds perLevel to the city's yield. */
 export const CITY = {
   maxLevel: 5,
-  baseReach: 1,
+  baseReach: 2,
   /** A new city's border starts this many steps out, then grows one step every growMonths * (border) months. */
   startBorder: 1,
   growMonths: 6,
