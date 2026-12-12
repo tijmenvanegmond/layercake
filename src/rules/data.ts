@@ -113,16 +113,16 @@ export const BUILDINGS: BuildingDef[] = [
     terrain: ["volcano"], anyTerrainTech: "mantle_bores", core: true,
     effect: { add: { alloys: 4, minerals: 4, energy: 4 } }, desc: "+4 alloys, +4 minerals, +4 power smelted from the molten core. Drains the core 2 a month" },
   // defences and barracks (ground war, ground.ts): military districts only
-  { id: "flak_battery", name: "Flak Battery", short: "Flk", districts: ["military"], cost: 120, flak: 0.08, skyGuns: { attack: 6 },
-    effect: { add: { energy: -1 } }, desc: "Shoots down 8% more of every landing on this planet, and hits enemy warships in the low orbit slot right above" },
-  { id: "rocket_battery", name: "Rocket Battery", short: "Rkt", districts: ["military"], cost: 160, skyGuns: { attack: 8, arc: 2 },
-    effect: { add: { energy: -1 } }, desc: "Rockets arc up at enemy warships in low orbit, up to 2 slots either side" },
-  { id: "plasma_battery", name: "Plasma Battery", short: "Pls", districts: ["military"], cost: 240, tech: "war_orbital_defence", skyGuns: { attack: 14, high: true },
-    effect: { add: { energy: -3 } }, desc: "Fires straight up: hits enemy warships right above, in low and high orbit" },
+  { id: "flak_battery", name: "Flak Battery", short: "Flk", districts: ["military"], cost: 120, flak: 0.08, skyGuns: { attack: 6, arc: 2 },
+    effect: { add: { energy: -1 } }, desc: "Shoots down 8% more of every landing on this planet, and hits enemy warships in low orbit up to 2 slots either side" },
+  { id: "rocket_battery", name: "Rocket Battery", short: "Rkt", districts: ["military"], cost: 160, skyGuns: { attack: 8, arc: 4 },
+    effect: { add: { energy: -1 } }, desc: "Rockets arc up at enemy warships in low orbit, up to 4 slots either side" },
+  { id: "plasma_battery", name: "Plasma Battery", short: "Pls", districts: ["military"], cost: 240, tech: "war_orbital_defence", skyGuns: { attack: 14, arc: 2, high: true },
+    effect: { add: { energy: -3 } }, desc: "Fires up into low and high orbit: hits enemy warships up to 2 slots either side" },
   { id: "bunker", name: "Bunker", short: "Bnk", districts: ["military"], cost: 100, fort: 2,
     effect: {}, desc: "The enemy needs 2 months more to take this block" },
-  { id: "shield_dome", name: "Shield Dome", short: "Shd", districts: ["military"], cost: 220, tech: "war_orbital_defence", shield: 1,
-    effect: { add: { energy: -2 } }, desc: "No landings on this block or next to it, and the enemy needs a month more to take them" },
+  { id: "shield_dome", name: "Shield Dome", short: "Shd", districts: ["military"], cost: 220, tech: "war_orbital_defence", shield: 3,
+    effect: { add: { energy: -2 } }, desc: "No landings within 3 blocks either side, and the enemy needs a month more to take them" },
   { id: "barracks", name: "Barracks", short: "Brk", districts: ["military"], cost: 120, garrison: 3, trains: { troop: "engineer", every: 3, max: 2 },
     effect: { add: { food: -1 } }, desc: "+3 infantry in the garrison; trains an engineer every 3 months (up to 2)" },
   { id: "war_factory", name: "War Factory", short: "WF", districts: ["military"], cost: 200, trains: { troop: "armor", every: 4, max: 2 },
@@ -851,40 +851,32 @@ export const POWER = {
  *  Going up draws power per unit at the launch site, cheapest capacity first: elevators, then spaceports, then shuttles. */
 export const LAUNCH = {
   /** Shuttles from the colony itself: slow and dear. */
-  base: 10,
-  upEnergy: 0.2,
+  base: 20,
+  upEnergy: 0.05,
   /** Per Spaceport building. */
   spaceport: 20,
-  spaceportEnergy: 0.1,
+  spaceportEnergy: 0.03,
   /** Per Space Elevator: the fast, cheap way up. */
   elevator: 60,
-  elevatorEnergy: 0.02,
+  elevatorEnergy: 0.01,
   downMult: 2,
   amounts: [1, 2, 5, 10, 20, 50, 100, 200],
 };
 
-/** Orbital depots: every colony's orbit stores goods for the whole system. Launches stop when it is full;
- *  freighters move overflow to depots with room. */
-export const DEPOT = { base: 400, perDepot: 600 };
+/** Orbital depots: every colony's orbit stores goods for the whole system, up to its capacity (Orbital Depots and
+ *  research grow it). The capacity is split into a share per good (GameState.shares, percent, `shares` by default), and
+ *  per good the planet feeds its share (launches top it up from the surface) or drains it (freighters fill it from the
+ *  rest of the system and launches bring it down to the surface). Launches stop when the depot is full; freighters move
+ *  overflow to depots with room. */
+export const DEPOT = { base: 400, perDepot: 600, shares: { minerals: 40, alloys: 30, food: 30 } as Partial<Stock>, shareStep: 5 };
 
 /** Automatic launches: every month launch capacity lifts what orbit waits for (builds, shipyards, upkeep, outbound
- *  routes), then manual launch orders, then tops up a small buffer from what the surface has beyond `keepSurface`. */
+ *  routes), then manual launch orders, then feeds each good's depot share from what the surface can spare. */
 export const AUTO_LIFT = {
-  /** What a depot keeps on hand unless the colony sets its own target (GameState.targets). */
-  buffer: { minerals: 40, alloys: 20 } as Partial<Stock>,
-  keepSurface: 50,
-  /** The depot targets a colony can pick for a good. A target you set is also a request: freighters fill it. */
-  targets: [0, 100, 250, 500, 2000],
-};
-
-/** Specialised worlds (GameState.plan, per good).W Export: launches lift everything the surface has beyond a reserve,
- *  and the system's freighters take it where it is asked for. Import: the depot asks for enough to keep the surface
- *  stocked, and launches bring it down as it arrives (down is free). Both scale with what the surface uses a month. */
-export const PLAN = {
-  /** An exporter keeps this many months of its own use on the surface (at least `reserveMin`). */
-  reserveMonths: 3, reserveMin: 20,
-  /** An importer keeps this many months of its use on the surface (at least `importMin`). */
-  importMonths: 6, importMin: 30,
+  /** A feeding surface keeps this much of a good (or `feedMonths` of its own use, if more) and lifts only the rest. */
+  keepSurface: 50, feedMonths: 3,
+  /** A draining surface is kept stocked from the depot up to `drainMonths` of its use (at least `drainMin`). */
+  drainMonths: 6, drainMin: 30,
 };
 
 /** Build times in months. A colony's builders (BUILDERS) work the first orders of the queue side by side. */

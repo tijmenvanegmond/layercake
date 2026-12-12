@@ -1,11 +1,11 @@
 // Actions on a ring: what they cost and take, whether they're allowed (check), ordering them into the build queue, and applying them.
-import { BUILD_TIME, BUILDERS, CITY, DIG, LAYERS, ORBIT_COST_STEP, POP, REFUND, RING, SPRAWL, LEVELS } from "./data.ts";
+import { BUILD_TIME, BUILDERS, CITY, DIG, DISTRICTS, LAYERS, TERRAIN_ACTIONS, ORBIT_COST_STEP, POP, REFUND, RING, SPRAWL, LEVELS } from "./data.ts";
 import { coreLeft, coreMax } from "./core.ts";
 import { economy, LIFTABLE, linkKey, linksAt, r2 } from "./economy.ts";
 import type { ActiveSynergy } from "./economy.ts";
 import { actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ruinFind, scanBlocked, scanOf, scanWith, settle, slotsOf, TECH_BY_ID, techBlocked, techMult, techSum, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, waitingFor, levelOf, maxLevelOf, reachOf } from "./ring.ts";
 import { RESOURCES } from "./types.ts";
-import type { Action, Block, GameState, OrbitalDef, Order, Output, Resource, Stock } from "./types.ts";
+import type { Action, Block, DistrictDef, GameState, OrbitalDef, Order, Output, Resource, Stock } from "./types.ts";
 
 /** Orbital cost of structure `id` over block i in a layer (rises with the layer; a Spaceport below takes a share off). */
 export function orbitalCost(s: GameState, id: string, i: number, layer: number = ORBITAL_BY_ID[id].layers[0]): Partial<Record<Resource, number>> {
@@ -218,6 +218,29 @@ export function extendCost(s: GameState): Partial<Stock> {
   const k = 1 + RING.extend.grow * Math.max(0, (s.blocks.length - bodyOf(s).size.min) / 2);
   return { minerals: Math.round(RING.extend.minerals * k), alloys: Math.round(RING.extend.alloys * k) };
 }
+/** Why district `d` can't go on block `b` because of the ground itself (terrain, features, research), cost aside. */
+function groundFor(state: GameState, b: Block, d: DistrictDef): string | null {
+  if (d.tech && !state.techs.includes(d.tech)) return `Needs ${TECH_BY_ID[d.tech].name}`;
+  const t = TERRAIN_BY_ID[b.terrain];
+  if (t.blocker && !(t.buildTech && state.techs.includes(t.buildTech))) return t.blocker;
+  const onDeposit = d.anyDeposit && b.deposit !== "none" && b.vision >= 2;
+  if (!d.terrain.includes(b.terrain) && !onDeposit) return `Can't build ${d.name} on ${t.name}${d.anyDeposit ? " without a deposit" : ""}`;
+  if (t.needsTech && !state.techs.includes(t.needsTech)) return `Needs ${TECH_BY_ID[t.needsTech].name}`;
+  return null;
+}
+/** What the ground of block i takes (Tijmen 2026-12-12: make buildable ground clear): the districts that can go on it
+ *  whatever they cost, or in a line why none can and what would open it up. Only scanned, empty land you hold with no
+ *  order on it; anything else is null (not a site). */
+export function siteOf(state: GameState, i: number): { open: string[]; why: string } | null {
+  const b = state.blocks[i];
+  if (state.phase !== "colony" || !b || !b.owned || b.holder || b.district || b.vision < 1 || queuedOn(state, i)) return null;
+  const open = DISTRICTS.filter((d) => !(d.id === "mine" && bodyOf(state).noMining) && !groundFor(state, b, d)).map((d) => d.id);
+  if (open.length) return { open, why: "" };
+  const t = TERRAIN_BY_ID[b.terrain], know = (id?: string) => !id || state.techs.includes(id);
+  const ways = TERRAIN_ACTIONS.filter((x) => x.from === b.terrain).map((x) => `${x.name.toLowerCase()}${know(x.tech) ? "" : ` (${TECH_BY_ID[x.tech!].name})`}`);
+  for (const tech of [t.buildTech, t.needsTech]) if (tech && !know(tech)) ways.push(`research ${TECH_BY_ID[tech].name}`);
+  return { open, why: ways.length ? `${t.name}: ${ways.join(" or ")} first` : `Nothing goes on ${t.name.toLowerCase()}` };
+}
 /** Why an action can't be done right now, or null if it can. */
 export function check(state: GameState, a: Action): string | null {
   const body = bodyOf(state);
@@ -301,13 +324,7 @@ export function check(state: GameState, a: Action): string | null {
       const d = DISTRICT_BY_ID[a.id];
       if (!d) return "Unknown district";
       if (b.district) return "Block already has a district";
-      if (d.tech && !state.techs.includes(d.tech)) return `Needs ${TECH_BY_ID[d.tech].name}`;
-      { const t = TERRAIN_BY_ID[b.terrain]; if (t.blocker && !(t.buildTech && state.techs.includes(t.buildTech))) return t.blocker; }
-      const onDeposit = d.anyDeposit && b.deposit !== "none" && b.vision >= 2;
-      if (!d.terrain.includes(b.terrain) && !onDeposit) return `Can't build ${d.name} on ${TERRAIN_BY_ID[b.terrain].name}${d.anyDeposit ? " without a deposit" : ""}`;
-      const need = TERRAIN_BY_ID[b.terrain].needsTech;
-      if (need && !state.techs.includes(need)) return `Needs ${TECH_BY_ID[need].name}`;
-      return afford(state, a);
+      return groundFor(state, b, d) ?? afford(state, a);
     }
     case "building": {
       const bd = BUILDING_BY_ID[a.id];

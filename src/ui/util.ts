@@ -23,6 +23,7 @@ for (const ev of ["focusin", "input", "keydown", "pointerdown"]) document.addEve
 export function setHtml(id: string, html: string) {
   if (lastHtml.get(id) === html) return;
   const el = $(id), active = document.activeElement;
+  if (el.querySelector(".dragging")) return; // a knob is being dragged: redraw once it lets go
   // Someone is picking from a dropdown or typing here: wait, or the control would close and reset every month. Only
   // for a while: a dropdown closed without a pick keeps the focus, and the panel (build progress, stock) froze with it.
   if (active && el.contains(active) && (active.tagName === "SELECT" || active.tagName === "INPUT") && performance.now() - focusedAt < HOLD_MS) return;

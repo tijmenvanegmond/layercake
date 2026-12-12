@@ -84,7 +84,7 @@ test("a fleet bombs per its order over enemy land; drop cover counts only ships 
   }
 });
 
-test("ground guns shoot up: flak and plasma right above, plasma into high orbit too, rockets in an arc", () => {
+test("ground guns shoot up in an arc (flak and plasma 2 slots, rockets 4), plasma into high orbit too", () => {
   let { e } = richColony();
   const target = e.rivals[0].colonies[0].planet, st = e.rivals[0].colonies[0].state, n = st.blocks.length;
   const i = st.blocks.findIndex((b) => b.owned && !b.district);
@@ -92,13 +92,14 @@ test("ground guns shoot up: flak and plasma right above, plasma into high orbit 
     .map((w, k) => ({ ...w, slot: k === 0 ? i : k === 1 ? (i + 2) % n : i })),
     rivals: e.rivals.map((x, k) => (k === 0 ? { ...x, met: true, war: { since: 0 }, colonies: x.colonies.map((c) => (c.planet === target ? { ...c, state: { ...st, blocks: st.blocks.map((b, j) => (j === i ? { ...b, district: "military", level: 1, building: id } : b)) } } : c)) } : x)) });
   const dmg = (x: Empire) => skyFire(x).warships.map((w) => 30 - w.hp);
-  assert.deepEqual(dmg(on("flak_battery")), [6, 0, 0], "flak: the low slot above");
+  assert.deepEqual(dmg(on("flak_battery")), [6, 0, 0], "flak: the weakest in its arc (ties: lowest id)");
   assert.deepEqual(dmg(on("rocket_battery")), [8, 0, 0], "rockets: one target in their arc, low only");
   assert.deepEqual(dmg(on("plasma_battery")), [14, 0, 0], "plasma: one shot, the weakest above (low first on ties by id)");
   const hurt = on("plasma_battery");
   const onlyHigh = { ...hurt, warships: hurt.warships.filter((w) => w.id === 3) };
   assert.deepEqual(dmg(onlyHigh), [14], "plasma reaches the stack in high orbit right above");
-  assert.deepEqual(dmg({ ...onlyHigh, warships: onlyHigh.warships.map((w) => ({ ...w, slot: (i + 1) % n })) }), [0], "but not beside it");
+  assert.deepEqual(dmg({ ...onlyHigh, warships: onlyHigh.warships.map((w) => ({ ...w, slot: (i + 2) % n })) }), [14], "and 2 slots beside it (Tijmen 2026-12-12: +2 arc)");
+  assert.deepEqual(dmg({ ...onlyHigh, warships: onlyHigh.warships.map((w) => ({ ...w, slot: (i + 3) % n })) }), [0], "but not 3");
   // the planet view's list of shots names the same gun, block and target skyFire hits
   assert.deepEqual(gunShots(on("rocket_battery"), "player", target).map((g) => [g.gun, g.block, g.ship, g.owner]), [["rocket_battery", i, 1, e.rivals[0].id]]);
   assert.deepEqual(siegeOf(on("flak_battery"), target).guns.map((g) => g.ship), [1]);

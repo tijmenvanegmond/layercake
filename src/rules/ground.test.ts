@@ -307,7 +307,7 @@ test("troop types: strength, losses infantry first, armor pushes, engineers cros
   assert.equal(stepCost(domed, 2, 3), 1 + GROUND.cliffExtra + 2 + 1, "a shield dome next door adds a month");
   // a dome on your own block works while its district is lit; switched off it is down (Tijmen 2026-12-12)
   const mine: GameState = { ...you, blocks: you.blocks.map((b, i) => (i === 1 ? { ...b, district: "military", level: 1, building: "shield_dome" } : b)) };
-  assert.equal(shieldOf(mine, 1), 1);
+  assert.equal(shieldOf(mine, 1), 3, "a dome reaches 3 blocks either side");
   const dark: GameState = { ...mine, off: [1] };
   assert.equal(shieldOf(dark, 1), -1, "switched off: no dome");
   assert.equal(stepCost(dark, 3, 2), stepCost(mine, 3, 2) - 1, "and its month is gone");

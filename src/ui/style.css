@@ -159,7 +159,7 @@ img.sprite { image-rendering: pixelated; display: block; }
 .empty { fill: #1d2238; }
 .scan-arc { fill: none; stroke: #b9d4ff; stroke-opacity: .7; stroke-width: 4; stroke-dasharray: 8 6; stroke-linecap: round; pointer-events: none; }
 .scan-arc.deep { stroke: #ffd36b; }
-.scan-arc.city { stroke: #7fa8ff; stroke-opacity: .3; stroke-width: 2; stroke-dasharray: none; }
+.range-arc { fill: none; stroke: #ffd36b; stroke-opacity: .55; stroke-width: 3; stroke-linecap: round; pointer-events: none; }
 @keyframes march { to { stroke-dashoffset: -11; } }
 .float { font-size: 14px; font-weight: 700; text-anchor: middle; pointer-events: none; animation: rise 1s ease-out forwards; }
 @keyframes rise { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-22px); } }
@@ -331,11 +331,23 @@ table.stocks { width: 100%; border-collapse: collapse; font-size: 14px; margin: 
 table.stocks tr:nth-child(2) td { background: #ffffff06; }
 table.stocks th, table.stocks td { text-align: right; padding: 1px 4px; }
 table.stocks td:first-child { text-align: left; }
-table.stocks tr.keep select { width: 100%; min-width: 0; padding: 0 1px; font-size: 13px; text-align: right; }
-table.stocks tr.plan button { width: 100%; min-width: 0; }
-table.stocks tr.plan button.none { color: #6d7593; }
-table.stocks tr.plan button.export { color: #ffd27a; border-color: #b8873a; }
-table.stocks tr.plan button.import { color: #8fd6ff; border-color: #3f7fae; }
+.keeps { display: grid; gap: 4px; margin: 2px 0 6px; }
+.keeps small { color: #b9c3e6; }
+/* one pixel bar per depot: a flat block per good, a chunky knob between each pair */
+.sharebar { position: relative; height: 22px; border: 4px solid transparent; border-image: var(--f-well) 4 fill / 4px; margin: 0 6px; touch-action: none; }
+.sharebar .seg { position: absolute; top: 0; bottom: 0; box-shadow: inset 0 -4px 0 #0005, inset 0 2px 0 #fff3; image-rendering: pixelated; }
+.sharebar .seg + .seg { border-left: 2px solid #0008; }
+.sharebar .seg.minerals { background: #9a8fa6; }
+.sharebar .seg.alloys { background: #7fa8ff; }
+.sharebar .seg.food { background: #79b84a; }
+.sharebar .knob { position: absolute; top: -8px; width: 12px; height: 30px; margin-left: -6px; cursor: ew-resize; border: 4px solid transparent; border-image: var(--f-btn) 4 fill / 4px; }
+.sharebar .knob:hover, .sharebar.dragging .knob { border-image-source: var(--f-hover); }
+.keeps .plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.keeps .plans button { min-width: 0; padding: 0 2px; }
+.keeps .plans button.feed { color: #ffd27a; }
+.keeps .plans button.drain { color: #8fd6ff; }
+.keeps .keep input { width: 100%; accent-color: #7fa8ff; }
+.keeps .keep b { text-align: right; font-variant-numeric: tabular-nums; }
 .depot .role { font-size: 12px; color: #b9c3e6; margin-left: 3px; }
 .caps { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 14px; color: #b9c3e6; margin-bottom: 3px; }
 .armed { font-size: 14px; padding: 0 6px; border: 4px solid transparent; border-image: var(--f-gold) 4 fill / 4px; }
@@ -359,7 +371,7 @@ table.stocks tr.plan button.import { color: #8fd6ff; border-color: #3f7fae; }
 .pip.queued circle { fill: #3a3420; stroke: #ffd36b; stroke-dasharray: 3 2; }
 
 /* ---- context build menu */
-#menu { position: fixed; display: none; z-index: 20; width: 312px; max-height: 80vh; overflow-y: auto; padding: 4px 6px; font-size: 14px; }
+#menu { position: fixed; display: none; z-index: 20; width: 336px; max-height: 80vh; overflow-y: auto; padding: 4px 6px; font-size: 14px; }
 #menu h4 { margin: 0 26px 2px 0; font-size: 15px; font-weight: 700; color: #fff8e4; }
 #menu h4 small { font-weight: 400; font-size: 13px; color: var(--dim); }
 #menu .mz { color: #9aa3c7; margin-bottom: 2px; font-size: 13px; }
@@ -385,7 +397,6 @@ table.stocks tr.plan button.import { color: #8fd6ff; border-color: #3f7fae; }
 #menu .card .ct { display: flex; align-items: center; gap: 5px; }
 #menu .card .ct b { font-size: 15px; color: #fff8e4; flex: 1; }
 #menu .card .sw { width: 8px; height: 8px; background: var(--dc); box-shadow: inset -2px -2px 0 rgba(0,0,0,.35); }
-#menu .card .cl { font: 9px var(--label); color: #0b0c18; background: var(--gold); padding: 1px 3px 0; }
 #menu .card .cs { display: flex; gap: 3px; margin: 3px 0 2px; }
 #menu .card .sl { flex: 1; font-size: 12px; padding: 0 4px; background: #1c2038; border: 2px solid #2e3456; color: #ece6d2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #menu .card .sl.free { color: var(--dim); border-style: dashed; background: none; }
@@ -756,5 +767,14 @@ table.over-stats td:last-child { text-align: right; color: var(--gold); font-var
 .tsep { height: 1px; background: #ffffff1c; margin: 6px 0; }
 /* the block drawn upright beside its popup and tooltip lines (3 and 2 screen pixels an art pixel) */
 .tileart { image-rendering: pixelated; flex: none; align-self: flex-start; background: #0b0c18; border: 2px solid var(--line); }
-#menu .mhead { display: flex; gap: 8px; } #menu .mhead > div { flex: 1; min-width: 0; } #menu .tileart { width: 48px; }
+#menu .mhead { display: flex; gap: 6px; } #menu .mhead > div { flex: 1; min-width: 0; } #menu .tileart { width: 32px; }
+/* compact block popup (Tijmen 2026-12-12): the card sits beside the tile, the power switch is an icon on it, a locked slot is a small tag */
+#menu .mhead .card { margin: 3px 0 0; }
+#menu .card .sl.lock { flex: none; }
+#menu .card .pw { min-height: 0; padding: 0 2px; margin: -2px -2px -2px 2px; font-size: 12px; line-height: 14px; }
+#menu .mhead .card .ct b { font-size: 14px; }
+#menu .card .pw.off { color: #ff9b8b; } #menu .card .pw.dark { color: #ffcf5a; }
 #tip .tiprow { display: flex; gap: 6px; } #tip .tileart { width: 32px; margin-top: 2px; }
+/* buildable ground (Tijmen 2026-12-12): open plots you hold vs ground nothing can go on; the pixel ring hatches closed ground */
+.wedge.open path.hit.empty { fill: #1f3328; }
+.wedge.closed path.hit.empty { fill: #2a1a24; }

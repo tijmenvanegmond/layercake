@@ -21,12 +21,12 @@ function planet(spec: string[], techs: string[] = [], planetClass = "barren"): G
 }
 const ALL = TECHS.map((t) => t.id);
 
-test("Lava Foundations: generators, mines and industry go on a volcano; cities, farms and landings still don't", () => {
+test("Lava Foundations: generators and mines go on a volcano; cities, farms, industry and landings still don't", () => {
   const s = planet(["plains/city", "volcano/-/-/2", "plains", "plains"]);
   for (const id of ["energy", "mine", "industry", "city", "farm"]) assert.match(check(s, { kind: "district", id, block: 1 })!, /volcano/i);
   const t = { ...s, techs: ["lava_foundations"] };
-  for (const id of ["energy", "mine", "industry"]) assert.equal(check(t, { kind: "district", id, block: 1 }), null, id);
-  for (const id of ["city", "farm"]) assert.match(check(t, { kind: "district", id, block: 1 })!, /Can't build/);
+  for (const id of ["energy", "mine"]) assert.equal(check(t, { kind: "district", id, block: 1 }), null, id);
+  for (const id of ["city", "farm", "industry"]) assert.match(check(t, { kind: "district", id, block: 1 })!, /Can't build/);
   assert.match(check(t, { kind: "dig", block: 1 })!, /dig into volcano/);
   // the lava pays: a generator on a volcano makes 4 more than on plains
   const gen = economy(apply(t, { kind: "district", id: "energy", block: 1 })).blocks[1];

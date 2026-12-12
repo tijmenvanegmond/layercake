@@ -4,7 +4,7 @@ import { RIVALS } from "./data.ts";
 import type { ShipClass } from "./data.ts";
 import { sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
-import { armyStrength, cities } from "./ground.ts";
+import { cities } from "./ground.ts";
 import type { GroundEvent } from "./ground.ts";
 import type { Hull, Route } from "./logistics.ts";
 import type { Fleet } from "./navy.ts";
@@ -218,13 +218,14 @@ export function dropColony(e: Empire, owner: string, planet: number): Empire {
 }
 
 // ------------------------------------------------------------------ empty colonies, and the end of the game
-/** Nobody is left: no pops, no troops, no city to grow new ones in (and none on order). Such a colony is abandoned:
- *  it is dropped, and its land goes free (on a shared ring the neighbours' borders can grow into it). A colony at 0 pops
- *  that still has a city stays, as an empty outpost: settlers trickle back into free homes (POP.base) once there is food. */
+/** No city and no pops (Tijmen 2026-12-12: such a colony is abandoned, troops or not: they disband). It is
+ *  dropped, and its land goes free (on a shared ring the neighbours' borders can grow into it). A colony at 0 pops that
+ *  still has a city (or one on order) stays, as an empty outpost: settlers trickle back into free homes (POP.base) once
+ *  there is food. An invasion's foothold is exempt: it has no city or pops by nature, and the ground war decides it. */
 export function deserted(s: GameState): boolean {
-  if (s.phase !== "colony" || s.pops === undefined) return false;
-  const cityOrdered = (s.queue ?? []).some((o) => o.action.kind === "district" && o.action.id === "city");
-  return s.pops < 0.05 && armyStrength(s) < 1 && cities(s) === 0 && !cityOrdered;
+  if (s.phase !== "colony" || s.pops === undefined || s.beachhead) return false;
+  const cityOrdered = s.queue.some((o) => o.action.kind === "district" && o.action.id === "city");
+  return s.pops < 0.05 && cities(s) === 0 && !cityOrdered;
 }
 /** A side is gone when it holds no colony (landed, in orbit or a foothold) and has no colony ship in flight. */
 export const gone = (x: Pick<Faction, "colonies" | "fleet">) => !x.colonies.length && !x.fleet.some((f) => f.kind === "colony");

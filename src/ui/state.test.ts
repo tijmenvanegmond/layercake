@@ -256,3 +256,16 @@ test("a version 25 save loads with conquered cities that start fading now", () =
   assert.equal(got.blocks[city].takenAt, 40);
   assert.equal(got.blocks.filter((b) => b.takenAt !== undefined).length, 1, "only taken blocks get a date");
 });
+
+test("a version 26 save loads with depot shares: importers drain, exporters feed, old targets go", () => {
+  let e = newEmpire(7);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  e = { ...e, colonies: e.colonies.map((x) => (x.planet === a ? { ...x, state: { ...x.state, targets: { food: 250 }, plan: { minerals: "import", food: "export" } } as any } : x)) };
+  const s = migrate(JSON.parse(JSON.stringify({ version: 26, empire: e, colony: a })))!;
+  assert.equal(s.version, SAVE_VERSION);
+  const got = s.empire.colonies.find((x) => x.planet === a)!.state as any;
+  assert.deepEqual(got.plan, { minerals: "drain" });
+  assert.equal(got.targets, undefined);
+});
+

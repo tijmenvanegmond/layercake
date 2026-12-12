@@ -17,7 +17,7 @@ import { dispatch, newHull, withNearby } from "./logistics.ts";
 import { besidesRepairs, navyMonth } from "./navy.ts";
 import { migrate, moodMonth, revolt } from "./pops.ts";
 import type { Move } from "./pops.ts";
-import { flip } from "./ground.ts";
+import { armyStrength, flip } from "./ground.ts";
 import { newResearch, researchMonth } from "./research.ts";
 import { diplomacy, powerSales, rivalTurn } from "./rivals.ts";
 import { borders } from "./shared.ts";
@@ -119,7 +119,8 @@ function abandonment(e: Empire, news: LogEntry[]): Empire {
     if (!deserted(c.state)) continue;
     next = syncPlanets(dropColony(next, id, c.planet), c.planet);
     const name = planetOf(e.galaxy, c.planet)!.name;
-    if (id === "player") news.push({ tick: e.month, text: `${name} is abandoned: nobody is left there`, kind: "bad" });
+    const troops = Math.round(armyStrength(c.state));
+    if (id === "player") news.push({ tick: e.month, text: `${name} is abandoned: no city and no pops left${troops ? ` (its ${troops} troops disband)` : ""}`, kind: "bad" });
     else if (e.known.includes(sysOf(c.planet))) news.push({ tick: e.month, text: `The ${RIVAL_BY_ID[id]?.name ?? id} abandoned ${name}`, kind: "info" });
   }
   return next;

@@ -75,7 +75,7 @@ export interface BuildingDef {
   /** Guns that shoot up at enemy warships in orbit (berths.ts skyFire, Tijmen 2026-12-11): `attack` a month at the
    *  low-orbit slot right above (and, with `arc`, that many slots either side: rockets); `high`: the high-orbit slot
    *  right above too (plasma). */
-  skyGuns?: { attack: number; arc?: number; high?: boolean };
+  skyGuns?: { attack: number; arc: number; high?: boolean };
   /** Landings can't come down within this many steps, and the enemy needs a month more to take those blocks. */
   shield?: number;
   /** More infantry the colony's cities can keep. */
@@ -457,9 +457,9 @@ export interface GameState {
   orbitStock: Stock;
   /** Standing launch orders, run every month within the colony's launch capacity. */
   lifts: Lift[];
-  /** What this depot keeps on hand per good, where the colony set it (else AUTO_LIFT.buffer). A set target is a request. */
-  targets?: Partial<Stock>;
-  /** A specialised world (PLAN in data.ts): goods it exports (lifts its surplus) or imports (brings down what it uses). */
+  /** The depot's capacity split per good, in percent (DEPOT.shares where unset; together at most 100). */
+  shares?: Partial<Record<Resource, number>>;
+  /** Per good, whether the planet feeds its depot share or drains it (feeds where unset). See DEPOT in data.ts. */
   plan?: Partial<Record<Resource, Plan>>;
   /** Construction queue: the colony's builders (builders()) work the first orders that have their goods; the rest wait.
    *  Costs are paid when ordered. */
@@ -522,7 +522,7 @@ export interface GameState {
   nextEvent: number;
 }
 
-export type Plan = "export" | "import";
+export type Plan = "feed" | "drain";
 /** A standing order to move goods between the surface and orbit every month (up draws power at the launch site; down is free). */
 export interface Lift { resource: Resource; amount: number; up: boolean }
 /** A paid build waiting for (or under) construction. */

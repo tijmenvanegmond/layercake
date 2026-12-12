@@ -3,7 +3,7 @@ import { aiLand, aiMonth } from "./ai.ts";
 import { flakShare, garrisonCap, stepCost } from "./ground.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activeSynergies, linkChange, builders, buildEtas, moveOrder, popNews, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, ruinFind, scanOf, scansOf, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
+import { activeSynergies, linkChange, builders, buildEtas, moveOrder, popNews, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, siteOf, ruinFind, scanOf, scansOf, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
 import { BASE_YIELD, POP, POWER, EVENTS, AUTO_LIFT, BUILD_TIME, BUILDERS, CITY_FOCI, LEVELS, LAUNCH, REFUND, BUILDINGS, CITY, DEPOSITS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCAN, DIG, DISTRICTS, MAX_BLOCKS, MAX_HEIGHT, MIN_BLOCKS, PLANET_CLASSES, RUIN_FINDS, SPRAWL, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
 import type { Block, GameState } from "./types.ts";
 
@@ -130,20 +130,21 @@ test("landing: the colony ship's survey satellites reveal terrain, then land on 
   assert.ok(s.blocks.filter((b) => b.owned).length >= 1, "the landing city claims its neighbours unless a cliff is in the way");
 });
 
-test("cities claim land: reach = level + 1, a cliff costs two steps, upgrades widen it", () => {
+test("cities claim land: reach = level + 2, a cliff costs two steps, upgrades widen it", () => {
   // 12 blocks, city on block 0; block 3 sits up on a cliff (height 3 next to height 1 on both sides)
   const spec = Array(12).fill("plains"); spec[0] = "plains/city"; spec[3] = "plains/-/-/3";
   let s = planet(spec, { minerals: 5000, alloys: 500 });
   const owned = () => s.blocks.map((b, i) => (b.owned ? i : -1)).filter((i) => i >= 0);
-  s = apply(s, { kind: "upgrade", block: 0 }); // any action re-derives ownership; now level 2, reach 3
+  assert.equal(CITY.baseReach, 2);
+  s = apply(s, { kind: "upgrade", block: 0 }); // any action re-derives ownership; now level 2, reach 4
   assert.equal(s.stock.minerals, 5000 - CITY.upgradeCost[2]);
-  assert.deepEqual(owned(), [0, 1, 2, 9, 10, 11], "right: the cliff up to block 3 needs 2 steps, only 1 left");
+  assert.deepEqual(owned(), [0, 1, 2, 3, 8, 9, 10, 11], "right: the cliff up to block 3 costs 2 steps (4 in all)");
   assert.match(check(s, { kind: "district", id: "farm", block: 4 })!, /borders/);
   assert.match(check(s, { kind: "upgrade", block: 1 })!, /district you hold/);
-  s = apply(s, { kind: "upgrade", block: 0 }); // reach 4
-  assert.deepEqual(owned(), [0, 1, 2, 3, 8, 9, 10, 11]);
   s = apply(s, { kind: "upgrade", block: 0 }); // reach 5: down the cliff from 3 to 4 costs 2 more, only 1 left
   assert.deepEqual(owned(), [0, 1, 2, 3, 7, 8, 9, 10, 11]);
+  s = apply(s, { kind: "upgrade", block: 0 }); // reach 6
+  assert.deepEqual(owned(), [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11]);
   assert.match(check(s, { kind: "upgrade", block: 0 })!, /Dense Zoning/, "level 5 needs the tech");
   assert.equal(economy(s).blocks[0].yield.workers, 4 + 3 * CITY.perLevel.workers);
   s = apply({ ...s, techs: [LEVELS.tech] }, { kind: "upgrade", block: 0 });
@@ -154,25 +155,25 @@ test("one scan rule: a city scans one block past its reach, so its border never 
   const spec = Array(16).fill("plains"); spec[0] = "plains/city";
   let s = planet(spec, { minerals: 5000 });
   s.blocks.forEach((b, i) => { if (i >= 2 && i <= 14) { b.vision = 0; b.owned = false; } });
-  s = apply(s, { kind: "district", id: "farm", block: 1 }); // any action settles: level 1 reach 2, scan radius 3
+  s = apply(s, { kind: "district", id: "farm", block: 1 }); // any action settles: level 1 reach 3, scan radius 4
   const seen = () => s.blocks.map((b, i) => (b.vision ? i : -1)).filter((i) => i >= 0);
-  assert.deepEqual(seen(), [0, 1, 2, 3, 13, 14, 15]);
-  assert.deepEqual(s.blocks.map((b, i) => (b.vision === 2 ? i : -1)).filter((i) => i >= 0), [0, 1, 2, 14, 15], "surface beyond the border, deep on held land");
-  assert.deepEqual(scansOf(s), [{ block: 0, radius: 3, depth: 1, by: "city" }]);
+  assert.deepEqual(seen(), [0, 1, 2, 3, 4, 12, 13, 14, 15]);
+  assert.deepEqual(s.blocks.map((b, i) => (b.vision === 2 ? i : -1)).filter((i) => i >= 0), [0, 1, 2, 3, 13, 14, 15], "surface beyond the border, deep on held land");
+  assert.deepEqual(scansOf(s), [{ block: 0, radius: 4, depth: 1, by: "city" }]);
   s = apply(s, { kind: "upgrade", block: 0 });
-  assert.deepEqual(seen(), [0, 1, 2, 3, 4, 12, 13, 14, 15], "a bigger city scans further");
-  assert.ok(s.blocks[3].owned && s.blocks[13].owned, "and grows into what it saw");
+  assert.deepEqual(seen(), [0, 1, 2, 3, 4, 5, 11, 12, 13, 14, 15], "a bigger city scans further");
+  assert.ok(s.blocks[4].owned && s.blocks[12].owned, "and grows into what it saw");
   // an outpost city on land the scan showed scans round itself too
-  assert.equal(check(s, { kind: "district", id: "city", block: 4 }), null);
-  assert.deepEqual(scanOf(s, { kind: "district", id: "city", block: 4 }), { block: 4, radius: 3, depth: 1, by: "city" });
-  s = apply(s, { kind: "district", id: "city", block: 4 });
-  assert.deepEqual(seen(), [0, 1, 2, 3, 4, 5, 6, 7, 12, 13, 14, 15]);
+  assert.equal(check(s, { kind: "district", id: "city", block: 5 }), null);
+  assert.deepEqual(scanOf(s, { kind: "district", id: "city", block: 5 }), { block: 5, radius: 4, depth: 1, by: "city" });
+  s = apply(s, { kind: "district", id: "city", block: 5 });
+  assert.deepEqual(seen(), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15]);
 });
 
 test("a new city's border starts 1 step out and grows month by month up to its reach", () => {
   const spec = Array(12).fill("plains"); spec[0] = "plains/city";
   let s = planet(spec, { minerals: 2000, food: 1000 });
-  s.blocks[0].border = 1; s.blocks[0].level = 1; // fresh landing city: reach 2, border 1
+  s.blocks[0].border = 1; s.blocks[0].level = 1; // fresh landing city: reach 3, border 1
   s = apply(s, { kind: "district", id: "city", block: 4 });
   const owned = () => s.blocks.map((b, i) => (b.owned ? i : -1)).filter((i) => i >= 0);
   assert.deepEqual(owned(), [0, 1, 3, 4, 5, 11]);
@@ -181,11 +182,11 @@ test("a new city's border starts 1 step out and grows month by month up to its r
   assert.equal(s.blocks[4].growth, CITY.growMonths - 1);
   s = tick(s);
   assert.deepEqual(owned(), [0, 1, 2, 3, 4, 5, 6, 10, 11], "both borders grew to 2");
-  for (let t = 0; t < 50; t++) s = tick(s);
-  assert.equal(s.blocks[4].border, 2, "stops at reach (level 1 + 1)");
+  for (let t = 0; t < 80; t++) s = tick(s);
+  assert.equal(s.blocks[4].border, 3, "stops at reach (level 1 + 2)");
   s = apply(s, { kind: "upgrade", block: 4 });
-  assert.equal(s.blocks[4].border, 3, "an upgrade claims its new reach at once (Tijmen 2026-12-11)");
-  assert.ok(s.blocks[7].owned);
+  assert.equal(s.blocks[4].border, 4, "an upgrade claims its new reach at once (Tijmen 2026-12-11)");
+  assert.ok(s.blocks[8].owned);
 });
 
 test("pop news: one line when a whole pop is gained or lost, not every month a count hovers round a whole number", () => {
@@ -221,10 +222,10 @@ test("new cities can be founded on any scanned land outside the borders", () => 
 test("demolishing a city gives up land without districts", () => {
   const spec = Array(12).fill("plains"); spec[0] = "plains/city";
   let s = planet(spec, { minerals: 2000 });
-  s = apply(s, { kind: "district", id: "city", block: 2 });
-  s = apply(s, { kind: "district", id: "farm", block: 3 });
-  s = apply(s, { kind: "demolish", block: 2 });
-  assert.deepEqual(s.blocks.map((b, i) => (b.owned ? i : -1)).filter((i) => i >= 0), [0, 1, 2, 3, 10, 11], "block 3 keeps its farm");
+  s = apply(s, { kind: "district", id: "city", block: 3 });
+  s = apply(s, { kind: "district", id: "farm", block: 4 });
+  s = apply(s, { kind: "demolish", block: 3 });
+  assert.deepEqual(s.blocks.map((b, i) => (b.owned ? i : -1)).filter((i) => i >= 0), [0, 1, 2, 3, 4, 9, 10, 11], "block 4 keeps its farm");
 });
 
 test("orbit: two layers (low, high) with one slot per block each; a block and its opposite share a lane", () => {
@@ -462,7 +463,7 @@ test("power: Battery Banks store more, spare power is sold once they are full, l
   assert.equal(low.sold, 0, "spare charges the batteries first");
   assert.equal(low.charge, 10 + low.net);
   // a launch of 10 by shuttle draws 10 x upEnergy
-  const up = economy(setLift({ ...s, orbitStock: { ...s.orbitStock, ...AUTO_LIFT.buffer } }, { resource: "alloys", amount: 10, up: true })).power;
+  const up = economy(setLift({ ...s, shares: { minerals: 0, food: 0, alloys: 0 } }, { resource: "alloys", amount: 10, up: true })).power;
   assert.equal(up.launch, 10 * LAUNCH.upEnergy);
   // no spare power and empty batteries: nothing goes up
   const dry = { ...s, charge: 0, blocks: s.blocks.map((b) => (b.district === "energy" ? { ...b, district: "industry", building: null } : b)) };
@@ -783,7 +784,7 @@ test("logistics: launches move goods within capacity; up draws power, down is fr
   const e = economy(s);
   assert.equal(e.launch.moved[0], cap, "capped by launch capacity");
   assert.equal(e.orbitNet.alloys, cap);
-  const before = economy({ ...s, lifts: [], orbitStock: { ...s.orbitStock, ...AUTO_LIFT.buffer } }).net; // no buffer top-up
+  const before = economy({ ...s, lifts: [], shares: { minerals: 0, food: 0, alloys: 0 } }).net; // no depot share to feed
   assert.equal(e.net.alloys, before.alloys - cap);
   assert.equal(e.power.launch, cap * LAUNCH.upEnergy);
   const t = tick(s);
@@ -806,8 +807,8 @@ test("logistics: spaceports and elevators raise launch capacity, and the elevato
   // cheapest capacity first: elevator, then spaceport, then shuttles
   const all = LAUNCH.elevator + LAUNCH.spaceport + LAUNCH.base;
   assert.equal(liftEnergy(launchCapacity(t).tiers, 0, all), LAUNCH.elevator * LAUNCH.elevatorEnergy + LAUNCH.spaceport * LAUNCH.spaceportEnergy + LAUNCH.base * LAUNCH.upEnergy);
-  const lift = (x: typeof s) => economy(setLift({ ...x, orbitStock: { minerals: 40, food: 0, alloys: 0, research: 0 } }, { resource: "alloys", amount: 50, up: true })).launch;
-  assert.ok(lift(t).energy / 50 < lift(s).energy / lift(s).usedUp / 4, "a unit up by elevator costs a fraction of the shuttle fare");
+  const lift = (x: typeof s) => economy(setLift({ ...x, shares: { minerals: 0, food: 0, alloys: 0 }, orbitStock: { minerals: 40, food: 0, alloys: 0, research: 0 } }, { resource: "alloys", amount: 50, up: true })).launch;
+  assert.ok(lift(t).energy / 50 < lift(s).energy / lift(s).usedUp / 3, "a unit up by elevator costs a fraction of the shuttle fare");
   assert.equal(lift(t).usedUp, 50);
   assert.equal(lift(s).usedUp, LAUNCH.base + LAUNCH.spaceport, "without one it is slow too");
 });
@@ -859,6 +860,25 @@ test("parallel builds: a level-3 city adds a builder (Construction Drones anothe
   assert.equal(s.queue[0].left, BUILD_TIME.district);
 });
 
+test("buildable ground: open land lists what can go on it, blocked land says why, and it matches check", () => {
+  const s = planet(["plains/city", "plains", "water", "jungle", "ore", "plains"], {}, []);
+  const wild = { ...s, blocks: s.blocks.map((b, i) => (i === 5 ? { ...b, owned: false } : b)) };
+  assert.equal(siteOf(wild, 0), null, "built: not a site");
+  assert.equal(siteOf(wild, 5), null, "outside your borders: not a site");
+  assert.deepEqual(siteOf(wild, 1)!.open, ["city", "industry", "farm", "energy", "military"]);
+  assert.deepEqual(siteOf(wild, 2)!.open, [], "water before Ocean Platforms");
+  assert.equal(siteOf(wild, 2)!.why, "Water: reclaim (Land Reclamation) or research Ocean Platforms first");
+  assert.deepEqual(siteOf({ ...wild, techs: ["ocean_platforms"] }, 2)!.open, ["city", "industry", "farm"]);
+  assert.equal(siteOf(wild, 3)!.why, "Jungle: clear jungle first", "a feature says what opens it up");
+  const poor = { ...wild, stock: { ...wild.stock, minerals: 0 } }, rich = { ...wild, stock: { ...wild.stock, minerals: 1e6 } };
+  for (let i = 1; i < 5; i++) for (const d of DISTRICTS) {
+    const why = check(rich, { kind: "district", id: d.id, block: i });
+    assert.equal(siteOf(poor, i)!.open.includes(d.id), why === null, `${d.id} on block ${i} (cost aside): ${why}`);
+  }
+  const queued = order(wild, { kind: "district", id: "farm", block: 1 });
+  assert.equal(siteOf(queued, 1), null, "an order on it: not open any more");
+});
+
 test("build queue: orders move up and down, and one waiting for goods doesn't hold up the builder", () => {
   let s = planet(["plains/city", "plains/-", "plains/-", "plains/-"], { alloys: 0 });
   s = { ...s, orbitStock: { ...s.orbitStock, alloys: 0 }, stock: { ...s.stock, alloys: 100 } };
@@ -879,7 +899,7 @@ test("automatic launches: what orbit waits for goes up by itself, short of capac
   s.lifts = [];
   // idle: the buffer fills from what the surface has beyond what it keeps, within capacity
   const idle = economy(s).launch;
-  assert.ok(idle.auto.length && idle.auto.every((a) => a.why === "depot buffer"));
+  assert.ok(idle.auto.length && idle.auto.every((a) => a.why === "feeds the depot"));
   assert.ok(idle.usedUp <= LAUNCH.base);
   const poor = economy({ ...s, stock: { ...s.stock, alloys: AUTO_LIFT.keepSurface } }).launch;
   assert.ok(!poor.auto.some((a) => a.resource === "alloys"), "the buffer never takes what the surface keeps");
