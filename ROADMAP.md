@@ -455,3 +455,10 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Per good the planet feeds its share (default: launches fill it from the surface beyond 50, or 3 months of use if more) or drains it (freighters fill the share from depots that feed that good, and launches bring it down to keep 6 months of use on the surface). This replaces export/import and the per-good targets of the morning (save v27: importers drain, the rest feed).
 - A fed share is not a request: feeders are where goods come from. A drain takes the whole stock of feeding depots, but never another drainer's. Builds and yards may still take from any depot beyond its own needs.
 
+## Design calls made (2026-12-12, a slower rival build-up; all reversible)
+- Tijmen: rivals "come at you hard and fast, maybe a little more buildup". A war now has a run-up you can see and answer.
+- Opening: no rival starts a war in the first 10 years, nor within 3 years of first contact (they may still arm).
+- Massing: a hostile rival first gathers its fleet at its system nearest you for 12 months, in the open, and demands tribute (¢100 + ¢25 per colony of yours). Pay it (button on the galaxy faction list) or get relations back above hostile and it stands down; a last call comes 3 months before. It declares only once the year is up and 3 warships are massed.
+- Siege first: a war a rival started is blockade only for 6 months: no troop ships, no marches on shared rings.
+- Relations: settling in a rival's system costs 20 (was 30) and says so in the news; with no shared border a sour relation mends 0.1 a month; news when a rival starts building up its navy.
+- Measure with `node scripts/rivals-pace.ts` (KNOW=1 charts the map, H=month forces hostility).
