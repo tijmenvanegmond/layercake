@@ -4,7 +4,7 @@
 // hovering a choice shows its full stats in the one pixel tooltip (what it makes and uses, what the colony gains, the
 // level track for a level-up).
 import { BUILDINGS, CITY_FOCI, DISTRICTS, LAYERS, LEVELS, ORBITALS, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, levelOf, levelPerk, maxLevelOf, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, levelOf, levelPerk, maxLevelOf, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, buildEtas, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { Action, Block, Effect, GameState, Layer, Resource, Stock, Yield } from "../rules/types.ts";
 import { ui } from "./state.ts";
@@ -138,7 +138,7 @@ function title(s: GameState, a: Action): string {
   }
 }
 function itemHtml(s: GameState, a: Action, k: number, why: string | null) {
-  const time = buildTime(s, a), wait = time ? queueEta(s, s.queue.length - 1) : 0;
+  const time = buildTime(s, a), wait = time ? buildEtas(s).next : 0;
   const dl = delta(s, a, why);
   const chips = dl ? yieldChips(Object.fromEntries(OUTPUTS.map((r) => [r, dl.y[r as keyof Yield] ?? 0])) as Yield, dl.credits) : "";
   const timeText = time ? `⏱${time}${wait ? `+${wait}` : ""}` : "";

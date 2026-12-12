@@ -202,6 +202,8 @@ export interface TechMods {
   warshipMonths?: number;
   /** Extra units every troop ship carries. */
   troopUnits?: number;
+  /** Extra builders at every colony (orders built side by side). */
+  builders?: number;
   /** Clearing actions (jungle, swamp, ice) take this fraction of their months. */
   clearMult?: number;
 }
@@ -447,7 +449,8 @@ export interface GameState {
   orbitStock: Stock;
   /** Standing launch orders, run every month within the colony's launch capacity. */
   lifts: Lift[];
-  /** Construction queue: one builder works on the first order; the rest wait. Costs are paid when ordered. */
+  /** Construction queue: the colony's builders (builders()) work the first orders that have their goods; the rest wait.
+   *  Costs are paid when ordered. */
   queue: Order[];
   /** Goods in the other depots of this system (set by the empire each month; not this planet's to spend directly,
    *  but orders can count on them: freighters bring them here). */

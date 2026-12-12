@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT } from "./data.ts";
-import { buildFreighter, buildShip, checkBuildFreighter, colonyOn, survey, surveyable, tickEmpire, withColony, sendShip } from "./empire.ts";
+import { buildFreighter, buildShip, shipyardsAt, checkBuildFreighter, colonyOn, survey, surveyable, tickEmpire, withColony, sendShip } from "./empire.ts";
 import { economy } from "./engine.ts";
 import type { Empire } from "./empire.ts";
 import { pathBetween, pid, sysOf, travelTime } from "./galaxy.ts";
@@ -46,7 +46,7 @@ test("every new colony arrives with one freighter; more are built at its shipyar
   const before = orb(e, a).alloys;
   e = buildFreighter(e, a);
   assert.equal(orb(e, a).alloys, before - FREIGHTER.cost.alloys!);
-  assert.match(checkBuildFreighter(e, a)!, /busy/);
+  assert.equal(shipyardsAt(e, a).free, 0, "the slipway is busy (more would queue)");
   e = build(e);
   assert.equal(hullsAt(e, a).length, 2);
   assert.ok(e.news.some((n) => /New freighter/.test(n.text)));

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ORBITALS, DIPLOMACY, TECHS, WAR, WARSHIP } from "./data.ts";
 import { apply, check, economy, setLift } from "./engine.ts";
-import { buildWarship, warshipMonths, checkBuildWarship, checkMove, checkPeace, checkStation, colonyOn, declareWar, moveFleet, offerPeace, station, tickEmpire, withColony } from "./empire.ts";
+import { buildWarship, shipyardsAt, warshipMonths, checkBuildWarship, checkMove, checkPeace, checkStation, colonyOn, declareWar, moveFleet, offerPeace, station, tickEmpire, withColony } from "./empire.ts";
 import type { Empire, Rival } from "./empire.ts";
 import { laneNeighbours, pathBetween, pid, sysOf } from "./galaxy.ts";
 import { battle, fleetTime, heldAgainst, newWarship } from "./war.ts";
@@ -22,7 +22,7 @@ test("a shipyard builds warships from orbital goods", () => {
   const before = colonyOn(e, a)!.state.orbitStock.alloys;
   e = buildWarship(e, a);
   assert.equal(colonyOn(e, a)!.state.orbitStock.alloys, before - WARSHIP.cost.alloys!);
-  assert.match(checkBuildWarship(e, a)!, /busy/);
+  assert.equal(shipyardsAt(e, a).free, 0, "the slipway is busy (more would queue)");
   e = build(e);
   assert.equal(e.warships.length, 1);
   assert.equal(e.warships[0].at, sysOf(a));

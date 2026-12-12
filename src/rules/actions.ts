@@ -1,8 +1,8 @@
 // Actions on a ring: what they cost and take, whether they're allowed (check), ordering them into the build queue, and applying them.
-import { BUILD_TIME, CITY, DIG, LAYERS, ORBIT_COST_STEP, POP, REFUND, RING, SPRAWL, LEVELS } from "./data.ts";
+import { BUILD_TIME, BUILDERS, CITY, DIG, LAYERS, ORBIT_COST_STEP, POP, REFUND, RING, SPRAWL, LEVELS } from "./data.ts";
 import { coreLeft, coreMax } from "./core.ts";
 import { economy, LIFTABLE, r2 } from "./economy.ts";
-import { actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ruinFind, scanBlocked, scanOf, scanWith, settle, slotsOf, TECH_BY_ID, techBlocked, techMult, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, waitingFor, levelOf, maxLevelOf, reachOf } from "./ring.ts";
+import { actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ruinFind, scanBlocked, scanOf, scanWith, settle, slotsOf, TECH_BY_ID, techBlocked, techMult, techSum, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, waitingFor, levelOf, maxLevelOf, reachOf } from "./ring.ts";
 import { RESOURCES } from "./types.ts";
 import type { Action, Block, GameState, OrbitalDef, Order, Output, Resource, Stock } from "./types.ts";
 
@@ -19,24 +19,40 @@ export function orbitalSpent(s: GameState, id: string, block: number, layer: num
     for (const [k, v] of Object.entries(orbitalCost(s, d.id, block, layer)) as [Resource, number][]) out[k] = (out[k] ?? 0) + v;
   return out;
 }
-/** The builder works one month on the first order; a finished order takes effect (or is refunded if it no longer fits). */
+/** How many builders this colony has: orders they work on go up side by side (BUILDERS). */
+export function builders(s: GameState): number {
+  const cities = s.blocks.filter((b) => b.district === "city" && b.owned && !b.holder && b.level >= BUILDERS.cityLevel).length;
+  return BUILDERS.base + Math.min(BUILDERS.fromCities, cities) + techSum(s.techs ?? [], "builders");
+}
+const short = (o: Order) => !!o.waiting && Object.values(o.waiting).some((v) => (v ?? 0) > 0);
+/** A month of building: orders still waiting for goods take what has reached this depot (in queue order, so the top of
+ *  the queue is served first); the colony's builders each work one month on the first orders that have all their goods.
+ *  A finished order takes effect (or is refunded if it no longer fits). */
 export function build(s: GameState): GameState {
   const q = s.queue ?? [];
   if (!q.length) return s;
-  // goods still on their way: take what has arrived at this depot; no work until all of it is here
-  if (q[0].waiting && Object.values(q[0].waiting).some((v) => (v ?? 0) > 0)) {
-    const filled = fill(s.orbitStock, q[0]);
-    s = { ...s, orbitStock: filled.stock, queue: [filled.order, ...q.slice(1)] };
-    if (Object.values(filled.order.waiting ?? {}).some((v) => (v ?? 0) > 0)) return s;
-    return { ...s, queue: [{ ...filled.order, waiting: undefined }, ...q.slice(1)] };
+  let orbitStock = s.orbitStock, free = builders(s);
+  const next: Order[] = [], done: Order[] = [];
+  for (let o of q) {
+    if (short(o)) {
+      // goods still on their way: no work on it until all of them are here (this month goes on taking them)
+      const filled = fill(orbitStock, o);
+      orbitStock = filled.stock;
+      next.push(short(filled.order) ? filled.order : { ...filled.order, waiting: undefined });
+      continue;
+    }
+    if (free <= 0) { next.push(o); continue; }
+    free--;
+    o = { ...o, left: o.left - 1 };
+    (o.left > 0 ? next : done).push(o);
   }
-  const head = { ...q[0], left: q[0].left - 1 };
-  if (head.left > 0) return { ...s, queue: [head, ...q.slice(1)] };
-  const rest = { ...s, queue: q.slice(1) };
-  const what = actionName(head.action);
-  const why = check(rich(rest), head.action);
-  if (why) return logged(refund(rest, head), { tick: s.tick, text: `${what} cancelled (${why}); costs refunded`, kind: "bad" });
-  return logged(effect(rest, head.action), { tick: s.tick, text: `${what} finished${"block" in head.action ? ` on block ${head.action.block + 1}` : ""}`, kind: "good" });
+  s = { ...s, orbitStock, queue: next };
+  for (const o of done) {
+    const what = actionName(o.action), why = check(rich(s), o.action);
+    s = why ? logged(refund(s, o), { tick: s.tick, text: `${what} cancelled (${why}); costs refunded`, kind: "bad" })
+      : logged(effect(s, o.action), { tick: s.tick, text: `${what} finished${"block" in o.action ? ` on block ${o.action.block + 1}` : ""}`, kind: "good" });
+  }
+  return s;
 }
 const rich = (s: GameState): GameState => {
   const lots = Object.fromEntries(RESOURCES.map((k) => [k, 1e9])) as Stock;
@@ -113,8 +129,18 @@ export function buildTime(state: GameState, a: Action): number {
     default: return 0;
   }
 }
-/** Months until order k in the queue is done (the builder does them in order). */
-export const queueEta = (s: GameState, k: number) => (s.queue ?? []).slice(0, k + 1).reduce((t, o) => t + o.left, 0);
+/** When each order in the queue is done, in months, and when a new one would start: the builders take orders in turn
+ *  (an order waiting for goods is counted as if they were here). */
+export function buildEtas(s: GameState): { done: number[]; next: number } {
+  const free = Array<number>(Math.max(1, builders(s))).fill(0), done: number[] = [];
+  for (const o of s.queue ?? []) {
+    const k = free.indexOf(Math.min(...free));
+    free[k] += o.left; done.push(free[k]);
+  }
+  return { done, next: Math.min(...free) };
+}
+/** Months until order k in the queue is done. */
+export const queueEta = (s: GameState, k: number) => buildEtas(s).done[k] ?? 0;
 /** The queued order on this block's ground, or (with a layer) in that orbit slot over it, if any. */
 export const queuedOn = (s: GameState, block: number, layer?: number) =>
   (s.queue ?? []).find((o) => "block" in o.action && o.action.block === block
@@ -144,6 +170,13 @@ export function order(state: GameState, a: Action): GameState {
   const o: Order = { action: a, left: t, total: t, paid: { surface: c.surface, orbit: taken } };
   if (Object.keys(waiting).length) o.waiting = waiting;
   return { ...state, stock, orbitStock, queue: [...(state.queue ?? []), o] };
+}
+/** Move queued order k one place up (-1) or down (+1): builders take orders from the top. */
+export function moveOrder(state: GameState, k: number, d: -1 | 1): GameState {
+  const j = k + d, q = [...state.queue];
+  if (!q[k] || !q[j]) return state;
+  [q[k], q[j]] = [q[j], q[k]];
+  return { ...state, queue: q };
 }
 /** Cancel queued order k: everything paid comes back. */
 export function cancelOrder(state: GameState, k: number): GameState {

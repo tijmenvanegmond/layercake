@@ -43,8 +43,6 @@ export function beltShips(belt: number, cx: number, cy: number, r: number): stri
 
 /** The shipyard's mining ship button, with how many of yours are idle. */
 export function minerButton(k: number): string {
-  const yard = ui.empire.yards.find((y) => y.kind === "miner" && y.planet === k);
-  if (yard) return `<div class="hulls">⛏ Mining ship on the slipway: ${yard.left} mo</div>`;
   const why = checkBuildMiner(ui.empire, k), idle = ui.empire.miners.filter((m) => m.belt === undefined).length;
   if (why && /shipyard/i.test(why) && !ui.empire.miners.length) return "";
   return `<div class="hulls">⛏ ${ui.empire.miners.length} mining ship${ui.empire.miners.length === 1 ? "" : "s"} (${idle} idle) <button data-buildminer="${k}" ${why ? "disabled" : ""} title="${why ?? `A mining ship: assign it to an asteroid belt on the system map. ${costText(BELT.miner)} from orbit, ${BELT.minerMonths} months`}">+ Mining ship <small>${costText(BELT.miner)}🛰</small></button></div>`;
@@ -61,7 +59,7 @@ export function ringLine(s: GameState): string {
 /** The shipyard's ring button (shown once Habitat Rings is known, or a ring is on the slipway). */
 export function ringButton(k: number): string {
   const yard = ui.empire.yards.find((y) => y.kind === "ring" && sysOf(y.planet) === sysOf(k));
-  if (yard) return yard.planet === k ? `<div class="qrow active"><span class="qfill" style="width:${Math.round(((RING.buildMonths - Math.min(yard.left, RING.buildMonths)) / RING.buildMonths) * 100)}%"></span><span>💍 Ring habitat on the slipway</span><span class="eta">${yard.left} mo</span></div>` : "";
+  if (yard) return ""; // one ring a system at a time; it shows in its colony's slipway list
   if (!ui.state.techs.includes(RING.tech) && !ui.empire.colonies.some((c) => c.state.techs.includes(RING.tech))) return "";
   const why = checkBuildRing(ui.empire, k);
   return `<button data-buildring="${k}" ${why ? "disabled" : ""} title="${why ?? `A spinning ring of ${BODIES.ring.size.min} segments round this planet, lived in from the inside. Grow it later two segments at a time`}">💍 Build a ring habitat <small>${costText(RING.cost)}🛰 · ⏱ ${RING.buildMonths} mo${why ? ` · ${why}` : ""}</small></button>`;

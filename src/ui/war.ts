@@ -41,10 +41,9 @@ const enemiesAt = (s: number) => (ui.empire.known.includes(s) ? ui.empire.rivals
 export function warLine(k: number) {
   const s = sysOf(k), mine = stationed(ui.empire.warships, s);
   const yards = shipyardsAt(ui.empire, k);
-  const yard = ui.empire.yards.find((y) => y.planet === k && y.kind === "warship");
   return `<div class="hulls">⚔ ${mine.length ? shipMix(mine) : "no warships"} in ${sname(s)}${mine.length ? ` (hull ${hull(mine)})` : ""}`
-    + (yard ? ` · ${SHIP_CLASSES[yard.cls ?? "frigate"].name.toLowerCase()} in ${yard.left} mo` : "") + (yards.free ? buildButton(k, "frigate") + buildButton(k, "cruiser") : "")
-    + `</div>${yards.total ? `<div class="zero" style="font-size:12px">🛠 ${yards.total} slipway${yards.total > 1 ? "s" : ""} in orbit, ${yards.free} free${yards.cruisers ? "" : " · upgrade to a Drydock for cruisers"}</div>` : `<div class="zero" style="font-size:12px">🛠 No Space Shipyard yet</div>`}`
+    + (yards.total ? buildButton(k, "frigate") + buildButton(k, "cruiser") : "")
+    + `</div>${yards.total ? `<div class="zero" style="font-size:12px">🛠 ${yards.total} slipway${yards.total > 1 ? "s" : ""} in orbit, ${yards.free} free${yards.queued ? `, ${yards.queued} waiting` : ""}${yards.cruisers ? "" : " · upgrade to a Drydock for cruisers"}</div>` : `<div class="zero" style="font-size:12px">🛠 No Space Shipyard yet</div>`}`
     + `${orbitFleetLine(k)}${groundLine(k)}${blockadeLine(k)}`;
 }
 

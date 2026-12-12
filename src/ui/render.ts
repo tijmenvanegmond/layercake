@@ -4,8 +4,8 @@ import { planetOf, sysOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { shipsLeft } from "../rules/empire.ts";
-import { BASE_YIELD, POP, BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { bodyOfClass, popGrowth, actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
+import { BASE_YIELD, POP, BUILD_TIME, BUILDERS, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { bodyOfClass, popGrowth, actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, buildEtas, builders, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { GameState, Resource } from "../rules/types.ts";
@@ -201,20 +201,27 @@ function toolLabel(t: NonNullable<Tool>) {
 }
 
 export const monthsText = (m: number) => `${m} mo`;
-function queuePanel() {
-  const q = ui.state.queue;
+/** The colony's construction queue: what its builders work on side by side (gold), and what waits its turn. Rows move
+ *  up and down (builders take orders from the top) and cancel with a full refund. Self-contained, so it can sit in any panel. */
+export function queuePanel(s: GameState = ui.state, colony: number | null = ui.colony) {
+  const q = s.queue, etas = buildEtas(s).done, crews = builders(s);
+  let free = crews;
   const rows = q.map((o, k) => {
-    const pct = Math.round(((o.total - o.left) / o.total) * 100);
     const where = "block" in o.action ? (o.action.kind === "orbital" ? ` · ${LAYERS[o.action.layer].short.toLowerCase()} orbit ${o.action.block + 1}` : ` · block ${o.action.block + 1}`) : "";
     const wait = Object.entries(o.waiting ?? {}).filter(([, v]) => (v ?? 0) > 0);
-    const coming = ui.colony !== null ? deliveriesTo(ui.empire, ui.colony).filter((f) => wait.some(([r]) => r === f.cargo!.resource)) : [];
-    const lifting = wait.some(([r]) => ui.state.stock[r as Resource] >= 1);
+    const active = !wait.length && free > 0;
+    if (active) free--;
+    const pct = active ? Math.round(((o.total - o.left) / o.total) * 100) : 0;
+    const coming = colony !== null ? deliveriesTo(ui.empire, colony).filter((f) => wait.some(([r]) => r === f.cargo!.resource)) : [];
+    const lifting = wait.some(([r]) => s.stock[r as Resource] >= 1);
     const waitText = wait.length ? `<small class="${coming.length || lifting ? "" : "neg"}" title="${coming.length ? "A freighter is bringing it" : lifting ? "Coming up by launch" : "No freighter free in this system"}"> · needs ${wait.map(([r, v]) => `${fmt(v!)}${RES_SHORT[r as Resource]}`).join(" ")}${coming.length ? ` 📦${Math.max(0, Math.min(...coming.map((f) => f.arrive)) - ui.empire.month)} mo` : lifting ? " ⬆" : ""}</small>` : "";
-    return `<div class="qrow ${k === 0 ? "active" : ""}"><span class="qfill" style="width:${k === 0 ? pct : 0}%"></span>`
-      + `<span>${wait.length ? "📦" : k === 0 ? "⚒" : "⏳"} ${actionName(o.action)}<small>${where}</small>${waitText}</span><span class="eta">${monthsText(queueEta(ui.state, k))}</span>`
+    return `<div class="qrow ${active ? "active" : ""}"><span class="qfill" style="width:${pct}%"></span>`
+      + `<span>${wait.length ? "📦" : active ? "⚒" : "⏳"} ${actionName(o.action)}<small>${where}</small>${waitText}</span><span class="eta">${monthsText(etas[k])}</span>`
+      + `<button data-qmove="${k}" data-d="-1" ${k ? "" : "disabled"} title="Earlier">▲</button><button data-qmove="${k}" data-d="1" ${k < q.length - 1 ? "" : "disabled"} title="Later">▼</button>`
       + `<button data-cancel="${k}" title="Cancel: full refund">✕</button></div>`;
   }).join("");
-  return `<h3>Construction <span class="sub">${q.length}/${BUILD_TIME.queueMax}</span></h3>`
+  const tip = `${crews} builder${crews > 1 ? "s" : ""}: ${crews > 1 ? "that many orders go up at once" : "one order at a time"}. More with cities of level ${BUILDERS.cityLevel}+ and Construction Drones`;
+  return `<h3>Construction <span class="sub" title="${tip}">⚒${crews} · ${q.length}/${BUILD_TIME.queueMax}</span></h3>`
     + (rows || `<div class="zero hint">Idle. Click a block to build.</div>`);
 }
 

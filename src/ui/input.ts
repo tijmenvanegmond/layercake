@@ -1,14 +1,14 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
-import { BELT, RING, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { actionName, cancelOrder, order, setLift, setPower, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, scanOf, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { TERRAIN_ACTIONS } from "../rules/data.ts";
+import { actionName, cancelOrder, moveOrder, order, setLift, setPower, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, scanOf, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { BOMBARDS } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
 import { checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
 import type { Order, Stance } from "../rules/navy.ts";
-import { buildMiner, buildRing, checkAssignMiner, checkBuildMiner, checkBuildRing, recallFromBelt, sendMiner, checkDisband, checkRaiseArmy, disbandArmy, raiseArmy } from "../rules/empire.ts";
+import { buildMiner, buildRing, cancelYard, moveYard, checkAssignMiner, checkBuildMiner, checkBuildRing, recallFromBelt, sendMiner, checkDisband, checkRaiseArmy, disbandArmy, raiseArmy } from "../rules/empire.ts";
 import { attackFleet, commandTo, pickArmy, pickFleet, refreshPlan } from "./command.ts";
-import { buildWarship, warshipMonths, checkBuildWarship, checkDeclare, checkDrop, checkInvade, checkPeace, declareWar, dropOdds, invade, offerPeace, orderDrop } from "../rules/empire.ts";
-import { addRoute, buildShip, colonyOn, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID, shipMonths } from "../rules/empire.ts";
+import { buildWarship, checkBuildWarship, checkDeclare, checkDrop, checkInvade, checkPeace, declareWar, dropOdds, invade, offerPeace, orderDrop } from "../rules/empire.ts";
+import { addRoute, buildShip, colonyOn, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID } from "../rules/empire.ts";
 import { openResearch } from "./research.ts";
 import { quote } from "../rules/trade.ts";
 import { idxOf, pid, planetOf, sysOf } from "../rules/galaxy.ts";
@@ -29,6 +29,7 @@ import { toggleNav } from "./nav.ts";
 import { alerts } from "./alerts.ts";
 import { tipProvider } from "./tip.ts";
 import { holderName } from "./war.ts";
+import { jobName, slipNote } from "./slipways.ts";
 import { economy } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { $, CX, CY, galaxySvg, layerAt, RES_SHORT, signed, svg, sysSvg } from "./util.ts";
@@ -333,7 +334,7 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.buildminer) {
     const k = Number(el.dataset.buildminer), why = checkBuildMiner(ui.empire, k);
     if (why) { sfx.error(); toast(why, "bad"); }
-    else { ui.empire = buildMiner(ui.empire, k); save(); sfx.build(); toast(`⛏ Mining ship on the slipway: ${BELT.minerMonths} months`, "good"); }
+    else { ui.empire = buildMiner(ui.empire, k); save(); sfx.build(); toast(`⛏ Mining ship ${slipNote(k)}`, "good"); }
   }
   else if (el.dataset.sendminer || el.dataset.recallminer) {
     const belt = Number(el.dataset.sendminer ?? el.dataset.recallminer), why = el.dataset.sendminer ? checkAssignMiner(ui.empire, belt) : null;
@@ -352,7 +353,7 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.buildring) {
     const k = Number(el.dataset.buildring), why = checkBuildRing(ui.empire, k);
     if (why) { sfx.error(); toast(why, "bad"); }
-    else { ui.empire = buildRing(ui.empire, k); save(); sfx.land(); shake(4); toast(`💍 Ring habitat on the slipway: ready in ${RING.buildMonths} months`, "good"); }
+    else { ui.empire = buildRing(ui.empire, k); save(); sfx.land(); shake(4); toast(`💍 Ring habitat ${slipNote(k)}`, "good"); }
   }
   else if (el.dataset.buildship) {
     const k = Number(el.dataset.buildship), why = checkBuildShip(ui.empire, k);
@@ -360,7 +361,7 @@ document.addEventListener("click", (e) => {
     else {
       ui.empire = buildShip(ui.empire, k); save();
       sfx.land(); shake(4);
-      toast(`🚀 Colony ship on the slipway: ready in ${shipMonths(ui.empire)} months`, "good");
+      toast(`🚀 Colony ship ${slipNote(k)}`, "good");
     }
   }
   else if (el.dataset.addroute) {
@@ -399,7 +400,7 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.buildwarship) {
     const k = Number(el.dataset.buildwarship), cls = el.dataset.cls === "cruiser" ? "cruiser" : "frigate", why = checkBuildWarship(ui.empire, k, cls);
     if (why) { sfx.error(); toast(why, "bad"); }
-    else { ui.empire = buildWarship(ui.empire, k, cls); save(); sfx.build(); toast(`⚔ ${cls === "cruiser" ? "Cruiser" : "Frigate"} on the slipway: ready in ${warshipMonths(ui.empire, cls)} months`, "good"); }
+    else { ui.empire = buildWarship(ui.empire, k, cls); save(); sfx.build(); toast(`⚔ ${cls === "cruiser" ? "Cruiser" : "Frigate"} ${slipNote(k)}`, "good"); }
   }
   else if (el.dataset.fleetpick) { const id = Number(el.dataset.fleetpick); ui.fleet = ui.fleet === id ? null : id; sfx.click(); }
   else if (el.dataset.fleetstance) {
@@ -474,10 +475,16 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.buildfreighter) {
     const k = Number(el.dataset.buildfreighter), hull = el.dataset.hull ?? "freighter", why = checkBuildFreighter(ui.empire, k, hull);
     if (why) { sfx.error(); toast(why, "bad"); }
-    else { ui.empire = buildFreighter(ui.empire, k, hull); save(); sfx.build(); toast(`🚚 ${HULL_BY_ID[hull].name} on the slipway: ready in ${HULL_BY_ID[hull].buildMonths} months`, "good"); }
+    else { ui.empire = buildFreighter(ui.empire, k, hull); save(); sfx.build(); toast(`🚚 ${HULL_BY_ID[hull].name} ${slipNote(k)}`, "good"); }
   }
   else if (el.dataset.openresearch !== undefined) openResearch(true);
   else if (el.dataset.mclose !== undefined) closeMenu();
+  else if (el.dataset.qmove) { ui.state = moveOrder(ui.state, Number(el.dataset.qmove), Number(el.dataset.d) as -1 | 1); save(); sfx.click(); }
+  else if (el.dataset.ymove) { ui.empire = moveYard(ui.empire, Number(el.dataset.ymove), Number(el.dataset.d) as -1 | 1); save(); sfx.click(); }
+  else if (el.dataset.ycancel) {
+    const y = ui.empire.yards[Number(el.dataset.ycancel)];
+    if (y) { ui.empire = cancelYard(ui.empire, Number(el.dataset.ycancel)); save(); sfx.demolish(); toast(`Cancelled ${jobName(y).replace(/^\S+ /, "")}: goods and crew back`); }
+  }
   else if (el.dataset.cancel) {
     const o = ui.state.queue[Number(el.dataset.cancel)];
     if (o) { ui.state = cancelOrder(ui.state, Number(el.dataset.cancel)); save(); sfx.demolish(); toast(`Cancelled ${actionName(o.action)}: costs refunded`); }

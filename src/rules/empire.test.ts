@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { apply } from "./engine.ts";
-import { COLONY_SHIP, GALAXY, TRAVEL } from "./data.ts";
+import { COLONY_SHIP, FREIGHTER, GALAXY, POP, TRAVEL, YARD_QUEUE } from "./data.ts";
 import { generateGalaxy, laneNeighbours, pid, sysOf } from "./galaxy.ts";
-import { hops, travelTime, buildShip, checkBuildShip, checkPact, checkSend, checkSurvey, colonyOn, newEmpire, sendShip, setPact, shipInOrbit, shipsLeft, survey, surveyable, tickEmpire, withColony } from "./empire.ts";
+import { hops, travelTime, buildShip, buildFreighter, cancelYard, checkBuildFreighter, moveYard, shipMonths, yardQueue, shipyardsAt, checkBuildShip, checkPact, checkSend, checkSurvey, colonyOn, newEmpire, sendShip, setPact, shipInOrbit, shipsLeft, survey, surveyable, tickEmpire, withColony } from "./empire.ts";
 import { build, fly, landFirst, richColony, rockyPlanets } from "./testkit.ts";
 
 test("a new empire has a system and no colonies", () => {
@@ -49,6 +49,28 @@ test("tickEmpire advances landed colonies only", () => {
   assert.equal(e.colonies[0].state.tick, 2);
 });
 
+test("shipyard queue: with every slipway busy a job waits its turn, moves up or down, and cancels with goods and crew back", () => {
+  let { e, a } = richColony();
+  e = withColony(e, a, { ...colonyOn(e, a)!.state, orbitStock: { ...colonyOn(e, a)!.state.orbitStock, alloys: 2000, minerals: 2000 } });
+  e = buildFreighter(e, a);
+  assert.equal(checkBuildFreighter(e, a), null, "a busy slipway still takes orders: they queue");
+  e = buildShip(e, a);
+  const q = yardQueue(e, a);
+  assert.deepEqual(q.map((r) => [r.job.kind, r.active]), [["freighter", true], ["colony", false]]);
+  assert.equal(q[1].eta, FREIGHTER.buildMonths + shipMonths(e), "starts once the freighter is done");
+  e = tickEmpire(e);
+  assert.equal(yardQueue(e, a)[1].job.left, shipMonths(e), "waiting, not worked on");
+  const swapped = moveYard(e, q[1].index, -1);
+  assert.equal(yardQueue(swapped, a)[0].job.kind, "colony");
+  const pops = colonyOn(e, a)!.state.pops!, alloys = colonyOn(e, a)!.state.orbitStock.alloys;
+  const back = cancelYard(e, yardQueue(e, a)[1].index);
+  assert.equal(colonyOn(back, a)!.state.orbitStock.alloys, alloys + COLONY_SHIP.cost.alloys!, "paid goods back in the depot");
+  assert.ok(colonyOn(back, a)!.state.pops! >= pops + POP.colonists - 0.01, "colonists back home");
+  assert.equal(yardQueue(back, a).length, 1);
+  for (let k = 1; k < YARD_QUEUE; k++) e = buildFreighter(e, a); // the colony ship already waits
+  assert.match(checkBuildFreighter(e, a)!, /queue full/);
+});
+
 test("colony ships are built at a grown city and found a second colony", () => {
   let { e, a, b } = richColony();
   const small = withColony(e, a, { ...colonyOn(e, a)!.state, blocks: colonyOn(e, a)!.state.blocks.map((x) => ({ ...x, level: 1 })) });
@@ -56,7 +78,7 @@ test("colony ships are built at a grown city and found a second colony", () => {
   assert.equal(checkBuildShip(e, a), null);
   e = buildShip(e, a);
   assert.equal(shipsLeft(e), 0, "still on the slipway");
-  assert.match(checkBuildShip(e, a)!, /busy/);
+  assert.equal(shipyardsAt(e, a).free, 0, "the slipway is busy (more would queue)");
   assert.equal(colonyOn(e, a)!.state.orbitStock.alloys, 200 - COLONY_SHIP.cost.alloys!, "paid from orbit");
   e = build(e);
   assert.equal(shipsLeft(e), 1);
