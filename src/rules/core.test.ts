@@ -68,12 +68,15 @@ test("a Core Tap drains the core: full output while hot, less as it cools, and a
   const out = (x: GameState) => economy(x).blocks[1].yield;
   assert.equal(out(s).minerals, tap.minerals);
   s = tick(s);
-  assert.equal(coreLeft(s), max - CORE.tapDrain, "one lit tap draws one heat a month");
+  assert.equal(coreLeft(s), max - CORE.tapDrain, "one lit tap draws CORE.tapDrain heat a month");
   // half way down: the tap is at full output still; a quarter left: half output, said in its sources
-  const q = { ...s, core: max / 4 };
+  const q = { ...s, core: max / 4, techs: ALL.filter((t) => t !== "heat_exchangers") };
   assert.equal(out({ ...s, core: max / 2 }).minerals, tap.minerals);
   assert.equal(out(q).minerals, tap.minerals! / 2);
   assert.ok(economy(q).blocks[1].sources.some((x) => /Core Tap at 50%: the core is cooling/.test(x)));
+  // Heat Exchangers keep it at full down to a quarter, then it falls the same way
+  assert.equal(out({ ...q, techs: ALL }).minerals, tap.minerals);
+  assert.equal(out({ ...q, techs: ALL, core: max / 8 }).minerals, tap.minerals! / 2);
   // run it dry: the tap gives nothing, volcanoes turn to mountains, vents to plains, and the log says so once
   let d: GameState = { ...s, core: 1 };
   d = tick(d);
@@ -127,11 +130,12 @@ test("shared planets draw on one core: every faction's taps come off the same he
     const states = syncRing(views.map((v) => ({ ...v, state: tick(v.state) })));
     views = views.map((v, k) => ({ ...v, state: states[k] }));
   }
-  for (const v of views) assert.equal(coreLeft(v.state), max - 3 * 3, "3 taps for 3 months, whoever owns them");
-  assert.equal(sharedCore(views.map((v) => v.state)), max - 9);
+  const drawn = 3 * 3 * CORE.tapDrain;
+  for (const v of views) assert.equal(coreLeft(v.state), max - drawn, "3 taps for 3 months, whoever owns them");
+  assert.equal(sharedCore(views.map((v) => v.state)), max - drawn);
   // syncing again (after an action) changes nothing
   const again = syncRing(views);
-  assert.deepEqual(again.map((s) => s.core), [max - 9, max - 9]);
+  assert.deepEqual(again.map((s) => s.core), [max - drawn, max - drawn]);
 });
 
 test("rivals tap the core while it is hot and stop putting up taps once it has cooled", () => {

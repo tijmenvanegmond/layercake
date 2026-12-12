@@ -1,7 +1,7 @@
 // Tooltips for the top bar: each resource chip shows its last two years as a pixel graph and where this month's
 // change comes from; pops and credits get the same treatment. Numbers first, one line per source.
 
-import { baseYield, bodyOfClass, CLASS_BY_ID, coreLeft, coreMax, coreRegen, coreStage, DISTRICT_BY_ID, BUILDING_BY_ID, economy, heatOf, isTap, ORBITAL_BY_ID, popGrowth, quakeChance, tapFactor, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { baseYield, bodyOfClass, CLASS_BY_ID, coreLeft, coreMax, coreRegen, coreStage, DISTRICT_BY_ID, fadeOf, BUILDING_BY_ID, economy, heatOf, isTap, ORBITAL_BY_ID, popGrowth, quakeChance, tapFactor, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { CORE } from "../rules/data.ts";
 import type { Economy } from "../rules/engine.ts";
 import type { GameState, Resource } from "../rules/types.ts";
@@ -169,8 +169,8 @@ function coreTip(): string {
     + (theirs ? `<div class="tr"><span>Others' taps on this planet</span><span class="neg">${theirs} · −${fmt(theirs * CORE.tapDrain)}/mo</span></div>` : "")
     + (coreRegen(s) ? `<div class="tr"><span>Tidal heating</span><span class="pos">+${fmt(coreRegen(s))}/mo</span></div>` : "")
     + (months ? `<div class="tr"><span>Cold in</span><span>${months} mo</span></div>` : "")
-    + (stage === "hot" ? `<div class="pos">Hot: taps at full output (until ${Math.round(CORE.fadeBelow * 100)}%)</div>`
-      : stage === "cooling" ? `<div class="neg">Cooling: taps at ${Math.round(tapFactor(heat) * 100)}%${q ? `, ${Math.round(q * 100)}% a month of a quake near a tap` : ""}</div>`
+    + (stage === "hot" ? `<div class="pos">Hot: taps at full output (until ${Math.round(fadeOf(s.techs) * 100)}%)</div>`
+      : stage === "cooling" ? `<div class="neg">Cooling: taps at ${Math.round(tapFactor(heat, s.techs) * 100)}%${q ? `, ${Math.round(q * 100)}% a month of a quake near a tap` : ""}</div>`
       : `<div class="neg">Cold: taps give nothing; volcanoes and vents are dead</div>`);
 }
 
