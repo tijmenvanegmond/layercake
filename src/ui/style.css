@@ -159,7 +159,7 @@ img.sprite { image-rendering: pixelated; display: block; }
 .empty { fill: #1d2238; }
 .scan-arc { fill: none; stroke: #b9d4ff; stroke-opacity: .7; stroke-width: 4; stroke-dasharray: 8 6; stroke-linecap: round; pointer-events: none; }
 .scan-arc.deep { stroke: #ffd36b; }
-.scan-arc.city { stroke: #7fa8ff; stroke-opacity: .3; stroke-width: 2; stroke-dasharray: none; }
+.range-arc { fill: none; stroke: #ffd36b; stroke-opacity: .55; stroke-width: 3; stroke-linecap: round; pointer-events: none; }
 @keyframes march { to { stroke-dashoffset: -11; } }
 .float { font-size: 14px; font-weight: 700; text-anchor: middle; pointer-events: none; animation: rise 1s ease-out forwards; }
 @keyframes rise { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-22px); } }

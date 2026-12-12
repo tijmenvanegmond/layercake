@@ -14,7 +14,7 @@ import { planetR } from "./system.ts";
 import { baseOf } from "./camera.ts";
 import { cityPops } from "../rules/pops.ts";
 import { STARS } from "../rules/data.ts";
-import { activeSynergies, linkKey, siteOf, heatOf, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, scansOf, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
+import { activeSynergies, linkKey, siteOf, heatOf, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
 import type { Scan } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { glowsOf, glowSvg } from "./links.ts";
@@ -122,12 +122,12 @@ export function renderPlanet(eco: Economy) {
     out += `</g>`;
   }
 
-  // scanning: no standing arcs; the picked city's own scan as a faint line, and the hovered action's scan as a dashed
-  // arc just outside the ring (just past the tallest building: the pixel art sits lower than the classic bands)
+  // an arc just outside the ring (just past the tallest building: the pixel art sits lower than the classic bands): the
+  // picked city's build range (the land it claims at full reach; Tijmen 2026-12-12: not its sight), and the hovered
+  // action's scan, dashed
   if (body !== "ring") {
     const r = pixel ? 346 : 392;
-    const mine = city === null ? undefined : scansOf(ui.state).find((sc) => sc.block === city);
-    if (mine && !foot) out += scanArc(n, mine, r, "scan-arc city");
+    if (city !== null && range && !foot) out += rangeArc(n, city, range, r);
     if (foot) out += scanArc(n, foot, r, `scan-arc${foot.depth > 1 ? " deep" : ""}`);
   }
 
@@ -251,6 +251,16 @@ const openOver = (s: GameState, i: number) => {
 };
 
 /** An arc over the blocks a scan covers (a full circle once it wraps the ring). */
+/** An arc over the run of blocks round `city` that it claims at full reach (a full circle once that is the whole ring). */
+function rangeArc(n: number, city: number, range: boolean[], r: number): string {
+  let lo = 0, hi = 0;
+  while (lo < n - 1 && range[(city - lo - 1 + n) % n]) lo++;
+  while (hi < n - 1 - lo && range[(city + hi + 1) % n]) hi++;
+  const what = `City range: ${lo + hi + 1} blocks it can claim and build on as it grows`;
+  if (lo + hi + 1 >= n) return `<circle class="range-arc" cx="${CX}" cy="${CY}" r="${rad(r)}"><title>${what}</title></circle>`;
+  const a0 = ang(n, city - lo) - Math.PI / n, a1 = ang(n, city + hi) + Math.PI / n;
+  return `<path class="range-arc" d="M${pt(r, a0)} A${rad(r)},${rad(r)} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${pt(r, a1)}"><title>${what}</title></path>`;
+}
 function scanArc(n: number, sc: Scan, r: number, cls: string): string {
   const what = `${sc.by === "city" ? "City" : sc.depth > 1 ? "Deep" : "Survey"} scan: radius ${sc.radius}, ${sc.depth > 1 ? "deep" : "surface"}`;
   if (2 * sc.radius + 1 >= n) return `<circle class="${cls}" cx="${CX}" cy="${CY}" r="${rad(r)}"><title>${what}</title></circle>`;
