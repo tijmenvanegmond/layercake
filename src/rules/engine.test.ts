@@ -462,7 +462,7 @@ test("power: Battery Banks store more, spare power is sold once they are full, l
   assert.equal(low.sold, 0, "spare charges the batteries first");
   assert.equal(low.charge, 10 + low.net);
   // a launch of 10 by shuttle draws 10 x upEnergy
-  const up = economy(setLift({ ...s, orbitStock: { ...s.orbitStock, ...AUTO_LIFT.buffer } }, { resource: "alloys", amount: 10, up: true })).power;
+  const up = economy(setLift({ ...s, shares: { minerals: 0, food: 0, alloys: 0 } }, { resource: "alloys", amount: 10, up: true })).power;
   assert.equal(up.launch, 10 * LAUNCH.upEnergy);
   // no spare power and empty batteries: nothing goes up
   const dry = { ...s, charge: 0, blocks: s.blocks.map((b) => (b.district === "energy" ? { ...b, district: "industry", building: null } : b)) };
@@ -783,7 +783,7 @@ test("logistics: launches move goods within capacity; up draws power, down is fr
   const e = economy(s);
   assert.equal(e.launch.moved[0], cap, "capped by launch capacity");
   assert.equal(e.orbitNet.alloys, cap);
-  const before = economy({ ...s, lifts: [], orbitStock: { ...s.orbitStock, ...AUTO_LIFT.buffer } }).net; // no buffer top-up
+  const before = economy({ ...s, lifts: [], shares: { minerals: 0, food: 0, alloys: 0 } }).net; // no depot share to feed
   assert.equal(e.net.alloys, before.alloys - cap);
   assert.equal(e.power.launch, cap * LAUNCH.upEnergy);
   const t = tick(s);
@@ -806,7 +806,7 @@ test("logistics: spaceports and elevators raise launch capacity, and the elevato
   // cheapest capacity first: elevator, then spaceport, then shuttles
   const all = LAUNCH.elevator + LAUNCH.spaceport + LAUNCH.base;
   assert.equal(liftEnergy(launchCapacity(t).tiers, 0, all), LAUNCH.elevator * LAUNCH.elevatorEnergy + LAUNCH.spaceport * LAUNCH.spaceportEnergy + LAUNCH.base * LAUNCH.upEnergy);
-  const lift = (x: typeof s) => economy(setLift({ ...x, targets: { minerals: 0, food: 0, alloys: 0 }, orbitStock: { minerals: 40, food: 0, alloys: 0, research: 0 } }, { resource: "alloys", amount: 50, up: true })).launch;
+  const lift = (x: typeof s) => economy(setLift({ ...x, shares: { minerals: 0, food: 0, alloys: 0 }, orbitStock: { minerals: 40, food: 0, alloys: 0, research: 0 } }, { resource: "alloys", amount: 50, up: true })).launch;
   assert.ok(lift(t).energy / 50 < lift(s).energy / lift(s).usedUp / 3, "a unit up by elevator costs a fraction of the shuttle fare");
   assert.equal(lift(t).usedUp, 50);
   assert.equal(lift(s).usedUp, LAUNCH.base + LAUNCH.spaceport, "without one it is slow too");
@@ -879,7 +879,7 @@ test("automatic launches: what orbit waits for goes up by itself, short of capac
   s.lifts = [];
   // idle: the buffer fills from what the surface has beyond what it keeps, within capacity
   const idle = economy(s).launch;
-  assert.ok(idle.auto.length && idle.auto.every((a) => a.why === "depot target"));
+  assert.ok(idle.auto.length && idle.auto.every((a) => a.why === "feeds the depot"));
   assert.ok(idle.usedUp <= LAUNCH.base);
   const poor = economy({ ...s, stock: { ...s.stock, alloys: AUTO_LIFT.keepSurface } }).launch;
   assert.ok(!poor.auto.some((a) => a.resource === "alloys"), "the buffer never takes what the surface keeps");

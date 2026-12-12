@@ -21,7 +21,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 26;
+export const SAVE_VERSION = 27;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -207,6 +207,18 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   25: (s) => {
     const colony = (c: any) => (c.state?.blocks ? { ...c, state: { ...c.state, blocks: c.state.blocks.map((b: any) => (b.taken ? { ...b, takenAt: b.takenAt ?? c.state.tick ?? 0 } : b)) } } : c);
     return { ...s, version: 26, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
+      rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
+  },
+  // v26 -> v27: depots are split into a share per good that the planet feeds or drains (Tijmen 2026-12-12). An
+  // importer drains its good, an exporter (now the default) feeds it; set targets give way to the default shares.
+  26: (s) => {
+    const colony = (c: any) => {
+      if (!c.state) return c;
+      const { targets, plan, ...st } = c.state;
+      const drains = Object.fromEntries(Object.entries(plan ?? {}).filter(([, p]) => p === "import" || p === "drain").map(([k]) => [k, "drain"]));
+      return { ...c, state: { ...st, ...(Object.keys(drains).length ? { plan: drains } : {}) } };
+    };
+    return { ...s, version: 27, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
       rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
   },
 };

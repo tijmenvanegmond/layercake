@@ -223,8 +223,8 @@ export function systemOrbitLine(s: number) {
   const depots = o.depots.map((d) => {
     const pct = Math.min(100, Math.round((d.used / d.capacity) * 100));
     const plan = ui.empire.colonies.find((c) => c.planet === d.planet)?.state.plan ?? {};
-    const role = (Object.entries(plan) as [Resource, string][]).map(([k, p]) => `${p === "export" ? "⬆" : "⬇"}${RES_SHORT[k]}`).join(" ");
-    return `<div class="depot"><span>${pname(d.planet)}${role ? `<small class="role" title="⬆ exports, ⬇ imports">${role}</small>` : ""}</span><span class="dbar"><span style="width:${pct}%" class="${d.used > d.capacity ? "over" : ""}"></span></span><small>${fmt(d.used)}/${d.capacity}</small></div>`;
+    const role = (Object.entries(plan) as [Resource, string][]).filter(([, p]) => p === "drain").map(([k]) => `⬇${RES_SHORT[k]}`).join(" ");
+    return `<div class="depot"><span>${pname(d.planet)}${role ? `<small class="role" title="⬇ drains: the system fills this depot's share of it">${role}</small>` : ""}</span><span class="dbar"><span style="width:${pct}%" class="${d.used > d.capacity ? "over" : ""}"></span></span><small>${fmt(d.used)}/${d.capacity}</small></div>`;
   }).join("");
   return `<div class="sysorb" title="Orbital goods belong to the whole system: they are stored in depots (every colony's orbit) and freighters bring them where they are used">`
     + `<b>🛰 ${ui.empire.galaxy.systems[s].name} depots</b>: ${res.map((k) => `${RES_SHORT[k]} ${fmt(o.held[k] + o.moving[k])}`).join(" · ")}`

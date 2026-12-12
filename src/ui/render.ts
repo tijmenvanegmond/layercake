@@ -4,8 +4,8 @@ import { planetOf, sysOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { othersOn } from "../rules/empire.ts";
-import { AUTO_LIFT, BASE_YIELD, HAPPY, POP, BUILD_TIME, BUILDERS, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { bodyOfClass, popGrowth, actionName, depotCapacity, depotTarget, depotUsed, exportReserve, importLevel, planOf, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, buildEtas, builders, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
+import { AUTO_LIFT, BASE_YIELD, DEPOT, HAPPY, POP, BUILD_TIME, BUILDERS, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { bodyOfClass, popGrowth, actionName, depotCapacity, depotTarget, depotUsed, drainLevel, feedReserve, planOf, shareOf, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, buildEtas, builders, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
 import type { Economy, Held } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { GameState, Resource } from "../rules/types.ts";
@@ -157,7 +157,7 @@ function renderTabs(eco: Economy) {
     colony: ui.state.queue.length ? `${ui.state.queue.length}` : "",
     yard: k === null ? "" : `${ui.empire.yards.filter((y) => y.planet === k).length || ""}`,
     military: ui.state.blockaded || (k !== null && othersOn(ui.empire, k).some((o) => ui.empire.rivals.find((r) => r.id === o.by)?.war)) ? "!" : "",
-    logistics: Object.values(L.held).some((h) => h!.left !== Infinity) ? "!" : "",
+    logistics: Object.keys(L.held).length ? "!" : "",
     synergies: `${eco.synergies.length + eco.orbitSynergies.length || ""}`,
   };
   setHtml("tabs", TABS.map(([id, label, key]) => `<button data-tab="${id}" class="${ui.tab === id ? "on" : ""}" title="${key}">${label}${badge[id] ? `<span class="badge ${badge[id] === "!" ? "warn" : ""}">${badge[id]}</span>` : ""}</button>`).join(""));
@@ -274,8 +274,8 @@ function heldFix(why: Held, eco: Economy): string {
     case "capacity": return `All ${L.capUp} units of launch capacity are used this month. A Spaceport adds ${LAUNCH.spaceport}, a Space Elevator ${LAUNCH.elevator}, and Freight Lines research half again.`;
     case "power": return `Launches draw ${L.energyPerUnit}⚡ a unit from spare power, and the batteries only down to half. Spare power now: ${fmt(Math.max(0, eco.power.supply - eco.power.load))}. Build a generator, or switch a block off.`;
     case "depot full": return "This depot is full. An Orbital Depot adds room, or freighters move goods to depots with room.";
-    case "surface keeps": return `The surface keeps ${AUTO_LIFT.keepSurface} of a good for its own builds (an exporter keeps 3 months of its use) and lifts only the rest.`;
-    case "surface empty": return "There is none on the surface to lift. Make more, or import it.";
+    case "surface keeps": return `The surface keeps ${AUTO_LIFT.keepSurface} of a good (or ${AUTO_LIFT.feedMonths} months of its own use, if more) and feeds the depot only the rest.`;
+    case "surface empty": return "There is none on the surface to lift. Make more, or set ⬇ drain to have the system bring it.";
     case "blockade": return "An enemy fleet in low orbit stops every launch. Drive it off.";
   }
 }
@@ -285,38 +285,34 @@ function launchNow(st: GameState, eco: Economy, k: Resource): { text: string; cl
   const went = L.auto.filter((a) => a.resource === k).reduce((t, a) => t + a.amount, 0)
     + st.lifts.reduce((t, l, i) => t + (l.resource === k && l.up ? Math.max(0, L.moved[i] ?? 0) : 0), 0);
   const why = [...new Set(L.auto.filter((a) => a.resource === k).map((a) => a.why))].join(", ");
-  if (h && !(h.why === "surface keeps" && h.left === Infinity && went > 0))
-    return { text: `${went ? `⬆${fmt(went)} ` : ""}${HELD_ICON[h.why]}`, cls: "neg", tip: `${h.left === Infinity ? `Exporting: ${went ? `${fmt(went)} up this month, ` : ""}the rest waits` : `${fmt(h.left)} more ${k} wanted up (${why || "depot target"})`}: ${HELD_SHORT[h.why]}. ${heldFix(h.why, eco)}` };
+  if (h) return { text: `${went ? `⬆${fmt(went)} ` : ""}${HELD_ICON[h.why]}`, cls: "neg", tip: `${fmt(h.left)} more ${k} wanted up (${why || "its depot share"}): ${HELD_SHORT[h.why]}. ${heldFix(h.why, eco)}` };
   if (went) return { text: `⬆${fmt(went)}`, cls: "pos", tip: `Going up this month: ${fmt(went)} ${k}${why ? ` (${why})` : ""}` };
-  if (L.imported[k]) return { text: `⬇${fmt(L.imported[k]!)}`, cls: "pos", tip: `Coming down this month: ${fmt(L.imported[k]!)} ${k} for the surface (import)` };
-  if (planOf(st, k) === "import") return { text: "·", cls: "zero", tip: `Importing ${k}: the surface has its ${importLevel(eco.surfaceUse, k)}, so nothing comes down this month` };
-  return { text: "·", cls: "zero", tip: `Stocked: orbit holds ${fmt(st.orbitStock[k])} and this depot keeps ${target}, and nothing waits for more. Raise 🎯 to keep more in orbit, or ⬆ export the surplus.` };
+  if (L.imported[k]) return { text: `⬇${fmt(L.imported[k]!)}`, cls: "pos", tip: `Coming down this month: ${fmt(L.imported[k]!)} ${k} for the surface (it drains the depot)` };
+  if (planOf(st, k) === "drain") return { text: "·", cls: "zero", tip: `Draining ${k}: the surface has its ${drainLevel(eco.surfaceUse, k)} (${AUTO_LIFT.drainMonths} months of use), so nothing comes down this month. Freighters keep the depot's share of ${target} filled from depots that feed it.` };
+  return { text: "·", cls: "zero", tip: `Share full: orbit holds ${fmt(st.orbitStock[k])} of the ${target} this depot keeps, and nothing waits for more. Give it a bigger share to keep more up; freighters take it to depots that drain it.` };
 }
 
 function renderLogistics(eco: Economy) {
   if (ui.state.phase !== "colony") { setHtml("logistics", ""); return; }
   const L = eco.launch, cap = launchCapacity(ui.state);
   const src = [cap.elevators ? `${cap.elevators}× Elevator` : "", cap.ports ? `${cap.ports}× Spaceport` : "", "shuttles"].filter(Boolean).join(", ");
-  const st = ui.state, plan = (k: Resource) => planOf(st, k);
-  const PLAN_ICON = { export: "⬆", import: "⬇" } as const;
-  const planTip = (k: Resource) => {
-    const p = plan(k);
-    if (p === "export") return `Exporting ${k}: launches lift all but ${exportReserve(eco.surfaceUse, k)} (3 months of use here) and freighters take it where it is asked for. Click: import`;
-    if (p === "import") return `Importing ${k}: the depot asks for enough to keep ${importLevel(eco.surfaceUse, k)} on the surface (6 months of use) and launches bring it down. Click: neither`;
-    return `Neither: ${k} goes up only when orbit asks for it. Click: export`;
-  };
-  // depot targets: one slider per good over AUTO_LIFT.targets (the value is the stop's index)
-  const stops = AUTO_LIFT.targets;
+  const st = ui.state;
+  // the depot's capacity split into a share per good; per good the planet feeds its share or drains it
+  const shares = LIFTABLE.reduce((t, k) => t + shareOf(st, k), 0);
   const keep = (k: Resource) => {
-    const t = depotTarget(st, k), i = stops.reduce((b, v, j) => (Math.abs(v - t) < Math.abs(stops[b] - t) ? j : b), 0);
-    return `<div class="keep" title="Keep ${t} ${k} in this depot: launches top it up from the surface, and freighters bring it from the rest of the system">`
-      + `<span>${RES_SHORT[k]}</span><input type="range" data-target="${k}" min="0" max="${stops.length - 1}" step="1" value="${i}"><b>${t}</b></div>`;
+    const p = planOf(st, k), t = depotTarget(st, k);
+    const tip = p === "feed"
+      ? `Feeds: launches fill this depot's ${t} ${k} from what the surface can spare (it keeps ${feedReserve(eco.surfaceUse, k)}), and freighters take it to depots in the system that drain it. Click: drain`
+      : `Drains: freighters fill this depot's ${t} ${k} from depots that feed it, and launches bring it down to keep ${drainLevel(eco.surfaceUse, k)} on the surface. Click: feed`;
+    return `<div class="keep"><button data-plan="${k}" class="ib ${p}" title="${tip}">${RES_SHORT[k]}${p === "feed" ? "⬆" : "⬇"}</button>`
+      + `<input type="range" data-share="${k}" min="0" max="100" step="${DEPOT.shareStep}" value="${shareOf(st, k)}" title="${k}: ${shareOf(st, k)}% of this depot (${t}). The shares together go up to 100%">`
+      + `<b title="${t} of ${depotCapacity(st)}">${shareOf(st, k)}%</b></div>`;
   };
   const table = `<table class="stocks"><tr><th></th>${LIFTABLE.map((k) => `<th title="${k}">${RES_SHORT[k]}</th>`).join("")}</tr>`
     + `<tr><td title="Surface">🏔</td>${LIFTABLE.map((k) => `<td>${fmt(st.stock[k])}</td>`).join("")}</tr>`
     + `<tr><td title="Orbit">🛰</td>${LIFTABLE.map((k) => `<td>${fmt(st.orbitStock[k])}</td>`).join("")}</tr>`
     + `<tr class="now"><td title="This month: what goes up, or why nothing does">⇡</td>${LIFTABLE.map((k) => { const n = launchNow(st, eco, k); return `<td class="${n.cls}" title="${n.tip}">${n.text}</td>`; }).join("")}</tr>`
-    + `<tr class="plan"><td title="Specialise: export a good this world makes plenty of, import one it uses">⇅</td>${LIFTABLE.map((k) => `<td><button data-plan="${k}" class="ib ${plan(k) ?? "none"}" title="${planTip(k)}">${plan(k) ? PLAN_ICON[plan(k)!] : "·"}</button></td>`).join("")}</tr></table>`;
+    + `</table>`;
   const orders = ui.state.lifts.map((l, i) => {
     const moved = Math.abs(L.moved[i] ?? 0), stalled = moved < l.amount;
     return `<div class="route">${l.up ? "⬆" : "⬇"} ${l.amount}${RES_SHORT[l.resource]}/mo <span class="${stalled ? "neg" : "zero"}">${moved} moving</span> <button data-unlift="${i}" class="ib" title="Stop">✕</button></div>`;
@@ -325,16 +321,16 @@ function renderLogistics(eco: Economy) {
   const byWhy = new Map<string, string[]>();
   for (const a of L.auto) byWhy.set(a.why, [...(byWhy.get(a.why) ?? []), `${a.amount}${RES_SHORT[a.resource]}`]);
   const list = (x: Partial<Record<Resource, number>>) => (Object.entries(x) as [Resource, number][]).map(([k, v]) => `${fmt(v)}${RES_SHORT[k]}`).join(" ");
-  const imported = list(L.imported);
+  const drained = list(L.imported);
   // what holds launches back, one line per cause, with the fix in the tip
   const causes = new Map<Held, Resource[]>();
-  for (const k of LIFTABLE) { const h = L.held[k]; if (h && !(h.why === "surface keeps" && h.left === Infinity)) causes.set(h.why, [...(causes.get(h.why) ?? []), k]); }
+  for (const k of LIFTABLE) { const h = L.held[k]; if (h) causes.set(h.why, [...(causes.get(h.why) ?? []), k]); }
   const heldLines = [...causes].map(([why, ks]) => `<div class="neg hint" title="${heldFix(why, eco)}">⏳ ${ks.map((k) => RES_SHORT[k]).join("")} held: ${HELD_SHORT[why]}</div>`).join("");
   const auto = (byWhy.size ? [...byWhy].map(([why, xs]) => `<div class="zero hint">🤖 ⬆ ${xs.join(" ")} <small>${why}</small></div>`).join("") : "")
-    + (imported ? `<div class="zero hint">🤖 ⬇ ${imported} <small>import</small></div>` : "")
+    + (drained ? `<div class="zero hint">🤖 ⬇ ${drained} <small>drains the depot</small></div>` : "")
     + heldLines;
   setHtml("logistics", `<h3>Surface ⇄ orbit</h3>${table}
-    <div class="keeps"><small title="What this depot keeps on hand, and asks the rest of the system for">🎯 Depot keeps</small>${LIFTABLE.map(keep).join("")}</div>
+    <div class="keeps"><small title="The depot's room split per good. ⬆ feed: this planet fills its share. ⬇ drain: the system fills it and the planet takes it down">🛰 Depot shares <span class="${shares < 100 ? "zero" : ""}">${shares}% of ${depotCapacity(st)}</span></small>${LIFTABLE.map(keep).join("")}</div>
     <div class="caps"><span title="${src}">⬆ ${L.usedUp}/${L.capUp}</span><span>⬇ ${L.usedDown}/${L.capDown}</span><span title="Power per unit lifted">⚡${L.energyPerUnit}/unit</span></div>
     ${auto}${ui.colony !== null ? depotLine(L) + hullLine(ui.colony) + deliveryLines(ui.colony) : ""}
     <details id="lf-manual" class="manual"><summary>Manual launches${ui.state.lifts.length ? ` (${ui.state.lifts.length})` : ""}</summary>

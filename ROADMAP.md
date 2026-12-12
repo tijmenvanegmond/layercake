@@ -441,5 +441,11 @@ Tijmen: "supply depot should work more intuitively, too often nothing shipping t
 - Found in play: the depot already held its small target (40 minerals, 20 alloys, no food), so nothing more went up; launches needed spare power a fresh colony doesn't have (0.2 a unit); shuttles lifted 10 a month.
 - Defaults: every depot keeps 100 minerals, alloys and food; shuttles lift 20 a month; launches draw a quarter of the power they did (shuttle 0.05, spaceport 0.03, elevator 0.01 a unit).
 - The Freight tab shows each good's launch this month: what went up, or why not (🚀 capacity, ⚡ power, 🏔 surface reserve or empty, 📦 depot full, 🔒 blockade) with the fix in the tooltip, and one line per cause.
-- Depot targets are sliders (0 to 2000), and every target is a request the system's freighters fill. A build or shipyard may still take from another depot's target stock; filling a target never takes below another depot's target.
+- Superseded the same day by depot shares (below).
+
+## Design calls made (2026-12-12, depot shares: feed or drain; all reversible)
+Tijmen: "depots grow a total of which we can choose the percentages of each resource.. and whether the planet feeds or drains it".
+- A depot's capacity (Orbital Depots and research grow it) is split into a share per good, in 5% steps, together at most 100%. Default 40% minerals, 30% alloys, 30% food.
+- Per good the planet feeds its share (default: launches fill it from the surface beyond 50, or 3 months of use if more) or drains it (freighters fill the share from depots that feed that good, and launches bring it down to keep 6 months of use on the surface). This replaces export/import and the per-good targets of the morning (save v27: importers drain, the rest feed).
+- A fed share is not a request: feeders are where goods come from. A drain takes the whole stock of feeding depots, but never another drainer's. Builds and yards may still take from any depot beyond its own needs.
 

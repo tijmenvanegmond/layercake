@@ -1,5 +1,5 @@
 // A colony's economy: synergies, yields, staffing, power, launches and food. economy() is memoised per state.
-import { AUTO_LIFT, CITY, DEPOT, HAPPY, LAUNCH, ORBIT_SYNERGIES, PLAN, POP, POWER, SYNERGIES, TERRAIN_BONUSES, LEVELS } from "./data.ts";
+import { AUTO_LIFT, CITY, DEPOT, HAPPY, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SYNERGIES, TERRAIN_BONUSES, LEVELS } from "./data.ts";
 import { actionName, baseYield, bodyOf, BUILDING_BY_ID, buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, hasBuilding, isCliff, isOrbital, matches, mateOf, ORBITAL_BY_ID, orbitals, techSum, TERRAIN_BY_ID, waitingFor, focusMult, isHub, levelOf } from "./ring.ts";
 import { heatOf, tapFactor } from "./core.ts";
 import { OUTPUTS, RESOURCES } from "./types.ts";
@@ -262,50 +262,51 @@ export interface Launch {
   energy: number;
   /** Goods sent down by themselves this month to keep the depot within capacity or make room for launches up. */
   cleared: Partial<Stock>;
-  /** Goods lifted by themselves this month, and why (a build, "ships, upkeep and routes", the depot target, or export). */
+  /** Goods lifted by themselves this month, and why (a build, "ships, upkeep and routes", or feeding the depot share). */
   auto: { resource: Resource; amount: number; why: string }[];
   /** What orbit still waits for after this month's launches: short of launch capacity, or not on the surface either. */
   short: { capacity: Partial<Stock>; surface: Partial<Stock> };
-  /** Imported goods brought down from the depot this month. */
+  /** Drained goods brought down from the depot this month. */
   imported: Partial<Stock>;
-  /** Goods orbit asked for this month (builds, ships, the depot target, exports, launch orders) that didn't all go up,
-   *  with what stopped them (the first ask that fell short) and how many stayed down (Infinity: an export's surplus). */
+  /** Goods orbit asked for this month (builds, ships, the depot share, launch orders) that didn't all go up,
+   *  with what stopped them (the first ask that fell short) and how many stayed down. */
   held: Partial<Record<Resource, { why: Held; left: number }>>;
 }
 /** Why a launch up fell short: what to fix to get it moving. */
 export type Held = "blockade" | "capacity" | "power" | "depot full" | "surface empty" | "surface keeps";
 
-// ------------------------------------------------------------------ depot targets and specialised worlds
-/** What a colony's depot keeps on hand of a good (and asks the system for): its own target, else the default buffer
- *  (none for what it imports). */
-export const depotTarget = (s: GameState, k: Resource) => s.targets?.[k] ?? (s.plan?.[k] === "import" ? 0 : AUTO_LIFT.buffer[k] ?? 0);
-export const planOf = (s: GameState, k: Resource): Plan | undefined => s.plan?.[k];
-/** Surface stock an exporter keeps for itself (it lifts the rest). */
-export const exportReserve = (use: Partial<Stock>, k: Resource) => Math.max(PLAN.reserveMin, Math.ceil(PLAN.reserveMonths * (use[k] ?? 0)));
-/** Surface stock an importer keeps topped up from its depot. */
-export const importLevel = (use: Partial<Stock>, k: Resource) => Math.max(PLAN.importMin, Math.ceil(PLAN.importMonths * (use[k] ?? 0)));
-/** What an importer's depot asks for to keep its surface stocked (the rest of its requests are orbit's own). */
-export function importAsk(s: GameState): Partial<Stock> {
+// ------------------------------------------------------------------ depot shares: feed or drain
+/** A good's share of this depot, in percent. */
+export const shareOf = (s: GameState, k: Resource) => s.shares?.[k] ?? DEPOT.shares[k] ?? 0;
+/** What a colony's depot holds of a good when full: its share of the capacity. */
+export const depotTarget = (s: GameState, k: Resource) => Math.floor((depotCapacity(s) * shareOf(s, k)) / 100);
+/** Whether the planet feeds a good's depot share from its surface or drains it to the surface. */
+export const planOf = (s: GameState, k: Resource): Plan => s.plan?.[k] ?? "feed";
+/** Surface stock a feeding planet keeps for itself (it lifts the rest). */
+export const feedReserve = (use: Partial<Stock>, k: Resource) => Math.max(AUTO_LIFT.keepSurface, Math.ceil(AUTO_LIFT.feedMonths * (use[k] ?? 0)));
+/** Surface stock a draining planet keeps topped up from its depot. */
+export const drainLevel = (use: Partial<Stock>, k: Resource) => Math.max(AUTO_LIFT.drainMin, Math.ceil(AUTO_LIFT.drainMonths * (use[k] ?? 0)));
+/** What a draining depot asks the system for: its share, and whatever its surface is short of on top. */
+export function drainAsk(s: GameState): Partial<Stock> {
   const out: Partial<Stock> = {};
   if (s.phase !== "colony" || !s.plan) return out;
   const use = economy(s).surfaceUse;
-  for (const k of LIFTABLE) if (s.plan[k] === "import") { const gap = Math.ceil(importLevel(use, k) - s.stock[k]); if (gap >= 1) out[k] = gap; }
+  for (const k of LIFTABLE) if (s.plan[k] === "drain") { const n = depotTarget(s, k) + Math.max(0, Math.ceil(drainLevel(use, k) - s.stock[k])); if (n >= 1) out[k] = n; }
   return out;
 }
-/** Set (or with undefined, clear) a colony's plan for one good. */
-export function setPlan(s: GameState, k: Resource, p: Plan | undefined): GameState {
+/** Set whether the planet feeds or drains a good's depot share. */
+export function setPlan(s: GameState, k: Resource, p: Plan): GameState {
   if (!LIFTABLE.includes(k)) throw new Error(`${k} can't be launched`);
   const plan = { ...s.plan };
-  if (p) plan[k] = p; else delete plan[k];
+  if (p === "feed") delete plan[k]; else plan[k] = p;
   return { ...s, plan };
 }
-/** Set (or with undefined, go back to the default) what this depot keeps of a good. */
-export function setTarget(s: GameState, k: Resource, n: number | undefined): GameState {
+/** Set a good's share of the depot (percent, in DEPOT.shareStep steps); the shares together stay at most 100. */
+export function setShare(s: GameState, k: Resource, pct: number): GameState {
   if (!LIFTABLE.includes(k)) throw new Error(`${k} can't be launched`);
-  if (n !== undefined && !AUTO_LIFT.targets.includes(n)) throw new Error("Unknown target");
-  const targets = { ...s.targets };
-  if (n === undefined) delete targets[k]; else targets[k] = n;
-  return { ...s, targets };
+  const others = LIFTABLE.reduce((t, x) => t + (x === k ? 0 : shareOf(s, x)), 0);
+  const v = Math.max(0, Math.min(100 - others, Math.round(pct / DEPOT.shareStep) * DEPOT.shareStep));
+  return { ...s, shares: { ...Object.fromEntries(LIFTABLE.map((x) => [x, shareOf(s, x)])), [k]: v } };
 }
 
 /**
@@ -425,9 +426,11 @@ function economyOf(state: GameState): Economy {
   const wants: Partial<Stock> = { ...waitingFor(state) }; // orders placed since the empire last set state.wants count too
   for (const [k, v] of Object.entries(state.wants ?? {}) as [Resource, number][]) wants[k] = Math.max(v, wants[k] ?? 0);
   const plan = state.phase === "colony" ? state.plan ?? {} : {};
-  const keepUp = (k: Resource) => Math.max(wants[k] ?? 0, depotTarget(state, k));
-  // goods lifted on purpose (a launch order up, or exports) only go down to make room when the depot is over capacity
-  const liftedUp = new Set([...lifts.filter((l) => l.up && l.amount > 0).map((l) => l.resource), ...LIFTABLE.filter((k) => plan[k] === "export")]);
+  // what stays in orbit: needs and (a fed good) the depot share; a drained good's share is there to go down
+  const feeds = (k: Resource) => plan[k] !== "drain";
+  const keepUp = (k: Resource) => Math.max(wants[k] ?? 0, feeds(k) ? depotTarget(state, k) : 0);
+  // goods with a launch order up only go down to make room when the depot is over capacity
+  const liftedUp = new Set(lifts.filter((l) => l.up && l.amount > 0).map((l) => l.resource));
   /** Keep the depot from jamming: send down up to n units of goods nobody waits for, the most plentiful first.
    *  Goods with a launch order up are only cleared when `any` (the depot is over capacity). Down launches are free. */
   const clear = (n: number, any: boolean) => {
@@ -474,8 +477,8 @@ function economyOf(state: GameState): Economy {
   const demands: { k: Resource; n: number; why: string }[] = [];
   for (const o of state.queue ?? []) for (const [k, v] of Object.entries(o.waiting ?? {}) as [Resource, number][]) if (v > 0) demands.push({ k, n: v, why: actionName(o.action) });
   const queued = waitingFor(state);
-  // (depot targets are in wants too, for the freighters; launches top those up in step 3)
-  for (const k of LIFTABLE) { const more = (state.wants?.[k] ?? 0) - (queued[k] ?? 0) - depotTarget(state, k); if (more >= 1) demands.push({ k, n: more, why: "ships, upkeep and routes" }); }
+  // (a fed share is in wants too; launches feed it in step 3)
+  for (const k of LIFTABLE) { const more = (state.wants?.[k] ?? 0) - (queued[k] ?? 0) - (feeds(k) ? depotTarget(state, k) : 0); if (more >= 1) demands.push({ k, n: more, why: "ships, upkeep and routes" }); }
   const covered = Object.fromEntries(RESOURCES.map((k) => [k, orb[k] + (state.nearby?.[k] ?? 0)])) as Record<Resource, number>;
   const asked = Object.fromEntries(RESOURCES.map((k) => [k, 0])) as Record<Resource, number>;
   const note = (k: Resource, amount: number, why: string) => { if (amount >= 1) launch.auto.push({ resource: k, amount, why }); };
@@ -491,10 +494,10 @@ function economyOf(state: GameState): Economy {
     if (left < 1) continue;
     if (Math.floor(sur[k]) >= 1) launch.short.capacity[k] = left; else launch.short.surface[k] = left;
   }
-  // imports: bring down what the surface is short of, from what the depot holds beyond its own needs and target
+  // drains: bring down what the surface is short of, from what the depot holds beyond orbit's own needs
   if (!blocked) for (const k of LIFTABLE) {
-    if (plan[k] !== "import") continue;
-    const amt = Math.floor(Math.min(importLevel(surfaceUse, k) - sur[k], orb[k] - keepUp(k), cap.down - launch.usedDown));
+    if (feeds(k)) continue;
+    const amt = Math.floor(Math.min(drainLevel(surfaceUse, k) - sur[k], orb[k] - keepUp(k), cap.down - launch.usedDown));
     if (amt < 1) continue;
     orb[k] -= amt; sur[k] += amt; launch.usedDown += amt; launch.imported[k] = amt;
   }
@@ -513,15 +516,13 @@ function economyOf(state: GameState): Economy {
     }
     launch.moved[i] = l.up ? amt : -amt;
   }
-  // 3. spare capacity tops up each depot target, so a new build doesn't always wait a month (never makes room for it);
-  //    an importer never lifts what it imports
+  // 3. spare capacity feeds each fed good's depot share from what the surface can spare (never makes room for it);
+  //    a drained good never goes up
   for (const k of LIFTABLE) {
     const b = depotTarget(state, k);
-    if (plan[k] === "import" || orb[k] >= b) continue;
-    note(k, up(k, Math.ceil(b - orb[k]), plan[k] === "export" ? exportReserve(surfaceUse, k) : AUTO_LIFT.keepSurface, "none"), "depot target");
+    if (!feeds(k) || orb[k] >= b) continue;
+    note(k, up(k, Math.ceil(b - orb[k]), feedReserve(surfaceUse, k), "none"), "feeds the depot");
   }
-  // 4. exports: whatever capacity is left lifts the surplus above the surface reserve
-  for (const k of LIFTABLE) if (plan[k] === "export") note(k, up(k, Infinity, exportReserve(surfaceUse, k), "none"), "export");
   for (const k of RESOURCES) {
     net[k] = r2(sur[k] - state.stock[k]);
     orbitNet[k] = r2(orb[k] - orbitStock[k]);
