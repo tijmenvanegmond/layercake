@@ -78,20 +78,44 @@ main { flex: 1; display: flex; min-height: 0; }
 #fx { pointer-events: none; overflow: visible; }
 aside#side { width: 340px; overflow-y: auto; padding: 6px 8px; display: flex; flex-direction: column; gap: 8px; }
 aside#side > * { flex-shrink: 0; }
-#info:empty, #tools:empty, #logistics:empty, #techs:empty, #synergies:empty, #tabs:empty { display: none; }
+#info:empty, #tools:empty, #yards:empty, #military:empty, #logistics:empty, #synergies:empty, #tabs:empty { display: none; }
 #info { border: 4px solid transparent; border-image: var(--f-well) 4 fill / 4px; padding: 4px 6px; font-size: 14px; }
 #info ul { margin: 2px 0; padding-left: 14px; } #info li { color: var(--dim); font-size: 13px; }
 /* side tabs (planet view): one panel at a time */
 #tabs { display: flex; gap: 0; margin: -2px -2px 0; }
-#tabs button { flex: 1; font-size: 13px; padding: 0 2px; border-image-source: var(--f-tab); color: var(--dim); white-space: nowrap; }
+#tabs button { flex: 1 1 auto; min-width: 30px; font-size: 13px; padding: 0 1px; border-image-source: var(--f-tab); color: var(--dim); white-space: nowrap; }
 #tabs button + button { margin-left: -2px; }
 #tabs button.on { border-image-source: var(--f-on); color: var(--text); }
-#tabs .badge { display: inline-block; margin-left: 3px; padding: 0 3px; font: 9px/12px var(--label); background: #3a4372; color: var(--text); }
+#tabs button .ic { margin: 0; }
+#tabs .badge { display: inline-block; margin-left: 2px; padding: 0 3px; font: 9px/12px var(--label); background: #3a4372; color: var(--text); }
 #tabs .badge.warn { background: var(--bad); color: #1a0a0a; }
 #side[data-view="planet"]:not([data-tab="colony"]) #info, #side[data-view="planet"]:not([data-tab="colony"]) #tools,
-#side[data-view="planet"]:not([data-tab="logistics"]) #logistics, #side[data-view="planet"]:not([data-tab="research"]) #techs,
-#side[data-view="planet"]:not([data-tab="synergies"]) #synergies { display: none; }
-#side[data-view="system"] #tabs, #side:not([data-view="planet"]) #logistics, #side:not([data-view="planet"]) #techs { display: none; }
+#side[data-view="planet"]:not([data-tab="yard"]) #yards, #side[data-view="planet"]:not([data-tab="military"]) #military,
+#side[data-view="planet"]:not([data-tab="logistics"]) #logistics, #side[data-view="planet"]:not([data-tab="synergies"]) #synergies { display: none; }
+#side[data-view="system"] #tabs, #side:not([data-view="planet"]) #logistics, #side:not([data-view="planet"]) #yards, #side:not([data-view="planet"]) #military { display: none; }
+/* the same tabs inside a picked colony on the system map */
+.subtabs { display: flex; margin: 8px 0 6px; }
+.subtabs button { flex: 1; font-size: 13px; padding: 0 2px; border-image-source: var(--f-tab); color: var(--dim); white-space: nowrap; }
+.subtabs button + button { margin-left: -2px; }
+.subtabs button.on { border-image-source: var(--f-on); color: var(--text); }
+
+/* the shipyard: slipways, then a card per ship */
+.slipways { margin-bottom: 6px; }
+.qrow .qart { display: inline-flex; align-items: center; justify-content: center; width: 32px; flex-shrink: 0; }
+img.sprite { image-rendering: pixelated; display: block; }
+.shipgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.shipcard { display: flex; flex-direction: column; align-items: flex-start; padding: 2px 6px 4px; min-height: 64px; text-align: left; line-height: 16px; }
+.shipcard .art { height: 28px; display: flex; align-items: center; }
+.shipcard .art .ic { width: 24px; height: 24px; background-size: 24px 24px; }
+.shipcard b { font-size: 14px; }
+.shipcard small { font-size: 11px; color: #b9c3e6; }
+.shipcard small .ic { width: 10px; height: 10px; background-size: 10px 10px; }
+.shipcard small.why { color: var(--bad); }
+.shipcard.ready { border-image-source: var(--f-on); }
+.shipcard.ready:hover { border-image-source: var(--f-hover); }
+.yard-ships { font-size: 12px; margin-top: 6px; color: #c9d1ee; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; }
+.yard-ships button { padding: 0 4px; font-size: 11px; min-height: 22px; }
+.yardrow { display: block; width: 100%; }
 /* options popover */
 #opts { position: fixed; top: 52px; right: 8px; z-index: 25; width: 300px; padding: 6px 8px; }
 #opts[hidden] { display: none; }

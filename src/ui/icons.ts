@@ -81,6 +81,8 @@ const S: Record<string, Sprite> = {
     "...kk...", ".kkkkkk.", "kwwwwwwk", "kwbwwbwk", "kwwwwwwk", "kwkkkkwk", ".kkkkkk.", "........"] },
   freighter: { pal: { o: "#d0a060" }, rows: [
     "........", "kkkkk...", "koookkk.", "koookbbk", "koookkkk", "kkkkkkkk", ".kk..kk.", "........"] },
+  yard: { rows: [
+    "....kk.k", "....khkh", "....khhk", "...khhk.", "..khhk..", ".khhk...", "khhk....", "kkk....."] },
   swords: { pal: { s: "#a07a50" }, rows: [
     "w.....w.", ".w...w..", "..w.w...", "...w....", "..w.w...", ".sw.ws..", "s.....s.", "........"] },
   map: { pal: { p: "#d8c89a", s: "#a8986a" }, rows: [
@@ -99,7 +101,7 @@ const EMOJI: Record<string, string> = {
   "🛰": "orbit", "🏔": "surface", "⛰": "surface", "⚒": "build", "🏗": "build", "⏳": "wait", "📦": "crate", "🚀": "rocket", "🏠": "home",
   "☀": "star", "🪐": "planet", "🌌": "galaxy", "🔊": "soundOn", "🔇": "soundOff", "⏸": "pause", "▶": "play", "⏩": "fast",
   "⬆": "up", "⬇": "down", "✕": "close", "✦": "synergy", "⚠": "warn", "🔒": "lock", "⏱": "clock", "🤖": "auto", "🚚": "freighter",
-  "⚔": "swords", "😊": "happy", "😐": "meh", "😠": "angry", "🌋": "core",
+  "⚔": "swords", "🛠": "yard", "😊": "happy", "😐": "meh", "😠": "angry", "🌋": "core",
 };
 const EMOJI_RE = new RegExp(`(${Object.keys(EMOJI).map((e) => e.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})\uFE0F?`, "gu");
 

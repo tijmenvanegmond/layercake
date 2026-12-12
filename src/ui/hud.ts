@@ -45,7 +45,7 @@ export function renderFleetbar() { renderOutliner(); }
 
 const KEYS: [string, string][] = [
   ["Space", "pause / play"], ["Tab", "next colony, system, galaxy"], ["Esc", "back out: menu, fleet or army, view"],
-  ["Q W E R", "side tabs (colony and galaxy views)"], ["T", "research tree"], ["N", "alerts and recent events"],
+  ["Q W E R Y", "side tabs: colony, yard, forces, freight, links (galaxy: Q W E R)"], ["T", "research tree"], ["N", "alerts and recent events"],
   ["F", "pick the next fleet"], ["Shift", "held on a right-click: add a waypoint"], ["1-5", "district tools"], ["G D X", "grow, dig, demolish"],
   ["+ -", "zoom (past the limit: a level in or out)"], ["M", "sound"], ["?", "this list"],
 ];

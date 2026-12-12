@@ -202,15 +202,3 @@ root.addEventListener("click", (ev) => {
 });
 window.addEventListener("resize", () => { if (ui.research) { fitted = false; renderResearch(); } });
 
-/** The side panel's research summary: what is being researched, how fast, and a way into the tree. */
-export function renderTechs() {
-  const e = ui.empire, queue = e.research?.queue ?? [], etas = queueEtas(e), rate = researchRate(e), bank = banked(e);
-  const rows = queue.slice(0, 3).map((id, i) => {
-    const t = TECH_BY_ID[id], pct = Math.round(Math.min(1, (e.research.progress[id] ?? 0) / techCost(knownTechs(e), id)) * 100);
-    return `<div class="qrow ${i === 0 ? "active" : ""}"><span class="qfill" style="width:${pct}%"></span><span>${t.name}</span><span class="eta">${Number.isFinite(etas[i]) ? `${etas[i]} mo` : "…"}</span></div>`;
-  }).join("");
-  const more = queue.length > 3 ? `<div class="zero" style="font-size:12px">+${queue.length - 3} more queued</div>` : "";
-  const idle = queue.length ? "" : `<div class="zero" style="font-size:12px">Nothing queued${bank >= 1 ? `: ${fmt(bank)} 🔬 banked` : ""}.</div>`;
-  setHtml("techs", `<h3>Research <span class="sub">+${fmt(rate)}🔬/mo</span></h3>${rows}${more}${idle}`
-    + `<button data-openresearch class="big" style="margin-top:4px">🔬 Research tree <kbd>T</kbd></button>`);
-}

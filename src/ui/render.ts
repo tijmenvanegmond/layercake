@@ -1,9 +1,9 @@
 // Renders the header bar and side panels, and dispatches to the planet or system view.
-import { foreignPanel, warLine } from "./war.ts";
+import { foreignPanel, militaryPanel } from "./war.ts";
 import { planetOf, sysOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
-import { shipsLeft } from "../rules/empire.ts";
+import { othersOn } from "../rules/empire.ts";
 import { BASE_YIELD, POP, BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
 import { bodyOfClass, popGrowth, actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
@@ -17,11 +17,12 @@ import { renderOver } from "./over.ts";
 import { refreshTip } from "./tip.ts";
 import "./restip.ts"; // the bar's graphs
 import { renderMenu } from "./menu.ts";
-import { renderResearch, renderTechs } from "./research.ts";
+import { renderResearch } from "./research.ts";
 import { deliveriesTo } from "../rules/logistics.ts";
 import { actionFor, clockRuns, ui } from "./state.ts";
 import type { BlockTool, SideTab, Tool } from "./state.ts";
-import { deliveryLines, hullLine, renderSystem, renderSystemSide, shipButton, systemOrbitLine } from "./system.ts";
+import { deliveryLines, hullLine, renderSystem, renderSystemSide, systemOrbitLine } from "./system.ts";
+import { yardPanel } from "./yard.ts";
 import { $, fmt, geo, moodFace, RES_SHORT, galaxySvg, ringInv, setHtml, signed, svg, sysSvg } from "./util.ts";
 import { happiness } from "../rules/pops.ts";
 import { ringLine } from "./bodies.ts";
@@ -67,16 +68,16 @@ function draw() {
   renderMenu();
   if (ui.foreign) {
     side.dataset.tab = "colony";
-    for (const id of ["tabs", "tools", "logistics", "techs", "synergies"]) setHtml(id, "");
+    for (const id of ["tabs", "tools", "yards", "military", "logistics", "synergies"]) setHtml(id, "");
     setHtml("info", foreignPanel(ui.colony!));
     renderResearch();
     return;
   }
   renderTabs(eco);
   renderTools();
+  renderYard();
   renderLogistics(eco);
   renderInfo(eco);
-  renderTechs();
   renderResearch();
   renderSynergies(eco);
 }
@@ -147,18 +148,19 @@ function renderOpts() {
     + `<button data-art="night" class="${ui.art.night ? "on" : ""}" title="The sun moves round the planet">${ui.art.night ? "Day and night" : "Always day"}</button></div>`);
 }
 
-const TABS: [SideTab, string][] = [["colony", "⚒ Colony"], ["logistics", "📦 Freight"], ["research", "🔬 Research"], ["synergies", "✦ Links"]];
+const TABS: [SideTab, string, string][] = [["colony", "⚒ Colony", "Colony (Q)"], ["yard", "🛠 Yard", "Shipyard (W)"], ["military", "⚔ Forces", "Warships and troops (E)"], ["logistics", "📦 Freight", "Freight (R)"], ["synergies", "✦", "Links (Y)"]];
 /** Planet view tabs: one panel at a time instead of a long scroll. Badges flag what wants attention. */
 function renderTabs(eco: Economy) {
   if (ui.state.phase !== "colony") { setHtml("tabs", ""); return; }
-  const L = eco.launch;
+  const L = eco.launch, k = ui.colony;
   const badge: Record<SideTab, string> = {
     colony: ui.state.queue.length ? `${ui.state.queue.length}` : "",
+    yard: k === null ? "" : `${ui.empire.yards.filter((y) => y.planet === k).length || ""}`,
+    military: ui.state.blockaded || (k !== null && othersOn(ui.empire, k).some((o) => ui.empire.rivals.find((r) => r.id === o.by)?.war)) ? "!" : "",
     logistics: Object.keys(L.short.capacity).length || Object.keys(L.short.surface).length ? "!" : "",
-    research: ui.empire.research?.queue.length ? "" : "!",
     synergies: `${eco.synergies.length + eco.orbitSynergies.length || ""}`,
   };
-  setHtml("tabs", TABS.map(([id, label]) => `<button data-tab="${id}" class="${ui.tab === id ? "on" : ""}">${label}${badge[id] ? `<span class="badge ${badge[id] === "!" ? "warn" : ""}">${badge[id]}</span>` : ""}</button>`).join(""));
+  setHtml("tabs", TABS.map(([id, label, key]) => `<button data-tab="${id}" class="${ui.tab === id ? "on" : ""}" title="${key}">${label}${badge[id] ? `<span class="badge ${badge[id] === "!" ? "warn" : ""}">${badge[id]}</span>` : ""}</button>`).join(""));
 }
 
 export const HOTKEYS: Record<string, string> = {
@@ -187,9 +189,14 @@ export function renderTools() {
     return;
   }
   const armed = ui.tool ? `<div class="armed">⚒ <b>${toolLabel(ui.tool)}</b> <span class="zero">Esc to stop</span></div>` : "";
-  const ships = shipsLeft(ui.empire);
-  setHtml("tools", `${armed}${foodPanel(economy(ui.state))}${queuePanel()}
-    <h3>Ships${ships ? ` <span class="sub">${ships} ready</span>` : ""}</h3>${ui.colony !== null ? shipButton(ui.colony) + hullLine(ui.colony) + warLine(ui.colony) : ""}`);
+  setHtml("tools", `${armed}${foodPanel(economy(ui.state))}${queuePanel()}`);
+}
+
+/** The Yard and Forces tabs (planet view, your colony). */
+function renderYard() {
+  const k = ui.colony, landedHere = k !== null && ui.state.phase === "colony";
+  setHtml("yards", landedHere ? yardPanel(k, true) : "");
+  setHtml("military", landedHere ? militaryPanel(k) : "");
 }
 
 function toolLabel(t: NonNullable<Tool>) {
@@ -269,7 +276,7 @@ function renderLogistics(eco: Economy) {
     + (waitSurf ? `<div class="neg hint">⏳ ${waitSurf} short on the surface too</div>` : "");
   setHtml("logistics", `<h3>Surface ⇄ orbit</h3>${table}
     <div class="caps"><span title="${src}">⬆ ${L.usedUp}/${L.capUp}</span><span>⬇ ${L.usedDown}/${L.capDown}</span><span title="Power per unit lifted">⚡${L.energyPerUnit}/unit</span></div>
-    ${auto}${ui.colony !== null ? depotLine(L) + deliveryLines(ui.colony) : ""}
+    ${auto}${ui.colony !== null ? depotLine(L) + hullLine(ui.colony) + deliveryLines(ui.colony) : ""}
     <details id="lf-manual" class="manual"><summary>Manual launches${ui.state.lifts.length ? ` (${ui.state.lifts.length})` : ""}</summary>
     ${orders}
     <div class="row"><select id="lf-dir"><option value="up">⬆ Up</option><option value="down">⬇ Down</option></select>

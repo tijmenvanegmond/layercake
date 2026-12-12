@@ -8,7 +8,6 @@ import { pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import type { Resource } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { routeRow, STAR_BY_ID } from "./system.ts";
-import { renderTechs } from "./research.ts";
 import { logisticsReport } from "../rules/logistics.ts";
 import { atWarSince, galaxyFleets, systemWarPanel, warButtons } from "./war.ts";
 import { fleetsPanel, systemOrders } from "./navy.ts";
@@ -97,7 +96,6 @@ export function renderGalaxySide() {
     }
   }
   setHtml("info", html);
-  renderTechs();
   setHtml("synergies", "");
 }
 
