@@ -23,7 +23,7 @@ import { buildingsOn, defenceOf, economy, FOCUS_BY_ID, focusMult, levelOf, neigh
 import type { Block, BuildingDef, DistrictDef, GameState, Stack, TroopId, Troops } from "./types.ts";
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
-const own = (b: Block) => b.owned && !b.holder;
+export const own = (b: Block) => b.owned && !b.holder;
 const DISTRICT = Object.fromEntries(DISTRICTS.map((d) => [d.id, d])) as Record<string, DistrictDef>;
 const BUILDING = Object.fromEntries(BUILDINGS.map((b) => [b.id, b])) as Record<string, BuildingDef>;
 const SPECIALISTS: TroopId[] = ["engineer", "commando", "armor"]; // the order they are lost in, after infantry
@@ -155,8 +155,8 @@ export const fronts = (s: GameState, enemy: string) => nextTarget(s, enemy) !== 
  *  A city's people come with it; `deaths` of them die (a revolt: none). */
 export function flip(winner: GameState, loser: GameState, wBy: string, i: number, deaths = POP.cityDeaths): [GameState, GameState] {
   const src = loser.blocks[i];
-  const w = winner.blocks.map((b, k) => (k === i ? { ...b, ...structure(src), holder: undefined, taken: true } : b));
-  const l = loser.blocks.map((b, k) => (k === i ? { ...b, holder: wBy, owned: false, taken: undefined, border: 0, growth: 0 } : b));
+  const w = winner.blocks.map((b, k) => (k === i ? { ...b, ...structure(src), holder: undefined, taken: true, takenAt: winner.tick } : b));
+  const l = loser.blocks.map((b, k) => (k === i ? { ...b, holder: wBy, owned: false, taken: undefined, takenAt: undefined, border: 0, growth: 0 } : b));
   // a city taken: the people it housed (its share of the loser's pops) are caught in it; some die, the rest join the taker
   if (src.district === "city" && loser.pops !== undefined) {
     const housed = loser.blocks.reduce((t, b) => t + (b.district === "city" && !b.holder ? cityHousing(b.level) : 0), 0);
@@ -214,7 +214,7 @@ export function beachhead(fresh: GameState, enemyView: GameState, enemyBy: strin
   const blocks = fresh.blocks.map((b, i) => {
     const e = enemyView.blocks[i];
     const seen = { ...b, terrain: e.terrain, height: e.height, vision: Math.max(b.vision, 1) as Block["vision"] };
-    if (i === block) return { ...seen, ...structure(e), taken: true };
+    if (i === block) return { ...seen, ...structure(e), taken: true, takenAt: fresh.tick };
     return own(e) ? { ...seen, ...structure(e), holder: enemyBy, owned: false } : seen;
   });
   const zero = { minerals: 0, food: 0, alloys: 0, research: 0 };

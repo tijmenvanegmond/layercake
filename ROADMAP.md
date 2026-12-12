@@ -34,6 +34,11 @@ _Draft 2, 2026-12-06. Direction chosen by Tijmen: **B. Radial 4X**, a full galax
 - War rallies people: no levy penalty while war scars last. New colonies get a pioneer bonus that fades over three years, so a fresh, jobless colony isn't born in unrest.
 - Later: a planetary council vote and sabotage on shared planets.
 
+## Occupation: troops hold conquered cities (2026-12-12, Tijmen: "once occupying a rivals cities, happiness is at 30~ so they keep flipping back, standing army oppression could fix it"; all reversible)
+- While a colony holds conquered cities, its troops on its own land (garrison plus stacks standing there) hold unrest down: 10 points a soldier per pop, up to 20. A soldier a pop keeps a colony at 25 calm; two a pop hold it down to 15.
+- Oppression doesn't make anyone happier: the face stays sad and content pops still drift to happier neighbours. The choice is troops at home or at the front (and the levy: more troops, less happiness).
+- The conquered malus fades over 5 years (Block.takenAt, save v26); once it's gone the troops stop counting.
+
 ## Design calls made (2026-12-06, while Tijmen was away; all reversible)
 
 - **A stockpile per planet**, joined by freight routes. Each route carries 1 to 10 units of one resource a month and costs 0.2 energy per unit at the source, with at most 2 routes out of each colony.

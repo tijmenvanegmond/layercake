@@ -7,7 +7,7 @@ import type { Economy } from "../rules/engine.ts";
 import type { GameState, Resource } from "../rules/types.ts";
 import { HAPPY } from "../rules/data.ts";
 import { othersOn, sideName } from "../rules/empire.ts";
-import { happiness } from "../rules/pops.ts";
+import { happiness, unrestLine } from "../rules/pops.ts";
 import { historyOf, HISTORY_MONTHS } from "./history.ts";
 import { ui } from "./state.ts";
 import { tipProvider } from "./tip.ts";
@@ -99,15 +99,17 @@ function popsTip(): string {
 
 /** Happiness: what adds and takes away, unrest, and how the neighbours on this planet feel (pops drift to the happier). */
 function moodTip(): string {
-  const { planet, state: s } = barColony(), h = happiness(s), u = s.unrest ?? 0;
+  const { planet, state: s } = barColony(), h = happiness(s), u = s.unrest ?? 0, line = unrestLine(h);
   const why = h.why.map((w) => `<div class="tr"><span>${w.what}</span>${signed(w.pts)}</div>`).join("");
   const others = planet === null ? [] : othersOn(ui.empire, planet).filter((o) => o.state.phase === "colony");
   const near = others.map((o) => { const v = happiness(o.state).value; return `<div class="tr"><span>${sideName(o.by).replace(/^the /, "")}</span><span>${moodFace(v)} ${v}${v > h.value + HAPPY.drift ? ` <span class="neg">pops leave for them</span>` : v < h.value - HAPPY.drift ? ` <span class="pos">their pops come here</span>` : ""}</span></div>`; }).join("");
   return `<div class="th"><span>${moodFace(h.value)} Happiness</span><span><b>${h.value}</b>/100</span></div>`
     + (h.target !== h.value ? `<div class="zero">Heading for ${h.target}, ${HAPPY.ease} a month</div>` : "")
     + `<div class="tr"><span>Base</span><span>${HAPPY.base}</span></div>` + why
+    + (h.order ? `<div class="tr"><span>⚔ Troops keep order</span><span>unrest only below ${line}</span></div>` : "")
     + (u > 0 ? `<div class="neg">Unrest ${Math.round(u * 100)}%: jobs ${Math.round(HAPPY.slow * u * 100)}% slower${u >= 1 && others.length ? ", a city may revolt" : ""}</div>`
-      : h.value < HAPPY.unrestBelow ? `<div class="neg">Below ${HAPPY.unrestBelow}: unrest is building</div>` : "")
+      : h.value < line ? `<div class="neg">Below ${line}: unrest is building</div>`
+      : h.value < HAPPY.unrestBelow ? `<div class="zero">Held down by the troops: more troops a pop, more order</div>` : "")
     + (near ? `<div class="th sub"><span>Neighbours here</span></div>` + near : "");
 }
 
