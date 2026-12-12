@@ -241,3 +241,18 @@ test("a version 24 save loads with pop happiness: every landed colony starts cal
   for (let m = 0; m < 12; m++) x = tickEmpire(x);
   assert.equal(x.month, s.empire.month + 12);
 });
+
+test("a version 25 save loads with conquered cities that start fading now", () => {
+  let e = newEmpire(7);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const c = e.colonies.find((x) => x.planet === a)!;
+  const city = c.state.blocks.findIndex((b) => b.district === "city");
+  const blocks = c.state.blocks.map((b, i) => (i === city ? { ...b, taken: true } : b));
+  e = { ...e, colonies: e.colonies.map((x) => (x.planet === a ? { ...x, state: { ...x.state, tick: 40, blocks } } : x)) };
+  const s = migrate(JSON.parse(JSON.stringify({ version: 25, empire: e, colony: a })))!;
+  assert.equal(s.version, SAVE_VERSION);
+  const got = s.empire.colonies.find((x) => x.planet === a)!.state;
+  assert.equal(got.blocks[city].takenAt, 40);
+  assert.equal(got.blocks.filter((b) => b.takenAt !== undefined).length, 1, "only taken blocks get a date");
+});

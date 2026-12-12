@@ -613,9 +613,14 @@ export const HAPPY = {
   scars: 6,
   scar: 2,
   scarCap: 10,
-  /** Each conquered city held (taken by force): this much, up to `occupiedCap`. */
+  /** Each conquered city held (taken by force): this much, up to `occupiedCap`, fading to nothing over `occupiedFade` months. */
   occupied: 5,
   occupiedCap: 15,
+  occupiedFade: 60,
+  /** Occupation (Tijmen 2026-12-12: standing-army oppression): while a colony holds conquered cities, its troops on its own
+   *  land (garrison and stacks) hold unrest down. They don't make anyone happier (pops still drift to happier neighbours),
+   *  but unrest only builds below `unrestBelow` minus the order: `pts` per soldier per pop, up to `cap`. */
+  order: { pts: 10, cap: 20 },
   /** The levy (drafting more pops). */
   levy: 10,
   /** Happiness moves at most this many points a month toward what the colony gives (it never jumps). */

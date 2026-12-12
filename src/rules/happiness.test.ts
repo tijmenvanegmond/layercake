@@ -104,6 +104,52 @@ test("revolt: at full unrest the city nearest a happier neighbour goes over with
   assert.equal(revolt([{ by: "player", state: one }, views[1]], 0), null, "a colony keeps its last city");
 });
 
+test("occupation: troops on your own land hold unrest down while you hold conquered cities; the conquest fades", () => {
+  // a sad colony (levy, blockade, scars) that has taken a city: 4 pops
+  const base: GameState = { ...colony(["city", "city", "farm", "-"], 4), levy: true, blockaded: true, scars: 6 };
+  const taken: GameState = { ...base, blocks: base.blocks.map((b, i) => (i === 1 ? { ...b, taken: true, takenAt: base.tick } : b)) };
+  assert.ok(happiness(taken).value < HAPPY.unrestBelow, `${happiness(taken).value}`);
+  assert.equal(happiness(taken).order, 0, "no troops, no order");
+  assert.equal(happiness({ ...base, units: 8 }).order, 0, "troops only oppress where you hold conquered cities");
+  const held: GameState = { ...taken, units: 2 };
+  assert.equal(happiness(held).order, Math.round(HAPPY.order.pts * 2 / 4), "points per soldier per pop");
+  assert.equal(happiness({ ...taken, units: 40 }).order, HAPPY.order.cap, "up to the cap");
+  assert.equal(happiness({ ...taken, units: 40 }).target, happiness(taken).target, "nobody is happier for it");
+  // a stack on your own land counts; one standing on enemy land (off at the front) doesn't
+  const stack = (block: number) => ({ ...taken, stacks: [{ id: 1, block, units: 8, troops: {}, }] }) as GameState;
+  assert.equal(happiness(stack(0)).order, HAPPY.order.cap);
+  const away = stack(3);
+  assert.equal(happiness({ ...away, blocks: away.blocks.map((b, i) => (i === 3 ? { ...b, holder: "veyl", owned: false } : b)) }).order, 0);
+  // enough troops: unrest doesn't build, and unrest already there fades
+  let calm: GameState = { ...taken, units: 40 }, wild: GameState = taken;
+  for (let m = 0; m < 12; m++) { calm = moodMonth(calm); wild = moodMonth(wild); }
+  assert.equal(calm.unrest ?? 0, 0);
+  assert.ok((wild.unrest ?? 0) > 0);
+  let quiet: GameState = { ...wild, units: 40 };
+  for (let m = 0; m < 30; m++) quiet = moodMonth(quiet);
+  assert.equal(quiet.unrest, 0);
+  // the conquered malus fades over HAPPY.occupiedFade months
+  const pts0 = pts(taken, "Conquered cities");
+  assert.equal(pts({ ...taken, tick: taken.tick + HAPPY.occupiedFade / 2 }, "Conquered cities"), Math.round(pts0 / 2));
+  assert.equal(pts({ ...taken, tick: taken.tick + HAPPY.occupiedFade }, "Conquered cities"), 0);
+  assert.equal(happiness({ ...taken, units: 40, tick: taken.tick + HAPPY.occupiedFade }).order, 0, "once it's yours, no more need");
+});
+
+test("a conquered city on a shared ring stays yours while your troops hold it; without them it goes back", () => {
+  const n = 12;
+  const flat = (cities: number[], own: (i: number) => boolean): GameState => settle({ ...colony(Array.from({ length: n }, (_, i) => (cities.includes(i) ? "city" : "-")), 6), blocks: colony(Array.from({ length: n }, (_, i) => (cities.includes(i) ? "city" : "-")), 6).blocks.map((b, i) => ({ ...b, owned: own(i), border: 1 })) });
+  // Tijmen's case: a blockaded colony at war on its planet has taken a city next door, and sits round 30
+  let you: GameState = { ...flat([1, 4], (i) => i < 6), blockaded: true, scars: 6 };
+  you = { ...you, blocks: you.blocks.map((b, i) => (i === 4 ? { ...b, taken: true, takenAt: you.tick } : i === 2 || i === 3 ? { ...b, district: "farm" } : b)) };
+  let them = flat([8], (i) => i >= 6);
+  them = { ...them, blocks: them.blocks.map((b, i) => (i === 8 ? { ...b, building: "park" } : i === 7 || i === 9 ? { ...b, district: "farm" } : b)) };
+  [you, them] = syncRing([{ by: "player", state: you }, { by: "veyl", state: them }]) as [GameState, GameState];
+  assert.ok(Math.abs(happiness(you).target - 30) <= 5, `${happiness(you).target}`);
+  const run = (st: GameState) => { for (let m = 0; m < 60; m++) st = moodMonth({ ...st, scars: 6 }); return revolt([{ by: "player", state: st }, { by: "veyl", state: them }], 0); };
+  assert.deepEqual(run(you), { block: 4, to: 1 }, "no troops: it revolts back");
+  assert.equal(run({ ...you, units: 6 }), null, "a garrison of a soldier a pop holds it");
+});
+
 /** You and the first rival side by side on its home planet. */
 function sideBySide(): { e: Empire; planet: number } {
   let { e } = richColony();

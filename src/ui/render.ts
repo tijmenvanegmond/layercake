@@ -4,7 +4,7 @@ import { planetOf, sysOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { shipsLeft } from "../rules/empire.ts";
-import { BASE_YIELD, POP, BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { BASE_YIELD, HAPPY, POP, BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
 import { bodyOfClass, popGrowth, actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
@@ -23,7 +23,7 @@ import { actionFor, clockRuns, ui } from "./state.ts";
 import type { BlockTool, SideTab, Tool } from "./state.ts";
 import { deliveryLines, hullLine, renderSystem, renderSystemSide, shipButton, systemOrbitLine } from "./system.ts";
 import { $, fmt, geo, moodFace, RES_SHORT, galaxySvg, ringInv, setHtml, signed, svg, sysSvg } from "./util.ts";
-import { happiness } from "../rules/pops.ts";
+import { happiness, unrestLine } from "../rules/pops.ts";
 import { ringLine } from "./bodies.ts";
 import { syncCamera } from "./camera.ts";
 
@@ -99,10 +99,10 @@ const r1 = (x: number) => Math.round(x * 10) / 10;
 
 /** How the colony's pops feel, and its unrest (the tooltip says why). */
 function moodChip(st: GameState): string {
-  const { value: h, target } = happiness(st), u = st.unrest ?? 0;
+  const m = happiness(st), { value: h, target } = m, u = st.unrest ?? 0, held = u === 0 && h < HAPPY.unrestBelow && h >= unrestLine(m);
   const trend = target > h ? `<span class="d pos">▲</span>` : target < h ? `<span class="d neg">▼</span>` : "";
   return `<span class="res mood ${u >= 0.5 ? "short" : ""}" data-tipk="mood">${moodFace(h)}<span class="v"><span><b>${h}</b> ${trend}</span>`
-    + `<span class="orb ${u > 0 ? "short" : ""}">${u > 0 ? `unrest ${Math.round(u * 100)}%` : "calm"}</span></span></span>`;
+    + `<span class="orb ${u > 0 ? "short" : ""}">${u > 0 ? `unrest ${Math.round(u * 100)}%` : held ? "⚔ held" : "calm"}</span></span></span>`;
 }
 
 export function renderBar(eco: Economy, st: GameState = ui.state) {

@@ -21,7 +21,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 25;
+export const SAVE_VERSION = 26;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -201,6 +201,12 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   24: (s) => {
     const colony = (c: any) => (c.state?.phase === "colony" ? { ...c, state: { ...c.state, unrest: c.state.unrest ?? 0, scars: c.state.scars ?? 0 } } : c);
     return { ...s, version: 25, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
+      rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
+  },
+  // v25 -> v26: the conquered-city malus fades (HAPPY.occupiedFade). Cities already taken start fading now.
+  25: (s) => {
+    const colony = (c: any) => (c.state?.blocks ? { ...c, state: { ...c.state, blocks: c.state.blocks.map((b: any) => (b.taken ? { ...b, takenAt: b.takenAt ?? c.state.tick ?? 0 } : b)) } } : c);
+    return { ...s, version: 26, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
       rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
   },
 };

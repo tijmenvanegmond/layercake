@@ -422,6 +422,8 @@ export interface Block {
   holder?: string;
   /** Taken by force (ground war): yours even without a city in reach. */
   taken?: boolean;
+  /** The colony's month (GameState.tick) when it was taken: the conquered malus fades from then (HAPPY.occupiedFade). */
+  takenAt?: number;
 }
 
 /** 0 = unknown, 1 = seen from orbit (terrain, height), 2 = surveyed (deposit too). */

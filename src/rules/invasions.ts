@@ -184,14 +184,14 @@ function dropDown(e: Empire, by: string, l: Lander, en: { owner: string; target:
       // a foothold takes another block (pods overwhelm the spot), or its stack stands on the free land it came down on
       const src = target.state.blocks[block], enemy = src.owned && !src.holder;
       next = setColony(next, by, l.planet, settleRing(addStack({ ...found.state,
-        blocks: enemy ? found.state.blocks.map((b, i) => (i === block ? { ...b, ...structure(src), holder: undefined, taken: true } : b)) : found.state.blocks }, block, units, troops)));
+        blocks: enemy ? found.state.blocks.map((b, i) => (i === block ? { ...b, ...structure(src), holder: undefined, taken: true, takenAt: found.state.tick } : b)) : found.state.blocks }, block, units, troops)));
       if (!enemy) { next = syncPlanets(next, l.planet); if (mine || owner === "player") news.push({ tick: month, text: mine ? `${landed} of your troops landed on ${p.name}${lost ? ` (${lost} shot down)` : ""}` : `${sideName(by)} landed ${landed} troops on ${p.name}!`, kind: mine ? "good" : "bad" }); return { e: next }; }
     } else {
       const state = beachhead(newGame(p.seed, p.size, p.planetClass), target.state, owner, block, units, techsOf(next, by), troops);
       next = addColony(next, by, { planet: l.planet, state });
     }
     // the defender's own view loses the block at once (as in a fight)
-    next = setColony(next, owner, l.planet, settleRing({ ...target.state, blocks: target.state.blocks.map((b, i) => (i === block ? { ...b, holder: by, owned: false, taken: undefined, border: 0, growth: 0 } : b)) }));
+    next = setColony(next, owner, l.planet, settleRing({ ...target.state, blocks: target.state.blocks.map((b, i) => (i === block ? { ...b, holder: by, owned: false, taken: undefined, takenAt: undefined, border: 0, growth: 0 } : b)) }));
   }
   next = syncPlanets(next, l.planet);
   const shot = lost ? ` (${lost} shot down)` : "";
@@ -254,7 +254,7 @@ export function groundWar(e: Empire, news: LogEntry[]): Empire {
       if (!foes.length) continue;
       const w = [...foes].sort((x, y) => armyStrength(y.state) - armyStrength(x.state))[0];
       // the winner's foothold, if it was one, is a colony now: the planet is theirs to settle
-      next = setColony(next, w.by, planet, { ...w.state, beachhead: undefined, blocks: w.state.blocks.map((b) => (b.holder === v.by ? { ...b, holder: undefined, taken: true } : b)) });
+      next = setColony(next, w.by, planet, { ...w.state, beachhead: undefined, blocks: w.state.blocks.map((b) => (b.holder === v.by ? { ...b, holder: undefined, taken: true, takenAt: w.state.tick } : b)) });
       // an invasion's foothold is wiped out (whatever it took on the way); a colony that was settled falls
       const landing = !!v.state.beachhead;
       next = syncPlanets(dropColony(next, v.by, planet), planet);
