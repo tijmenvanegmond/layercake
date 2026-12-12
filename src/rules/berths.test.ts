@@ -11,7 +11,7 @@ import { newWarship } from "./war.ts";
 
 const low = (e: Empire) => e.warships.filter((w) => w.layer === 0);
 
-test("warships in low orbit take a slot each, spread out, beside the orbitals; high orbit stacks", () => {
+test("warships in low orbit take a slot each and spread out, in front of orbitals too; high orbit stacks", () => {
   let { e, a } = richColony();
   const st = colonyOn(e, a)!.state, n = st.blocks.length;
   const orbit = st.orbit.map((o, i) => (i === 0 ? ["shipyard", o[1]] : o));
@@ -20,17 +20,24 @@ test("warships in low orbit take a slot each, spread out, beside the orbitals; h
   e = station(e, a, 1, a, 0);
   const slots = low(e).map((w) => w.slot!);
   assert.equal(new Set(slots).size, 4, "a slot each");
-  assert.ok(!slots.includes(0), "not on the shipyard's slot");
   const gap = Math.min(...slots.flatMap((s, i) => slots.filter((_, j) => j !== i).map((t) => ringDist(n, s, t))));
   assert.ok(gap >= Math.floor(n / 4) - 1, `spread out: closest pair ${gap} apart on ${n}`);
   // back up to high orbit: one fleet stacks on one slot
   e = station(e, a, 0, a, 1);
   assert.equal(new Set(e.warships.map((w) => w.slot)).size, 1);
-  // more ships than free slots: the rest stay in high orbit
-  const full = st.orbit.map((o, i) => (i < n - 2 ? ["depot", o[1]] : o));
-  let f = withColony({ ...e, warships: [1, 2, 3, 4].map((i) => newWarship(i, sysOf(a), a, 0)) }, a, { ...st, orbit: full });
-  f = berth(f);
-  assert.equal(low(f).length, 2);
+  // orbitals don't block slots (Tijmen 2026-12-12): with every low slot built, ships still park one a slot in front
+  const full = st.orbit.map((o) => ["depot", o[1]]);
+  let g = withColony({ ...e, warships: [1, 2, 3, 4].map((i) => newWarship(i, sysOf(a), a, 0)) }, a, { ...st, orbit: full });
+  g = berth(g);
+  assert.equal(low(g).length, 4, "all four stay low, over built slots");
+  assert.equal(new Set(low(g).map((w) => w.slot)).size, 4);
+  // and a high stack may sit on a high orbital
+  const highFull = st.orbit.map((o) => [o[0], "solar"]);
+  const h = berth(withColony({ ...e, warships: [1, 2].map((i) => ({ ...newWarship(i, sysOf(a), a, 1), fleet: 1, slot: 5 })) }, a, { ...st, orbit: highFull }));
+  assert.deepEqual(h.warships.map((w) => w.slot), [5, 5], "the stack keeps its slot under a solar array");
+  // more ships than slots: the rest stay in high orbit
+  let f = berth({ ...e, warships: Array.from({ length: n + 2 }, (_, i) => newWarship(i + 1, sysOf(a), a, 0)) });
+  assert.equal(low(f).length, n);
   assert.equal(f.warships.filter((w) => w.layer === 1).length, 2);
   // a ship keeps its slot from month to month
   const kept = berth(f);
@@ -114,7 +121,7 @@ test("siegeOf lists the ships bombing a planet, each over the block under its sl
   assert.deepEqual(siegeOf(calm, target), { bombs: [], guns: [] });
 });
 
-test("a fleet aimed at a tile takes the free low slots nearest it, the first right above", () => {
+test("a fleet aimed at a tile takes the low slots nearest it, the first right above, orbitals or not", () => {
   let { e, a } = richColony();
   const st = colonyOn(e, a)!.state, n = st.blocks.length, tile = 5;
   e = withColony(e, a, { ...st, orbit: st.orbit.map((o, i) => [i === tile + 1 ? "depot" : null, o[1]]) });
@@ -123,7 +130,7 @@ test("a fleet aimed at a tile takes the free low slots nearest it, the first rig
   e = aimFleet(e, 1, a, tile);
   const slots = e.warships.map((w) => w.slot!).sort((x, y) => x - y);
   assert.ok(e.warships.every((w) => w.layer === 0));
-  assert.deepEqual(slots, [tile - 2, tile - 1, tile], "right above, then the nearest free ones (the depot's slot is taken; ties: the lower block)");
+  assert.deepEqual(slots, [tile - 1, tile, tile + 1], "right above, then the nearest ones (in front of the depot too; ties: the lower block)");
   assert.ok(n > tile + 2);
   // a plain move afterwards lets the aim go
   e = sendFleet(e, 1, sysOf(a), a, 1);

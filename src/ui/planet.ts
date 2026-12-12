@@ -257,6 +257,10 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
   // each slot is a section of its orbit's band over its block: a faint glow when open, brighter when focused, dim when taken
   const seg = (i: number, layer: number, cls: string) => { const R = layerR(layer); return `<path class="seg ${cls}" d="${wedge(n, i, [R - band, R + band])}"/>`; };
   const focus = ui.menu?.target.block ?? ui.hover?.block ?? null;
+  // warships parked in front of orbitals (berths.ts lets them share the slot): named in the orbital's tooltip
+  const inFront = new Map<string, number>();
+  if (ui.colony !== null && !battleShowing()) for (const ws of [ui.empire.warships, ...(ui.empire.known.includes(sysOf(ui.colony)) ? ui.empire.rivals.map((r) => r.warships) : [])])
+    for (const w of over(ws, ui.colony)) if (w.slot !== undefined) inFront.set(`${w.slot}-${layerOf(w)}`, (inFront.get(`${w.slot}-${layerOf(w)}`) ?? 0) + 1);
   let out = "";
   // the two layers: faint rings, named in the gap left of the top
   const la = ang(n, Math.floor((3 * n) / 4) - 1) + Math.PI / n;
@@ -277,7 +281,7 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
         const def = ORBITAL_BY_ID[id], q = ui.state.phase === "colony" ? queuedOn(ui.state, i, layer) : undefined;
         const up = q ? ` (upgrading: ${queueEta(ui.state, ui.state.queue.indexOf(q))} months)` : "";
         out += `<g class="${cls}" data-pip="${i}-${layer}">${seg(i, layer, "hit")}${orbitalSprite(id, x, y, scale, spriteA(a))}`
-          + `<title>${def.name}${def.level > 1 ? ` (level ${def.level})` : ""}, ${LAYERS[layer].name.toLowerCase()} over ${hull ? "segment" : "block"} ${i + 1}${dmg ? `, damaged: ${dmg}` : ""}${up}</title>`
+          + `<title>${def.name}${def.level > 1 ? ` (level ${def.level})` : ""}, ${LAYERS[layer].name.toLowerCase()} over ${hull ? "segment" : "block"} ${i + 1}${dmg ? `, damaged: ${dmg}` : ""}${up}${inFront.has(`${i}-${layer}`) ? `, ${inFront.get(`${i}-${layer}`)} warship${inFront.get(`${i}-${layer}`)! > 1 ? "s" : ""} in front` : ""}</title>`
           + (q ? `<text class="pip-lbl up" x="${(x + 8 * scale).toFixed(1)}" y="${(y - 7 * scale).toFixed(1)}" font-size="11">⚒</text>` : "") + `</g>`;
         continue;
       }
@@ -297,7 +301,7 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
       out += `<path class="tether" d="M${pt(top, a)} L${pt(ORBIT_R0 + 2 * scale, a)}"/>`;
     }
   }
-  return out + orbitFleets(n);
+  return out + orbitFleets(n, shown);
 }
 
 /** Art scale of orbit sprites (16 art pixels across): as big as the slots allow. */
@@ -324,7 +328,7 @@ export function shipSprite(cls: string, color: string, x: number, y: number, sca
 }
 
 /** Warships over this planet, as pixel ships on their layer's ring (in the gaps between slots), yours first. */
-function orbitFleets(n: number): string {
+function orbitFleets(n: number, shown: GameState): string {
   if (ui.colony === null || battleShowing()) return "";
   const planet = ui.colony;
   const sides = [{ ws: over(ui.empire.warships, planet), color: holderColor("player"), who: "Your" },
@@ -338,14 +342,15 @@ function orbitFleets(n: number): string {
       const bySlot = new Map<number, typeof ws>();
       for (const w of ws) if (w.slot !== undefined && w.slot < n) bySlot.set(w.slot, [...(bySlot.get(w.slot) ?? []), w]);
       for (const [slot, stack] of bySlot) {
-        const a = ang(n, slot), top = [...stack].sort((x, y) => classOf(y).hp - classOf(x).hp).slice(0, 3);
-        const tip = `${side.who} ${stack.length === 1 ? classOf(stack[0]).name.toLowerCase() : `fleet of ${stack.length}`} in ${LAYERS[layer].name.toLowerCase()} over block ${slot + 1}, hull ${stack.reduce((t, w) => t + w.hp, 0)}/${stack.reduce((t, w) => t + classOf(w).hp, 0)}`;
+        // a ship may share its slot with an orbital (Tijmen 2026-12-12): it parks in front, a little further out so the station still shows
+        const a = ang(n, slot), out2 = shown.orbit[slot]?.[layer] ? 12 : 0, top = [...stack].sort((x, y) => classOf(y).hp - classOf(x).hp).slice(0, 3);
+        const tip = `${side.who} ${stack.length === 1 ? classOf(stack[0]).name.toLowerCase() : `fleet of ${stack.length}`} in ${LAYERS[layer].name.toLowerCase()} over block ${slot + 1}${out2 ? `, in front of the ${ORBITAL_BY_ID[shown.orbit[slot][layer]!]?.name ?? "orbital"}` : ""}, hull ${stack.reduce((t, w) => t + w.hp, 0)}/${stack.reduce((t, w) => t + classOf(w).hp, 0)}`;
         out += `<g class="oship">`;
         top.forEach((w, j) => {
-          const [x, y] = xy(layerR(layer) + (j - (top.length - 1) / 2) * 9, a + (j - (top.length - 1) / 2) * 0.012);
+          const [x, y] = xy(layerR(layer) + out2 + (j - (top.length - 1) / 2) * 9, a + (j - (top.length - 1) / 2) * 0.012);
           out += shipSprite(classOf(w).id, side.color, x, y, 2.5, spriteA(a), side.who !== "Your");
         });
-        if (stack.length > 1) { const [x, y] = xy(layerR(layer) + 22, a); out += `<text class="ostack" x="${x.toFixed(1)}" y="${y.toFixed(1)}" fill="${side.color}">${stack.length}</text>`; }
+        if (stack.length > 1) { const [x, y] = xy(layerR(layer) + out2 + 22, a); out += `<text class="ostack" x="${x.toFixed(1)}" y="${y.toFixed(1)}" fill="${side.color}">${stack.length}</text>`; }
         out += `<title>${tip}</title></g>`;
       }
       for (const w of ws.filter((w) => w.slot === undefined || w.slot >= n)) {
