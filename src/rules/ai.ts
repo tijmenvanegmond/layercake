@@ -1,7 +1,7 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
 import { CITY_FOCI, CORE, DISTRICTS, FREIGHTER, HAPPY, LEVELS, MARKET, ORBITALS, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
-import { apply, bodyOfClass, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, launchCapacity, levelOf, LIFTABLE, maxLevelOf, order, setLift, setPower, slotsOf } from "./engine.ts";
+import { apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, launchCapacity, levelOf, LIFTABLE, maxLevelOf, order, setLift, setPower, slotsOf } from "./engine.ts";
 import type { Economy } from "./engine.ts";
 import type { Action, GameState, Mult, Output, Resource, Yield } from "./types.ts";
 import { demobilise } from "./ground.ts";
@@ -78,7 +78,7 @@ export function aiMonth(s: GameState, armed = false): GameState {
   if (e.net.alloys <= 0 && !s.blocks.some((b) => b.district === "industry") && s.stock.minerals >= DISTRICTS.find((d) => d.id === "industry")!.cost
     && !s.blocks.some((_, k) => !check(s, { kind: "district", id: "industry", block: k }))) {
     const spare = (d: string) => (d === "energy" ? e.power.supply - e.power.demand >= 6 : d === "farm" ? e.net.food >= 6 : false);
-    const k = s.blocks.findIndex((b, k) => b.district && !b.building && spare(b.district) && !s.queue.length
+    const k = s.blocks.findIndex((b, k) => b.district && !b.building && spare(b.district) && s.queue.length < builders(s)
       && !check(s, { kind: "demolish", block: k }) // not one an enemy's troops hold on a shared planet
       && !check(apply(s, { kind: "demolish", block: k }), { kind: "district", id: "industry", block: k }));
     if (k >= 0) s = order(apply(s, { kind: "demolish", block: k }), { kind: "district", id: "industry", block: k });
@@ -230,19 +230,20 @@ export function aiRank(s: GameState, e: Economy = economy(s), armed = false) {
   const more = score(options(s, armed, 4, top).filter((x) => !had.has(JSON.stringify(x.a))));
   return [...first, ...more].sort((x, y) => y.score - x.score);
 }
-/** Every third month, while the queue is short: of everything it could build, the best worth for its price (up to two
- *  orders, on different blocks). If the best is out of reach today but within three years at its income, it saves up for it
+/** Every third month, while its builders aren't all busy: of everything it could build, the best worth for its price (up
+ *  to one order more than it has builders, on different blocks). If the best is out of reach today but within three years at its income, it saves up for it
  *  instead of buying something worse. */
 export function aiBuild(s: GameState, e: Economy = economy(s), armed = false): GameState {
   // nothing on the list costs less than this: don't weigh options it couldn't pay for anyway
-  if (s.queue.length >= 2 || (s.tick + s.seed) % 3 || (freeSurface(s, "minerals") < 100 && freeSurface(s, "alloys") + s.orbitStock.alloys < 30)) return s;
+  const enough = builders(s) + 1;
+  if (s.queue.length >= enough || (s.tick + s.seed) % 3 || (freeSurface(s, "minerals") < 100 && freeSurface(s, "alloys") + s.orbitStock.alloys < 30)) return s;
   const busy = new Set<number>();
   for (const { a } of aiRank(s, e, armed)) {
     const at = "block" in a ? a.block : -1;
     if (busy.has(at)) continue;
     if (!check(s, a)) {
       s = order(s, a); busy.add(at);
-      if (s.queue.length >= 2) return s;
+      if (s.queue.length >= enough) return s;
     } else if (wait(s, e, a) <= 36) return s; // save up for it
   }
   return s;
@@ -250,7 +251,7 @@ export function aiBuild(s: GameState, e: Economy = economy(s), armed = false): G
 /** No shipyard yet (built or queued): order one in low orbit (else high) over the first block that takes it. Goods missing in
  *  orbit are waited for, so this also tells the lifts what to bring up. */
 export function aiShipyard(s: GameState): GameState {
-  if (s.phase === "colony" && s.queue.length === 0 && s.orbitStock.alloys >= 250) {
+  if (s.phase === "colony" && s.queue.length < builders(s) && s.orbitStock.alloys >= 250) {
     // well stocked: make the shipyard a Drydock (cruisers), and later a Fleet Yard (battleships)
     for (const [from, to, need] of [["shipyard", "shipyard2", 250], ["shipyard2", "shipyard3", 400]] as const) {
       const at = orbitals(s.orbit).find((o) => o.id === from);

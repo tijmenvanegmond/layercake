@@ -3,7 +3,7 @@
 // lists every yard in the system so a ship is two clicks away from anywhere you can see it.
 import { BELT, BODIES, COLONY_SHIP, GROUND, RING, SHIP_CLASS_IDS, SHIP_CLASSES, SURVEY_SHIP } from "../rules/data.ts";
 import type { ShipClass } from "../rules/data.ts";
-import { checkBuildFreighter, checkBuildMiner, checkBuildRing, checkBuildShip, checkBuildWarship, checkRaiseArmy, colonyOn, empireTechs, HULL_BY_ID, landed, landersOf, shipMonths, shipsLeft, shipyardsAt, stationed, troopShipUnits, warshipMonths, yardCheck } from "../rules/empire.ts";
+import { checkBuildFreighter, checkBuildMiner, checkBuildRing, checkBuildShip, checkBuildWarship, checkRaiseArmy, colonyOn, empireTechs, HULL_BY_ID, landed, landersOf, shipMonths, shipsLeft, shipyardsAt, stationed, yardQueue, troopShipUnits, warshipMonths, yardCheck } from "../rules/empire.ts";
 import type { Yard } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { docked, hullsAt } from "../rules/logistics.ts";
@@ -35,18 +35,19 @@ function jobInfo(y: Yard): { art: string; name: string; months: number } {
   }
 }
 
-/** The jobs on this colony's slipways, in order: the first `total` are worked on, any after that wait their turn.
- *  (A ship build queue slots in here: same rows, queued ones marked and not yet filling.) */
+/** This colony's shipyard queue (rules: yardQueue): jobs a slipway works now fill gold, the rest wait their turn; each
+ *  moves up or down and cancels with its goods and crew back. */
 export function slipwayList(k: number): string {
-  const jobs = ui.empire.yards.filter((y) => y.planet === k);
-  if (!jobs.length) return "";
-  const { total } = shipyardsAt(ui.empire, k);
-  return `<div class="slipways">` + jobs.map((y, i) => {
-    const { art, name, months } = jobInfo(y), working = i < total;
+  const rows = yardQueue(ui.empire, k);
+  if (!rows.length) return "";
+  return `<div class="slipways">` + rows.map((r, n) => {
+    const y = r.job, { art, name, months } = jobInfo(y);
     const wait = Object.entries(y.waiting ?? {}).filter(([, v]) => (v ?? 0) > 0) as [Resource, number][];
-    const pct = working && !wait.length ? Math.round(((months - Math.min(y.left, months)) / Math.max(1, months)) * 100) : 0;
-    const note = wait.length ? ` <small class="neg" title="Freighters bring it from the system's depots">needs ${wait.map(([r, v]) => `${fmt(v)}${RES_SHORT[r]}`).join(" ")}</small>` : working ? "" : ` <small>queued</small>`;
-    return `<div class="qrow ${working ? "active" : ""}"><span class="qfill" style="width:${pct}%"></span><span class="qart">${art}</span><span>${name}${note}</span><span class="eta">${y.left} mo</span></div>`;
+    const pct = r.active ? Math.round(((months - Math.min(y.left, months)) / Math.max(1, months)) * 100) : 0;
+    const note = wait.length ? ` <small class="neg" title="Freighters bring it from the system's depots">needs ${wait.map(([res, v]) => `${fmt(v)}${RES_SHORT[res]}`).join(" ")}</small>` : r.active ? "" : ` <small>queued</small>`;
+    return `<div class="qrow ${r.active ? "active" : ""}"><span class="qfill" style="width:${pct}%"></span><span class="qart">${art}</span><span>${name}${note}</span><span class="eta">${r.eta} mo</span>`
+      + `<button data-ymove="${r.index}" data-d="-1" ${n ? "" : "disabled"} title="Earlier">▲</button><button data-ymove="${r.index}" data-d="1" ${n < rows.length - 1 ? "" : "disabled"} title="Later">▼</button>`
+      + `<button data-ycancel="${r.index}" title="Cancel: goods and crew back">✕</button></div>`;
   }).join("") + `</div>`;
 }
 
@@ -95,7 +96,7 @@ export function yardPanel(k: number, onPlanet: boolean): string {
   const c = colonyOn(ui.empire, k);
   if (!c || !landed(c)) return "";
   const y = shipyardsAt(ui.empire, k), busy = yardCheck(ui.empire, k);
-  const head = `<h3>Shipyard <span class="sub">${y.total ? `${plural(y.total, "slipway")} · ${y.free} free` : "none yet"}</span></h3>`;
+  const head = `<h3>Shipyard <span class="sub">${y.total ? `${plural(y.total, "slipway")} · ${y.free} free${y.queued ? ` · ${y.queued} queued` : ""}` : "none yet"}</span></h3>`;
   if (!y.total) {
     return head + `<div class="zero hint">Ships are built at a Space Shipyard in orbit.</div>`
       + `<button data-placeyard="${k}" class="big">🛠 Place a Space Shipyard <small>${onPlanet ? "" : "opens the colony · "}then click a free orbit slot</small></button>` + shipsHere(k);
@@ -108,7 +109,7 @@ export function yardPanel(k: number, onPlanet: boolean): string {
       + `<span class="art">${d.art}</span><b>${d.name}</b><small>${costText(d.cost)}🛰 · ${d.months} mo</small>${own ? `<small class="why">${own}</small>` : ""}</button>`;
   }).join("");
   const cruisers = y.size >= 3 ? "" : `<div class="zero hint">${y.size === 2 ? "Upgrade the Drydock to a Fleet Yard for battleships." : "Upgrade the Shipyard to a Drydock for cruisers."}</div>`;
-  return head + blocked + slipwayList(k) + (busy && !blocked ? `<div class="zero hint">${busy}: new ships can start when a slipway frees up.</div>` : "")
+  return head + blocked + slipwayList(k) + (busy && !blocked ? `<div class="zero hint">${busy}.</div>` : "")
     + `<div class="shipgrid">${grid}</div>${cruisers}${shipsHere(k)}`;
 }
 

@@ -9,7 +9,7 @@ import type { Galaxy } from "./galaxy.ts";
 import { strongEnough } from "./ground.ts";
 import { available, dispatch, withNearby } from "./logistics.ts";
 import { newResearch } from "./research.ts";
-import { arrivals, buildRing, buildShip, lacks, buildWarship, checkBuildRing, checkBuildShip, checkBuildWarship, checkInvade, checkSend, checkSurvey, invade, sendShip, shipyards, survey, surveyable } from "./ships.ts";
+import { arrivals, buildRing, buildShip, lacks, buildWarship, checkBuildRing, checkBuildShip, checkBuildWarship, checkInvade, checkSend, checkSurvey, invade, sendShip, shipyards, shipyardsAt, survey, surveyable } from "./ships.ts";
 import { PLAYER } from "./trade.ts";
 import type { GameState, LogEntry, Stock } from "./types.ts";
 import type { ShipClass } from "./data.ts";
@@ -38,6 +38,12 @@ const backToRival = (r: Rival, x: Empire): Rival => ({ ...r, known: x.known, col
 /** Credits a month from colonies: spare power sold, plus Market Cities. */
 export const powerSales = (colonies: Colony[]) => colonies.reduce((t, c) => t + (landed(c) ? economy(c.state).power.sold + economy(c.state).credits : 0), 0);
 /** One rival's month. A ring habitat it finished joins the galaxy, so the galaxy comes back with it. */
+/** Its colonies, the ones with a free slipway first, then by the shortest shipyard queue: a job it orders waits its turn
+ *  like yours, but it would rather start one now. */
+const byFreeYard = (x: Empire) => [...x.colonies].sort((a, b) => {
+  const p = shipyardsAt(x, a.planet), q = shipyardsAt(x, b.planet);
+  return Number(q.free > 0) - Number(p.free > 0) || p.queued - q.queued;
+});
 export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: LogEntry[]): { rival: Rival; galaxy: Galaxy } {
   // its ships fly and its yards build by the same rules as yours (its own news stays private)
   const theirNews: LogEntry[] = [];
@@ -88,7 +94,7 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
     // ships' worth); reinforcing a foothold is always worth it
     const ready = (r.invadeAfter ?? 0) <= month && !r.fleet.some((f) => f.kind === "troops");
     const target = ready ? e.colonies.find((c) => c.state.blockaded && r.warships.some((w) => w.to === undefined && w.at === sysOf(c.planet))) : undefined;
-    const yard = target && x.colonies.find((c) => !checkInvade(x, c.planet, target.planet));
+    const yard = target && byFreeYard(x).find((c) => !checkInvade(x, c.planet, target.planet));
     const foothold = target && r.colonies.some((c) => c.planet === target.planet);
     const inf = GROUND.troopShip.units + techSum(empireTechs(x), "troopUnits");
     const waiting = target && r.landers.find((l) => l.planet === target.planet);
@@ -103,7 +109,7 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
     // every third ship is a cruiser where a Drydock can build one; every sixth a battleship where a Fleet Yard can
     const x = asEmpire(e, r), k = r.warships.length % 6;
     const want: ShipClass[] = k === 5 ? ["battleship", "cruiser", "frigate"] : k === 2 ? ["cruiser", "frigate"] : ["frigate"];
-    const pick = want.flatMap((cls) => x.colonies.filter((c) => !checkBuildWarship(x, c.planet, cls)).map((c) => ({ c, cls })))[0];
+    const pick = want.flatMap((cls) => byFreeYard(x).filter((c) => !checkBuildWarship(x, c.planet, cls)).map((c) => ({ c, cls })))[0];
     if (pick) r = backToRival(r, buildWarship(x, pick.c.planet, pick.cls));
   }
   // every half year: look over its trade routes (open a profitable one, drop the ones that no longer pay)
@@ -111,7 +117,7 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
   if ((month + i * 5) % DIPLOMACY.thinkEvery !== 0) return { rival: r, galaxy: e.galaxy };
   // every so often: build a ship, settle a free world, or survey further out
   let x = asEmpire(e, r);
-  const yard = x.colonies.find((c) => !checkBuildShip(x, c.planet));
+  const yard = byFreeYard(x).find((c) => !checkBuildShip(x, c.planet));
   if (yard && shipsLeft(x) <= 0 && !building("colony") && !invading) x = buildShip(x, yard.planet);
   if (shipsLeft(x) > 0) {
     const yours = systemsOf(e.colonies);
@@ -126,7 +132,7 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
   // a grown empire also builds ring habitats (one per four colonies), at a shipyard that has the goods on hand
   const rings = x.colonies.filter((c) => planetOf(x.galaxy, c.planet)?.kind === "ring").length + x.yards.filter((y) => y.kind === "ring").length;
   if (x.colonies.length >= 4 && rings < Math.floor(x.colonies.length / 4)) {
-    const at = x.colonies.find((c) => !checkBuildRing(x, c.planet) && !lacks(available(x, c.planet), RING.cost));
+    const at = byFreeYard(x).find((c) => !checkBuildRing(x, c.planet) && !lacks(available(x, c.planet), RING.cost));
     if (at) x = buildRing(x, at.planet);
   }
   const next = surveyable(x)[0];

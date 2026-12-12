@@ -1,6 +1,6 @@
 // Ships and shipyards: flights and arrivals, colony, troop, war and freight ships, surveys, mining ships and ring habitats.
 import { aiMiners, assignMiner, checkAssign, mineMonth, minersOn, recallMiner, ringBody, ringColony } from "./bodies.ts";
-import { BELT, BODIES, COLONY_SHIP, DIPLOMACY, GROUND, HULLS, POP, RING, SHIP_CLASSES, SURVEY_SHIP } from "./data.ts";
+import { BELT, BODIES, COLONY_SHIP, DIPLOMACY, GROUND, HULLS, POP, RING, SHIP_CLASSES, SURVEY_SHIP, YARD_QUEUE } from "./data.ts";
 import type { ShipClass } from "./data.ts";
 import { bodyOfClass, newGame, ORBITAL_BY_ID, orbitals, TECH_BY_ID, techMult, techSum, yardsBlocked } from "./engine.ts";
 import { allSides, colonyOn, empireTechs, gone, HOME, landed, othersOn, playerSide, rivalOn, shipInOrbit, shipsLeft, sideName, systemsOf, withColony } from "./factions.ts";
@@ -90,22 +90,61 @@ export function arrivals(e: Empire, news: LogEntry[]): Empire {
   return next;
 }
 
-/** Space shipyards in this colony's orbit, and how many of them are free (each works one ship at a time). */
+/** Space shipyards in this colony's orbit: slipways (each works one ship at a time), how many are free, and how many
+ *  jobs wait their turn behind them. */
 export function shipyardsAt(e: Empire, planet: number) {
   const c = colonyOn(e, planet);
   const yards = c && landed(c) ? orbitals(c.state.orbit).map((o) => ORBITAL_BY_ID[o.id]?.yard).filter((y) => !!y) : [];
-  const total = yards.reduce((t, y) => t + y.jobs, 0);
-  return { total, free: Math.max(0, total - e.yards.filter((y) => y.planet === planet).length), size: yards.reduce((t, y) => Math.max(t, y.size ?? 1), 0) };
+  const total = yards.reduce((t, y) => t + y.jobs, 0), jobs = e.yards.filter((y) => y.planet === planet).length;
+  return { total, free: Math.max(0, total - jobs), queued: Math.max(0, jobs - total), size: yards.reduce((t, y) => Math.max(t, y.size ?? 1), 0) };
 }
-/** Why this colony's orbit can't start a ship now (no shipyard, all busy, blockaded from low orbit), or null. */
+/** Why this colony's orbit can't take another ship job now (no shipyard, its queue full, blockaded from low orbit), or null.
+ *  With every slipway busy a job waits its turn (paid when ordered). */
 export function yardCheck(e: Empire, planet: number): string | null {
   const c = colonyOn(e, planet);
   if (!c || !landed(c)) return "Only a landed colony can build ships";
   const y = shipyardsAt(e, planet);
   if (!y.total) return "Needs a Shipyard in orbit";
   if (yardsBlocked(c.state)) return "Blockaded: enemy ships hold the orbit down to the shipyards";
-  if (!y.free) return y.total > 1 ? "Every shipyard here is busy" : "The shipyard is busy";
+  if (y.queued >= YARD_QUEUE) return `Shipyard queue full (${YARD_QUEUE} waiting)`;
   return null;
+}
+const yardShort = (y: Yard) => !!y.waiting && Object.values(y.waiting).some((v) => (v ?? 0) > 0);
+/** This colony's shipyard jobs in order, with where each sits in e.yards, whether a slipway works it now, and the months
+ *  until it is done (slipways take jobs in turn; goods still on the way are counted as if they were here). */
+export function yardQueue(e: Empire, planet: number): { job: Yard; index: number; active: boolean; eta: number }[] {
+  const n = shipyardsAt(e, planet).total, free = Array<number>(Math.max(1, n)).fill(0);
+  let slots = n;
+  return e.yards.flatMap((job, index) => {
+    if (job.planet !== planet) return [];
+    const k = free.indexOf(Math.min(...free));
+    free[k] += Math.max(0, job.left);
+    const active = !yardShort(job) && slots > 0;
+    if (active) slots--;
+    return [{ job, index, active, eta: free[k] }];
+  });
+}
+/** Move shipyard job `index` (into e.yards) past the job before (-1) or after (+1) it at the same colony. */
+export function moveYard(e: Empire, index: number, d: -1 | 1): Empire {
+  const job = e.yards[index];
+  if (!job) return e;
+  const same = e.yards.map((y, k) => (y.planet === job.planet ? k : -1)).filter((k) => k >= 0), at = same.indexOf(index), j = same[at + d];
+  if (j === undefined) return e;
+  const yards = [...e.yards];
+  [yards[index], yards[j]] = [yards[j], yards[index]];
+  return { ...e, yards };
+}
+/** Cancel shipyard job `index`: the goods it took go back to that colony's depot, its crew back to the colony. */
+export function cancelYard(e: Empire, index: number): Empire {
+  const job = e.yards[index];
+  if (!job) return e;
+  const yards = e.yards.filter((_, k) => k !== index), c = colonyOn(e, job.planet);
+  if (!c) return { ...e, yards };
+  const orbitStock = { ...c.state.orbitStock };
+  for (const [k, v] of Object.entries(job.paid ?? {}) as [Resource, number][]) orbitStock[k] = Math.round((orbitStock[k] + v) * 100) / 100;
+  const st = c.state, pops = st.pops === undefined || !job.pops ? st.pops : Math.round((st.pops + job.pops) * 100) / 100;
+  const units = job.units ? Math.round(((st.units ?? 0) + job.units) * 100) / 100 : st.units;
+  return { ...withColony(e, job.planet, { ...st, orbitStock, pops, units }), yards };
 }
 
 /** Why this colony can't build a colony ship right now, or null. */
@@ -139,7 +178,7 @@ export const takeCrew = (e: Empire, planet: number): Empire => ({ ...e, colonies
 export function buildShip(e: Empire, planet: number): Empire {
   const why = checkBuildShip(e, planet);
   if (why) throw new Error(why);
-  return pay(takePops(e, planet, POP.colonists), { planet, left: shipMonths(e), kind: "colony" }, COLONY_SHIP.cost);
+  return pay(takePops(e, planet, POP.colonists), { planet, left: shipMonths(e), kind: "colony", pops: POP.colonists }, COLONY_SHIP.cost);
 }
 /** Months a colony ship takes at the shipyard (Colony Pods shorten it). */
 export const warshipMonths = (e: Empire, cls: ShipClass = "frigate") => Math.max(1, SHIP_CLASSES[cls].buildMonths - techSum(empireTechs(e), "warshipMonths"));
@@ -198,24 +237,36 @@ export function troopCheck(e: Empire, from: number): string | null {
 export function invade(e: Empire, from: number, target: number): Empire {
   const why = checkInvade(e, from, target);
   if (why) throw new Error(why);
-  return pay(takeCrew(e, from), { planet: from, left: GROUND.troopShip.buildMonths, kind: "troops", target }, GROUND.troopShip.cost);
+  const crew = crewFrom(colonyOn(e, from)!.state, troopShipUnits(e));
+  return pay(takeCrew(e, from), { planet: from, left: GROUND.troopShip.buildMonths, kind: "troops", target, pops: crew.pops, units: crew.units }, GROUND.troopShip.cost);
 }
 
 /** Shipyards work a month; finished ships join the spare pool. */
 export function shipyards(e: Empire, news: LogEntry[]): Empire {
   if (!e.yards.length) return e;
   // goods still on their way: take what has arrived at this depot; no work until it is all here
+  // each colony's slipways work the first jobs (in order) that have all their goods; the rest wait their turn
   let colonies = e.colonies;
+  const slots = new Map<number, number>();
   const yards = e.yards.map((y) => {
     const at = e.colonies.find((x) => x.planet === y.planet);
     if (at && yardsBlocked(at.state)) return y; // a yard under a low-orbit blockade waits
-    if (!y.waiting || !Object.values(y.waiting).some((v) => (v ?? 0) > 0)) return { ...y, left: y.left - 1 };
+    if (!yardShort(y)) {
+      if (!slots.has(y.planet)) slots.set(y.planet, shipyardsAt(e, y.planet).total);
+      const free = slots.get(y.planet)!;
+      if (free <= 0) return y;
+      slots.set(y.planet, free - 1);
+      return { ...y, left: y.left - 1 };
+    }
     const c = colonies.find((x) => x.planet === y.planet);
     if (!c) return y;
-    const orbitStock = { ...c.state.orbitStock }, waiting = { ...y.waiting };
-    for (const [k, v] of Object.entries(waiting) as [Resource, number][]) { const take = Math.min(v, Math.max(0, orbitStock[k])); orbitStock[k] -= take; waiting[k] = v - take; }
+    const orbitStock = { ...c.state.orbitStock }, waiting = { ...y.waiting }, paid = { ...y.paid };
+    for (const [k, v] of Object.entries(waiting) as [Resource, number][]) {
+      const take = Math.min(v ?? 0, Math.max(0, orbitStock[k])); orbitStock[k] -= take; waiting[k] = (v ?? 0) - take;
+      if (take > 0) paid[k] = (paid[k] ?? 0) + take;
+    }
     colonies = colonies.map((x) => (x === c ? { ...x, state: { ...x.state, orbitStock } } : x));
-    return Object.values(waiting).some((v) => (v ?? 0) > 0) ? { ...y, waiting } : { ...y, waiting: undefined };
+    return Object.values(waiting).some((v) => (v ?? 0) > 0) ? { ...y, waiting, paid } : { ...y, waiting: undefined, paid };
   });
   const done = yards.filter((y) => y.left <= 0);
   let id = e.nextId;
@@ -318,13 +369,14 @@ export function bodiesMonth(e: Empire, month: number): Empire {
 /** Start a shipyard job: take what this colony's depot has now; the rest is waited for (freighters bring it from the system). */
 export function pay(e: Empire, job: Yard, cost: Partial<Stock>): Empire {
   const c = colonyOn(e, job.planet)!;
-  const orbitStock = { ...c.state.orbitStock }, waiting: Partial<Stock> = {};
+  const orbitStock = { ...c.state.orbitStock }, waiting: Partial<Stock> = {}, paid: Partial<Stock> = {};
   for (const [k, v] of Object.entries(cost) as [Resource, number][]) {
     const take = Math.min(v, Math.max(0, orbitStock[k]));
     orbitStock[k] -= take;
+    if (take > 0) paid[k] = take;
     if (v - take > 0) waiting[k] = v - take;
   }
-  const y: Yard = Object.keys(waiting).length ? { ...job, waiting } : job;
+  const y: Yard = { ...job, paid, ...(Object.keys(waiting).length ? { waiting } : {}) };
   return { ...withColony(e, job.planet, { ...c.state, orbitStock }), yards: [...e.yards, y] };
 }
 export const lacks = (stock: Stock, cost: Partial<Stock>) => (Object.entries(cost) as [Resource, number][]).find(([k, v]) => stock[k] < v);

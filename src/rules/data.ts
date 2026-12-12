@@ -312,6 +312,8 @@ export const TECHS: TechDef[] = [
   { id: "land_reclamation", name: "Land Reclamation", branch: "surface", cost: 120, requires: ["ocean_platforms"], desc: "Empty water can be drained into fertile soil." },
   { id: "vertical_farms", name: "Vertical Farms", branch: "surface", cost: 130, requires: ["soil_science", "arcology_project"], desc: "Unlocks the Vertical Farm, a city building." },
   { id: "dense_living", name: "Dense Living", branch: "surface", cost: 200, requires: ["arcology_project"], desc: "Arcologies: +2 workers." },
+  { id: "construction_drones", name: "Construction Drones", branch: "surface", cost: 110, requires: ["arcology_project"], mods: { builders: 1 },
+    desc: "Every colony has one more builder: one more order goes up at the same time." },
   { id: "clearing_crews", name: "Clearing Crews", branch: "surface", cost: 70, mods: { clearMult: 0.5 },
     desc: "Clearing jungle, draining swamps and thawing ice take half as long." },
   { id: "xenobotany", name: "Xenobotany", branch: "surface", cost: 100, requires: ["soil_science"],
@@ -809,7 +811,7 @@ export const AUTO_LIFT = {
   keepSurface: 50,
 };
 
-/** Build times in months. One builder per colony works through the queue in order. */
+/** Build times in months. A colony's builders (BUILDERS) work the first orders of the queue side by side. */
 export const BUILD_TIME = {
   district: 3, city: 4, building: 4, terrain: 3, dig: 2,
   /** A district level (a city growing too): base + the new level. */
@@ -818,9 +820,14 @@ export const BUILD_TIME = {
   focus: 2,
   /** Orbital: base + perLevel x the layer (0 low, 1 high; higher is slower). */
   orbital: 4, orbitalPerLevel: 4,
-  /** Orders waiting at once. */
-  queueMax: 6,
+  /** Orders in the queue at once (being built and waiting). */
+  queueMax: 8,
 };
+/** Builders per colony: each works one order at a time, so this many orders go up side by side. One to start, one more
+ *  for every city of level `cityLevel` or more (up to `fromCities`), and research adds more (TechMods builders). */
+export const BUILDERS = { base: 1, cityLevel: 3, fromCities: 2 };
+/** Shipyard jobs that can wait per colony beyond the slipways working (a job waits its turn, paid when ordered). */
+export const YARD_QUEUE = 4;
 
 // ------------------------------------------------------------------ landing
 /** Scanning: a scan over a block sees every block within its radius. Two kinds, set by the satellite's orbit:

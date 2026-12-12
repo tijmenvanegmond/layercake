@@ -47,7 +47,9 @@ export interface Yard { planet: number; left: number; kind?: "colony" | "freight
   /** HULLS id of a freighter job (default: the plain freighter). */
   hull?: string;
   /** Warship class of a warship job (default frigate). */
-  cls?: ShipClass }
+  cls?: ShipClass;
+  /** Orbital goods taken from the depot so far, and the crew drafted for it (pops, garrison units): given back on cancel. */
+  paid?: Partial<Stock>; pops?: number; units?: number }
 
 /** What you and every rival have alike, so a rule can treat any side the same (factionOf). */
 export interface Faction {

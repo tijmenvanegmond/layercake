@@ -3,8 +3,8 @@ import { aiLand, aiMonth } from "./ai.ts";
 import { flakShare, garrisonCap, stepCost } from "./ground.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activeSynergies, popNews, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, ruinFind, scanOf, scansOf, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
-import { BASE_YIELD, POP, POWER, EVENTS, AUTO_LIFT, BUILD_TIME, CITY_FOCI, LEVELS, LAUNCH, REFUND, BUILDINGS, CITY, DEPOSITS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCAN, DIG, DISTRICTS, MAX_BLOCKS, MAX_HEIGHT, MIN_BLOCKS, PLANET_CLASSES, RUIN_FINDS, SPRAWL, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
+import { activeSynergies, builders, buildEtas, moveOrder, popNews, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, ruinFind, scanOf, scansOf, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
+import { BASE_YIELD, POP, POWER, EVENTS, AUTO_LIFT, BUILD_TIME, BUILDERS, CITY_FOCI, LEVELS, LAUNCH, REFUND, BUILDINGS, CITY, DEPOSITS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCAN, DIG, DISTRICTS, MAX_BLOCKS, MAX_HEIGHT, MIN_BLOCKS, PLANET_CLASSES, RUIN_FINDS, SPRAWL, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
 import type { Block, GameState } from "./types.ts";
 
 /** A hand-built planet: each entry is "terrain/district/building/height/deposit" with "-" for none.
@@ -793,7 +793,7 @@ test("logistics: spaceports and elevators raise launch capacity, and the elevato
   assert.equal(lift(s).usedUp, LAUNCH.base + LAUNCH.spaceport, "without one it is slow too");
 });
 
-test("build times: orders are paid up front, one builder works through the queue", () => {
+test("build times: orders are paid up front, one builder works through the queue in order", () => {
   let s = planet(["plains/city", "plains/-", "plains/-", "plains/-"]);
   s = order(s, { kind: "district", id: "farm", block: 1 });
   s = order(s, { kind: "district", id: "energy", block: 2 });
@@ -822,6 +822,36 @@ test("build times: higher orbit layers take longer, and the queue has a limit", 
   assert.match(check(s, { kind: "orbital", id: "solar", block: 0, layer: 1 })!, /Already building/);
   for (let k = 1; k < 8 && s.queue.length < BUILD_TIME.queueMax; k++) s = order(s, { kind: "orbital", id: "solar", block: k, layer: 0 });
   assert.match(check(s, { kind: "district", id: "farm", block: 7 })!, /queue full/);
+});
+
+test("parallel builds: a level-3 city adds a builder (Construction Drones another), each works its own order", () => {
+  const spec = ["plains/city", "plains/-", "plains/-", "plains/-", "plains/-", "plains/-"];
+  const small = planet(spec);
+  assert.equal(builders(small), BUILDERS.base, "one builder to start");
+  const big = { ...small, blocks: small.blocks.map((b, i) => (i === 0 ? { ...b, level: BUILDERS.cityLevel } : b)) };
+  assert.equal(builders(big), BUILDERS.base + 1);
+  assert.equal(builders({ ...big, techs: ["construction_drones"] }), BUILDERS.base + 2);
+  let s = order(order(order(big, { kind: "district", id: "farm", block: 1 }), { kind: "district", id: "energy", block: 2 }), { kind: "district", id: "farm", block: 3 });
+  assert.deepEqual(buildEtas(s), { done: [BUILD_TIME.district, BUILD_TIME.district, 2 * BUILD_TIME.district], next: BUILD_TIME.district });
+  for (let k = 0; k < BUILD_TIME.district; k++) s = tick(s);
+  assert.equal(s.blocks[1].district, "farm");
+  assert.equal(s.blocks[2].district, "energy", "built side by side");
+  assert.equal(s.blocks[3].district, null, "the third waits for a free builder");
+  assert.equal(s.queue[0].left, BUILD_TIME.district);
+});
+
+test("build queue: orders move up and down, and one waiting for goods doesn't hold up the builder", () => {
+  let s = planet(["plains/city", "plains/-", "plains/-", "plains/-"], { alloys: 0 });
+  s = { ...s, orbitStock: { ...s.orbitStock, alloys: 0 }, stock: { ...s.stock, alloys: 100 } };
+  s = order(s, { kind: "orbital", id: "solar", block: 0, layer: 0 });
+  assert.ok(s.queue[0].waiting?.alloys, "waits for alloys from the surface");
+  s = order(s, { kind: "district", id: "farm", block: 1 });
+  s = { ...s, stock: { ...s.stock, alloys: 0 } }; // nothing to lift: the solar array waits
+  s = tick(s);
+  assert.equal(s.queue[1].left, BUILD_TIME.district - 1, "the farm is worked on meanwhile");
+  const moved = moveOrder(s, 1, -1);
+  assert.equal(moved.queue[0].action.kind, "district");
+  assert.equal(moveOrder(s, 0, -1), s, "nothing above the top");
 });
 
 test("automatic launches: what orbit waits for goes up by itself, short of capacity is reported, spare capacity tops up a buffer", () => {

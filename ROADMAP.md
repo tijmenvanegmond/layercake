@@ -402,8 +402,15 @@ Tijmen: build up an invasion force in high orbit (outside defence range), send i
 - One Yard panel builds every ship: the slipways and what's on them, then a card per ship (frigate, cruiser, army, colony ship, each freighter hull, mining ship, ring habitat), greyed with the reason when it can't start. A colony without a yard gets a "Place a Space Shipyard" button that arms the tool.
 - On the system map, picking one of your colonies shows the same panel with Yard / Forces / Freight sub-tabs, and the system section lists every yard in the system (free slipways, what's building); a click opens it. The right-hand planet list went, the left sidebar already has it.
 - Raising an army moved to the yard (a troop ship); Forces keeps a "Raise an army ›" link there. Freighters are built at the yard; Freight keeps the count with a "+ Build ›" link.
+
 ## Battleships and the siege on screen (Tijmen 2026-12-12: "battle ships? bombardment and defence battles, military district weapons need some life (shield isn't visual as well)"; calls below are mine, all reversible)
 - Battleship: a third class above the cruiser, the siege ship. 240 hull, 55 attack (a ship bombs for its attack, so its bombs hit hardest), 4.5 months a lane, 320 alloys + 160 minerals, 12 months, 4.5 alloys upkeep, repairs 12. Needs a Fleet Yard (shipyard level 3, Siege Doctrine). Rivals upgrade to a Fleet Yard at 400 alloys and make every sixth ship a battleship.
 - No new rules for the fighting itself: what is drawn is exactly what bombardment and skyFire do each month, so the show never lies. Shield domes don't block bombs (they never did); while a side is bombed its domes are held down for drops (the existing breach rule), drawn flickering.
 - Tijmen 12:24: "shields should turn off when the district is turned off". A dark block (switched off, or shed in a brownout) has no dome; its flak, rocket and plasma batteries go quiet too (my call: a dark block does nothing).
 - Drawn in pixel squares on the pixel ring's grid, running all the time a siege is on (also while paused), like smoke and beacons.
+
+## Design calls made (2026-12-12, build queues and parallel builds; all reversible)
+- "Queueable/parallel builds would be nice": the construction queue already existed (one builder). Now a colony has builders: 1, +1 for each city of level 3 or more (up to +2), +1 from the new Construction Drones tech (surface, after Arcology Project). Each builder works one order; the queue holds 8.
+- An order waiting for orbital goods no longer holds up the queue: the builders skip it and work the next one. Orders move up and down (▲▼) and cancel with a full refund, as before. Costs are still paid when ordered (refund on cancel), so queueing far ahead ties up goods.
+- Shipyards queue too: with every slipway busy a new ship job waits its turn (up to 4 per colony) instead of being refused. Jobs move up and down and cancel; cancelling gives back the goods taken and the colonists or crew drafted for it.
+- Rivals fill their builders (one order more than they have builders) and send ship jobs to the colony with a free slipway first, else the shortest queue.
