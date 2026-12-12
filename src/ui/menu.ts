@@ -10,6 +10,7 @@ import type { Action, Block, Effect, GameState, Layer, Resource, Stock, Yield } 
 import { ui } from "./state.ts";
 import type { Target } from "./state.ts";
 import { $, fmt, RES_SHORT } from "./util.ts";
+import { tileArt } from "./pixel.ts";
 import { px } from "./icons.ts";
 import { tipProvider } from "./tip.ts";
 
@@ -203,8 +204,9 @@ function headerHtml(s: GameState, t: Target) {
   const tr = TERRAIN_BY_ID[b.terrain];
   const feature = b.vision === 0 ? "" : [tr.blocker ? `${tr.blocker}.` : "", b.terrain === "ruins" && b.vision >= 2 ? `Excavating finds ${ruinFind(s.seed, t.block).text}.` : b.terrain === "ruins" ? "A deep scan shows what excavating would find." : "",
     b.owned && !b.district ? (tr.keep ?? []).filter((k) => !k.tech || s.techs.includes(k.tech)).map((k) => `${k.desc}.`).join(" ") : ""].filter(Boolean).join(" ");
-  return `<h4>Block ${t.block + 1} <small>${b.owned ? "yours" : "outside your borders"}</small></h4><div class="mz">${bits.join(" · ")}</div>`
-    + (feature ? `<div class="mz feat">${feature}</div>` : "") + blockCard(s, t.block);
+  const art = tileArt(t.block);
+  return `<div class="mhead">${art ? `<img class="tileart" src="${art}" alt="">` : ""}<div><h4>Block ${t.block + 1} <small>${b.owned ? "yours" : "outside your borders"}</small></h4><div class="mz">${bits.join(" · ")}</div>`
+    + (feature ? `<div class="mz feat">${feature}</div>` : "") + `</div></div>` + blockCard(s, t.block);
 }
 
 export function renderMenu() {

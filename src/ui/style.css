@@ -713,3 +713,7 @@ table.over-stats td:last-child { text-align: right; color: var(--gold); font-var
 #planet.px .wedge.range:not(.hover) path.hit { fill: #ffd36b; fill-opacity: .06; stroke: #ffd36b44; stroke-width: 1.5; }
 .core-hit { pointer-events: all; }
 .tsep { height: 1px; background: #ffffff1c; margin: 6px 0; }
+/* the block drawn upright beside its popup and tooltip lines (3 and 2 screen pixels an art pixel) */
+.tileart { image-rendering: pixelated; flex: none; align-self: flex-start; background: #0b0c18; border: 2px solid var(--line); }
+#menu .mhead { display: flex; gap: 8px; } #menu .mhead > div { flex: 1; min-width: 0; } #menu .tileart { width: 48px; }
+#tip .tiprow { display: flex; gap: 6px; } #tip .tileart { width: 32px; margin-top: 2px; }

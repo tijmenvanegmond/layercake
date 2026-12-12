@@ -28,6 +28,7 @@ import { className, planetColor, planetPos, drawnR, STAR_BY_ID } from "./system.
 import { toggleNav } from "./nav.ts";
 import { alerts } from "./alerts.ts";
 import { tipProvider } from "./tip.ts";
+import { tileArt } from "./pixel.ts";
 import { holderName } from "./war.ts";
 import { economy } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
@@ -41,6 +42,8 @@ export function toolName(t: NonNullable<Tool>) {
   if (t.kind === "terrain") return TERRAIN_ACTIONS.find((x) => x.id === t.id)!.name;
   return TOOL_TEXT[t.kind][0];
 }
+/** The hovered block drawn upright beside its lines. */
+const withArt = (i: number, html: string) => { const art = tileArt(i); return art ? `<div class="tiprow"><img class="tileart" src="${art}" alt=""><div>${html}</div></div>` : html; };
 export function tipHtml(): string {
   if (!ui.hover) return "";
   const a = actionFor(ui.tool, ui.hover);
@@ -85,7 +88,7 @@ tipProvider({
     if (y) html += `<div>${y}</div>`;
     if (b.vision && t.blocker && !b.district) html += `<div class="zero">${t.blocker}</div>`;
     if (b.holder) html += `<div class="neg">Held by ${holderName(b.holder)}</div>`;
-    return html;
+    return withArt(h.block, html);
   },
   delay: 0,
 });
