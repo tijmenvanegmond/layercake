@@ -4,8 +4,8 @@ import { planetOf, sysOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { shipsLeft } from "../rules/empire.ts";
-import { BASE_YIELD, POP, BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { bodyOfClass, popGrowth, actionName, depotCapacity, depotUsed, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
+import { AUTO_LIFT, BASE_YIELD, POP, BUILD_TIME, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { bodyOfClass, popGrowth, actionName, depotCapacity, depotTarget, depotUsed, exportReserve, importLevel, planOf, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, queueEta, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { GameState, Resource } from "../rules/types.ts";
@@ -252,9 +252,25 @@ function renderLogistics(eco: Economy) {
   if (ui.state.phase !== "colony") { setHtml("logistics", ""); return; }
   const L = eco.launch, cap = launchCapacity(ui.state);
   const src = [cap.elevators ? `${cap.elevators}× Elevator` : "", cap.ports ? `${cap.ports}× Spaceport` : "", "shuttles"].filter(Boolean).join(", ");
+  const st = ui.state, plan = (k: Resource) => planOf(st, k);
+  const PLAN_ICON = { export: "⬆", import: "⬇" } as const;
+  const planTip = (k: Resource) => {
+    const p = plan(k);
+    if (p === "export") return `Exporting ${k}: launches lift all but ${exportReserve(eco.surfaceUse, k)} (3 months of use here) and freighters take it where it is asked for. Click: import`;
+    if (p === "import") return `Importing ${k}: the depot asks for enough to keep ${importLevel(eco.surfaceUse, k)} on the surface (6 months of use) and launches bring it down. Click: neither`;
+    return `Neither: ${k} goes up only when orbit asks for it. Click: export`;
+  };
+  const keep = (k: Resource) => {
+    const set = st.targets?.[k], dflt = depotTarget({ ...st, targets: {} }, k);
+    return `<select data-target="${k}" title="What this depot keeps on hand: launches top it up, and a target you set is also a request freighters fill from the rest of the system">`
+      + `<option value=""${set === undefined ? " selected" : ""}>${dflt}</option>`
+      + AUTO_LIFT.targets.map((n) => `<option value="${n}"${set === n ? " selected" : ""}>${n}</option>`).join("") + `</select>`;
+  };
   const table = `<table class="stocks"><tr><th></th>${LIFTABLE.map((k) => `<th title="${k}">${RES_SHORT[k]}</th>`).join("")}</tr>`
-    + `<tr><td title="Surface">🏔</td>${LIFTABLE.map((k) => `<td>${fmt(ui.state.stock[k])}</td>`).join("")}</tr>`
-    + `<tr><td title="Orbit">🛰</td>${LIFTABLE.map((k) => `<td>${fmt(ui.state.orbitStock[k])}</td>`).join("")}</tr></table>`;
+    + `<tr><td title="Surface">🏔</td>${LIFTABLE.map((k) => `<td>${fmt(st.stock[k])}</td>`).join("")}</tr>`
+    + `<tr><td title="Orbit">🛰</td>${LIFTABLE.map((k) => `<td>${fmt(st.orbitStock[k])}</td>`).join("")}</tr>`
+    + `<tr class="keep"><td title="Depot target: what this depot keeps on hand">🎯</td>${LIFTABLE.map((k) => `<td>${keep(k)}</td>`).join("")}</tr>`
+    + `<tr class="plan"><td title="Specialise: export a good this world makes plenty of, import one it uses">⇅</td>${LIFTABLE.map((k) => `<td><button data-plan="${k}" class="ib ${plan(k) ?? "none"}" title="${planTip(k)}">${plan(k) ? PLAN_ICON[plan(k)!] : "·"}</button></td>`).join("")}</tr></table>`;
   const orders = ui.state.lifts.map((l, i) => {
     const moved = Math.abs(L.moved[i] ?? 0), stalled = moved < l.amount;
     return `<div class="route">${l.up ? "⬆" : "⬇"} ${l.amount}${RES_SHORT[l.resource]}/mo <span class="${stalled ? "neg" : "zero"}">${moved} moving</span> <button data-unlift="${i}" class="ib" title="Stop">✕</button></div>`;
@@ -264,8 +280,10 @@ function renderLogistics(eco: Economy) {
   for (const a of L.auto) byWhy.set(a.why, [...(byWhy.get(a.why) ?? []), `${a.amount}${RES_SHORT[a.resource]}`]);
   const list = (x: Partial<Record<Resource, number>>) => (Object.entries(x) as [Resource, number][]).map(([k, v]) => `${fmt(v)}${RES_SHORT[k]}`).join(" ");
   const waitCap = list(L.short.capacity), waitSurf = list(L.short.surface);
+  const imported = list(L.imported);
   const auto = (byWhy.size ? [...byWhy].map(([why, xs]) => `<div class="zero hint">🤖 ⬆ ${xs.join(" ")} <small>${why}</small></div>`).join("") : "")
-    + (waitCap ? `<div class="neg hint" title="A Spaceport or Space Elevator lifts more">⏳ ${waitCap} waiting on launch capacity</div>` : "")
+    + (imported ? `<div class="zero hint">🤖 ⬇ ${imported} <small>import</small></div>` : "")
+    + (waitCap ? `<div class="neg hint" title="Spaceports, Space Elevators and the Freight Lines research lift more">⏳ ${waitCap} waiting on launch capacity</div>` : "")
     + (waitSurf ? `<div class="neg hint">⏳ ${waitSurf} short on the surface too</div>` : "");
   setHtml("logistics", `<h3>Surface ⇄ orbit</h3>${table}
     <div class="caps"><span title="${src}">⬆ ${L.usedUp}/${L.capUp}</span><span>⬇ ${L.usedDown}/${L.capDown}</span><span title="Power per unit lifted">⚡${L.energyPerUnit}/unit</span></div>

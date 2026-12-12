@@ -301,6 +301,8 @@ export const TECHS: TechDef[] = [
   { id: "elevator_theory", name: "Elevator Theory", branch: "orbit", cost: 160, requires: ["orbital_logistics"], desc: "Unlocks the Space Elevator." },
   { id: "salvage_rigs", name: "Salvage Rigs", branch: "orbit", cost: 110, requires: ["orbital_logistics"],
     desc: "Crashed starships can be salvaged: +100 alloys and +50 research." },
+  { id: "freight_lines", name: "Freight Lines", branch: "orbit", cost: 140, requires: ["orbital_logistics"],
+    desc: "Launch capacity +50% at every colony: room for farm and forge worlds to trade.", mods: { launchMult: 0.5 } },
   { id: "mass_drivers", name: "Mass Drivers", branch: "orbit", cost: 220, requires: ["elevator_theory"],
     desc: "Every colony launches 20 more units a month.", mods: { launchUp: 20 } },
   // Surface
@@ -464,8 +466,8 @@ export const FREIGHT = {
   amounts: [5, 10, 25, 50],
   /** Stock levels for a "keep" route: top the destination up to this. */
   keepLevels: [50, 100, 200, 500],
-  /** Balancing trips smaller than this aren't worth flying. */
-  shareMin: 5,
+  /** In-system hauls wait until they can carry at least this much (or all that is asked, if less). */
+  shareMin: 10,
   /** Routes allowed out of one colony. */
   perColony: 4,
 };
@@ -787,7 +789,7 @@ export const LAUNCH = {
   elevator: 60,
   elevatorEnergy: 0.02,
   downMult: 2,
-  amounts: [1, 2, 5, 10, 20, 50],
+  amounts: [1, 2, 5, 10, 20, 50, 100, 200],
 };
 
 /** Orbital depots: every colony's orbit stores goods for the whole system. Launches stop when it is full;
@@ -797,8 +799,21 @@ export const DEPOT = { base: 400, perDepot: 600 };
 /** Automatic launches: every month launch capacity lifts what orbit waits for (builds, shipyards, upkeep, outbound
  *  routes), then manual launch orders, then tops up a small buffer from what the surface has beyond `keepSurface`. */
 export const AUTO_LIFT = {
+  /** What a depot keeps on hand unless the colony sets its own target (GameState.targets). */
   buffer: { minerals: 40, alloys: 20 } as Partial<Stock>,
   keepSurface: 50,
+  /** The depot targets a colony can pick for a good. A target you set is also a request: freighters fill it. */
+  targets: [0, 20, 50, 100, 200, 500],
+};
+
+/** Specialised worlds (GameState.plan, per good). Export: launches lift everything the surface has beyond a reserve,
+ *  and the system's freighters take it where it is asked for. Import: the depot asks for enough to keep the surface
+ *  stocked, and launches bring it down as it arrives (down is free). Both scale with what the surface uses a month. */
+export const PLAN = {
+  /** An exporter keeps this many months of its own use on the surface (at least `reserveMin`). */
+  reserveMonths: 3, reserveMin: 20,
+  /** An importer keeps this many months of its use on the surface (at least `importMin`). */
+  importMonths: 6, importMin: 30,
 };
 
 /** Build times in months. One builder per colony works through the queue in order. */

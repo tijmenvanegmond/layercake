@@ -13,7 +13,7 @@
 //   until it lands (so it can be intercepted), and deliver() drops cargo whose destination is gone. A depot is a colony
 //   orbit, so blockading or taking an orbit cuts it out.
 import { FREIGHT, FREIGHTER, HULLS, INTERSTELLAR_FREIGHT_MULT, SHIP_CLASSES } from "./data.ts";
-import { depotCapacity, depotUsed, economy, freeSurface, launchesBlocked, LIFTABLE, waitingFor } from "./engine.ts";
+import { depotCapacity, depotUsed, economy, freeSurface, importAsk, launchesBlocked, LIFTABLE, waitingFor } from "./engine.ts";
 import { pathBetween, planetOf, sysOf, travelTime } from "./galaxy.ts";
 import { RESOURCES } from "./types.ts";
 import type { Resource, Stock } from "./types.ts";
@@ -118,9 +118,17 @@ const landedIn = (e: Empire, system: number) => e.colonies.filter((c) => c.state
 /** Months of orbital upkeep each depot asks to keep on hand. */
 export const UPKEEP_MONTHS = 6;
 
-/** What a colony's depot asks for: goods its queued builds and shipyard wait for, plus an upkeep buffer for its orbitals. */
+/** What a colony's depot asks for: goods its queued builds and shipyard wait for, an upkeep buffer for its orbitals,
+ *  the depot targets the colony set, and (an importer) enough to keep its surface stocked. */
 export function requestsOf(e: Empire, c: Colony): Partial<Stock> {
+  const out = ownRequests(e, c);
+  for (const [k, v] of Object.entries(importAsk(c.state)) as [Resource, number][]) out[k] = (out[k] ?? 0) + v;
+  return out;
+}
+/** A depot's requests for orbit's own use (what launches never send down): all of requestsOf but the imports. */
+function ownRequests(e: Empire, c: Colony): Partial<Stock> {
   const out: Partial<Stock> = { ...waitingFor(c.state) };
+  for (const [k, v] of Object.entries(c.state.targets ?? {}) as [Resource, number][]) if (v > 0) out[k] = (out[k] ?? 0) + v;
   for (const y of e.yards) if (y.planet === c.planet) for (const [k, v] of Object.entries(y.waiting ?? {}) as [Resource, number][]) if (v > 0) out[k] = (out[k] ?? 0) + v;
   const use = economy(c.state).orbit.flat().filter((o) => o !== null);
   for (const k of LIFTABLE) {
@@ -153,8 +161,15 @@ export function nearbyFor(e: Empire, planet: number, asks?: Map<number, Partial<
 /** Refresh every colony's view of the other depots in its system (engine checks count on them). */
 export function withNearby(e: Empire): Empire {
   // each depot's requests once (not once per neighbour: that grew with the square of the colonies in a system)
-  const asks = new Map(e.colonies.filter((c) => c.state.phase === "colony").map((c) => [c.planet, requestsOf(e, c)]));
-  return { ...e, colonies: e.colonies.map((c) => (c.state.phase === "colony" ? { ...c, state: { ...c.state, nearby: nearbyFor(e, c.planet, asks), wants: asks.get(c.planet)! } } : c)) };
+  const landed = e.colonies.filter((c) => c.state.phase === "colony");
+  const own = new Map(landed.map((c) => [c.planet, ownRequests(e, c)]));
+  const asks = new Map(landed.map((c) => {
+    const out = { ...own.get(c.planet)! };
+    for (const [k, v] of Object.entries(importAsk(c.state)) as [Resource, number][]) out[k] = (out[k] ?? 0) + v;
+    return [c.planet, out];
+  }));
+  // wants (what launches never send down) leave imports out: those are in orbit to go down
+  return { ...e, colonies: e.colonies.map((c) => (c.state.phase === "colony" ? { ...c, state: { ...c.state, nearby: nearbyFor(e, c.planet, asks), wants: own.get(c.planet)! } } : c)) };
 }
 /** Goods a colony can count on: its own depot plus the spare in the rest of its system. */
 export function available(e: Empire, planet: number): Stock {
@@ -244,7 +259,8 @@ export function dispatch(e: Empire): Empire {
     for (const p of members) for (const k of LIFTABLE) {
       let need = (asks.get(p)![k] ?? 0) - stocks.get(p)![k] - inFlight(p, k);
       while (need >= 1) {
-        const src = members.filter((q) => q !== p && spare(q, k) >= 1).sort((a, b) => spare(b, k) - spare(a, k))[0];
+        // no 1-unit trips: wait for a load worth flying, unless that is all that's asked
+        const src = members.filter((q) => q !== p && spare(q, k) >= Math.min(need, FREIGHT.shareMin)).sort((a, b) => spare(b, k) - spare(a, k))[0];
         if (src === undefined) break;
         const h = nearestHull(s, src);
         if (!h) break;
