@@ -441,3 +441,17 @@ Tijmen: "The automatic transfer of resources is nice, but needs some tweaking, s
 - Empty colonies: no city (and none on order) and no pops means abandoned, troops or not (they disband; the news says how many). Invasion footholds are exempt: the ground war decides those. A colony with pops but no city stays (it can build one).
 - Defences +2: Flak Battery now hits low orbit 2 slots either side (was right above), Rocket Battery 4 (was 2), Plasma Battery 2 either side in low and high orbit (was right above), Shield Dome covers 3 blocks either side (was 1). Orbital Cannons are orbitals, not ground defences, so unchanged.
 - City range line (Tijmen 2026-12-12 18:06: "we dont need to show a line for sight radius of a city lets use that line to highlite city build range"): a picked city's arc outside the ring now spans the land it claims at full reach (gold), not its scan radius.
+
+## Design calls made (2026-12-12, launches that explain themselves; all reversible)
+Tijmen: "supply depot should work more intuitively, too often nothing shipping to orbit, unclear why", "is up a percentage, or just w/e can be put in the depots", "other planets stocks should be fillable from others (stock sliders)".
+- Found in play: the depot already held its small target (40 minerals, 20 alloys, no food), so nothing more went up; launches needed spare power a fresh colony doesn't have (0.2 a unit); shuttles lifted 10 a month.
+- Defaults: every depot keeps 100 minerals, alloys and food; shuttles lift 20 a month; launches draw a quarter of the power they did (shuttle 0.05, spaceport 0.03, elevator 0.01 a unit).
+- The Freight tab shows each good's launch this month: what went up, or why not (🚀 capacity, ⚡ power, 🏔 surface reserve or empty, 📦 depot full, 🔒 blockade) with the fix in the tooltip, and one line per cause.
+- Superseded the same day by depot shares (below).
+
+## Design calls made (2026-12-12, depot shares: feed or drain; all reversible)
+Tijmen: "depots grow a total of which we can choose the percentages of each resource.. and whether the planet feeds or drains it".
+- A depot's capacity (Orbital Depots and research grow it) is split into a share per good, in 5% steps, together at most 100%. Default 40% minerals, 30% alloys, 30% food.
+- Per good the planet feeds its share (default: launches fill it from the surface beyond 50, or 3 months of use if more) or drains it (freighters fill the share from depots that feed that good, and launches bring it down to keep 6 months of use on the surface). This replaces export/import and the per-good targets of the morning (save v27: importers drain, the rest feed).
+- A fed share is not a request: feeders are where goods come from. A drain takes the whole stock of feeding depots, but never another drainer's. Builds and yards may still take from any depot beyond its own needs.
+

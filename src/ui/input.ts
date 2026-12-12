@@ -1,6 +1,6 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
-import { SHIP_CLASS_IDS, SHIP_CLASSES, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setTarget, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { DEPOT, SHIP_CLASS_IDS, SHIP_CLASSES, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setShares, LIFTABLE, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { BOMBARDS } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
 import { checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
@@ -102,6 +102,43 @@ tipProvider({
   delay: 0,
 });
 
+// ------------------------------------------------------------------ the depot share bar: drag a knob between two goods
+document.addEventListener("pointerdown", (ev) => {
+  const knob = (ev.target as Element).closest?.<HTMLElement>("[data-knob]");
+  const bar = knob?.closest<HTMLElement>("[data-sharebar]");
+  if (!knob || !bar) return;
+  ev.preventDefault();
+  const i = Number(knob.dataset.knob), shares = bar.dataset.sharebar!.split(",").map(Number);
+  // the knobs sit at the running totals; the last good takes the rest of the bar
+  const cuts = shares.slice(0, -1).map((_, j) => shares.slice(0, j + 1).reduce((t, v) => t + v, 0));
+  const step = DEPOT.shareStep;
+  bar.classList.add("dragging");
+  knob.setPointerCapture(ev.pointerId);
+  const draw = () => {
+    const edges = [0, ...cuts, 100];
+    LIFTABLE.forEach((k, j) => {
+      const seg = bar.querySelector<HTMLElement>(`[data-seg="${k}"]`), w = edges[j + 1] - edges[j];
+      if (seg) { seg.style.left = `${edges[j]}%`; seg.style.width = `${w}%`; }
+      const pct = document.querySelector<HTMLElement>(`[data-sharepct="${k}"]`);
+      if (pct) pct.textContent = `${w}%`;
+    });
+    bar.querySelectorAll<HTMLElement>("[data-knob]").forEach((el, j) => (el.style.left = `${cuts[j]}%`));
+  };
+  const move = (e: PointerEvent) => {
+    const r = bar.getBoundingClientRect(), x = Math.round((((e.clientX - r.left) / r.width) * 100) / step) * step;
+    cuts[i] = Math.max(i ? cuts[i - 1] : 0, Math.min(i < cuts.length - 1 ? cuts[i + 1] : 100, x));
+    draw();
+  };
+  const up = () => {
+    knob.removeEventListener("pointermove", move); knob.removeEventListener("pointerup", up); knob.removeEventListener("pointercancel", up);
+    bar.classList.remove("dragging");
+    const edges = [0, ...cuts, 100];
+    ui.state = setShares(ui.state, Object.fromEntries(LIFTABLE.map((k, j) => [k, edges[j + 1] - edges[j]])));
+    save(); sfx.click(); render();
+  };
+  knob.addEventListener("pointermove", move); knob.addEventListener("pointerup", up); knob.addEventListener("pointercancel", up);
+});
+
 // ------------------------------------------------------------------ fleet names and merges (inputs, not buttons)
 document.addEventListener("change", (ev) => {
   const t = ev.target as HTMLInputElement | HTMLSelectElement;
@@ -112,10 +149,6 @@ document.addEventListener("change", (ev) => {
     else { ui.empire = mergeFleets(ui.empire, into, from); if (ui.fleet === from) ui.fleet = into; save(); sfx.click(); render(); }
   }
   else if (t.dataset.escort !== undefined) { ui.escort = Number(t.value); t.blur(); sfx.click(); render(); }
-  else if (t.dataset.target) {
-    const k = t.dataset.target as Resource;
-    ui.state = setTarget(ui.state, k, t.value === "" ? undefined : Number(t.value)); t.blur(); save(); sfx.click(); render();
-  }
 });
 // Shift held: the move preview on the galaxy map shows a waypoint after the queued ones
 const shiftTo = (on: boolean) => { if (ui.shift !== on) { ui.shift = on; refreshPlan(); } };
@@ -518,10 +551,9 @@ document.addEventListener("click", (e) => {
     ui.state = setPower(ui.state, block, on); save(); on ? sfx.click() : sfx.demolish();
   }
   else if (el.dataset.plan) {
-    const k = el.dataset.plan as Resource, next = { undefined: "export", export: "import", import: undefined } as const;
-    const p = next[`${planOf(ui.state, k)}` as keyof typeof next];
+    const k = el.dataset.plan as Resource, p = planOf(ui.state, k) === "feed" ? "drain" : "feed";
     ui.state = setPlan(ui.state, k, p); save(); sfx.orbit();
-    toast(p === "export" ? `⬆ Exporting ${k}: the surplus goes up for the rest of the system` : p === "import" ? `⬇ Importing ${k}: the depot asks for it and it comes down` : `${k}: neither imported nor exported`, "good");
+    toast(p === "feed" ? `⬆ This planet feeds its depot's ${k}` : `⬇ This planet drains its depot's ${k}: the system fills it`, "good");
   }
   else if (el.dataset.unlift) { ui.state = { ...ui.state, lifts: ui.state.lifts.filter((_, k) => k !== Number(el.dataset.unlift)) }; save(); sfx.demolish(); }
   else if (el.dataset.overNew !== undefined) { ui.over = null; newGame(Math.floor(Math.random() * 100000)); return; }
