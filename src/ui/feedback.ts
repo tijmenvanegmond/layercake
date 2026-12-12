@@ -1,6 +1,5 @@
 // Turns state changes into juice: bursts, floating numbers, toasts and sounds.
-import { activeSynergies, DEPOSIT_BY_ID, DISTRICT_BY_ID, economy, FOCUS_BY_ID, goalReached, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
-import type { ActiveSynergy } from "../rules/engine.ts";
+import { activeSynergies, linkKey, DEPOSIT_BY_ID, DISTRICT_BY_ID, economy, FOCUS_BY_ID, goalReached, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { RESOURCES } from "../rules/types.ts";
 import type { Action, GameState } from "../rules/types.ts";
 import { burst, flashPath, floatText, pulse, ring, sfx, shake, toast } from "./fx.ts";
@@ -10,7 +9,6 @@ import { ang, bands, DEPOSIT_BAND, fmt, ORBIT_R0, ORBIT_STEP, RES_COLOR, RES_SHO
 import type { Layer } from "./util.ts";
 
 // ------------------------------------------------------------------ feedback (juice)
-export const synKey = (s: ActiveSynergy) => `${s.synergy.id}:${Math.min(s.a, s.b)}:${Math.max(s.a, s.b)}`;
 export function centerOf(i: number, layer: Layer | "deposit" = "district"): [number, number] {
   const n = ui.state.blocks.length, b = ui.state.blocks[i];
   const [r0, r1] = layer === "deposit" ? DEPOSIT_BAND : bands(b.vision >= 1 ? b.height : 1)[layer];
@@ -42,10 +40,10 @@ export function moneyFloats(before: GameState, after: GameState, x: number, y: n
 export function synergyFeedback(before: GameState, after: GameState) {
   if (after.phase !== "colony") return;
   const n = after.blocks.length;
-  const was = new Set(activeSynergies(before.blocks).map(synKey));
+  const was = new Set(activeSynergies(before.blocks, before.techs).map(linkKey));
   let k = 0;
-  for (const s of activeSynergies(after.blocks)) {
-    if (was.has(synKey(s))) continue;
+  for (const s of activeSynergies(after.blocks, after.techs)) {
+    if (was.has(linkKey(s))) continue;
     let a0 = ang(n, s.a), a1 = ang(n, s.b);
     if (Math.abs(a1 - a0) > Math.PI) a1 += a1 < a0 ? 2 * Math.PI : -2 * Math.PI;
     const [x, y] = xy(bands(after.blocks[s.a].height).district[1] + 10, (a0 + a1) / 2);
@@ -61,7 +59,7 @@ export function synergyFeedback(before: GameState, after: GameState) {
     setTimeout(() => { ring(x, y, "#5fd38a", 40, 3); floatText(x, y - 14, "✦", "#5fd38a", { size: 26 }); }, 250 + k * 150);
     k++;
   }
-  if (k) setTimeout(() => (k && activeSynergies(after.blocks).some((s) => s.synergy.bad && !was.has(synKey(s))) ? sfx.bad() : sfx.synergy()), 220);
+  if (k) setTimeout(() => (k && activeSynergies(after.blocks, after.techs).some((s) => s.synergy.bad && !was.has(linkKey(s))) ? sfx.bad() : sfx.synergy()), 220);
 }
 
 export function logFeedback(before: GameState, after: GameState, withSound: boolean) {

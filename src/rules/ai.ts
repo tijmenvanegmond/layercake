@@ -1,9 +1,9 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
 import { CITY_FOCI, CORE, DISTRICTS, FREIGHTER, HAPPY, LEVELS, MARKET, ORBITALS, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
-import { apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, launchCapacity, levelOf, LIFTABLE, maxLevelOf, order, setLift, setPower, slotsOf } from "./engine.ts";
+import { apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, launchCapacity, levelOf, LIFTABLE, linksAt, maxLevelOf, order, setLift, setPower, slotsOf } from "./engine.ts";
 import type { Economy } from "./engine.ts";
-import type { Action, GameState, Mult, Output, Resource, Yield } from "./types.ts";
+import type { Action, Block, GameState, Mult, Output, Resource, Yield } from "./types.ts";
 import { demobilise } from "./ground.ts";
 import { happiness } from "./pops.ts";
 import { sysOf, travelTime } from "./galaxy.ts";
@@ -167,6 +167,11 @@ function wait(s: GameState, e: Economy, a: Action): number {
 /** The colony with goods to spare on the surface: what it could build once it has saved up (orbit stays as it is, so
  *  the month's launches don't swing the sums). */
 const richOf = (s: GameState): GameState => ({ ...s, stock: { minerals: 1e9, food: 1e9, alloys: 1e9, research: s.stock.research } });
+/** Neighbour links block k would gain if it became `as` (good ones count 1, bad ones -1). */
+function linkGain(blocks: Block[], k: number, as: Block, techs: readonly string[]): number {
+  const sum = (bs: Block[]) => linksAt(bs, k, techs).reduce((t, x) => t + (x.synergy.bad ? -1 : 1), 0);
+  return sum(blocks.map((b, i) => (i === k ? as : b))) - sum(blocks);
+}
 /** Everything it could build on this colony with enough goods: districts on free land, levels, buildings in free
  *  slots, a focus for a grown city, and economy structures in both orbit layers. Cheap filters first, then the rules.
  *  `sites` per kind (the first ones round the ring), only the kinds in `keys` if given. */
@@ -176,15 +181,21 @@ function options(s: GameState, armed: boolean, sites = 1, keys?: Set<string>, on
     if ((keys && !keys.has(key)) || (seen.get(key) ?? 0) >= sites || check(rich, a)) return;
     seen.set(key, (seen.get(key) ?? 0) + 1); out.push({ a, key });
   };
+  // the sites a kind is tried on: the ones where it would make the most neighbour links (good ones less bad ones) first,
+  // then round the ring
+  const ground: { a: Action; key: string; v: number }[] = [];
+  const site = (a: Action, key: string, k: number, as: Block) => { if (!keys || keys.has(key)) ground.push({ a, key, v: linkGain(s.blocks, k, as, s.techs) }); };
   s.blocks.forEach((b, k) => {
     if (!b.owned || b.holder || (only !== undefined && k !== only)) return;
-    if (!b.district) { for (const id of ["farm", "energy", "mine", "industry", "city"]) add({ kind: "district", id, block: k }, id); return; }
-    if (only === undefined && b.district !== "military" && levelOf(b) < maxLevelOf(b)) add({ kind: "upgrade", block: k }, `up ${b.district}`);
+    if (!b.district) { for (const id of ["farm", "energy", "mine", "industry", "city"]) site({ kind: "district", id, block: k }, id, k, { ...b, district: id, level: 1 }); return; }
+    if (only === undefined && b.district !== "military" && levelOf(b) < maxLevelOf(b)) ground.push({ a: { kind: "upgrade", block: k }, key: `up ${b.district}`, v: 0 });
     const used = buildingsOn(b).length + (b.building === null && b.building2 ? 1 : 0);
     // no new Core Taps once the core has cooled this far (the ones standing keep drawing it down)
-    if (used < slotsOf(b)) for (const id of ECONOMY_BUILDINGS) if (BUILDING_BY_ID[id].districts.includes(b.district) && (id !== "core_tap" || heatOf(s) >= CORE.aiStop)) add({ kind: "building", id, block: k }, id);
-    if (b.district === "city" && slotsOf(b) > 1 && !b.focus) for (const f of CITY_FOCI) if (f.id !== "citadel" || armed) add({ kind: "focus", id: f.id, block: k }, f.id);
+    if (used < slotsOf(b)) for (const id of ECONOMY_BUILDINGS) if (BUILDING_BY_ID[id].districts.includes(b.district) && (id !== "core_tap" || heatOf(s) >= CORE.aiStop))
+      site({ kind: "building", id, block: k }, id, k, b.building ? { ...b, building2: id } : { ...b, building: id });
+    if (b.district === "city" && slotsOf(b) > 1 && !b.focus) for (const f of CITY_FOCI) if (f.id !== "citadel" || armed) site({ kind: "focus", id: f.id, block: k }, f.id, k, { ...b, focus: f.id });
   });
+  for (const g of ground.sort((x, y) => y.v - x.v)) add(g.a, g.key);
   if (only === undefined) s.orbit.forEach((slot, k) => ([0, 1] as const).forEach((layer) => {
     const here = slot[layer];
     for (const o of ECONOMY_ORBITALS) if (o.layers.includes(layer) && (o.from ? here === o.from : !here)) add({ kind: "orbital", id: o.id, block: k, layer }, o.id);

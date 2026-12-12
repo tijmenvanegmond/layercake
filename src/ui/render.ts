@@ -356,7 +356,7 @@ export function renderInfo(eco: Economy) {
 export function renderSynergies(eco: Economy) {
   const count = (id: string) => eco.synergies.filter((s) => s.synergy.id === id).length;
   const ocount = (id: string) => eco.orbitSynergies.filter((s) => s.synergy.id === id).length;
-  const rows = [...SYNERGIES.map((s) => ({ c: count(s.id), desc: s.desc, bad: s.bad })), ...ORBIT_SYNERGIES.map((s) => ({ c: ocount(s.id), desc: s.desc, bad: false }))]
+  const rows = [...SYNERGIES.map((s) => ({ c: count(s.id), desc: s.desc + (s.tech && !ui.state.techs.includes(s.tech) ? ` 🔒 ${TECH_BY_ID[s.tech].name}` : ""), bad: s.bad })), ...ORBIT_SYNERGIES.map((s) => ({ c: ocount(s.id), desc: s.desc, bad: false }))]
     .sort((a, b) => Number(b.c > 0) - Number(a.c > 0));
   setHtml("synergies", `<h3>Neighbour links</h3>${rows.map((r) => `<div class="syn ${r.c ? "active" : "idle"} ${r.bad ? "bad" : ""}"><span class="n">${r.c ? `×${r.c}` : ""}</span>${r.desc}</div>`).join("")}`);
 }

@@ -7,20 +7,33 @@ import type { Block, Effect, GameState, Layer, Lift, Mult, OrbitSynergyDef, Reso
 
 export interface ActiveSynergy { synergy: SynergyDef; a: number; b: number }
 
-/** Every synergy firing on the ring. Each neighbour pair fires a synergy at most once; cliffs block them. */
-export function activeSynergies(blocks: Block[]): ActiveSynergy[] {
-  const out: ActiveSynergy[] = [];
-  const n = blocks.length;
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n;
-    if (isCliff(blocks, i)) continue;
-    for (const s of SYNERGIES) {
-      if (matches(blocks[i], s.a) && matches(blocks[j], s.b)) out.push({ synergy: s, a: i, b: j });
-      else if (matches(blocks[j], s.a) && matches(blocks[i], s.b)) out.push({ synergy: s, a: j, b: i });
-    }
+/** The synergies firing across the edge between block i and the next one (none over a cliff). */
+function seamLinks(blocks: Block[], i: number, techs: readonly string[], out: ActiveSynergy[]) {
+  const j = (i + 1) % blocks.length;
+  if (isCliff(blocks, i)) return;
+  for (const s of SYNERGIES) {
+    if (s.tech && !techs.includes(s.tech)) continue;
+    const fwd = matches(blocks[i], s.a) && matches(blocks[j], s.b);
+    if (fwd) out.push({ synergy: s, a: i, b: j });
+    if ((!fwd || s.both) && matches(blocks[j], s.a) && matches(blocks[i], s.b)) out.push({ synergy: s, a: j, b: i });
   }
+}
+/** Every synergy firing on the ring. Each neighbour pair fires a synergy at most once (both ways round if it says
+ *  `both`); cliffs block them, and some need a tech. */
+export function activeSynergies(blocks: Block[], techs: readonly string[] = []): ActiveSynergy[] {
+  const out: ActiveSynergy[] = [];
+  for (let i = 0; i < blocks.length; i++) seamLinks(blocks, i, techs, out);
   return out;
 }
+/** The synergies block i takes part in (across both its edges). */
+export function linksAt(blocks: Block[], i: number, techs: readonly string[] = []): ActiveSynergy[] {
+  const out: ActiveSynergy[] = [], n = blocks.length;
+  seamLinks(blocks, (i - 1 + n) % n, techs, out);
+  if (n > 2) seamLinks(blocks, i, techs, out);
+  return out;
+}
+/** One key per synergy, pair of blocks and direction. */
+export const linkKey = (s: ActiveSynergy) => `${s.synergy.id}:${s.a}:${s.b}`;
 
 export interface BlockEconomy {
   /** Final per-tick yield after multipliers, staffing and shortages. */
@@ -122,7 +135,7 @@ function orbitIndex(orbit: (string | null)[][]): (p: OrbitPos) => number {
 
 /** Raw yield of each block (district + building + terrain bonus + synergies), then each orbit slot
  *  (end 0 levels, then end 1 levels), before staffing and shortages. */
-export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], syn = activeSynergies(blocks), techs: string[] = [], heat = 1): { add: Yield; mult: Mult; sources: string[] }[] {
+export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], techs: string[] = [], syn = activeSynergies(blocks, techs), heat = 1): { add: Yield; mult: Mult; sources: string[] }[] {
   const out = [...blocks, ...orbit.flat()].map(() => ({ add: {} as Yield, mult: {} as Mult, sources: [] as string[] }));
   const apply = (i: number, e: Effect | undefined, why: string) => {
     if (!e) return;
@@ -271,8 +284,8 @@ export function economy(state: GameState): Economy {
 function economyOf(state: GameState): Economy {
   // blocks enemy troops hold produce nothing for you (and their cities house none of your workers)
   const mine = state.blocks.some((b) => b.holder) ? state.blocks.map((b) => (b.holder ? { ...b, district: null, building: null, building2: null, focus: undefined } : b)) : state.blocks;
-  const syn = activeSynergies(mine);
-  const raw = rawYields(mine, state.orbit, syn, state.techs, heatOf(state));
+  const syn = activeSynergies(mine, state.techs);
+  const raw = rawYields(mine, state.orbit, state.techs, syn, heatOf(state));
   const n = state.blocks.length;
   const orbitStock = state.orbitStock ?? zero();
   /** Housing (positive workers) and jobs; a dark block offers no jobs and houses half. */

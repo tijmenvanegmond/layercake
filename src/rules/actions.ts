@@ -1,7 +1,8 @@
 // Actions on a ring: what they cost and take, whether they're allowed (check), ordering them into the build queue, and applying them.
 import { BUILD_TIME, BUILDERS, CITY, DIG, LAYERS, ORBIT_COST_STEP, POP, REFUND, RING, SPRAWL, LEVELS } from "./data.ts";
 import { coreLeft, coreMax } from "./core.ts";
-import { economy, LIFTABLE, r2 } from "./economy.ts";
+import { economy, LIFTABLE, linkKey, linksAt, r2 } from "./economy.ts";
+import type { ActiveSynergy } from "./economy.ts";
 import { actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ruinFind, scanBlocked, scanOf, scanWith, settle, slotsOf, TECH_BY_ID, techBlocked, techMult, techSum, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, waitingFor, levelOf, maxLevelOf, reachOf } from "./ring.ts";
 import { RESOURCES } from "./types.ts";
 import type { Action, Block, GameState, OrbitalDef, Order, Output, Resource, Stock } from "./types.ts";
@@ -471,6 +472,13 @@ export function extendRing(s: GameState): GameState {
 
 /** Net change per tick if `a` were applied now (for hover previews): goods, and `energy` = the change in spare power
  *  (supply - load). Null if not allowed. */
+/** The neighbour links an action makes and breaks (for the build menu and the ghost on the ring). */
+export function linkChange(state: GameState, a: Action): { made: ActiveSynergy[]; lost: ActiveSynergy[] } {
+  if (check(state, a) || !("block" in a) || a.kind === "orbital" || a.kind === "deorbit") return { made: [], lost: [] };
+  const after = apply(state, a), was = linksAt(state.blocks, a.block, state.techs), now = linksAt(after.blocks, a.block, after.techs);
+  const wk = new Set(was.map(linkKey)), nk = new Set(now.map(linkKey));
+  return { made: now.filter((s) => !wk.has(linkKey(s))), lost: was.filter((s) => !nk.has(linkKey(s))) };
+}
 export function preview(state: GameState, a: Action): Record<Output, number> | null {
   if (check(state, a)) return null;
   const was = economy(state), now = economy(apply(state, a));

@@ -13,6 +13,7 @@ import { $, fmt, RES_SHORT } from "./util.ts";
 import { tileArt } from "./pixel.ts";
 import { px } from "./icons.ts";
 import { tipProvider } from "./tip.ts";
+import { gainAt, linkChangeHtml, linkChips } from "./links.ts";
 
 export const menuEl = $("menu");
 let items: Action[] = [];
@@ -103,7 +104,7 @@ function blockCard(s: GameState, i: number): string {
   // slots: what stands in each, a free deck, or the level that opens it
   const slot = (id: string | null | undefined, k: number) => k >= slotsOf(b) ? `<span class="sl lock">🔒 L${LEVELS.slot2}</span>`
     : id ? `<span class="sl">${BUILDING_BY_ID[id]?.name ?? id}</span>` : `<span class="sl free">free slot</span>`;
-  const syn = eco.synergies.filter((x) => x.a === i || x.b === i).map((x) => x.synergy.name);
+  const syn = eco.synergies.filter((x) => x.a === i || x.b === i).map((x) => `${x.synergy.bad ? "⚠" : "✦"} ${x.synergy.name}${gainAt(x, i) ? ` ${gainAt(x, i)}` : ""}`);
   const credits = f?.credits ? f.credits * focusMult(b) : 0;
   const def = defenceText(defenceOf(b), d.fort ?? 0, Math.round((d.garrison ?? 0) * (b.district === "city" ? 1 : LEVELS.output[L] ?? 1)));
   const state = be?.dark ? `<span class="ch neg">dark: no power</span>` : be && be.efficiency < 0.995 ? `<span class="ch neg">staffed ${Math.round(be.efficiency * 100)}%</span>` : "";
@@ -112,7 +113,7 @@ function blockCard(s: GameState, i: number): string {
     + `<div class="cs">${slot(b.building, 0)}${slot(b.building2, 1)}</div>`
     + `<div class="cy">${yieldChips(be?.yield, credits) || `<span class="zero">no yield</span>`}${state}</div>`
     + (f ? `<div class="cf">✦ ${f.desc}${focusMult(b) > 1 ? ` <b>×${focusMult(b)}</b>` : ""}</div>` : "")
-    + (syn.length ? `<div class="cf">✦ ${[...new Set(syn)].join(", ")}</div>` : "")
+    + (syn.length ? `<div class="cf">${syn.join(" · ")}</div>` : "")
     + (def ? `<div class="cf">⚔ ${def}</div>` : "")
     + `</div>`;
 }
@@ -144,10 +145,11 @@ function itemHtml(s: GameState, a: Action, k: number, why: string | null) {
   const chips = dl ? yieldChips(Object.fromEntries(OUTPUTS.map((r) => [r, dl.y[r as keyof Yield] ?? 0])) as Yield, dl.credits) : "";
   const timeText = time ? `⏱${time}${wait ? `+${wait}` : ""}` : "";
   const b = blockOf(s, a);
+  const links = s.phase === "colony" ? linkChips(why ? rich(s) : s, a) : "";
   const perk = a.kind === "upgrade" && b.district ? `<small class="mp">${pips(levelOf(b), maxOf(b), true)} ${levelPerk(b.district, levelOf(b) + 1)}</small>` : "";
   return `<button class="mi ${why ? "off" : ""}${a.kind === "upgrade" ? " lvup" : ""}" data-mi="${k}">`
     + `<span class="mh"><span class="mn">${title(s, a)}</span><span class="mc">${costChips(costOf(s, a))}${timeText ? `<span class="ch tm">${timeText}</span>` : ""}</span></span>`
-    + perk + (chips ? `<small class="md">${chips}</small>` : "")
+    + perk + (chips ? `<small class="md">${chips}</small>` : "") + (links ? `<small class="md">${links}</small>` : "")
     + `${why ? `<small class="why">✗ ${why}</small>` : ""}</button>`;
 }
 
@@ -176,6 +178,8 @@ function itemTip(s: GameState, a: Action): string {
   if (desc) html += `<div class="tl">${desc}</div>`;
   if (a.kind === "upgrade" && b.district) html += `<div class="th sub"><b>Levels</b>${pips(levelOf(b), maxOf(b), true)}</div>${levelTrack(b, s)}`;
   if (own) html += `<div class="th sub"><b>Its own numbers</b></div>${own}`;
+  const links = s.phase === "colony" ? linkChangeHtml(why ? rich(s) : s, a) : "";
+  if (links) html += `<div class="th sub"><b>Neighbour links</b></div>${links}`;
   const gain = dl ? yieldChips(dl.y, dl.credits) : "";
   if (gain) html += `<div class="th sub"><b>Colony, per month</b></div><div class="tc">${gain}</div>`;
   const cost = costChips(c);

@@ -151,6 +151,10 @@ export interface SynergyDef {
   credits?: number;
   /** More infantry the colony can keep (ground.ts garrisonCap). */
   garrison?: number;
+  /** Only once this tech is researched. */
+  tech?: string;
+  /** Fires both ways round when both blocks match both sides (two mines on deposits feed each other). */
+  both?: boolean;
 }
 
 /** What an upgraded city specialises in (Block.focus). Its effect lands on the city's block; its synergies are in SYNERGIES

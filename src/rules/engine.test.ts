@@ -3,7 +3,7 @@ import { aiLand, aiMonth } from "./ai.ts";
 import { flakShare, garrisonCap, stepCost } from "./ground.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activeSynergies, builders, buildEtas, moveOrder, popNews, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, ruinFind, scanOf, scansOf, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
+import { activeSynergies, linkChange, builders, buildEtas, moveOrder, popNews, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, ruinFind, scanOf, scansOf, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
 import { BASE_YIELD, POP, POWER, EVENTS, AUTO_LIFT, BUILD_TIME, BUILDERS, CITY_FOCI, LEVELS, LAUNCH, REFUND, BUILDINGS, CITY, DEPOSITS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCAN, DIG, DISTRICTS, MAX_BLOCKS, MAX_HEIGHT, MIN_BLOCKS, PLANET_CLASSES, RUIN_FINDS, SPRAWL, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
 import type { Block, GameState } from "./types.ts";
 
@@ -334,6 +334,25 @@ test("ring wraps: last and first blocks are neighbours", () => {
   const s = planet(["mountain/mine", "plains", "plains", "plains", "plains", "plains/city"]);
   const syn = activeSynergies(s.blocks);
   assert.deepEqual(syn.map((x) => [x.synergy.id, x.a, x.b]), [["dust", 0, 5]]);
+});
+
+test("Lateral Drilling: mines draw on the deposits next door, both ways round, only with the tech", () => {
+  const spec = ["mountain/mine/-/3/minerals", "mountain/mine/-/3/minerals", "plains/-/-/2/crystals", "plains", "plains", "plains"];
+  assert.ok(!activeSynergies(planet(spec).blocks).some((x) => x.synergy.tech), "no tech, no lateral links");
+  const s = planet(spec, {}, ["lateral_drilling"]), syn = activeSynergies(s.blocks, s.techs);
+  // two mines on deposits feed each other; the crystals under block 3 feed the mine on block 2
+  assert.deepEqual(syn.filter((x) => x.synergy.id === "side_seam").map((x) => x.b).sort(), [0, 1]);
+  assert.ok(syn.some((x) => x.synergy.id === "side_crystals" && x.b === 1));
+  assert.equal(rawYields(s.blocks, s.orbit, s.techs)[0].add.minerals! - rawYields(s.blocks)[0].add.minerals!, 1);
+});
+
+test("linkChange: the links an order makes and breaks", () => {
+  const s = planet(["water", "plains/energy", "plains/city", "plains", "plains", "plains"]);
+  const made = linkChange(s, { kind: "building", id: "power_plant", block: 1 }).made.map((x) => x.synergy.id);
+  assert.ok(made.includes("cooling"), "a Power Plant next to water is cooled");
+  const lost = linkChange(planet(["mountain/mine", "plains/city", "plains", "plains", "plains", "plains"]), { kind: "demolish", block: 0 }).lost;
+  assert.deepEqual(lost.map((x) => x.synergy.id), ["dust"]);
+  assert.deepEqual(linkChange(s, { kind: "research", id: "prospecting" }), { made: [], lost: [] });
 });
 
 test("symmetric synergy fires once per pair, chains fire per pair", () => {

@@ -11,6 +11,7 @@ import { ringDetail } from "./camera.ts";
 import { makeWarp, TILE, warpGeo } from "./warp.ts";
 import type { Warp } from "./warp.ts";
 import type { Soldier } from "./war.ts";
+import type { Glow } from "./links.ts";
 
 export { TILE };
 export const H = 48, R0 = 150, R1 = 390;
@@ -153,7 +154,7 @@ const HULL = 9;
  *  have no power: every light and window is out, nothing smokes or blinks, and the block sits a little darker.
  *  `tethers`: blocks with a space elevator overhead (its foot stands in the building slot, its cable runs up out of the strip).
  *  `heat`: what is left of the molten core (core.ts): the mantle dims as it cools and goes dark once it is dead. */
-export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet", heat = 1): Uint8ClampedArray {
+export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet", heat = 1, glows: Glow[] = []): Uint8ClampedArray {
   const n = blocks.length, W = n * TILE, buf = new Uint8ClampedArray(W * H * 4);
   const unlit = new Set(dark);
   let f = 1, dim = 1, x0 = 0, out = false;
@@ -402,6 +403,8 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     const s = surfaceRow(b.vision >= 1 ? b.height : 1);
     for (let x = 0; x < TILE; x++) for (let r = 0; r < s - HULL; r++) buf[((H - 1 - r) * W + i * TILE + x) * 4 + 3] = 0;
   });
+  // neighbour links: a light rising from the shared edge, in front of the land and behind the troops
+  for (const g of glows) linkGlow(buf, W, blocks, g, frame);
   // troops stand on the ground in front of everything, a few per block, marching on the spot
   for (const u of army) {
     const b = blocks[u.block];
@@ -416,6 +419,46 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     } });
   }
   return buf;
+}
+
+// ------------------------------------------------------------------ link glows
+const GLOW_COL = { good: ["#3fe07a", "#c8ffd8"], bad: ["#ff3a3a", "#ff9a88"], lost: ["#8a90a4", "#d0d4e0"], new: ["#8affb8", "#ffffff"] };
+/** A neighbour link as a column of light standing on the edge two blocks share: a bright core two pixels wide, a soft halo,
+ *  fading in steps as it rises past the buildings, with sparks drifting up it. A good and a bad link on one edge split the
+ *  column (good left, bad right). Not yet built (the hovered order makes it) or about to go: dashed. */
+function linkGlow(buf: Uint8ClampedArray, W: number, blocks: Block[], g: Glow, frame: number) {
+  const n = blocks.length, j = (g.seam + 1) % n, edge = ((g.seam + 1) % n) * TILE;
+  const h = (b: Block) => (b.vision >= 1 ? b.height : 1);
+  const base = surfaceRow(Math.min(h(blocks[g.seam]), h(blocks[j]))) - 2, len = Math.min(H - 1 - base, 17);
+  const k = g.mode === "dim" ? 0.3 : g.mode === "lost" ? 0.55 : 1;
+  const shimmer = g.mode === "on" ? 0.88 + 0.12 * Math.sin(frame * 0.7 + g.seam * 1.7) : 1;
+  const wide = g.links.length > 1 ? 1 : 0, dashed = g.mode === "new" || g.mode === "lost";
+  const tone = (left: boolean) => (g.mode === "lost" ? GLOW_COL.lost : g.mode === "new" && !g.bad ? GLOW_COL.new
+    : g.good && g.bad ? (left ? GLOW_COL.good : GLOW_COL.bad) : g.bad ? GLOW_COL.bad : GLOW_COL.good);
+  const add = (dx: number, row: number, col: string, a: number) => {
+    if (row < 0 || row >= H || a <= 0) return;
+    const x = (edge + dx + W) % W, o = ((H - 1 - row) * W + x) * 4, c = rgb(col);
+    if (buf[o + 3] === 0) { buf[o] = c[0]; buf[o + 1] = c[1]; buf[o + 2] = c[2]; buf[o + 3] = Math.round(255 * Math.min(1, a)); return; }
+    // over land and buildings the light adds on, and an air pixel already lit only brightens
+    for (let q = 0; q < 3; q++) buf[o + q] = Math.min(255, buf[o + q] + c[q] * a * (buf[o + 3] < 255 ? 1 : 0.8));
+    buf[o + 3] = Math.max(buf[o + 3], Math.round(255 * Math.min(1, a)));
+  };
+  for (let y = 0; y <= len; y++) {
+    if (dashed && Math.floor(y / 2) % 2) continue;
+    const fade = [1, 1, 0.9, 0.75, 0.55, 0.35][Math.min(5, Math.floor((y / len) * 6))] * k * shimmer; // six steps, not a smooth ramp
+    for (let dx = -3 - wide; dx <= 2 + wide; dx++) {
+      const left = dx < 0, core = dx === -1 || dx === 0, ring = core ? 0 : dx === -2 || dx === 1 ? 1 : 2;
+      const [halo, bright] = tone(left);
+      if ((ring === 2 && y > len * 0.5) || (ring === 1 && y > len * 0.85)) continue; // it narrows as it rises
+      add(dx, base + y, core ? bright : halo, fade * (core ? 1 : ring === 1 ? 0.6 : 0.25));
+    }
+  }
+  if (g.mode === "dim" || g.mode === "lost") return;
+  // sparks: three motes climbing the column at their own pace
+  for (let s = 0; s < 3; s++) {
+    const p = Math.floor(hash(g.seam * 3.7 + s * 11.3) * len), y = (frame + p + s * 5) % len, dx = s === 1 ? 0 : -1 + (s === 2 ? 2 : -1);
+    add(dx, base + y, tone(dx < 0)[1], 0.9 * (1 - y / len));
+  }
 }
 
 // ------------------------------------------------------------------ core
@@ -458,7 +501,7 @@ export function drawCore(frame: number, heat: number, body: string): Uint8Clampe
 
 // ------------------------------------------------------------------ canvas
 let canvas: HTMLCanvasElement | null = null, warp: Warp | null = null, coreCv: HTMLCanvasElement | null = null;
-let current: { blocks: Block[]; colony: boolean; army: Soldier[]; dark: number[]; tethers: number[]; body: string; heat: number; key: string; ver: number } | null = null;
+let current: { blocks: Block[]; colony: boolean; army: Soldier[]; dark: number[]; tethers: number[]; body: string; heat: number; glows: Glow[]; key: string; ver: number } | null = null;
 let ver = 0;
 let shown = "";
 /** Seconds of unpaused play: animations hold still while paused and never restart on a re-render. */
@@ -480,9 +523,10 @@ function ensureCanvas() {
 const active = () => ui.view === "planet" && ui.art.pixel;
 
 /** Called by renderPlanet with the blocks to show (the ghost preview included). Redraws only if they changed. */
-export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet", heat = 1) {
-  const key = JSON.stringify(blocks) + colony + JSON.stringify(army) + dark.join(",") + "|" + tethers.join(",") + body + warpGeo.inv + "|" + heat;
-  if (current?.key !== key) current = { blocks, colony, army, dark, tethers, body, heat, key, ver: ++ver };
+export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet", heat = 1, glows: Glow[] = []) {
+  const key = JSON.stringify(blocks) + colony + JSON.stringify(army) + dark.join(",") + "|" + tethers.join(",") + body + warpGeo.inv + "|" + heat
+    + "|" + glows.map((g) => `${g.seam}${g.mode}${g.good}${g.bad}`).join(",");
+  if (current?.key !== key) current = { blocks, colony, army, dark, tethers, body, heat, glows, key, ver: ++ver };
   draw();
 }
 
@@ -517,7 +561,7 @@ function draw() {
     coreCv!.getContext("2d")!.putImageData(new ImageData(drawCore(frame, current.heat, current.body), CORE_PX, CORE_PX), 0, 0);
   }
   warp!.resize(size);
-  warp!.draw(drawStrip(current.blocks, frame, light, current.colony, current.army, current.dark, current.tethers, current.body, current.heat), current.blocks.length, H);
+  warp!.draw(drawStrip(current.blocks, frame, light, current.colony, current.army, current.dark, current.tethers, current.body, current.heat, current.glows), current.blocks.length, H);
 }
 
 // ------------------------------------------------------------------ one block, straight
