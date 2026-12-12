@@ -12,6 +12,7 @@ import { newResearch } from "./research.ts";
 import { arrivals, buildRing, buildShip, lacks, buildWarship, checkBuildRing, checkBuildShip, checkBuildWarship, checkInvade, checkSend, checkSurvey, invade, sendShip, shipyards, survey, surveyable } from "./ships.ts";
 import { PLAYER } from "./trade.ts";
 import type { GameState, LogEntry, Stock } from "./types.ts";
+import type { ShipClass } from "./data.ts";
 import { clampRel, rivalArming } from "./war.ts";
 
 const WAR_FLEET = 3;
@@ -99,11 +100,11 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
   }
   // arming: a free shipyard with the goods builds a warship (same rules as yours), one at a time
   if (arming && !invading && !building("warship")) {
-    // every third ship is a cruiser where a Drydock can build one
-    const x = asEmpire(e, r), heavy = r.warships.length % 3 === 2;
-    const big = heavy ? x.colonies.find((c) => !checkBuildWarship(x, c.planet, "cruiser")) : undefined;
-    const yard = big ?? x.colonies.find((c) => !checkBuildWarship(x, c.planet));
-    if (yard) r = backToRival(r, buildWarship(x, yard.planet, big ? "cruiser" : "frigate"));
+    // every third ship is a cruiser where a Drydock can build one; every sixth a battleship where a Fleet Yard can
+    const x = asEmpire(e, r), k = r.warships.length % 6;
+    const want: ShipClass[] = k === 5 ? ["battleship", "cruiser", "frigate"] : k === 2 ? ["cruiser", "frigate"] : ["frigate"];
+    const pick = want.flatMap((cls) => x.colonies.filter((c) => !checkBuildWarship(x, c.planet, cls)).map((c) => ({ c, cls })))[0];
+    if (pick) r = backToRival(r, buildWarship(x, pick.c.planet, pick.cls));
   }
   // every half year: look over its trade routes (open a profitable one, drop the ones that no longer pay)
   if ((month + i * 3) % MARKET.aiEvery === 0) r = backToRival(r, aiTrade(asEmpire(e, r)));

@@ -6,6 +6,7 @@ import type { Empire } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { checkWin, tickFeedback } from "./feedback.ts";
 import { warFeedback } from "./warfx.ts";
+import { drawSiege, siegeFeedback } from "./siege.ts";
 import { initFx, setClock, sfx, toast } from "./fx.ts";
 import { render, renderNewGame } from "./render.ts";
 import { autosave, checkpoint, clock, clockRuns, SAVE_KEY, ui } from "./state.ts";
@@ -83,6 +84,7 @@ function step(now: number) {
   last = now;
   clock.phase = Math.min(0.999, acc);
   if (now - lastMovers > 90) { lastMovers = now; renderMovers(); }
+  drawSiege(now);
   if (acc >= 1) {
     const before = ui.state, was = ui.empire;
     // a month that throws leaves the empire as it was (acc is dropped, report() pauses the clock)
@@ -90,6 +92,7 @@ function step(now: number) {
     if (ui.view === "planet") tickFeedback(before, ui.state);
     newsFromElsewhere(was);
     warFeedback(was, ui.empire);
+    siegeFeedback(was, ui.empire);
     afterShow(() => render()); // troops hidden while their pods come down appear once they land
     // your first colony ship arriving anywhere: go straight to it
     const fresh = ui.empire.colonies.find((c) => !colonyOn(was, c.planet));

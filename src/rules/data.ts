@@ -338,7 +338,7 @@ export const TECHS: TechDef[] = [
   { id: "war_orbital_defence", name: "Orbital Defence", branch: "military", cost: 120,
     desc: "Unlocks Defence Platforms, the Orbital Cannon (on a military district) and the Shield Dome." },
   { id: "war_siege", name: "Siege Doctrine", branch: "military", cost: 200, requires: ["war_orbital_defence"], mods: { warshipMonths: 1 },
-    desc: "Warships come off the slipway a month sooner (3 months instead of 4), and the Siege Cannon." },
+    desc: "Warships come off the slipway a month sooner (3 months instead of 4), the Siege Cannon, and the Fleet Yard (battleships)." },
   { id: "war_ground_forces", name: "Ground Forces", branch: "military", cost: 200, requires: ["war_orbital_defence"], mods: { troopUnits: 5 },
     desc: "Troop ships carry 15 infantry instead of 10, and unlocks the Commando School." },
   // PLACEHOLDER(trade): filled in by the rival-trade feature. Change desc, cost and requires freely; keep the ids stable.
@@ -488,17 +488,22 @@ export const WARSHIP = {
   attrition: 3,
 };
 /** Warship classes. Frigates are the WARSHIP numbers above: cheap, quick between systems. Cruisers are the line:
- *  three times the hull, hit harder, slow, and need a Drydock (shipyard level 2). A fleet flies at its slowest ship. */
-export type ShipClass = "frigate" | "cruiser";
+ *  three times the hull, hit harder, slow, and need a Drydock (shipyard level 2). Battleships (2026-12-12) are the
+ *  siege ships: eight frigates of hull, very slow, and the heaviest bombs (a ship bombs for its attack); they need a
+ *  Fleet Yard (level 3). `yard`: the shipyard size a class needs. A fleet flies at its slowest ship. */
+export type ShipClass = "frigate" | "cruiser" | "battleship";
+export const SHIP_CLASS_IDS: ShipClass[] = ["frigate", "cruiser", "battleship"];
 export interface ShipClassDef {
   id: ShipClass; name: string; cost: Partial<Stock>; buildMonths: number; hp: number; attack: number; perHop: number;
-  upkeep: Partial<Stock>; repair: number; desc: string; cruisers?: boolean;
+  upkeep: Partial<Stock>; repair: number; desc: string; yard: number;
 }
 export const SHIP_CLASSES: Record<ShipClass, ShipClassDef> = {
   frigate: { id: "frigate", name: "Frigate", cost: WARSHIP.cost, buildMonths: WARSHIP.buildMonths, hp: WARSHIP.hp, attack: WARSHIP.attack, perHop: 1.5,
-    upkeep: WARSHIP.upkeep, repair: WARSHIP.repair, desc: "Cheap and fast: raids, pickets and blockades" },
+    upkeep: WARSHIP.upkeep, repair: WARSHIP.repair, desc: "Cheap and fast: raids, pickets and blockades", yard: 1 },
   cruiser: { id: "cruiser", name: "Cruiser", cost: { alloys: 140, minerals: 80 }, buildMonths: 7, hp: 90, attack: 25, perHop: 3,
-    upkeep: { alloys: 2 }, repair: 8, desc: "Line ship: heavy hull and guns, slow. Needs a Drydock", cruisers: true },
+    upkeep: { alloys: 2 }, repair: 8, desc: "Line ship: heavy hull and guns, slow. Needs a Drydock", yard: 2 },
+  battleship: { id: "battleship", name: "Battleship", cost: { alloys: 320, minerals: 160 }, buildMonths: 12, hp: 240, attack: 55, perHop: 4.5,
+    upkeep: { alloys: 4.5 }, repair: 12, desc: "Siege ship: a wall of hull and the heaviest bombs, very slow. Needs a Fleet Yard", yard: 3 },
 };
 /** Warships in orbit slots (berths.ts, Tijmen 2026-12-11): in low orbit each ship holds a slot, reaches `reach` blocks
  *  either side of it and of its lane partner (drop cover, pods), and bombs the block right under it: `wear` per point of
@@ -869,10 +874,10 @@ export const ORBITALS: OrbitalDef[] = [
     desc: "Stores 2400 goods; your warships over this planet repair 5 more hull a month" },
   { id: "shipyard", kind: "shipyard", level: 1, name: "Space Shipyard", short: "Yrd", cost: { minerals: 80, alloys: 10 }, effect: {}, layers: [0, 1], yard: { jobs: 1 },
     desc: "Builds frigates, freighters, troop, survey and colony ships, one at a time" },
-  { id: "shipyard2", kind: "shipyard", level: 2, from: "shipyard", name: "Drydock", short: "Yrd", cost: { minerals: 60, alloys: 60 }, effect: { add: { energy: -1 } }, layers: [0, 1], yard: { jobs: 1, cruisers: true },
+  { id: "shipyard2", kind: "shipyard", level: 2, from: "shipyard", name: "Drydock", short: "Yrd", cost: { minerals: 60, alloys: 60 }, effect: { add: { energy: -1 } }, layers: [0, 1], yard: { jobs: 1, size: 2 },
     desc: "Also builds cruisers" },
-  { id: "shipyard3", kind: "shipyard", level: 3, from: "shipyard2", name: "Fleet Yard", short: "Yrd", cost: { minerals: 100, alloys: 100 }, effect: { add: { energy: -2 } }, layers: [0, 1], yard: { jobs: 2, cruisers: true }, tech: "war_siege",
-    desc: "Works on two ships at once" },
+  { id: "shipyard3", kind: "shipyard", level: 3, from: "shipyard2", name: "Fleet Yard", short: "Yrd", cost: { minerals: 100, alloys: 100 }, effect: { add: { energy: -2 } }, layers: [0, 1], yard: { jobs: 2, size: 3 }, tech: "war_siege",
+    desc: "Works on two ships at once, and builds battleships" },
   { id: "satellite", kind: "satellite", level: 1, name: "Survey Satellite", short: "Sat", cost: { minerals: 100 }, scanner: true, layers: [1, 0], oneShot: true,
     effect: {}, desc: "High orbit: a wide survey of the surface. Low orbit: a narrow deep scan that shows what lies underground. Then deorbits" },
   { id: "solar", kind: "solar", level: 1, name: "Solar Array", short: "Sol", cost: { alloys: 30 }, effect: { add: { energy: 4 } }, layers: [1, 0], desc: "+4 power to the colony below" },

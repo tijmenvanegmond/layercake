@@ -90,6 +90,23 @@ test("cruisers need a Drydock, are tougher, and slow their fleet down", () => {
   assert.equal(r.a[0].hp, SHIP_CLASSES.cruiser.hp - SHIP_CLASSES.frigate.attack);
 });
 
+test("battleships need a Fleet Yard, outlast cruisers and set the slowest pace", () => {
+  let { e, a } = richColony();
+  const s = colony(e, a), yard = s.orbit.findIndex((o) => o[0] === "shipyard"), rich = { ...s, orbitStock: { ...s.orbitStock, alloys: 2000, minerals: 2000 }, techs: [...s.techs, "war_orbital_defence", "war_siege"] };
+  const dock = apply(rich, { kind: "orbital", id: "shipyard2", block: yard, layer: 0 });
+  e = withColony(e, a, dock);
+  assert.match(checkBuildWarship(e, a, "battleship")!, /Fleet Yard/);
+  e = withColony(e, a, apply(dock, { kind: "orbital", id: "shipyard3", block: yard, layer: 0 }));
+  assert.equal(checkBuildWarship(e, a, "battleship"), null);
+  e = build(buildWarship(e, a, "battleship"));
+  const b = e.warships.find((w) => w.cls === "battleship")!;
+  assert.ok(b, "a battleship came off the slipway");
+  assert.equal(b.hp, SHIP_CLASSES.battleship.hp);
+  assert.ok(SHIP_CLASSES.battleship.hp > SHIP_CLASSES.cruiser.hp && SHIP_CLASSES.battleship.attack > SHIP_CLASSES.cruiser.attack);
+  const g = e.galaxy, far = g.systems.findIndex((_, i) => pathBetween(g, 0, i).length === 3);
+  assert.ok(fleetTime(g, 0, far, [newWarship(1, 0, undefined, 1, "cruiser"), b]) > fleetTime(g, 0, far, [newWarship(1, 0, undefined, 1, "cruiser")]));
+});
+
 test("an upgraded defence platform fights with its level's guns", () => {
   const { e, a } = richColony();
   let s = { ...colony(e, a), techs: ["war_orbital_defence", "war_siege"] };

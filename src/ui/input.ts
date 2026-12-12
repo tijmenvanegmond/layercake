@@ -1,5 +1,5 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
-import { BELT, RING, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { BELT, RING, SHIP_CLASS_IDS, SHIP_CLASSES, TERRAIN_ACTIONS } from "../rules/data.ts";
 import { actionName, cancelOrder, order, setLift, setPower, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, scanOf, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { BOMBARDS } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
@@ -397,9 +397,9 @@ document.addEventListener("click", (e) => {
     if (r) { ui.empire = setPriority(ui.empire, r.id, Math.max(0, r.priority + Number(el.dataset.d))); save(); sfx.click(); }
   }
   else if (el.dataset.buildwarship) {
-    const k = Number(el.dataset.buildwarship), cls = el.dataset.cls === "cruiser" ? "cruiser" : "frigate", why = checkBuildWarship(ui.empire, k, cls);
+    const k = Number(el.dataset.buildwarship), cls = SHIP_CLASS_IDS.find((c) => c === el.dataset.cls) ?? "frigate", why = checkBuildWarship(ui.empire, k, cls);
     if (why) { sfx.error(); toast(why, "bad"); }
-    else { ui.empire = buildWarship(ui.empire, k, cls); save(); sfx.build(); toast(`⚔ ${cls === "cruiser" ? "Cruiser" : "Frigate"} on the slipway: ready in ${warshipMonths(ui.empire, cls)} months`, "good"); }
+    else { ui.empire = buildWarship(ui.empire, k, cls); save(); sfx.build(); toast(`⚔ ${SHIP_CLASSES[cls].name} on the slipway: ready in ${warshipMonths(ui.empire, cls)} months`, "good"); }
   }
   else if (el.dataset.fleetpick) { const id = Number(el.dataset.fleetpick); ui.fleet = ui.fleet === id ? null : id; sfx.click(); }
   else if (el.dataset.fleetstance) {

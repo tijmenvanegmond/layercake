@@ -251,10 +251,12 @@ export function aiBuild(s: GameState, e: Economy = economy(s), armed = false): G
  *  orbit are waited for, so this also tells the lifts what to bring up. */
 export function aiShipyard(s: GameState): GameState {
   if (s.phase === "colony" && s.queue.length === 0 && s.orbitStock.alloys >= 250) {
-    // well stocked: make the shipyard a Drydock (cruisers)
-    const at = orbitals(s.orbit).find((o) => o.id === "shipyard");
-    const up = at && { kind: "orbital", id: "shipyard2", block: at.block, layer: at.layer } as const;
-    if (up && !check(s, up)) return order(s, up);
+    // well stocked: make the shipyard a Drydock (cruisers), and later a Fleet Yard (battleships)
+    for (const [from, to, need] of [["shipyard", "shipyard2", 250], ["shipyard2", "shipyard3", 400]] as const) {
+      const at = orbitals(s.orbit).find((o) => o.id === from);
+      const up = at && s.orbitStock.alloys >= need && { kind: "orbital", id: to, block: at.block, layer: at.layer } as const;
+      if (up && !check(s, up)) return order(s, up);
+    }
   }
   if (s.phase !== "colony" || countOrbital(s, "shipyard") || s.queue.some((o) => o.action.kind === "orbital" && o.action.id === "shipyard")) return s;
   const lots = { ...s, orbitStock: { minerals: 1e9, energy: 1e9, food: 1e9, alloys: 1e9, research: 0 } };

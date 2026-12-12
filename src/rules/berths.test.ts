@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BERTH } from "./data.ts";
-import { berth, bombStructures, bombTarget, colonyOn, dropOdds, reaches, skyFire, station, tickEmpire, withColony } from "./empire.ts";
+import { berth, bombStructures, bombTarget, colonyOn, dropOdds, gunShots, reaches, siegeOf, skyFire, station, tickEmpire, withColony } from "./empire.ts";
 import { aimFleet, sendFleet, setBombard } from "./navy.ts";
 import type { Empire } from "./empire.ts";
 import { ringDist } from "./engine.ts";
@@ -92,6 +92,22 @@ test("ground guns shoot up: flak and plasma right above, plasma into high orbit 
   const onlyHigh = { ...hurt, warships: hurt.warships.filter((w) => w.id === 3) };
   assert.deepEqual(dmg(onlyHigh), [14], "plasma reaches the stack in high orbit right above");
   assert.deepEqual(dmg({ ...onlyHigh, warships: onlyHigh.warships.map((w) => ({ ...w, slot: (i + 1) % n })) }), [0], "but not beside it");
+  // the planet view's list of shots names the same gun, block and target skyFire hits
+  assert.deepEqual(gunShots(on("rocket_battery"), "player", target).map((g) => [g.gun, g.block, g.ship, g.owner]), [["rocket_battery", i, 1, e.rivals[0].id]]);
+  assert.deepEqual(siegeOf(on("flak_battery"), target).guns.map((g) => g.ship), [1]);
+});
+
+test("siegeOf lists the ships bombing a planet, each over the block under its slot, as bombardment hits them", () => {
+  let { e } = richColony();
+  const target = e.rivals[0].colonies[0].planet;
+  e = { ...e, known: [...e.known, sysOf(target)], warships: [newWarship(900, sysOf(target), target, 0, "battleship")],
+    navy: [], rivals: e.rivals.map((x, i) => (i === 0 ? { ...x, met: true, relation: -90, war: { since: e.month }, warships: [] } : x)) };
+  e = tickEmpire(e);
+  const ship = e.warships[0], { bombs } = siegeOf(e, target);
+  assert.deepEqual(bombs.map((b) => [b.by, b.ship, b.block, b.cls]), [["player", ship.id, ship.slot, "battleship"]]);
+  // at peace: nothing fires
+  const calm = { ...e, rivals: e.rivals.map((x, i) => (i === 0 ? { ...x, war: null, relation: 0 } : x)) };
+  assert.deepEqual(siegeOf(calm, target), { bombs: [], guns: [] });
 });
 
 test("a fleet aimed at a tile takes the free low slots nearest it, the first right above", () => {

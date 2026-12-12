@@ -423,6 +423,19 @@ export const SHIP_ART: Record<string, string[]> = {
     ".kCcccckkkkkk...",
     "..kCcccK........",
     "...kkkk........."],
+  // a battleship: a long armoured wedge, three turrets along the spine, a triple engine block and a bridge tower
+  battleship: [
+    "....kkkkkk............",
+    "...kCccccCkkk.........",
+    "..kCccckmmmkCkkkk.....",
+    "fkkCcckmhsmkcccCCkkk..",
+    "FkCccccksskccmskcSSkk.",
+    "fkCcccccsshhhhssssSSSk",
+    "FkCccccksskccmskcSSkk.",
+    "fkkCcckmhsmkcccCCkkk..",
+    "..kCccckmmmkCkkkk.....",
+    "...kCccccCkkk.........",
+    "....kkkkkk............"],
   // a troop transport: a boxy hull with a rack of drop pods underneath
   transport: [
     "..kkkkkkkk..",

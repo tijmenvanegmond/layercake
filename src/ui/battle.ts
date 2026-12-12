@@ -62,7 +62,7 @@ export function playBattle(rec: BattleRecord, n: number, mineColor: string, thei
         continue;
       }
       const k = perLayer[f.layer]++, r = layerR(f.layer);
-      const step = (f.what === "cruiser" ? 50 : 34) / r;
+      const step = (f.what === "battleship" ? 70 : f.what === "cruiser" ? 50 : 34) / r;
       const a = top + (mine ? -1 : 1) * (0.16 + k * step);
       const x = CX + r * Math.cos(a), y = CY + r * Math.sin(a);
       // they glide in along the orbit from further round
@@ -82,7 +82,7 @@ export function playBattle(rec: BattleRecord, n: number, mineColor: string, thei
     times.forEach((t0, j) => {
       const from = shooters[Math.floor(Math.random() * shooters.length)];
       const dmg = j === pieces - 1 ? to.f.dmg - Math.floor(to.f.dmg / pieces) * (pieces - 1) : Math.floor(to.f.dmg / pieces);
-      const len = Math.hypot(to.x - from.x, to.y - from.y), heavy = from.f.what === "cruiser" || from.f.block !== undefined;
+      const len = Math.hypot(to.x - from.x, to.y - from.y), heavy = from.f.what !== "frigate" || from.f.block !== undefined;
       shots.push({ from, to, t0, t1: t0 + len / (heavy ? 420 : 700), dmg, hit: true, heavy, ox: rand(-4, 4), oy: rand(-4, 4), landed: false });
     });
     if (to.f.dmg >= to.f.hp) to.dieAt = Math.max(...shots.filter((s) => s.to === to).map((s) => s.t1));
@@ -94,7 +94,7 @@ export function playBattle(rec: BattleRecord, n: number, mineColor: string, thei
     if (!foes.length) continue;
     for (let k = 0; k < 2; k++) {
       const to = foes[Math.floor(Math.random() * foes.length)], t0 = rand(T_IN, T_IN + T_FIGHT - 0.4);
-      const len = Math.hypot(to.x - from.x, to.y - from.y), heavy = from.f.what === "cruiser" || from.f.block !== undefined;
+      const len = Math.hypot(to.x - from.x, to.y - from.y), heavy = from.f.what !== "frigate" || from.f.block !== undefined;
       shots.push({ from, to, t0, t1: t0 + len / (heavy ? 420 : 700), dmg: 0, hit: false, heavy, ox: rand(-26, 26), oy: rand(-26, 26), landed: false });
     }
   }
@@ -139,7 +139,7 @@ function play(now: number) {
   }
   for (const u of s.units) if (!u.dead && u.dieAt !== null && s.t >= u.dieAt) {
     u.dead = true; u.hp = 0; boom = true;
-    burst(s, u.x, u.y, u.f.what === "cruiser" || u.f.block !== undefined ? 46 : 26, u.f.what === "cruiser" ? 70 : 50);
+    burst(s, u.x, u.y, u.f.what === "battleship" ? 70 : u.f.what === "cruiser" || u.f.block !== undefined ? 46 : 26, u.f.what === "battleship" ? 100 : u.f.what === "cruiser" ? 70 : 50);
     burst(s, u.x, u.y, 10, 30, u.color);
   }
   if (boom) sfx.boom(); else if (zap && Math.random() < 0.5) sfx.zap();

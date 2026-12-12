@@ -4,6 +4,7 @@ import { idxOf, pid } from "../rules/galaxy.ts";
 import { LAYERS } from "../rules/data.ts";
 import { ORBITAL_ART, SHIP_ART, spriteUrl } from "./sprites.ts";
 import { battleShowing } from "./battle.ts";
+import { domesSvg } from "./siege.ts";
 import { colonyOn, dropTargets, landersOf, over, RIVAL_BY_ID, rivalOn } from "../rules/empire.ts";
 import { classOf, layerOf } from "../rules/war.ts";
 import { sysOf } from "../rules/galaxy.ts";
@@ -164,6 +165,7 @@ export function renderPlanet(eco: Economy) {
     out += `<text class="pop-badge" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 40 ? 7 : n > 20 ? 10 : 12}"><title>Block ${i + 1} houses about ${p.toFixed(1)} of your pops</title>👥${Math.floor(p)}</text>`;
   });
   if (ui.colony !== null) out += groundSvg(ui.colony, shown);
+  out += domesSvg(ui.state);
   out += renderOrbit(shown, eco);
   svg.innerHTML = out;
   pixelRing(shown.blocks, ui.state.phase === "colony", ui.colony !== null ? armyOnRing(ui.colony, ui.state) : [], eco.power.dark,
@@ -343,7 +345,7 @@ function orbitFleets(n: number): string {
       const bySlot = new Map<number, typeof ws>();
       for (const w of ws) if (w.slot !== undefined && w.slot < n) bySlot.set(w.slot, [...(bySlot.get(w.slot) ?? []), w]);
       for (const [slot, stack] of bySlot) {
-        const a = ang(n, slot), top = [...stack].sort((x, y) => (y.cls === "cruiser" ? 1 : 0) - (x.cls === "cruiser" ? 1 : 0)).slice(0, 3);
+        const a = ang(n, slot), top = [...stack].sort((x, y) => classOf(y).hp - classOf(x).hp).slice(0, 3);
         const tip = `${side.who} ${stack.length === 1 ? classOf(stack[0]).name.toLowerCase() : `fleet of ${stack.length}`} in ${LAYERS[layer].name.toLowerCase()} over block ${slot + 1}, hull ${stack.reduce((t, w) => t + w.hp, 0)}/${stack.reduce((t, w) => t + classOf(w).hp, 0)}`;
         out += `<g class="oship">`;
         top.forEach((w, j) => {

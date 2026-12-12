@@ -8,7 +8,7 @@ import { addStack, armyStrength, beachhead, beaten, coverOf, dropShare, dropSite
 import type { Layer, LogEntry, TroopId, Troops } from "./types.ts";
 import { classOf, flying, layerOf, over, overPlanet, platformsOf } from "./war.ts";
 import type { Unit } from "./war.ts";
-import { bombardOf, bombStructures, fleetFor, reaching, ringSize } from "./berths.ts";
+import { bombardOf, bombStructures, fleetFor, gunShots, reaching, ringSize } from "./berths.ts";
 
 const shrink = (l: Lander, f: number): Lander => ({ ...l, units: r2(l.units * f),
   troops: Object.fromEntries(Object.entries(l.troops).map(([k, v]) => [k, Math.floor((v ?? 0) * f)]).filter(([, v]) => (v as number) > 0)) });
@@ -202,16 +202,33 @@ function dropDown(e: Empire, by: string, l: Lander, en: { owner: string; target:
 /** Warships in low orbit over an enemy colony, with no enemy ship or platform in low orbit, bomb the block right under
  *  their slot as their fleet's order says (berths.ts): over the enemy's land, its troops lose GROUND.bombard strength
  *  per point of attack a month (specialists last), and its buildings wear down (all: district levels too). */
+/** `by`'s warships bombing `planet` this month (one each, the block under its slot), with the colony they hit; null if none. */
+function bombers(e: Empire, by: string, planet: number) {
+  const low = over(shipsOf(e, by).filter((w) => !flying(w) && w.slot !== undefined), planet, 0);
+  if (!low.length || !bombarding(e, planet, by)) return null;
+  const en = enemyOn(e, by, planet)!, st = en.target.state;
+  const ships = low.map((w) => ({ id: w.id, cls: classOf(w).id, slot: w.slot!, attack: classOf(w).attack, mode: bombardOf(fleetFor(e, by, w)) }))
+    .filter((x) => x.mode !== "off" && st.blocks[x.slot]?.owned && !st.blocks[x.slot].holder);
+  return ships.length ? { en, st, ships } : null;
+}
+
+/** Everything firing over `planet` this month, for the planet view to draw (Tijmen 2026-12-12: bombardment and the
+ *  guns firing back should be seen): each bombing warship and the block under it, and each ground gun and the ship
+ *  it shoots at. The same picks as bombardment and skyFire make. */
+export function siegeOf(e: Empire, planet: number) {
+  const bombs = sides(e).flatMap((by) => { const b = bombers(e, by, planet); return (b?.ships ?? []).map((x) => ({ by, owner: b!.en.owner, ship: x.id, cls: x.cls, block: x.slot, mode: x.mode })); });
+  const guns = sides(e).flatMap((by) => gunShots(e, by, planet));
+  return { bombs, guns };
+}
+
 export function bombardment(e: Empire, news: LogEntry[] = []): Empire {
   let next = e;
   for (const by of sides(e)) {
     const low = shipsOf(e, by).filter((w) => !flying(w) && layerOf(w) === 0 && w.slot !== undefined);
     for (const planet of new Set(low.map(overPlanet))) {
-      if (!bombarding(next, planet, by)) continue;
-      const en = enemyOn(next, by, planet)!, st = en.target.state;
-      const ships = over(low, planet, 0).map((w) => ({ slot: w.slot!, attack: classOf(w).attack, mode: bombardOf(fleetFor(next, by, w)) }))
-        .filter((x) => x.mode !== "off" && st.blocks[x.slot]?.owned && !st.blocks[x.slot].holder);
-      if (!ships.length) continue;
+      const b = bombers(next, by, planet);
+      if (!b) continue;
+      const { en, st, ships } = b;
       const power = ships.reduce((t, x) => t + x.attack, 0) * GROUND.bombard;
       const r = bombStructures(armyStrength(st) > 0 ? hitArmy(st, power) : st, ships);
       const hit = { ...r.s, scars: HAPPY.scars }; // a bombed colony remembers it (happiness)

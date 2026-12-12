@@ -6,7 +6,7 @@ import { hostOf, quote } from "../rules/trade.ts";
 import { fleetList, flights } from "./fleet.ts";
 import { systemPlan } from "./command.ts";
 import { jumpPoints, renderMovers } from "./movers.ts";
-import { COLONY_SHIP, FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT, STARS, SYSTEM, GROUND } from "../rules/data.ts";
+import { COLONY_SHIP, FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT, SHIP_CLASSES, STARS, SYSTEM, GROUND } from "../rules/data.ts";
 import { blockadeLine, invadePanel, sharedLine, systemFleets, warLine } from "./war.ts";
 import { laneNeighbours, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import { orbitSpan } from "../rules/nav.ts";
@@ -241,7 +241,7 @@ export function shipButton(k: number) {
   const yard = ui.empire.yards.find((y) => y.planet === k);
   if (yard && yard.waiting && Object.values(yard.waiting).some((v) => (v ?? 0) > 0)) return `<div class="qrow active"><span>⏳ Shipyard (${yard.kind ?? "colony"} ${yard.kind === "freighter" ? "" : "ship"}) waiting for ${Object.entries(yard.waiting).filter(([, v]) => (v ?? 0) > 0).map(([r, v]) => `${fmt(v!)}${RES_SHORT[r as Resource]}`).join(" ")}</span></div>${deliveryLines(k)}`;
   if (yard && yard.kind === "troops") return `<div class="qrow active"><span class="qfill" style="width:${Math.round(((GROUND.troopShip.buildMonths - yard.left) / GROUND.troopShip.buildMonths) * 100)}%"></span><span>🪖 Troop ship on the slipway</span><span class="eta">${yard.left} mo</span></div>`;
-  if (yard && yard.kind === "warship") { const m = warshipMonths(ui.empire, yard.cls); return `<div class="qrow active"><span class="qfill" style="width:${Math.round(((m - Math.min(yard.left, m)) / m) * 100)}%"></span><span>⚔ ${yard.cls === "cruiser" ? "Cruiser" : "Frigate"} on the slipway</span><span class="eta">${yard.left} mo</span></div>`; }
+  if (yard && yard.kind === "warship") { const m = warshipMonths(ui.empire, yard.cls); return `<div class="qrow active"><span class="qfill" style="width:${Math.round(((m - Math.min(yard.left, m)) / m) * 100)}%"></span><span>⚔ ${SHIP_CLASSES[yard.cls ?? "frigate"].name} on the slipway</span><span class="eta">${yard.left} mo</span></div>`; }
   if (yard && yard.kind !== "freighter") return `<div class="qrow active"><span class="qfill" style="width:${Math.round(((shipMonths(ui.empire) - Math.min(yard.left, shipMonths(ui.empire))) / shipMonths(ui.empire)) * 100)}%"></span><span>🚀 Colony ship on the slipway</span><span class="eta">${yard.left} mo</span></div>`;
   const why = checkBuildShip(ui.empire, k);
   const cost = Object.entries(COLONY_SHIP.cost).map(([r, v]) => `${v} ${RES_SHORT[r as Resource]}`).join(" ");

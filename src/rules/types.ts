@@ -288,8 +288,8 @@ export interface OrbitalDef {
   scanner?: boolean;
   /** Orbit storage it adds to the colony's depot. */
   storage?: number;
-  /** A shipyard: ships it works on at once, and whether it can build cruisers. */
-  yard?: { jobs: number; cruisers?: boolean };
+  /** A shipyard: ships it works on at once, and the biggest hull it builds (1 frigates, 2 cruisers, 3 battleships: ShipClassDef.yard). */
+  yard?: { jobs: number; size?: number };
   /** Guns: fights enemy warships over the planet like a ship that never moves. */
   guns?: { hp: number; attack: number };
   /** Launch capacity in elevators (LAUNCH.elevator units each). */

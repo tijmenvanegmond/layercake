@@ -34,22 +34,40 @@ function builtSlots(e: Empire, planet: number, layer: Layer): Set<number> {
   for (const id of sides(e)) for (const c of sideOf(e, id)) if (c.planet === planet) for (const o of orbitals(c.state.orbit)) if (o.layer === layer) out.add(o.block);
   return out;
 }
+type Gun = NonNullable<BuildingDef["skyGuns"]> & { id: string; owner: string };
 /** Blocks of `planet` held by sides at war with `by`, and the ground guns on them. */
-function enemyGround(e: Empire, by: string, planet: number): { land: Set<number>; guns: Map<number, NonNullable<BuildingDef["skyGuns"]>[]> } {
-  const land = new Set<number>(), guns = new Map<number, NonNullable<BuildingDef["skyGuns"]>[]>();
+function enemyGround(e: Empire, by: string, planet: number): { land: Set<number>; guns: Map<number, Gun[]> } {
+  const land = new Set<number>(), guns = new Map<number, Gun[]>();
   for (const id of sides(e)) {
     if (id === by || !atWarWith(e, by, id)) continue;
     for (const c of sideOf(e, id)) if (c.planet === planet) c.state.blocks.forEach((b, i) => {
       if (!b.owned || b.holder) return;
       land.add(i);
-      const g = gunsOn(b);
+      const g = gunsOn(b).map((x) => ({ ...x, owner: id }));
       if (g.length) guns.set(i, g);
     });
   }
   return { land, guns };
 }
-/** The ground guns on a block (berths.ts skyFire). */
-export const gunsOn = (b: Block) => buildingsOn(b).flatMap((id) => (BUILDING_BY_ID[id]?.skyGuns ? [BUILDING_BY_ID[id].skyGuns!] : []));
+/** The ground guns on a block (berths.ts skyFire), with the building each one is. */
+export const gunsOn = (b: Block) => buildingsOn(b).flatMap((id) => (BUILDING_BY_ID[id]?.skyGuns ? [{ ...BUILDING_BY_ID[id].skyGuns!, id }] : []));
+/** One ground gun's shot this month: from block `block` (gun building `gun`, owned by `owner`) at warship `ship` of `at`. */
+export interface GunShot { owner: string; block: number; gun: string; attack: number; at: string; ship: number }
+/** Which of `by`'s warships over `planet` each enemy ground gun fires at this month: every gun picks the weakest ship
+ *  it reaches, counting what the guns before it already hit (skyFire applies these; the planet view draws them). */
+export function gunShots(e: Empire, by: string, planet: number): GunShot[] {
+  const here = shipsOf(e, by).filter((w) => !flying(w) && w.slot !== undefined && overPlanet(w) === planet);
+  if (!here.length) return [];
+  const n = ringSize(e, planet), { guns } = enemyGround(e, by, planet), hit = new Map<number, number>(), out: GunShot[] = [];
+  for (const [i, gs] of guns) for (const g of gs) {
+    const can = here.filter((w) => (layerOf(w) === 0 ? ringDist(n, w.slot!, i) <= (g.arc ?? 0) : !!g.high && w.slot === i))
+      .sort((a, b) => a.hp - (hit.get(a.id) ?? 0) - (b.hp - (hit.get(b.id) ?? 0)) || a.id - b.id);
+    if (!can[0]) continue;
+    hit.set(can[0].id, (hit.get(can[0].id) ?? 0) + g.attack);
+    out.push({ owner: g.owner, block: i, gun: g.id, attack: g.attack, at: by, ship: can[0].id });
+  }
+  return out;
+}
 
 /** Give every parked warship a slot, once a month and after every order. In low orbit each ship holds a slot of its
  *  own: it keeps the one it has while that is still free, else takes the free slot nearest the tile its fleet is aimed
@@ -124,14 +142,7 @@ export function skyFire(e: Empire, news: LogEntry[] = []): Empire {
     const ws = shipsOf(e, by).filter((w) => !flying(w) && w.slot !== undefined);
     if (!ws.length) continue;
     const hit = new Map<number, number>();
-    for (const planet of new Set(ws.map(overPlanet))) {
-      const n = ringSize(e, planet), { guns } = enemyGround(e, by, planet), here = ws.filter((w) => overPlanet(w) === planet);
-      for (const [i, gs] of guns) for (const g of gs) {
-        const can = here.filter((w) => (layerOf(w) === 0 ? ringDist(n, w.slot!, i) <= (g.arc ?? 0) : !!g.high && w.slot === i))
-          .sort((a, b) => a.hp - (hit.get(a.id) ?? 0) - (b.hp - (hit.get(b.id) ?? 0)) || a.id - b.id);
-        if (can[0]) hit.set(can[0].id, (hit.get(can[0].id) ?? 0) + g.attack);
-      }
-    }
+    for (const planet of new Set(ws.map(overPlanet))) for (const g of gunShots(e, by, planet)) hit.set(g.ship, (hit.get(g.ship) ?? 0) + g.attack);
     if (!hit.size) continue;
     let lost = 0;
     next = patchFaction(next, by, (f) => ({ warships: f.warships.flatMap((w) => {

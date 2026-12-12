@@ -95,7 +95,7 @@ export function shipyardsAt(e: Empire, planet: number) {
   const c = colonyOn(e, planet);
   const yards = c && landed(c) ? orbitals(c.state.orbit).map((o) => ORBITAL_BY_ID[o.id]?.yard).filter((y) => !!y) : [];
   const total = yards.reduce((t, y) => t + y.jobs, 0);
-  return { total, free: Math.max(0, total - e.yards.filter((y) => y.planet === planet).length), cruisers: yards.some((y) => y.cruisers) };
+  return { total, free: Math.max(0, total - e.yards.filter((y) => y.planet === planet).length), size: yards.reduce((t, y) => Math.max(t, y.size ?? 1), 0) };
 }
 /** Why this colony's orbit can't start a ship now (no shipyard, all busy, blockaded from low orbit), or null. */
 export function yardCheck(e: Empire, planet: number): string | null {
@@ -161,11 +161,13 @@ export function buildFreighter(e: Empire, planet: number, hull = "freighter"): E
   const h = HULL_BY_ID[hull];
   return pay(e, { planet, left: h.buildMonths, kind: "freighter", ...(hull === "freighter" ? {} : { hull }) }, h.cost);
 }
-/** Why this colony can't build a warship of this class now, or null. Cruisers need a Drydock (shipyard level 2). */
+/** Why this colony can't build a warship of this class now, or null. Cruisers need a Drydock (shipyard level 2),
+ *  battleships a Fleet Yard (level 3). */
 export function checkBuildWarship(e: Empire, planet: number, cls: ShipClass = "frigate"): string | null {
   const busy = yardCheck(e, planet);
   if (busy) return busy;
-  if (SHIP_CLASSES[cls].cruisers && !shipyardsAt(e, planet).cruisers) return "Cruisers need a Drydock: upgrade the Shipyard";
+  const need = SHIP_CLASSES[cls].yard;
+  if (shipyardsAt(e, planet).size < need) return need >= 3 ? "Battleships need a Fleet Yard: upgrade the Drydock" : "Cruisers need a Drydock: upgrade the Shipyard";
   const short = lacks(available(e, planet), SHIP_CLASSES[cls].cost);
   return short ? `Needs ${short[1]} ${short[0]} in orbit` : null;
 }
