@@ -1,14 +1,14 @@
 // Warships in orbit slots (Tijmen 2026-12-11): a fleet in high orbit stacks on one slot; in low orbit every warship
-// takes a slot of its own (Warship.slot, the block it sits over), beside the orbitals, and spreads out round the planet. A ship in low
+// takes a slot of its own (Warship.slot, the block it sits over) and spreads out round the planet. A ship in low
 // orbit reaches the blocks near its slot and near the slot's lane partner (mateOf): there it covers drops and meets the
 // pods of an enemy. It bombs only the block right under its slot (Tijmen), what its fleet's bombing order allows ("off",
 // "military": troops and defence buildings, "all": every building and district level too). Ground guns shoot back up at the slots they reach (skyFire).
 import { BERTH } from "./data.ts";
-import { BUILDING_BY_ID, buildingsOn, mateOf, orbitals, ringDist } from "./engine.ts";
+import { BUILDING_BY_ID, buildingsOn, mateOf, ringDist } from "./engine.ts";
 import type { Empire } from "./factions.ts";
 import { atWarWith, factionOf, patchFaction, shipsOf, sideName, sideOf, sides } from "./factions.ts";
 import { planetOf } from "./galaxy.ts";
-import type { Block, BuildingDef, GameState, Layer, LogEntry } from "./types.ts";
+import type { Block, BuildingDef, GameState, LogEntry } from "./types.ts";
 import { flying, layerOf, overPlanet } from "./war.ts";
 import type { Unit, Warship } from "./war.ts";
 
@@ -28,12 +28,6 @@ export const slotOf = (u: Unit): number | undefined => (u.platform ? u.platform.
 export const reaching = <U extends Unit>(us: readonly U[], planet: number, n: number, i: number) =>
   us.filter((u) => !flying(u) && overPlanet(u) === planet && layerOf(u) === 0 && slotOf(u) !== undefined && reaches(n, slotOf(u)!, i));
 
-/** Slots in `layer` taken by orbitals over `planet` (any side's colony there). */
-function builtSlots(e: Empire, planet: number, layer: Layer): Set<number> {
-  const out = new Set<number>();
-  for (const id of sides(e)) for (const c of sideOf(e, id)) if (c.planet === planet) for (const o of orbitals(c.state.orbit)) if (o.layer === layer) out.add(o.block);
-  return out;
-}
 /** Blocks of `planet` held by sides at war with `by`, and the ground guns on them. */
 function enemyGround(e: Empire, by: string, planet: number): { land: Set<number>; guns: Map<number, NonNullable<BuildingDef["skyGuns"]>[]> } {
   const land = new Set<number>(), guns = new Map<number, NonNullable<BuildingDef["skyGuns"]>[]>();
@@ -55,7 +49,8 @@ export const gunsOn = (b: Block) => buildingsOn(b).flatMap((id) => (BUILDING_BY_
  *  own: it keeps the one it has while that is still free, else takes the free slot nearest the tile its fleet is aimed
  *  at (aimFleet), else a free slot over enemy land if there is one (what it can bomb), the one furthest from its side's other ships there (ties: the lowest block); a ship that finds no free
  *  slot goes up to high orbit. In high orbit a fleet stacks on one slot (no cap): the one it holds, else the first free
- *  one with no enemy plasma right under it. Ships under way hold no slot. */
+ *  one with no enemy plasma right under it. Orbitals don't take a slot from ships (Tijmen 2026-12-12): a ship parks
+ *  in front of an orbital in the same slot, so only other ships count. Ships under way hold no slot. */
 export function berth(e: Empire): Empire {
   const all = sides(e).flatMap((id) => shipsOf(e, id).map((w) => ({ id, w })));
   const parked = all.filter(({ w }) => !flying(w));
@@ -66,7 +61,7 @@ export function berth(e: Empire): Empire {
     const n = ringSize(e, planet);
     const here = parked.filter(({ w }) => overPlanet(w) === planet);
     // low orbit: one ship a slot
-    const taken = builtSlots(e, planet, 0), mine = new Map<string, number[]>(), up: typeof here = [];
+    const taken = new Set<number>(), mine = new Map<string, number[]>(), up: typeof here = [];
     const hold = (id: string, s: number) => { taken.add(s); mine.set(id, [...(mine.get(id) ?? []), s]); };
     const wait: typeof here = [];
     for (const x of here.filter(({ w }) => layerOf(w) === 0)) {
@@ -93,16 +88,16 @@ export function berth(e: Empire): Empire {
     const high = [...here.filter(({ w }) => layerOf(w) === 1), ...up];
     const stacks = new Map<string, typeof here>();
     for (const x of high) { const k = `${x.id}:${x.w.fleet ?? -1 - x.w.id}`; stacks.set(k, [...(stacks.get(k) ?? []), x]); }
-    const built = builtSlots(e, planet, 1), used = new Set<number>();
+    const used = new Set<number>();
     const pick = new Map<string, number>();
     for (const [k, xs] of stacks) {
-      const s = xs.map(({ w }) => w.slot).find((t) => t !== undefined && t >= 0 && t < n && !built.has(t) && !used.has(t));
+      const s = xs.map(({ w }) => w.slot).find((t) => t !== undefined && t >= 0 && t < n && !used.has(t));
       if (s !== undefined) { pick.set(k, s); used.add(s); }
     }
     for (const [k, xs] of stacks) {
       if (pick.has(k)) continue;
       const { guns } = enemyGround(e, xs[0].id, planet);
-      const free = [...Array(n).keys()].filter((i) => !built.has(i) && !used.has(i));
+      const free = [...Array(n).keys()].filter((i) => !used.has(i));
       const s = free.find((i) => !(guns.get(i) ?? []).some((g) => g.high)) ?? free[0] ?? 0;
       pick.set(k, s); used.add(s);
     }
