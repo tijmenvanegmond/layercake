@@ -72,7 +72,7 @@ How each system is built and the calls Tijmen made along the way (dates are when
 - Saves are versioned: bump SAVE_VERSION and add a MIGRATIONS step instead of changing the save key.
 - economy() is memoised per GameState object, so rules must never change a state (or an Economy) in place: always return a new one.
 - The running clock autosaves every 3 s (actions save at once), a frame counts at most 0.25 s of play, and yearly checkpoints (save key + "-check"/"-back") back the end screen's rewind.
-- Buildable ground: siteOf (actions.ts) says what districts the ground of an empty block you hold takes, cost aside, or in a line why none can and what opens it up (clearing, research); check() uses the same groundFor. The pixel ring puts survey stakes on open ground and hatches closed ground; the block tooltip says it.
+- Buildable ground: siteOf (actions.ts) says what districts the ground of an empty block you hold takes, cost aside, or in a line why none can and what opens it up (clearing, research); check() uses the same groundFor. The pixel ring hatches closed ground and draws it darker (no marker on open ground: Tijmen disliked survey stakes); the block tooltip says it.
 - Empty colonies and game over: deserted() colonies (no city, none on order, no pops; Tijmen 2026-12-12: troops don't hold one, they disband; footholds exempt) are abandoned; gameOver() in empire.ts, end screen in src/ui/over.ts.
 
 ## UI and art

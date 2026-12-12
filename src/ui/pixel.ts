@@ -41,7 +41,7 @@ const P = {
   crack: "#3a1420", crust: "#2a1c28", ember: "#ff6a2a", seam: "#3e3248", seam2: "#463a52", pebble: "#b0906c",
   ore2d: "#a85a30", oreHi: "#ffc880", cryHi: "#f0e0ff", sheen: "#4a4a6a",
   white: "#e0e4ec", grey: "#a8acb8", cell: "#5a6478", ore_pile: "#7a6e84",
-  stake: "#ffe070", string: "#c8c0a8", hatch: "#7a2834",
+  hatch: "#7a2834",
 };
 
 /** Sprite letters. Upper-case-ish specials: W window (lit at night), Y warm light, c glass; ALT letters swap colour each frame. */
@@ -158,10 +158,10 @@ const NO_SITES: Sites = { open: [], closed: [] };
  *  have no power: every light and window is out, nothing smokes or blinks, and the block sits a little darker.
  *  `tethers`: blocks with a space elevator overhead (its foot stands in the building slot, its cable runs up out of the strip).
  *  `heat`: what is left of the molten core (core.ts): the mantle dims as it cools and goes dark once it is dead.
- *  `sites`: open ground gets survey stakes, closed ground a hatch. */
+ *  `sites`: closed ground (nothing can be built on it) is hatched and darker. */
 export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet", heat = 1, glows: Glow[] = [], sites: Sites = NO_SITES): Uint8ClampedArray {
   const n = blocks.length, W = n * TILE, buf = new Uint8ClampedArray(W * H * 4);
-  const unlit = new Set(dark), open = new Set(sites.open), closed = new Set(sites.closed);
+  const unlit = new Set(dark), closed = new Set(sites.closed);
   let f = 1, dim = 1, x0 = 0, out = false;
   const put = (x: number, row: number, col: string, raw: boolean) => {
     if (row < 0 || row >= H || x < 0 || x >= TILE) return;
@@ -215,7 +215,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     f = body === "ring" ? 0.9 : Math.max(0, Math.cos(a - light)) * 0.55 + 0.45;
     night = f < 0.65;
     out = unlit.has(i);
-    dim = (colony && !b.owned ? 0.72 : 1) * (out ? 0.55 : 1) * (closed.has(i) ? 0.8 : 1);
+    dim = (colony && !b.owned ? 0.72 : 1) * (out ? 0.55 : 1) * (closed.has(i) ? 0.72 : 1);
     const seen = b.vision >= 1;
     const s = surfaceRow(seen ? b.height : 1);
     // ---- strata: molten mantle (rows 0-2), crust, deposit seam (rows 4-6), deep rock, rock bands, clay, soil, topsoil
@@ -402,12 +402,8 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       }
       px(13, s + h, P.steel); glow(13, s + h + 1, P.glass, cf % 2 === 0);
     }
-    // your empty land (Tijmen 2026-12-12, "make buildable ground more clear"): open ground has survey stakes at its
-    // corners with a string between; ground nothing can go on is hatched across its topsoil
-    if (open.has(i)) {
-      for (const x of [1, TILE - 2]) { for (let r = 0; r < 4; r++) px(x, s + r, P.wood); glow(x, s + 4, P.stake); glow(x, s + 5, P.stake); }
-      for (let x = 2; x < TILE - 2; x++) if (x % 2) glow(x, s + 4, P.string);
-    }
+    // your empty land that nothing can go on (Tijmen 2026-12-12, "make buildable ground more clear"; no stakes on
+    // open ground, Tijmen: "dont like the survey stakes"): hatched across its topsoil, and drawn darker
     if (closed.has(i)) for (let x = 0; x < TILE; x++) for (let r = s - 4; r < s; r++) if ((x + r) % 3 === 0) px(x, r, P.hatch);
   });
   // a ring habitat is a thin hull: nothing below it
@@ -537,7 +533,7 @@ const active = () => ui.view === "planet" && ui.art.pixel;
 /** Called by renderPlanet with the blocks to show (the ghost preview included). Redraws only if they changed. */
 export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet", heat = 1, glows: Glow[] = [], sites: Sites = NO_SITES) {
   const key = JSON.stringify(blocks) + colony + JSON.stringify(army) + dark.join(",") + "|" + tethers.join(",") + body + warpGeo.inv + "|" + heat
-    + "|" + glows.map((g) => `${g.seam}${g.mode}${g.good}${g.bad}`).join(",") + "|" + sites.open.join(",") + "/" + sites.closed.join(",");
+    + "|" + glows.map((g) => `${g.seam}${g.mode}${g.good}${g.bad}`).join(",") + "|" + sites.closed.join(",");
   if (current?.key !== key) current = { blocks, colony, army, dark, tethers, body, heat, glows, sites, key, ver: ++ver };
   draw();
 }

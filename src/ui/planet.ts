@@ -167,7 +167,7 @@ export function renderPlanet(eco: Economy) {
   pixelRing(shown.blocks, ui.state.phase === "colony", ui.colony !== null ? armyOnRing(ui.colony, ui.state) : [], eco.power.dark,
     shown.orbit.map((o, i) => (isOrbital(o[0], "elevator") ? i : -1)).filter((i) => i >= 0), body, heatOf(ui.state), glows, sites);
 }
-/** Your empty land, open or closed (siteOf): stakes or a hatch on the pixel ring, a class on the wedge. */
+/** Your empty land, open or closed (siteOf): a hatch on the pixel ring when closed, a class on the wedge. */
 function sitesOf(s: GameState): Sites {
   const open: number[] = [], closed: number[] = [];
   s.blocks.forEach((_, i) => { const x = siteOf(s, i); if (x) (x.open.length ? open : closed).push(i); });
