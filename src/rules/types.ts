@@ -75,7 +75,7 @@ export interface BuildingDef {
   /** Guns that shoot up at enemy warships in orbit (berths.ts skyFire, Tijmen 2026-12-11): `attack` a month at the
    *  low-orbit slot right above (and, with `arc`, that many slots either side: rockets); `high`: the high-orbit slot
    *  right above too (plasma). */
-  skyGuns?: { attack: number; arc?: number; high?: boolean };
+  skyGuns?: { attack: number; arc: number; high?: boolean };
   /** Landings can't come down within this many steps, and the enemy needs a month more to take those blocks. */
   shield?: number;
   /** More infantry the colony's cities can keep. */

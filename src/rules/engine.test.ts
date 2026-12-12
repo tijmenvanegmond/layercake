@@ -3,7 +3,7 @@ import { aiLand, aiMonth } from "./ai.ts";
 import { flakShare, garrisonCap, stepCost } from "./ground.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activeSynergies, linkChange, builders, buildEtas, moveOrder, popNews, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, ruinFind, scanOf, scansOf, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
+import { activeSynergies, linkChange, builders, buildEtas, moveOrder, popNews, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, siteOf, ruinFind, scanOf, scansOf, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
 import { BASE_YIELD, POP, POWER, EVENTS, AUTO_LIFT, BUILD_TIME, BUILDERS, CITY_FOCI, LEVELS, LAUNCH, REFUND, BUILDINGS, CITY, DEPOSITS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCAN, DIG, DISTRICTS, MAX_BLOCKS, MAX_HEIGHT, MIN_BLOCKS, PLANET_CLASSES, RUIN_FINDS, SPRAWL, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
 import type { Block, GameState } from "./types.ts";
 
@@ -857,6 +857,25 @@ test("parallel builds: a level-3 city adds a builder (Construction Drones anothe
   assert.equal(s.blocks[2].district, "energy", "built side by side");
   assert.equal(s.blocks[3].district, null, "the third waits for a free builder");
   assert.equal(s.queue[0].left, BUILD_TIME.district);
+});
+
+test("buildable ground: open land lists what can go on it, blocked land says why, and it matches check", () => {
+  const s = planet(["plains/city", "plains", "water", "jungle", "ore", "plains"], {}, []);
+  const wild = { ...s, blocks: s.blocks.map((b, i) => (i === 5 ? { ...b, owned: false } : b)) };
+  assert.equal(siteOf(wild, 0), null, "built: not a site");
+  assert.equal(siteOf(wild, 5), null, "outside your borders: not a site");
+  assert.deepEqual(siteOf(wild, 1)!.open, ["city", "industry", "farm", "energy", "military"]);
+  assert.deepEqual(siteOf(wild, 2)!.open, [], "water before Ocean Platforms");
+  assert.equal(siteOf(wild, 2)!.why, "Water: reclaim (Land Reclamation) or research Ocean Platforms first");
+  assert.deepEqual(siteOf({ ...wild, techs: ["ocean_platforms"] }, 2)!.open, ["city", "industry", "farm", "energy"]);
+  assert.equal(siteOf(wild, 3)!.why, "Jungle: clear jungle first", "a feature says what opens it up");
+  const poor = { ...wild, stock: { ...wild.stock, minerals: 0 } }, rich = { ...wild, stock: { ...wild.stock, minerals: 1e6 } };
+  for (let i = 1; i < 5; i++) for (const d of DISTRICTS) {
+    const why = check(rich, { kind: "district", id: d.id, block: i });
+    assert.equal(siteOf(poor, i)!.open.includes(d.id), why === null, `${d.id} on block ${i} (cost aside): ${why}`);
+  }
+  const queued = order(wild, { kind: "district", id: "farm", block: 1 });
+  assert.equal(siteOf(queued, 1), null, "an order on it: not open any more");
 });
 
 test("build queue: orders move up and down, and one waiting for goods doesn't hold up the builder", () => {

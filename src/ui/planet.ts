@@ -9,11 +9,12 @@ import { colonyOn, dropTargets, landersOf, over, RIVAL_BY_ID, rivalOn } from "..
 import { classOf, layerOf } from "../rules/war.ts";
 import { sysOf } from "../rules/galaxy.ts";
 import { LIGHT, pixelRing } from "./pixel.ts";
+import type { Sites } from "./pixel.ts";
 import { planetR } from "./system.ts";
 import { baseOf } from "./camera.ts";
 import { cityPops } from "../rules/pops.ts";
 import { STARS } from "../rules/data.ts";
-import { activeSynergies, linkKey, heatOf, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, scansOf, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
+import { activeSynergies, linkKey, siteOf, heatOf, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
 import type { Scan } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { glowsOf, glowSvg } from "./links.ts";
@@ -41,6 +42,7 @@ export function renderPlanet(eco: Economy) {
   const scanNew = (i: number) => scanWin(i) && ui.state.blocks[i].vision < foot!.depth;
   const cls = CLASS_BY_ID[ui.state.planetClass];
   const growingInto = territory(shown.blocks, true);
+  const sites = sitesOf(ui.state);
 
   const glow = cls.color, body = bodyOfClass(ui.state.planetClass);
   let out = `<defs><radialGradient id="core" cx="40%" cy="35%"><stop offset="0" stop-color="#3a4a7a"/><stop offset="1" stop-color="#121732"/></radialGradient>`
@@ -73,7 +75,8 @@ export function renderPlanet(eco: Economy) {
     const a = actionFor(ui.tool, { block: i });
     const valid = a && ui.tool?.kind !== "scan" ? check(ui.state, a) === null : null; // scan is allowed everywhere: no outline noise
     const classes = ["wedge", valid === true ? "valid" : valid === false ? "invalid" : "", i === focus ? "hover" : "",
-      nb.includes(i) ? "nb" : "", scanWin(i) ? "scanwin" : "", scanNew(i) ? "scannew" : "", b.owned ? "owned" : "wild", b.owned && !real.owned ? "gain" : "", !b.owned && growingInto[i] ? "pending" : "", range?.[i] ? "range" : "", eco.power.dark.includes(i) ? "dark" : ""].join(" ");
+      nb.includes(i) ? "nb" : "", scanWin(i) ? "scanwin" : "", scanNew(i) ? "scannew" : "", b.owned ? "owned" : "wild", b.owned && !real.owned ? "gain" : "", !b.owned && growingInto[i] ? "pending" : "", range?.[i] ? "range" : "", eco.power.dark.includes(i) ? "dark" : "",
+      sites.open.includes(i) ? "open" : sites.closed.includes(i) ? "closed" : ""].join(" ");
     const seen = b.vision >= 1;
     const bb = bands(seen ? b.height : 1);
     const a0 = ang(n, i);
@@ -119,12 +122,12 @@ export function renderPlanet(eco: Economy) {
     out += `</g>`;
   }
 
-  // scanning: no standing arcs; the picked city's own scan as a faint line, and the hovered action's scan as a dashed
-  // arc just outside the ring (just past the tallest building: the pixel art sits lower than the classic bands)
+  // an arc just outside the ring (just past the tallest building: the pixel art sits lower than the classic bands): the
+  // picked city's build range (the land it claims at full reach; Tijmen 2026-12-12: not its sight), and the hovered
+  // action's scan, dashed
   if (body !== "ring") {
     const r = pixel ? 346 : 392;
-    const mine = city === null ? undefined : scansOf(ui.state).find((sc) => sc.block === city);
-    if (mine && !foot) out += scanArc(n, mine, r, "scan-arc city");
+    if (city !== null && range && !foot) out += rangeArc(n, city, range, r);
     if (foot) out += scanArc(n, foot, r, `scan-arc${foot.depth > 1 ? " deep" : ""}`);
   }
 
@@ -162,7 +165,13 @@ export function renderPlanet(eco: Economy) {
   out += renderOrbit(shown, eco);
   svg.innerHTML = out;
   pixelRing(shown.blocks, ui.state.phase === "colony", ui.colony !== null ? armyOnRing(ui.colony, ui.state) : [], eco.power.dark,
-    shown.orbit.map((o, i) => (isOrbital(o[0], "elevator") ? i : -1)).filter((i) => i >= 0), body, heatOf(ui.state), glows);
+    shown.orbit.map((o, i) => (isOrbital(o[0], "elevator") ? i : -1)).filter((i) => i >= 0), body, heatOf(ui.state), glows, sites);
+}
+/** Your empty land, open or closed (siteOf): a hatch on the pixel ring when closed, a class on the wedge. */
+function sitesOf(s: GameState): Sites {
+  const open: number[] = [], closed: number[] = [];
+  s.blocks.forEach((_, i) => { const x = siteOf(s, i); if (x) (x.open.length ? open : closed).push(i); });
+  return { open, closed };
 }
 
 /** The star's colour in the viewed system (a belt circles it: it sits in the middle of the belt's view). */
@@ -242,6 +251,16 @@ const openOver = (s: GameState, i: number) => {
 };
 
 /** An arc over the blocks a scan covers (a full circle once it wraps the ring). */
+/** An arc over the run of blocks round `city` that it claims at full reach (a full circle once that is the whole ring). */
+function rangeArc(n: number, city: number, range: boolean[], r: number): string {
+  let lo = 0, hi = 0;
+  while (lo < n - 1 && range[(city - lo - 1 + n) % n]) lo++;
+  while (hi < n - 1 - lo && range[(city + hi + 1) % n]) hi++;
+  const what = `City range: ${lo + hi + 1} blocks it can claim and build on as it grows`;
+  if (lo + hi + 1 >= n) return `<circle class="range-arc" cx="${CX}" cy="${CY}" r="${rad(r)}"><title>${what}</title></circle>`;
+  const a0 = ang(n, city - lo) - Math.PI / n, a1 = ang(n, city + hi) + Math.PI / n;
+  return `<path class="range-arc" d="M${pt(r, a0)} A${rad(r)},${rad(r)} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${pt(r, a1)}"><title>${what}</title></path>`;
+}
 function scanArc(n: number, sc: Scan, r: number, cls: string): string {
   const what = `${sc.by === "city" ? "City" : sc.depth > 1 ? "Deep" : "Survey"} scan: radius ${sc.radius}, ${sc.depth > 1 ? "deep" : "surface"}`;
   if (2 * sc.radius + 1 >= n) return `<circle class="${cls}" cx="${CX}" cy="${CY}" r="${rad(r)}"><title>${what}</title></circle>`;

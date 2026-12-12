@@ -33,12 +33,15 @@ test("a starving garrison goes home to farm, and a colony running out of food dr
   assert.equal(raise(hungry).units ?? 0, 0);
 });
 
-test("a colony with nobody left (no pops, no troops, no city) is abandoned; one with a city stays an outpost", () => {
+test("a colony with no city and no pops is abandoned, troops or not; one with a city stays an outpost; a foothold stays", () => {
   const { e, a } = richColony(3);
   const s = colonyOn(e, a)!.state;
   const empty: GameState = { ...s, pops: 0, units: 0, troops: {}, blocks: s.blocks.map((b) => (b.district === "city" ? { ...b, district: null, level: 0 } : b)) };
   assert.ok(deserted(empty));
   assert.ok(!deserted({ ...s, pops: 0, units: 0, troops: {} }), "a city left: an empty outpost, not abandoned");
+  assert.ok(deserted({ ...empty, units: 12 }), "a garrison alone doesn't hold a colony (Tijmen 2026-12-12)");
+  assert.ok(!deserted({ ...empty, pops: 3 }), "pops without a city stay (they can build one)");
+  assert.ok(!deserted({ ...empty, beachhead: true }), "an invasion's foothold is the ground war's to decide");
   const next = tickEmpire(withColony(e, a, empty));
   assert.ok(!colonyOn(next, a), "the colony is gone");
   assert.ok(next.news.some((n) => n.text.includes("abandoned")));
