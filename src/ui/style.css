@@ -331,11 +331,21 @@ table.stocks { width: 100%; border-collapse: collapse; font-size: 14px; margin: 
 table.stocks tr:nth-child(2) td { background: #ffffff06; }
 table.stocks th, table.stocks td { text-align: right; padding: 1px 4px; }
 table.stocks td:first-child { text-align: left; }
-.keeps { display: grid; gap: 1px; margin: 2px 0 4px; }
+.keeps { display: grid; gap: 4px; margin: 2px 0 6px; }
 .keeps small { color: #b9c3e6; }
-.keeps .keep { display: grid; grid-template-columns: 52px minmax(0, 1fr) 44px; align-items: center; gap: 6px; font-size: 14px; }
-.keeps .keep button.feed { color: #ffd27a; }
-.keeps .keep button.drain { color: #8fd6ff; }
+/* one pixel bar per depot: a flat block per good, a chunky knob between each pair */
+.sharebar { position: relative; height: 22px; border: 4px solid transparent; border-image: var(--f-well) 4 fill / 4px; margin: 0 6px; touch-action: none; }
+.sharebar .seg { position: absolute; top: 0; bottom: 0; box-shadow: inset 0 -4px 0 #0005, inset 0 2px 0 #fff3; image-rendering: pixelated; }
+.sharebar .seg + .seg { border-left: 2px solid #0008; }
+.sharebar .seg.minerals { background: #9a8fa6; }
+.sharebar .seg.alloys { background: #7fa8ff; }
+.sharebar .seg.food { background: #79b84a; }
+.sharebar .knob { position: absolute; top: -8px; width: 12px; height: 30px; margin-left: -6px; cursor: ew-resize; border: 4px solid transparent; border-image: var(--f-btn) 4 fill / 4px; }
+.sharebar .knob:hover, .sharebar.dragging .knob { border-image-source: var(--f-hover); }
+.keeps .plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.keeps .plans button { min-width: 0; padding: 0 2px; }
+.keeps .plans button.feed { color: #ffd27a; }
+.keeps .plans button.drain { color: #8fd6ff; }
 .keeps .keep input { width: 100%; accent-color: #7fa8ff; }
 .keeps .keep b { text-align: right; font-variant-numeric: tabular-nums; }
 .depot .role { font-size: 12px; color: #b9c3e6; margin-left: 3px; }

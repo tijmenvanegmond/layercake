@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT } from "./data.ts";
 import { buildFreighter, buildShip, shipyardsAt, checkBuildFreighter, colonyOn, survey, surveyable, tickEmpire, withColony, sendShip } from "./empire.ts";
-import { depotTarget, drainAsk, drainLevel, economy, feedReserve, launchCapacity, planOf, setPlan, setShare, shareOf } from "./engine.ts";
+import { depotTarget, drainAsk, drainLevel, economy, feedReserve, launchCapacity, planOf, setPlan, setShare, setShares, shareOf } from "./engine.ts";
 import type { Empire } from "./empire.ts";
 import { pathBetween, pid, sysOf, travelTime } from "./galaxy.ts";
 import { addRoute, available, requestsOf, checkRoute, deliver, deliveriesTo, dispatch, freightRate, hullsAt, logisticsReport, nearbyFor, removeRoute, routeStatus, routeThroughput, setPriority, systemOrbit, withNearby } from "./logistics.ts";
@@ -266,6 +266,9 @@ test("depot shares: a depot's room is split per good (at most 100% together); a 
   s = setShare(setShare(s, "minerals", 0), "food", 63);
   assert.equal(shareOf(s, "food"), 65, "in steps");
   assert.equal(planOf(s, "food"), "feed", "every good feeds by default");
+  const all = setShares(s, { minerals: 50, alloys: 25, food: 25 });
+  assert.deepEqual([shareOf(all, "minerals"), shareOf(all, "alloys"), shareOf(all, "food")], [50, 25, 25], "the bar sets all three at once");
+  assert.throws(() => setShares(s, { minerals: 60, alloys: 30, food: 30 }), /more than 100/);
   assert.equal(requestsOf(withColony(e, b, s), { ...colonyOn(e, b)!, state: s }).food ?? 0, 0, "feeding asks the system for nothing");
   assert.ok(a !== b);
 });

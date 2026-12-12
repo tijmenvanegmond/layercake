@@ -301,6 +301,12 @@ export function setPlan(s: GameState, k: Resource, p: Plan): GameState {
   if (p === "feed") delete plan[k]; else plan[k] = p;
   return { ...s, plan };
 }
+/** Set every good's share of the depot at once (percent, in DEPOT.shareStep steps, together at most 100). */
+export function setShares(s: GameState, shares: Partial<Record<Resource, number>>): GameState {
+  const out = Object.fromEntries(LIFTABLE.map((k) => [k, Math.max(0, Math.round((shares[k] ?? shareOf(s, k)) / DEPOT.shareStep) * DEPOT.shareStep)]));
+  if (Object.values(out).reduce((t, v) => t + v, 0) > 100) throw new Error("The shares add up to more than 100%");
+  return { ...s, shares: out };
+}
 /** Set a good's share of the depot (percent, in DEPOT.shareStep steps); the shares together stay at most 100. */
 export function setShare(s: GameState, k: Resource, pct: number): GameState {
   if (!LIFTABLE.includes(k)) throw new Error(`${k} can't be launched`);

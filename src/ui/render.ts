@@ -4,7 +4,7 @@ import { planetOf, sysOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { othersOn } from "../rules/empire.ts";
-import { AUTO_LIFT, BASE_YIELD, DEPOT, HAPPY, POP, BUILD_TIME, BUILDERS, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { AUTO_LIFT, BASE_YIELD, HAPPY, POP, BUILD_TIME, BUILDERS, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
 import { bodyOfClass, popGrowth, actionName, depotCapacity, depotTarget, depotUsed, drainLevel, feedReserve, planOf, shareOf, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, buildEtas, builders, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
 import type { Economy, Held } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
@@ -297,17 +297,23 @@ function renderLogistics(eco: Economy) {
   const L = eco.launch, cap = launchCapacity(ui.state);
   const src = [cap.elevators ? `${cap.elevators}× Elevator` : "", cap.ports ? `${cap.ports}× Spaceport` : "", "shuttles"].filter(Boolean).join(", ");
   const st = ui.state;
-  // the depot's capacity split into a share per good; per good the planet feeds its share or drains it
-  const shares = LIFTABLE.reduce((t, k) => t + shareOf(st, k), 0);
+  // the depot's capacity split into a share per good (one bar, a knob between each pair); per good the planet feeds
+  // its share or drains it
+  const room = depotCapacity(st);
   const keep = (k: Resource) => {
     const p = planOf(st, k), t = depotTarget(st, k);
     const tip = p === "feed"
       ? `Feeds: launches fill this depot's ${t} ${k} from what the surface can spare (it keeps ${feedReserve(eco.surfaceUse, k)}), and freighters take it to depots in the system that drain it. Click: drain`
       : `Drains: freighters fill this depot's ${t} ${k} from depots that feed it, and launches bring it down to keep ${drainLevel(eco.surfaceUse, k)} on the surface. Click: feed`;
-    return `<div class="keep"><button data-plan="${k}" class="ib ${p}" title="${tip}">${RES_SHORT[k]}${p === "feed" ? "⬆" : "⬇"}</button>`
-      + `<input type="range" data-share="${k}" min="0" max="100" step="${DEPOT.shareStep}" value="${shareOf(st, k)}" title="${k}: ${shareOf(st, k)}% of this depot (${t}). The shares together go up to 100%">`
-      + `<b title="${t} of ${depotCapacity(st)}">${shareOf(st, k)}%</b></div>`;
+    return `<button data-plan="${k}" class="ib ${p}" title="${tip}">${RES_SHORT[k]}${p === "feed" ? "⬆" : "⬇"} <span data-sharepct="${k}">${shareOf(st, k)}%</span></button>`;
   };
+  let at = 0;
+  const segs = LIFTABLE.map((k) => { const w = shareOf(st, k), x = at; at += w; return `<span class="seg ${k}" data-seg="${k}" style="left:${x}%;width:${w}%"></span>`; }).join("");
+  const knobs = LIFTABLE.slice(0, -1).map((k, i) => {
+    const x = LIFTABLE.slice(0, i + 1).reduce((t, g) => t + shareOf(st, g), 0);
+    return `<span class="knob" data-knob="${i}" style="left:${x}%" title="Drag: ${k} | ${LIFTABLE[i + 1]}"></span>`;
+  }).join("");
+  const bar = `<div class="sharebar" data-sharebar="${LIFTABLE.map((k) => shareOf(st, k)).join(",")}" title="This depot's ${room} split per good: drag a knob to move room from one good to the next">${segs}${knobs}</div>`;
   const table = `<table class="stocks"><tr><th></th>${LIFTABLE.map((k) => `<th title="${k}">${RES_SHORT[k]}</th>`).join("")}</tr>`
     + `<tr><td title="Surface">🏔</td>${LIFTABLE.map((k) => `<td>${fmt(st.stock[k])}</td>`).join("")}</tr>`
     + `<tr><td title="Orbit">🛰</td>${LIFTABLE.map((k) => `<td>${fmt(st.orbitStock[k])}</td>`).join("")}</tr>`
@@ -330,7 +336,7 @@ function renderLogistics(eco: Economy) {
     + (drained ? `<div class="zero hint">🤖 ⬇ ${drained} <small>drains the depot</small></div>` : "")
     + heldLines;
   setHtml("logistics", `<h3>Surface ⇄ orbit</h3>${table}
-    <div class="keeps"><small title="The depot's room split per good. ⬆ feed: this planet fills its share. ⬇ drain: the system fills it and the planet takes it down">🛰 Depot shares <span class="${shares < 100 ? "zero" : ""}">${shares}% of ${depotCapacity(st)}</span></small>${LIFTABLE.map(keep).join("")}</div>
+    <div class="keeps"><small title="The depot's room split per good. ⬆ feed: this planet fills its share. ⬇ drain: the system fills it and the planet takes it down">🛰 Depot shares of ${room}</small>${bar}<div class="plans">${LIFTABLE.map(keep).join("")}</div></div>
     <div class="caps"><span title="${src}">⬆ ${L.usedUp}/${L.capUp}</span><span>⬇ ${L.usedDown}/${L.capDown}</span><span title="Power per unit lifted">⚡${L.energyPerUnit}/unit</span></div>
     ${auto}${ui.colony !== null ? depotLine(L) + hullLine(ui.colony) + deliveryLines(ui.colony) : ""}
     <details id="lf-manual" class="manual"><summary>Manual launches${ui.state.lifts.length ? ` (${ui.state.lifts.length})` : ""}</summary>
