@@ -68,13 +68,13 @@ const pips = (level: number, max: number, next = false) => `<span class="lv">${A
   `<i class="${k < level ? "on" : k === level && next ? "nx" : ""}${k === max - 1 ? " top" : ""}"></i>`).join("")}</span>`;
 const maxOf = maxLevelOf;
 /** A yield as stat chips: goods, power (supply or load), and workers (housing or jobs). */
-function yieldChips(y: Yield | undefined, credits = 0): string {
+function yieldChips(y: Yield | undefined, credits = 0, staffed = 1): string {
   if (!y) return "";
   const out = OUTPUTS.filter((r) => r !== "energy" && Math.abs(y[r] ?? 0) >= 0.05).map((r) => chip(y[r]!, RES_SHORT[r]));
   if (credits) out.push(chip(credits, "💰"));
   const e = y.energy ?? 0, w = y.workers ?? 0;
   if (Math.abs(e) >= 0.05) out.push(e > 0 ? `<span class="ch pos">⚡${fmt(e)} supply</span>` : `<span class="ch neg">⚡${fmt(-e)} load</span>`);
-  if (Math.abs(w) >= 0.05) out.push(w > 0 ? `<span class="ch hs">👥${fmt(w)} housing</span>` : `<span class="ch jb">👷${fmt(-w)} jobs</span>`);
+  if (Math.abs(w) >= 0.05) out.push(w > 0 ? `<span class="ch hs">👥${fmt(w)} housing</span>` : staffed < 0.995 ? `<span class="ch neg" title="Only ${Math.round(staffed * 100)}% of the jobs are filled">👷${fmt(-w)} jobs ${Math.round(staffed * 100)}%</span>` : `<span class="ch jb">👷${fmt(-w)} jobs</span>`);
   return out.join("");
 }
 /** An effect's own numbers, as tooltip rows: makes, uses, power, people, bonuses. */
@@ -95,7 +95,7 @@ const defenceText = (d: ReturnType<typeof defenceOf>, fort = 0, garrison = 0) =>
   d.flak ? `flak ${Math.round(d.flak * 100)}%` : "", d.shield >= 0 ? `dome ${d.shield}` : ""].filter(Boolean).join(" · ");
 
 // ------------------------------------------------------------------ the block's card
-function blockCard(s: GameState, i: number): string {
+function blockCard(s: GameState, i: number, power: string): string {
   const b = s.blocks[i];
   if (!b.district || b.holder) return "";
   const d = DISTRICT_BY_ID[b.district], L = levelOf(b), f = b.district === "city" && b.focus ? FOCUS_BY_ID[b.focus] : undefined;
@@ -107,11 +107,10 @@ function blockCard(s: GameState, i: number): string {
   const syn = eco.synergies.filter((x) => x.a === i || x.b === i).map((x) => `${x.synergy.bad ? "⚠" : "✦"} ${x.synergy.name}${gainAt(x, i) ? ` ${gainAt(x, i)}` : ""}`);
   const credits = f?.credits ? f.credits * focusMult(b) : 0;
   const def = defenceText(defenceOf(b), d.fort ?? 0, Math.round((d.garrison ?? 0) * (b.district === "city" ? 1 : LEVELS.output[L] ?? 1)));
-  const state = be?.dark ? `<span class="ch neg">dark: no power</span>` : be && be.efficiency < 0.995 ? `<span class="ch neg">staffed ${Math.round(be.efficiency * 100)}%</span>` : "";
   return `<div class="card" style="--dc:${f?.color ?? d.color}">`
-    + `<div class="ct"><span class="sw"></span><b>${name}</b><span class="cl">L${L}</span>${pips(L, maxOf(b))}</div>`
+    + `<div class="ct"><span class="sw"></span><b>${name}</b><span title="Level ${L} of ${maxOf(b)}">${pips(L, maxOf(b))}</span>${power}</div>`
     + `<div class="cs">${slot(b.building, 0)}${slot(b.building2, 1)}</div>`
-    + `<div class="cy">${yieldChips(be?.yield, credits) || `<span class="zero">no yield</span>`}${state}</div>`
+    + `<div class="cy">${be?.dark ? `<span class="ch neg">${(s.off ?? []).includes(i) ? "switched off" : "dark: no power"}</span>` : yieldChips(be?.yield, credits, be?.efficiency ?? 1) || `<span class="zero">no yield</span>`}</div>`
     + (f ? `<div class="cf">✦ ${f.desc}${focusMult(b) > 1 ? ` <b>×${focusMult(b)}</b>` : ""}</div>` : "")
     + (syn.length ? `<div class="cf">${syn.join(" · ")}</div>` : "")
     + (def ? `<div class="cf">⚔ ${def}</div>` : "")
@@ -194,6 +193,15 @@ tipProvider({
 });
 
 // ------------------------------------------------------------------ header
+/** A block's power switch: an icon button on its card (or a row of its own when there is no card). */
+function powerSwitch(s: GameState, i: number): { button: string; row: string } {
+  if (checkPower(s, i)) return { button: "", row: "" };
+  const off = (s.off ?? []).includes(i), dark = economy(s).power.shed.includes(i);
+  const tip = off ? "Switched off: click to put it back on the grid" : dark ? "No power: the grid is short. Click to switch it off so the rest stays lit" : "Powered: click to switch it off (draws no power and does nothing, so the rest stays lit)";
+  const button = `<button class="pw ${off ? "off" : dark ? "dark" : "on"}" data-power="${i}" data-on="${off ? 1 : 0}" title="${tip}">🔌${off ? " off" : ""}</button>`;
+  return { button, row: `<div class="mq">🔌 ${off ? "Switched off" : dark ? "No power: the grid is short" : "Powered"} <button data-power="${i}" data-on="${off ? 1 : 0}" title="${tip}">${off ? "Switch on" : "Switch off"}</button></div>` };
+}
+
 function headerHtml(s: GameState, t: Target) {
   const n = s.blocks.length, b = s.blocks[t.block];
   if (t.level !== undefined) {
@@ -208,9 +216,9 @@ function headerHtml(s: GameState, t: Target) {
   const tr = TERRAIN_BY_ID[b.terrain];
   const feature = b.vision === 0 ? "" : [tr.blocker ? `${tr.blocker}.` : "", b.terrain === "ruins" && b.vision >= 2 ? `Excavating finds ${ruinFind(s.seed, t.block).text}.` : b.terrain === "ruins" ? "A deep scan shows what excavating would find." : "",
     b.owned && !b.district ? (tr.keep ?? []).filter((k) => !k.tech || s.techs.includes(k.tech)).map((k) => `${k.desc}.`).join(" ") : ""].filter(Boolean).join(" ");
-  const art = tileArt(t.block);
+  const art = tileArt(t.block), pw = powerSwitch(s, t.block), card = blockCard(s, t.block, pw.button);
   return `<div class="mhead">${art ? `<img class="tileart" src="${art}" alt="">` : ""}<div><h4>Block ${t.block + 1} <small>${b.owned ? "yours" : "outside your borders"}</small></h4><div class="mz">${bits.join(" · ")}</div>`
-    + (feature ? `<div class="mz feat">${feature}</div>` : "") + `</div></div>` + blockCard(s, t.block);
+    + (feature ? `<div class="mz feat">${feature}</div>` : "") + card + `</div></div>` + (card ? "" : pw.row);
 }
 
 export function renderMenu() {
@@ -223,11 +231,6 @@ export function renderMenu() {
   if (q) {
     const k = s.queue.indexOf(q);
     html += `<div class="mq">⚒ ${actionName(q.action)}: done in ${queueEta(s, k)} mo <button data-cancel="${k}">Cancel (refund)</button></div>`;
-  }
-  // a block's switch: off keeps the rest of the grid lit (it does nothing meanwhile)
-  if (t.level === undefined && !checkPower(s, t.block)) {
-    const off = (s.off ?? []).includes(t.block), dark = economy(s).power.shed.includes(t.block);
-    html += `<div class="mq">🔌 ${off ? "Switched off" : dark ? "No power: the grid is short" : "Powered"} <button data-power="${t.block}" data-on="${off ? 1 : 0}" title="${off ? "Back on the grid" : "Off: draws no power and does nothing, so the rest stays lit"}">${off ? "Switch on" : "Switch off"}</button></div>`;
   }
   let any = false;
   for (const [group, acts] of candidates(s, t)) {
