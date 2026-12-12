@@ -47,9 +47,9 @@ export function moveHint(k: number): { ok: boolean; html: string } {
   const j = path[clash], h = holderAt(s, j), f = foes.find((o) => o.by === h) ?? foes.find((o) => stacksOf(o.state).some((y) => y.block === j));
   const def = (f ? stacksOf(f.state).filter((y) => y.block === j).reduce((t, y) => t + strength(y), 0) + (h === f.by ? strength(f.state) : 0) : 0);
   const prev = clash ? path[clash - 1] : x.block, home = !!h && h !== "player";
-  const cost = home ? stepCost(s.blocks, prev, j, eng) : 1;
+  const cost = home ? stepCost(s, prev, j, eng) : 1;
   // terrain: forts, domes, cities, height, cliffs, the sea (fightMods)
-  const m = fightMods(s.blocks, prev, j, home, eng);
+  const m = fightMods(s, prev, j, home, eng);
   const atk = strength(x) * m.atk, held = def * m.def, odds = atk > held ? "pos" : "neg";
   const mods = m.why.map((w) => `<div class="${(w.side === "atk") === (w.pct > 0) ? "pos" : "neg"}">${w.pct > 0 ? "+" : ""}${Math.round(w.pct * 100)}% ${w.side === "atk" ? "you" : "them"}: ${w.what}</div>`).join("");
   return { ok: true, html: `<div>${months ? `${months} mo to the fight at block ${j + 1}, then ` : ""}<span class="${odds}">⚔ attack: your ${Math.round(atk)} against about ${Math.round(held)}</span>, ${cost} month${cost === 1 ? "" : "s"} of winning to take it</div>${mods}` };
@@ -76,7 +76,7 @@ export function stacksSvg(planet: number, s: GameState): string {
     out += path(x.block, by === "player" ? route : route.slice(0, 1), colorOf(by), by === "player" ? (x.id === ui.stack ? "sel" : "") : "foe");
     if ((x.push ?? 0) > 0 && route.length) {
       const j = route[0], h = holderAt(s, j), eng = (x.troops.engineer ?? 0) > 0;
-      const cost = h && h !== by ? stepCost(s.blocks, x.block, j, eng) : walkCost(s.blocks, x.block, j, eng);
+      const cost = h && h !== by ? stepCost(s, x.block, j, eng) : walkCost(s.blocks, x.block, j, eng);
       const r0 = top(s, j), r1 = r0 + 38 * Math.min(1, x.push! / cost);
       out += `<path class="taking" d="${wedge(n, j, [r0, r1])}" fill="${colorOf(by)}"><title>${nameOf(by)} troops: ${x.push} of ${cost} months to get onto block ${j + 1}</title></path>`;
     }

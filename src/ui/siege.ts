@@ -4,8 +4,8 @@
 // firing this month (siegeOf: the same picks bombardment and skyFire make) on a loop of its own, in pixel squares, on a
 // layer over the planet that the planet's re-renders never touch. Nothing here changes the game.
 import { colonyOn, siegeOf } from "../rules/empire.ts";
+import { shieldOf } from "../rules/ground.ts";
 import type { Empire } from "../rules/empire.ts";
-import { defenceOf } from "../rules/engine.ts";
 import { sideOf, sides } from "../rules/factions.ts";
 import type { GameState } from "../rules/types.ts";
 import { flying, overPlanet } from "../rules/war.ts";
@@ -100,7 +100,7 @@ export function domesSvg(s: GameState): string {
   let out = "";
   s.blocks.forEach((b, i) => {
     if (!b.owned && !b.holder) return;
-    const range = defenceOf(b).shield;
+    const range = shieldOf(s, i); // a dark block's dome is off (switched off, or shed in a brownout)
     if (range < 0) return;
     const down = domesDown(ownerOfBlock(b)), half = ((range + 0.48) * 2 * Math.PI) / n;
     const base = Math.min(...[-1, 0, 1].map((k) => groundR(s.blocks[(i + k * range + n) % n]?.height ?? 0)));

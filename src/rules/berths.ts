@@ -4,7 +4,7 @@
 // pods of an enemy. It bombs only the block right under its slot (Tijmen), what its fleet's bombing order allows ("off",
 // "military": troops and defence buildings, "all": every building and district level too). Ground guns shoot back up at the slots they reach (skyFire).
 import { BERTH } from "./data.ts";
-import { BUILDING_BY_ID, buildingsOn, mateOf, orbitals, ringDist } from "./engine.ts";
+import { BUILDING_BY_ID, buildingsOn, economy, mateOf, orbitals, ringDist } from "./engine.ts";
 import type { Empire } from "./factions.ts";
 import { atWarWith, factionOf, patchFaction, shipsOf, sideName, sideOf, sides } from "./factions.ts";
 import { planetOf } from "./galaxy.ts";
@@ -40,12 +40,15 @@ function enemyGround(e: Empire, by: string, planet: number): { land: Set<number>
   const land = new Set<number>(), guns = new Map<number, Gun[]>();
   for (const id of sides(e)) {
     if (id === by || !atWarWith(e, by, id)) continue;
-    for (const c of sideOf(e, id)) if (c.planet === planet) c.state.blocks.forEach((b, i) => {
+    for (const c of sideOf(e, id)) if (c.planet === planet) {
+      const dark = new Set(economy(c.state).power.dark); // a switched-off or browned-out block's guns are silent
+      c.state.blocks.forEach((b, i) => {
       if (!b.owned || b.holder) return;
       land.add(i);
-      const g = gunsOn(b).map((x) => ({ ...x, owner: id }));
+      const g = dark.has(i) ? [] : gunsOn(b).map((x) => ({ ...x, owner: id }));
       if (g.length) guns.set(i, g);
-    });
+      });
+    }
   }
   return { land, guns };
 }
@@ -133,7 +136,7 @@ export function berth(e: Empire): Empire {
   return next;
 }
 
-/** Ground guns shoot up (Tijmen 2026-12-11): every Flak, Rocket and Plasma Battery on a side's land fires at the
+/** Ground guns shoot up (Tijmen 2026-12-11): every powered Flak, Rocket and Plasma Battery on a side's land fires at the
  *  warships of sides at war with it in the slots it reaches (flak and plasma: right above; rockets: arc slots either
  *  side, low orbit only; plasma: high orbit above too), weakest first. Ships that fall are gone. */
 export function skyFire(e: Empire, news: LogEntry[] = []): Empire {

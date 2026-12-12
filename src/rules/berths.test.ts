@@ -95,6 +95,10 @@ test("ground guns shoot up: flak and plasma right above, plasma into high orbit 
   // the planet view's list of shots names the same gun, block and target skyFire hits
   assert.deepEqual(gunShots(on("rocket_battery"), "player", target).map((g) => [g.gun, g.block, g.ship, g.owner]), [["rocket_battery", i, 1, e.rivals[0].id]]);
   assert.deepEqual(siegeOf(on("flak_battery"), target).guns.map((g) => g.ship), [1]);
+  // a switched-off battery is silent
+  const off = on("flak_battery");
+  const quiet = { ...off, rivals: off.rivals.map((x, k) => (k === 0 ? { ...x, colonies: x.colonies.map((c) => (c.planet === target ? { ...c, state: { ...c.state, off: [i] } } : c)) } : x)) };
+  assert.deepEqual(dmg(quiet), [0, 0, 0], "switched off: no fire");
 });
 
 test("siegeOf lists the ships bombing a planet, each over the block under its slot, as bombardment hits them", () => {

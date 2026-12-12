@@ -5,7 +5,7 @@ import { check, economy, newGame, settle, TERRAIN_BY_ID } from "./engine.ts";
 import { bombarding, breaching, checkDrop, checkInvade, checkSend, colonyOn, dropOdds, dropTargets, exposedAt, invade, landersOf, orderDrop, othersOn, sendShip, tickEmpire, withColony } from "./empire.ts";
 import type { Drop, Empire } from "./empire.ts";
 import { sysOf } from "./galaxy.ts";
-import { armyStrength, beaten, checkMove, fightMods, flakLosses, freeSites, garrisonCap, groundOrders, march, muster, musterSite, nextTarget, orderMove, raise, routeOf, standDown, stepCost, strength, takeLosses, walkCost } from "./ground.ts";
+import { armyStrength, beaten, checkMove, fightMods, flakLosses, freeSites, garrisonCap, groundOrders, march, muster, musterSite, nextTarget, orderMove, raise, routeOf, shieldOf, standDown, stepCost, strength, takeLosses, walkCost } from "./ground.ts";
 import type { GroundEvent } from "./ground.ts";
 import { borders, freeLand, holders, syncRing } from "./shared.ts";
 import type { GameState } from "./types.ts";
@@ -305,6 +305,12 @@ test("troop types: strength, losses infantry first, armor pushes, engineers cros
   assert.equal(stepCost(you.blocks, 2, 3, true), 1, "engineers ignore both");
   const domed = you.blocks.map((b, i) => (i === 4 ? { ...b, district: "city", level: 1, building: "shield_dome" } : b));
   assert.equal(stepCost(domed, 2, 3), 1 + GROUND.cliffExtra + 2 + 1, "a shield dome next door adds a month");
+  // a dome on your own block works while its district is lit; switched off it is down (Tijmen 2026-12-12)
+  const mine: GameState = { ...you, blocks: you.blocks.map((b, i) => (i === 1 ? { ...b, district: "military", level: 1, building: "shield_dome" } : b)) };
+  assert.equal(shieldOf(mine, 1), 1);
+  const dark: GameState = { ...mine, off: [1] };
+  assert.equal(shieldOf(dark, 1), -1, "switched off: no dome");
+  assert.equal(stepCost(dark, 3, 2), stepCost(mine, 3, 2) - 1, "and its month is gone");
   // buildings train specialists over time, up to their max
   let t: GameState = { ...you, blocks: you.blocks.map((b, i) => (i === 0 ? { ...b, building: "barracks" } : b)), tick: 0, pops: 20 };
   for (let m = 0; m < 12; m++) t = raise({ ...t, tick: m });
