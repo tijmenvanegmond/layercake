@@ -117,9 +117,14 @@ export interface Rival extends Faction {
   relation: number;
   pact: boolean;
   /** At war with you since this month (null: at peace). */
-  war: { since: number; suing?: boolean } | null;
+  war: { since: number; suing?: boolean; /** It declared (not you): it besieges WAR.siege months before troops go in. */ theirs?: boolean } | null;
   /** After a landing that was shot down or wiped out, no new troop ship before this month. */
   invadeAfter?: number;
+  /** The month it met you (missing in old saves: long ago). */
+  metAt?: number;
+  /** Getting ready for war on you (war.ts rivalWar): its fleet masses at `staging` (a system of its own) and it declares
+   *  at month `at` unless you pay `tribute` credits or relations mend. */
+  threat?: { at: number; staging: number; tribute: number };
   /** Other rivals it has a trade pact with. */
   partners: string[];
 }

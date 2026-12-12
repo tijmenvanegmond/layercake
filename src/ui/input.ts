@@ -7,7 +7,7 @@ import { checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf
 import type { Order, Stance } from "../rules/navy.ts";
 import { buildMiner, buildRing, cancelYard, moveYard, checkAssignMiner, checkBuildMiner, checkBuildRing, recallFromBelt, sendMiner, checkDisband, checkRaiseArmy, disbandArmy, raiseArmy } from "../rules/empire.ts";
 import { attackFleet, commandTo, pickArmy, pickFleet, refreshPlan } from "./command.ts";
-import { buildWarship, checkBuildWarship, checkDeclare, checkDrop, checkInvade, checkPeace, declareWar, dropOdds, invade, offerPeace, orderDrop } from "../rules/empire.ts";
+import { buildWarship, checkBuildWarship, checkDeclare, checkDrop, checkInvade, checkPeace, checkTribute, declareWar, payTribute, dropOdds, invade, offerPeace, orderDrop } from "../rules/empire.ts";
 import { addRoute, buildShip, colonyOn, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID } from "../rules/empire.ts";
 import { openResearch } from "./research.ts";
 import { quote } from "../rules/trade.ts";
@@ -480,6 +480,10 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.war) {
     const why = checkDeclare(ui.empire, el.dataset.war);
     if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = declareWar(ui.empire, el.dataset.war); save(); shake(6); sfx.bad(); const n = ui.empire.news.at(-1)!; toast(n.text, n.kind); }
+  }
+  else if (el.dataset.tribute) {
+    const why = checkTribute(ui.empire, el.dataset.tribute);
+    if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = payTribute(ui.empire, el.dataset.tribute); save(); sfx.synergy(); const n = ui.empire.news.at(-1)!; toast(n.text, n.kind); }
   }
   else if (el.dataset.peace) {
     const why = checkPeace(ui.empire, el.dataset.peace);

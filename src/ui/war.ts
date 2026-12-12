@@ -3,7 +3,7 @@
 import { BUILDINGS, GROUND, LAYERS, POP, SHARED, SHIP_CLASS_IDS, SHIP_CLASSES } from "../rules/data.ts";
 import { armyStrength, draftable, fronts, garrisonCap } from "../rules/ground.ts";
 import type { Troops } from "../rules/types.ts";
-import { bombarding, dropOdds, exposedAt, landersOf, checkInvade, colonyOn, landed, othersOn, over, RIVAL_BY_ID, rivalOn, stationed, travelTime } from "../rules/empire.ts";
+import { bombarding, dropOdds, exposedAt, landersOf, checkInvade, checkTribute, colonyOn, landed, othersOn, over, RIVAL_BY_ID, rivalOn, stationed, travelTime } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { classOf, layerOf, maxHp, overPlanet } from "../rules/war.ts";
@@ -278,7 +278,7 @@ export function systemWarPanel(s: number) {
   if (here.length) html += `<div style="font-size:12px;margin-top:4px;color:${YOU}">⚔ Your fleet: ${here.length} warship${here.length === 1 ? "" : "s"}, hull ${hull(here)} · ${where(here)}</div>`;
   for (const r of enemiesAt(s)) {
     const l = stationed(r.warships, s);
-    html += `<div style="font-size:12px;margin-top:4px;color:${RIVAL_BY_ID[r.id].color}">⚔ ${r.met ? RIVAL_BY_ID[r.id].name : "Unknown"} fleet: ${l.length} warship${l.length === 1 ? "" : "s"} · ${where(l)}${r.war ? " · at war with you" : ""}</div>`;
+    html += `<div style="font-size:12px;margin-top:4px;color:${RIVAL_BY_ID[r.id].color}">⚔ ${r.met ? RIVAL_BY_ID[r.id].name : "Unknown"} fleet: ${l.length} warship${l.length === 1 ? "" : "s"} · ${where(l)}${r.war ? " · at war with you" : r.threat ? " · massing for war on you" : ""}</div>`;
   }
   return html;
 }
@@ -286,7 +286,10 @@ export function systemWarPanel(s: number) {
 /** War and peace buttons for a faction row. */
 export function warButtons(r: Rival, whyDeclare: string | null, whyPeace: string | null) {
   if (r.war) return `<button data-peace="${r.id}" ${whyPeace ? `disabled title="${whyPeace}"` : `title="${r.war.suing ? "They are asking for peace" : "Offer peace"}"`}>${r.war.suing ? "Accept peace" : "Offer peace"}</button>`;
-  return `<button data-war="${r.id}" class="danger" ${whyDeclare ? `disabled title="${whyDeclare}"` : `title="Declare war: ends any pact and costs relation"`}>Declare war</button>`;
+  const why = checkTribute(ui.empire, r.id);
+  const pay = r.threat ? `<button data-tribute="${r.id}" ${why ? `disabled title="${why}"` : `title="Pay what they demand: they stand down and relations ease"`}>Pay ¢${r.threat.tribute}</button> ` : "";
+  return pay + `<button data-war="${r.id}" class="danger" ${whyDeclare ? `disabled title="${whyDeclare}"` : `title="Declare war: ends any pact and costs relation"`}>Declare war</button>`;
 }
-export const atWarSince = (r: Rival) => (r.war ? ` · <span class="neg">at war for ${ui.empire.month - r.war.since} mo</span>` : "");
+export const atWarSince = (r: Rival) => (r.war ? ` · <span class="neg">at war for ${ui.empire.month - r.war.since} mo</span>`
+  : r.threat ? ` · <span class="neg" title="Their fleet gathers ${ui.empire.known.includes(r.threat.staging) ? `in ${ui.empire.galaxy.systems[r.threat.staging].name}` : "beyond your charts"}. Pay what they ask, or mend relations above hostile, and they stand down">⚔ massing: war in ${Math.max(0, r.threat.at - ui.empire.month)} mo</span>` : "");
 export { planetOf };

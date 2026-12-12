@@ -496,9 +496,11 @@ export const DIPLOMACY = {
   /** Research per month each colony gets from every trade pact. */
   pactResearch: 1,
   /** Settling a system the other side already holds costs this much relation. */
-  intrusion: 30,
+  intrusion: 20,
   /** Hostile below this. */
   hostile: -50,
+  /** Without a shared border, a sour relation mends by this much a month (back up to 0). */
+  cooling: 0.1,
 };
 
 /** Freight: freighters (hulls you build and own) carry one cargo per trip from orbit to orbit and fly back empty.
@@ -589,6 +591,21 @@ export const WAR = {
   aiReady: 3,
   /** ...and keep at most this many. */
   aiFleet: 5,
+  /** Build-up before a rival war: no rival starts one in the first `opening` months of the game, nor within
+   *  `afterContact` months of meeting you. */
+  opening: 120,
+  afterContact: 36,
+  /** A hostile rival first masses its fleet at its system nearest you, in the open, for `warning` months (a warning
+   *  `lastCall` months before the end), and demands tribute: pay, or mend relations, and it stands down. */
+  warning: 12,
+  lastCall: 3,
+  /** Tribute it asks: `tribute` credits plus `tributePerColony` for each of your colonies. Paying sets the relation to
+   *  hostile + `tributeRelief`. */
+  tribute: 100,
+  tributePerColony: 25,
+  tributeRelief: 20,
+  /** Months of war (blockade first) before a rival sends its first troop ship. */
+  siege: 6,
 };
 
 /** Ground war on a planet's ring (ground.ts). Units are troops: cities raise them, troop ships carry them. */
