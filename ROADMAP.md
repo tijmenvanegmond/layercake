@@ -435,3 +435,8 @@ Tijmen: "The automatic transfer of resources is nice, but needs some tweaking, s
 - No 1-unit hauls: in-system trips wait for 10 units, or all that is asked if less.
 - Launch capacity grows: Freight Lines research (after Orbital Logistics, 140) gives every colony half again; manual launch orders go up to 200 a month. Spaceports and Space Elevators stay the main way up.
 - Rivals don't use plans yet; between systems, keep-stocked lane routes already serve importers.
+
+### 2026-12-12: buildable ground, empty colonies, wider defences (Tijmen: "lets make buildable and non buildable ground more clear. Colonies with no cities/pop should then be abandoned. defensive buildings get all a +2 wider arc")
+- Buildable ground: your empty land that some district can go on (cost aside) gets survey stakes with a string between them on the pixel ring; land nothing can go on is hatched red-brown across its topsoil and sits a little darker. The tooltip says "Open ground: City, Industrial, ..." or, in one line, what would open it up ("Jungle: clear jungle first", "Volcano: research Lava Foundations first"). Classic view: the empty wedges tint green or red.
+- Empty colonies: no city (and none on order) and no pops means abandoned, troops or not (they disband; the news says how many). Invasion footholds are exempt: the ground war decides those. A colony with pops but no city stays (it can build one).
+- Defences +2: Flak Battery now hits low orbit 2 slots either side (was right above), Rocket Battery 4 (was 2), Plasma Battery 2 either side in low and high orbit (was right above), Shield Dome covers 3 blocks either side (was 1). Orbital Cannons are orbitals, not ground defences, so unchanged.

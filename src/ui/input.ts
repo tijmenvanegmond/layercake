@@ -1,6 +1,6 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
 import { SHIP_CLASS_IDS, SHIP_CLASSES, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setTarget, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, scanOf, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setTarget, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { BOMBARDS } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
 import { checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
@@ -90,7 +90,12 @@ tipProvider({
     const b = ui.state.blocks[h.block], t = TERRAIN_BY_ID[b.terrain], y = b.vision ? yieldLine(eco.blocks[h.block]?.yield) : "";
     if (y) html += `<div>${y}</div>`;
     html += blockLinkLines(eco.synergies, h.block).join("");
-    if (b.vision && t.blocker && !b.district) html += `<div class="zero">${t.blocker}</div>`;
+    // buildable or not, said plainly (Tijmen 2026-12-12): what open ground takes, or why nothing can go here
+    const site = siteOf(ui.state, h.block);
+    if (site?.open.length) html += `<div class="pos">Open ground: ${site.open.map((d) => DISTRICT_BY_ID[d].name).join(", ")}</div>`;
+    else if (site) html += `<div class="neg">✗ ${site.why}</div>`;
+    else if (b.vision && t.blocker && !b.district) html += `<div class="zero">${t.blocker}</div>`;
+    if (b.vision && !b.owned && !b.holder) html += `<div class="zero">Outside your borders: only a new city can go here</div>`;
     if (b.holder) html += `<div class="neg">Held by ${holderName(b.holder)}</div>`;
     return withArt(h.block, html);
   },

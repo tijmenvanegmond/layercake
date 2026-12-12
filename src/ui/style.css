@@ -758,3 +758,6 @@ table.over-stats td:last-child { text-align: right; color: var(--gold); font-var
 .tileart { image-rendering: pixelated; flex: none; align-self: flex-start; background: #0b0c18; border: 2px solid var(--line); }
 #menu .mhead { display: flex; gap: 8px; } #menu .mhead > div { flex: 1; min-width: 0; } #menu .tileart { width: 48px; }
 #tip .tiprow { display: flex; gap: 6px; } #tip .tileart { width: 32px; margin-top: 2px; }
+/* buildable ground (Tijmen 2026-12-12): open plots you hold vs ground nothing can go on; the pixel ring draws stakes and a hatch */
+.wedge.open path.hit.empty { fill: #1f3328; }
+.wedge.closed path.hit.empty { fill: #2a1a24; }
