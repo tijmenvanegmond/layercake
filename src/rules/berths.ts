@@ -57,7 +57,7 @@ export function gunShots(e: Empire, by: string, planet: number): GunShot[] {
   if (!here.length) return [];
   const n = ringSize(e, planet), { guns } = enemyGround(e, by, planet), hit = new Map<number, number>(), out: GunShot[] = [];
   for (const [i, gs] of guns) for (const g of gs) {
-    const can = here.filter((w) => (layerOf(w) === 0 ? ringDist(n, w.slot!, i) <= (g.arc ?? 0) : !!g.high && w.slot === i))
+    const can = here.filter((w) => ringDist(n, w.slot!, i) <= g.arc && (layerOf(w) === 0 || !!g.high))
       .sort((a, b) => a.hp - (hit.get(a.id) ?? 0) - (b.hp - (hit.get(b.id) ?? 0)) || a.id - b.id);
     if (!can[0]) continue;
     hit.set(can[0].id, (hit.get(can[0].id) ?? 0) + g.attack);
@@ -70,7 +70,7 @@ export function gunShots(e: Empire, by: string, planet: number): GunShot[] {
  *  own: it keeps the one it has while that is still free, else takes the free slot nearest the tile its fleet is aimed
  *  at (aimFleet), else a free slot over enemy land if there is one (what it can bomb), the one furthest from its side's other ships there (ties: the lowest block); a ship that finds no free
  *  slot goes up to high orbit. In high orbit a fleet stacks on one slot (no cap): the one it holds, else the first free
- *  one with no enemy plasma right under it. Orbitals don't take a slot from ships (Tijmen 2026-12-12): a ship parks
+ *  one out of reach of enemy plasma. Orbitals don't take a slot from ships (Tijmen 2026-12-12): a ship parks
  *  in front of an orbital in the same slot, so only other ships count. Ships under way hold no slot. */
 export function berth(e: Empire): Empire {
   const all = sides(e).flatMap((id) => shipsOf(e, id).map((w) => ({ id, w })));
@@ -119,7 +119,7 @@ export function berth(e: Empire): Empire {
       if (pick.has(k)) continue;
       const { guns } = enemyGround(e, xs[0].id, planet);
       const free = [...Array(n).keys()].filter((i) => !used.has(i));
-      const s = free.find((i) => !(guns.get(i) ?? []).some((g) => g.high)) ?? free[0] ?? 0;
+      const s = free.find((i) => ![...guns].some(([k, gs]) => gs.some((g) => g.high && ringDist(n, k, i) <= g.arc))) ?? free[0] ?? 0;
       pick.set(k, s); used.add(s);
     }
     for (const [k, xs] of stacks) for (const x of xs) if (x.w.slot !== pick.get(k) || x.w.layer !== 1) put(x.id, { ...x.w, layer: 1, slot: pick.get(k)! });
@@ -132,8 +132,8 @@ export function berth(e: Empire): Empire {
 }
 
 /** Ground guns shoot up (Tijmen 2026-12-11): every powered Flak, Rocket and Plasma Battery on a side's land fires at the
- *  warships of sides at war with it in the slots it reaches (flak and plasma: right above; rockets: arc slots either
- *  side, low orbit only; plasma: high orbit above too), weakest first. Ships that fall are gone. */
+ *  warships of sides at war with it in the slots it reaches (each gun its arc of slots either side: flak 2, rockets 4,
+ *  low orbit only; plasma 2, low and high orbit; Tijmen 2026-12-12 gave every defence +2), weakest first. Ships that fall are gone. */
 export function skyFire(e: Empire, news: LogEntry[] = []): Empire {
   let next = e;
   for (const by of sides(e)) {

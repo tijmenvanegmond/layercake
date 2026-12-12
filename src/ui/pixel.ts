@@ -41,6 +41,7 @@ const P = {
   crack: "#3a1420", crust: "#2a1c28", ember: "#ff6a2a", seam: "#3e3248", seam2: "#463a52", pebble: "#b0906c",
   ore2d: "#a85a30", oreHi: "#ffc880", cryHi: "#f0e0ff", sheen: "#4a4a6a",
   white: "#e0e4ec", grey: "#a8acb8", cell: "#5a6478", ore_pile: "#7a6e84",
+  hatch: "#7a2834",
 };
 
 /** Sprite letters. Upper-case-ish specials: W window (lit at night), Y warm light, c glass; ALT letters swap colour each frame. */
@@ -150,13 +151,17 @@ export const LIGHT = Math.atan2(-0.75, -0.66);
 /** Rows of hull under a ring habitat's ground (its outer skin, ribs and plates). */
 const HULL = 9;
 
+/** Your empty, scanned land: blocks a district can go on, and blocks nothing can. */
+export interface Sites { open: number[]; closed: number[] }
+const NO_SITES: Sites = { open: [], closed: [] };
 /** Draw the strip for these blocks, lit by a sun at angle `light`; `colony` dims land you don't hold. Blocks in `dark`
  *  have no power: every light and window is out, nothing smokes or blinks, and the block sits a little darker.
  *  `tethers`: blocks with a space elevator overhead (its foot stands in the building slot, its cable runs up out of the strip).
- *  `heat`: what is left of the molten core (core.ts): the mantle dims as it cools and goes dark once it is dead. */
-export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet", heat = 1, glows: Glow[] = []): Uint8ClampedArray {
+ *  `heat`: what is left of the molten core (core.ts): the mantle dims as it cools and goes dark once it is dead.
+ *  `sites`: closed ground (nothing can be built on it) is hatched and darker. */
+export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet", heat = 1, glows: Glow[] = [], sites: Sites = NO_SITES): Uint8ClampedArray {
   const n = blocks.length, W = n * TILE, buf = new Uint8ClampedArray(W * H * 4);
-  const unlit = new Set(dark);
+  const unlit = new Set(dark), closed = new Set(sites.closed);
   let f = 1, dim = 1, x0 = 0, out = false;
   const put = (x: number, row: number, col: string, raw: boolean) => {
     if (row < 0 || row >= H || x < 0 || x >= TILE) return;
@@ -210,7 +215,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     f = body === "ring" ? 0.9 : Math.max(0, Math.cos(a - light)) * 0.55 + 0.45;
     night = f < 0.65;
     out = unlit.has(i);
-    dim = (colony && !b.owned ? 0.72 : 1) * (out ? 0.55 : 1);
+    dim = (colony && !b.owned ? 0.72 : 1) * (out ? 0.55 : 1) * (closed.has(i) ? 0.72 : 1);
     const seen = b.vision >= 1;
     const s = surfaceRow(seen ? b.height : 1);
     // ---- strata: molten mantle (rows 0-2), crust, deposit seam (rows 4-6), deep rock, rock bands, clay, soil, topsoil
@@ -397,6 +402,9 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       }
       px(13, s + h, P.steel); glow(13, s + h + 1, P.glass, cf % 2 === 0);
     }
+    // your empty land that nothing can go on (Tijmen 2026-12-12, "make buildable ground more clear"; no stakes on
+    // open ground, Tijmen: "dont like the survey stakes"): hatched across its topsoil, and drawn darker
+    if (closed.has(i)) for (let x = 0; x < TILE; x++) for (let r = s - 4; r < s; r++) if ((x + r) % 3 === 0) px(x, r, P.hatch);
   });
   // a ring habitat is a thin hull: nothing below it
   if (body === "ring") blocks.forEach((b, i) => {
@@ -501,7 +509,7 @@ export function drawCore(frame: number, heat: number, body: string): Uint8Clampe
 
 // ------------------------------------------------------------------ canvas
 let canvas: HTMLCanvasElement | null = null, warp: Warp | null = null, coreCv: HTMLCanvasElement | null = null;
-let current: { blocks: Block[]; colony: boolean; army: Soldier[]; dark: number[]; tethers: number[]; body: string; heat: number; glows: Glow[]; key: string; ver: number } | null = null;
+let current: { blocks: Block[]; colony: boolean; army: Soldier[]; dark: number[]; tethers: number[]; body: string; heat: number; glows: Glow[]; sites: Sites; key: string; ver: number } | null = null;
 let ver = 0;
 let shown = "";
 /** Seconds of unpaused play: animations hold still while paused and never restart on a re-render. */
@@ -523,10 +531,10 @@ function ensureCanvas() {
 const active = () => ui.view === "planet" && ui.art.pixel;
 
 /** Called by renderPlanet with the blocks to show (the ghost preview included). Redraws only if they changed. */
-export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet", heat = 1, glows: Glow[] = []) {
+export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet", heat = 1, glows: Glow[] = [], sites: Sites = NO_SITES) {
   const key = JSON.stringify(blocks) + colony + JSON.stringify(army) + dark.join(",") + "|" + tethers.join(",") + body + warpGeo.inv + "|" + heat
-    + "|" + glows.map((g) => `${g.seam}${g.mode}${g.good}${g.bad}`).join(",");
-  if (current?.key !== key) current = { blocks, colony, army, dark, tethers, body, heat, glows, key, ver: ++ver };
+    + "|" + glows.map((g) => `${g.seam}${g.mode}${g.good}${g.bad}`).join(",") + "|" + sites.closed.join(",");
+  if (current?.key !== key) current = { blocks, colony, army, dark, tethers, body, heat, glows, sites, key, ver: ++ver };
   draw();
 }
 
@@ -561,7 +569,7 @@ function draw() {
     coreCv!.getContext("2d")!.putImageData(new ImageData(drawCore(frame, current.heat, current.body), CORE_PX, CORE_PX), 0, 0);
   }
   warp!.resize(size);
-  warp!.draw(drawStrip(current.blocks, frame, light, current.colony, current.army, current.dark, current.tethers, current.body, current.heat, current.glows), current.blocks.length, H);
+  warp!.draw(drawStrip(current.blocks, frame, light, current.colony, current.army, current.dark, current.tethers, current.body, current.heat, current.glows, current.sites), current.blocks.length, H);
 }
 
 // ------------------------------------------------------------------ one block, straight
@@ -577,7 +585,7 @@ export function tileArt(i: number): string {
   if (tiles.size > 64) tiles.clear();
   const n = current.blocks.length, W = n * TILE;
   // the sun straight over this block, so the picture is never in the planet's night
-  const strip = drawStrip(current.blocks, 0, Math.PI + (2 * Math.PI * i) / n, current.colony, current.army, current.dark, current.tethers, current.body, current.heat);
+  const strip = drawStrip(current.blocks, 0, Math.PI + (2 * Math.PI * i) / n, current.colony, current.army, current.dark, current.tethers, current.body, current.heat, [], current.sites);
   let top = H;
   for (let y = 0; y < H && top === H; y++) for (let x = 0; x < TILE; x++) if (strip[(y * W + i * TILE + x) * 4 + 3]) { top = y; break; }
   const h = Math.max(1, H - Math.max(0, top - 2)), y0 = H - h, img = new ImageData(TILE, h);
