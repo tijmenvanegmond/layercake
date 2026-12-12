@@ -371,6 +371,7 @@ Tijmen: build up an invasion force in high orbit (outside defence range), send i
 - Rivals build ring habitats once they hold four colonies (one per four), at a shipyard with the goods on hand. A finished ring now joins the galaxy (rivalTurn returns the galaxy; before, a rival's ring would have been lost).
 - At war: one warship and one colony ship at a time instead of waiting for every shipyard to be idle; a held orbit keeps a yard free for troop ships; troop ships gather in high orbit until they are strong enough to go down.
 - Not done: rivals don't fight each other, and don't use bombardment or low-orbit cover on purpose; brownouts stay around 5% of colony-months (as before).
+
 ## Building on volcanoes and planet tapping (2026-12-11, Tijmen: "tech to build on volcano, let make planet tapping a thing. Mining its red hot core, but it drains the core"; calls below are mine, all reversible)
 - **Lava Foundations** (Deep, after Magma Taps): generators (+4 power), mines and industry (+1 alloy) can go on volcanoes. Cities and farms can't, and you still can't land on one.
 - **Core Tap** reworked: on a mine or generator, +8 power, +4 minerals, +1 alloy, but only on a volcano until **Mantle Bores** (any mine or generator). Its tech now needs Lava Foundations and Geothermal Taps.
@@ -426,3 +427,11 @@ Tijmen: build up an invasion force in high orbit (outside defence range), send i
 - 15 new pairs, mostly terrain kept next to a building (water/ice cool a Power Plant, vents and ruins next to a Park, ruins/wrecks/jungle next to a Research Campus, a wreck next to industry, a crater next to a mine), a few building chains (Smelter + Foundry, city + Recycler, Purifier or Battery next to a city, Observatory next to a military district for infantry) and one bad one (jungle next to a farm).
 - **Lateral Drilling** (Deep, after Prospecting, 90): a mine gets +1 mineral, +1 research or +1 power for each mineral, crystal or oil deposit under a neighbouring block (SynergyDef.tech; `both` so two mines on deposits feed each other).
 - Rivals try sites in order of the links a district, building or focus would make there (ai.ts linkGain) instead of the first free block round the ring. scripts/rivals.ts, 300 months, 3 seeds: alloys 6 -> 13 a month, research 12 -> 15.
+
+## Design calls made (2026-12-12, specialised worlds and depot targets; all reversible)
+Tijmen: "The automatic transfer of resources is nice, but needs some tweaking, smaller target set able depots could help. We need a way to specialize planets (importing orbital goods)".
+- Per good, a colony is an exporter, an importer or neither (one button that cycles ⬆ / ⬇ / · in the Freight tab). Export: spare launch capacity lifts everything above 3 months of what the surface uses (at least 20). Import: the depot asks the system for 6 months of the surface's use (at least 30) and launches bring it down as it lands; an importer never lifts that good. Freighters already carry spare goods to whoever asks, so this needs no new transport.
+- Depot targets: per good, what a depot keeps on hand (0 to 500; unset keeps the old buffer of 40 minerals and 20 alloys, and 0 for an imported good). A target you set is also a request, so freighters fill it from the rest of the system.
+- No 1-unit hauls: in-system trips wait for 10 units, or all that is asked if less.
+- Launch capacity grows: Freight Lines research (after Orbital Logistics, 140) gives every colony half again; manual launch orders go up to 200 a month. Spaceports and Space Elevators stay the main way up.
+- Rivals don't use plans yet; between systems, keep-stocked lane routes already serve importers.

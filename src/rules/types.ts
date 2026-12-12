@@ -192,6 +192,8 @@ export interface TechMods {
   depotMult?: number;
   /** Extra launch capacity up per month at every colony (down gets twice this, like the rest). */
   launchUp?: number;
+  /** Launch capacity (up and down) this fraction more at every colony (0.5 = +50%). */
+  launchMult?: number;
   /** Blocks added to a survey's radius. */
   surveyScan?: number;
   /** Blocks added to a deep scan's radius. */
@@ -455,6 +457,10 @@ export interface GameState {
   orbitStock: Stock;
   /** Standing launch orders, run every month within the colony's launch capacity. */
   lifts: Lift[];
+  /** What this depot keeps on hand per good, where the colony set it (else AUTO_LIFT.buffer). A set target is a request. */
+  targets?: Partial<Stock>;
+  /** A specialised world (PLAN in data.ts): goods it exports (lifts its surplus) or imports (brings down what it uses). */
+  plan?: Partial<Record<Resource, Plan>>;
   /** Construction queue: the colony's builders (builders()) work the first orders that have their goods; the rest wait.
    *  Costs are paid when ordered. */
   queue: Order[];
@@ -516,6 +522,7 @@ export interface GameState {
   nextEvent: number;
 }
 
+export type Plan = "export" | "import";
 /** A standing order to move goods between the surface and orbit every month (up draws power at the launch site; down is free). */
 export interface Lift { resource: Resource; amount: number; up: boolean }
 /** A paid build waiting for (or under) construction. */
