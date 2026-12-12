@@ -435,3 +435,11 @@ Tijmen: "The automatic transfer of resources is nice, but needs some tweaking, s
 - No 1-unit hauls: in-system trips wait for 10 units, or all that is asked if less.
 - Launch capacity grows: Freight Lines research (after Orbital Logistics, 140) gives every colony half again; manual launch orders go up to 200 a month. Spaceports and Space Elevators stay the main way up.
 - Rivals don't use plans yet; between systems, keep-stocked lane routes already serve importers.
+
+## Design calls made (2026-12-12, launches that explain themselves; all reversible)
+Tijmen: "supply depot should work more intuitively, too often nothing shipping to orbit, unclear why", "is up a percentage, or just w/e can be put in the depots", "other planets stocks should be fillable from others (stock sliders)".
+- Found in play: the depot already held its small target (40 minerals, 20 alloys, no food), so nothing more went up; launches needed spare power a fresh colony doesn't have (0.2 a unit); shuttles lifted 10 a month.
+- Defaults: every depot keeps 100 minerals, alloys and food; shuttles lift 20 a month; launches draw a quarter of the power they did (shuttle 0.05, spaceport 0.03, elevator 0.01 a unit).
+- The Freight tab shows each good's launch this month: what went up, or why not (🚀 capacity, ⚡ power, 🏔 surface reserve or empty, 📦 depot full, 🔒 blockade) with the fix in the tooltip, and one line per cause.
+- Depot targets are sliders (0 to 2000), and every target is a request the system's freighters fill. A build or shipyard may still take from another depot's target stock; filling a target never takes below another depot's target.
+

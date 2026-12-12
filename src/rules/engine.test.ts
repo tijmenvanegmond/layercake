@@ -806,8 +806,8 @@ test("logistics: spaceports and elevators raise launch capacity, and the elevato
   // cheapest capacity first: elevator, then spaceport, then shuttles
   const all = LAUNCH.elevator + LAUNCH.spaceport + LAUNCH.base;
   assert.equal(liftEnergy(launchCapacity(t).tiers, 0, all), LAUNCH.elevator * LAUNCH.elevatorEnergy + LAUNCH.spaceport * LAUNCH.spaceportEnergy + LAUNCH.base * LAUNCH.upEnergy);
-  const lift = (x: typeof s) => economy(setLift({ ...x, orbitStock: { minerals: 40, food: 0, alloys: 0, research: 0 } }, { resource: "alloys", amount: 50, up: true })).launch;
-  assert.ok(lift(t).energy / 50 < lift(s).energy / lift(s).usedUp / 4, "a unit up by elevator costs a fraction of the shuttle fare");
+  const lift = (x: typeof s) => economy(setLift({ ...x, targets: { minerals: 0, food: 0, alloys: 0 }, orbitStock: { minerals: 40, food: 0, alloys: 0, research: 0 } }, { resource: "alloys", amount: 50, up: true })).launch;
+  assert.ok(lift(t).energy / 50 < lift(s).energy / lift(s).usedUp / 3, "a unit up by elevator costs a fraction of the shuttle fare");
   assert.equal(lift(t).usedUp, 50);
   assert.equal(lift(s).usedUp, LAUNCH.base + LAUNCH.spaceport, "without one it is slow too");
 });
@@ -879,7 +879,7 @@ test("automatic launches: what orbit waits for goes up by itself, short of capac
   s.lifts = [];
   // idle: the buffer fills from what the surface has beyond what it keeps, within capacity
   const idle = economy(s).launch;
-  assert.ok(idle.auto.length && idle.auto.every((a) => a.why === "depot buffer"));
+  assert.ok(idle.auto.length && idle.auto.every((a) => a.why === "depot target"));
   assert.ok(idle.usedUp <= LAUNCH.base);
   const poor = economy({ ...s, stock: { ...s.stock, alloys: AUTO_LIFT.keepSurface } }).launch;
   assert.ok(!poor.auto.some((a) => a.resource === "alloys"), "the buffer never takes what the surface keeps");

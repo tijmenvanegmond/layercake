@@ -834,14 +834,14 @@ export const POWER = {
  *  Going up draws power per unit at the launch site, cheapest capacity first: elevators, then spaceports, then shuttles. */
 export const LAUNCH = {
   /** Shuttles from the colony itself: slow and dear. */
-  base: 10,
-  upEnergy: 0.2,
+  base: 20,
+  upEnergy: 0.05,
   /** Per Spaceport building. */
   spaceport: 20,
-  spaceportEnergy: 0.1,
+  spaceportEnergy: 0.03,
   /** Per Space Elevator: the fast, cheap way up. */
   elevator: 60,
-  elevatorEnergy: 0.02,
+  elevatorEnergy: 0.01,
   downMult: 2,
   amounts: [1, 2, 5, 10, 20, 50, 100, 200],
 };
@@ -854,13 +854,14 @@ export const DEPOT = { base: 400, perDepot: 600 };
  *  routes), then manual launch orders, then tops up a small buffer from what the surface has beyond `keepSurface`. */
 export const AUTO_LIFT = {
   /** What a depot keeps on hand unless the colony sets its own target (GameState.targets). */
-  buffer: { minerals: 40, alloys: 20 } as Partial<Stock>,
+  buffer: { minerals: 100, alloys: 100, food: 100 } as Partial<Stock>,
   keepSurface: 50,
-  /** The depot targets a colony can pick for a good. A target you set is also a request: freighters fill it. */
-  targets: [0, 100, 250, 500, 2000],
+  /** The stops on a depot's target slider. Every target (the default too) is a request: freighters fill it from the
+   *  rest of the system, and launches top it up from the surface. */
+  targets: [0, 25, 50, 100, 150, 250, 350, 500, 750, 1000, 1500, 2000],
 };
 
-/** Specialised worlds (GameState.plan, per good).W Export: launches lift everything the surface has beyond a reserve,
+/** Specialised worlds (GameState.plan, per good). Export: launches lift everything the surface has beyond a reserve,
  *  and the system's freighters take it where it is asked for. Import: the depot asks for enough to keep the surface
  *  stocked, and launches bring it down as it arrives (down is free). Both scale with what the surface uses a month. */
 export const PLAN = {

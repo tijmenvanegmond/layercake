@@ -262,16 +262,22 @@ export interface Launch {
   energy: number;
   /** Goods sent down by themselves this month to keep the depot within capacity or make room for launches up. */
   cleared: Partial<Stock>;
-  /** Goods lifted by themselves this month, and why (a build, "ships, upkeep and routes", or the depot buffer). */
+  /** Goods lifted by themselves this month, and why (a build, "ships, upkeep and routes", the depot target, or export). */
   auto: { resource: Resource; amount: number; why: string }[];
   /** What orbit still waits for after this month's launches: short of launch capacity, or not on the surface either. */
   short: { capacity: Partial<Stock>; surface: Partial<Stock> };
   /** Imported goods brought down from the depot this month. */
   imported: Partial<Stock>;
+  /** Goods orbit asked for this month (builds, ships, the depot target, exports, launch orders) that didn't all go up,
+   *  with what stopped them (the first ask that fell short) and how many stayed down (Infinity: an export's surplus). */
+  held: Partial<Record<Resource, { why: Held; left: number }>>;
 }
+/** Why a launch up fell short: what to fix to get it moving. */
+export type Held = "blockade" | "capacity" | "power" | "depot full" | "surface empty" | "surface keeps";
 
 // ------------------------------------------------------------------ depot targets and specialised worlds
-/** What a colony's depot keeps on hand of a good: its own target, else the default buffer (none for what it imports). */
+/** What a colony's depot keeps on hand of a good (and asks the system for): its own target, else the default buffer
+ *  (none for what it imports). */
 export const depotTarget = (s: GameState, k: Resource) => s.targets?.[k] ?? (s.plan?.[k] === "import" ? 0 : AUTO_LIFT.buffer[k] ?? 0);
 export const planOf = (s: GameState, k: Resource): Plan | undefined => s.plan?.[k];
 /** Surface stock an exporter keeps for itself (it lifts the rest). */
@@ -410,7 +416,7 @@ function economyOf(state: GameState): Economy {
   const cap = launchCapacity(state, { dark: darkBlocks, orbitDark });
   // launches run on spare power, and may dip into the batteries only down to half (the rest is kept for shortfalls)
   const powerLeft = () => Math.max(0, gridSupply - gridLoad + Math.max(0, charge - capacity / 2) - launch.energy);
-  const launch: Launch = { capUp: cap.up, capDown: cap.down, usedUp: 0, usedDown: 0, energyPerUnit: cap.energyPerUnit, moved: [], energy: 0, cleared: {}, auto: [], short: { capacity: {}, surface: {} }, imported: {} };
+  const launch: Launch = { capUp: cap.up, capDown: cap.down, usedUp: 0, usedDown: 0, energyPerUnit: cap.energyPerUnit, moved: [], energy: 0, cleared: {}, auto: [], short: { capacity: {}, surface: {} }, imported: {}, held: {} };
   const sur = Object.fromEntries(RESOURCES.map((k) => [k, state.stock[k] + net[k]])) as Record<Resource, number>;
   const orb = Object.fromEntries(RESOURCES.map((k) => [k, orbitStock[k] + orbitNet[k]])) as Record<Resource, number>;
   const lifts = state.phase === "colony" && !launchesBlocked(state) ? state.lifts ?? [] : []; // a low-orbit blockade stops every launch
@@ -438,7 +444,7 @@ function economyOf(state: GameState): Economy {
   const blocked = state.phase !== "colony" || launchesBlocked(state);
   /** Lift up to n of k if capacity, surface stock (above `keep`), power and depot room allow; returns what went up. */
   const up = (k: Resource, n: number, keep = 0, makeRoom: "any" | "free" | "none" = "free") => {
-    if (blocked) return 0;
+    if (blocked) { if (n >= 1 && launchesBlocked(state) && !launch.held[k]) launch.held[k] = { why: "blockade", left: n }; return 0; }
     const fare = (x: number) => liftEnergy(cap.tiers, launch.usedUp, x);
     const can = () => {
       let x = Math.floor(Math.min(n, cap.up - launch.usedUp, sur[k] - keep));
@@ -454,14 +460,22 @@ function economyOf(state: GameState): Economy {
     const e = liftEnergy(cap.tiers, launch.usedUp, amt);
     sur[k] -= amt; orb[k] += amt;
     launch.usedUp += amt; launch.energy += e;
+    if (amt < n && !launch.held[k]) launch.held[k] = { why: heldBy(k, keep), left: n - amt };
     return amt;
+  };
+  /** What stops one more unit of k going up now. */
+  const heldBy = (k: Resource, keep: number): Held => {
+    if (cap.up - launch.usedUp < 1) return "capacity";
+    if (sur[k] - keep < 1) return sur[k] < 1 ? "surface empty" : "surface keeps";
+    if (liftEnergy(cap.tiers, launch.usedUp, 1) > powerLeft() + 1e-9) return "power";
+    return "depot full";
   };
   // 1. automatic launches: what orbit waits for, the oldest build first, then ships, upkeep and routes
   const demands: { k: Resource; n: number; why: string }[] = [];
   for (const o of state.queue ?? []) for (const [k, v] of Object.entries(o.waiting ?? {}) as [Resource, number][]) if (v > 0) demands.push({ k, n: v, why: actionName(o.action) });
   const queued = waitingFor(state);
-  // (targets the colony set are in wants too, for the freighters; launches top those up in step 3)
-  for (const k of LIFTABLE) { const more = (state.wants?.[k] ?? 0) - (queued[k] ?? 0) - Math.max(0, state.targets?.[k] ?? 0); if (more >= 1) demands.push({ k, n: more, why: "ships, upkeep and routes" }); }
+  // (depot targets are in wants too, for the freighters; launches top those up in step 3)
+  for (const k of LIFTABLE) { const more = (state.wants?.[k] ?? 0) - (queued[k] ?? 0) - depotTarget(state, k); if (more >= 1) demands.push({ k, n: more, why: "ships, upkeep and routes" }); }
   const covered = Object.fromEntries(RESOURCES.map((k) => [k, orb[k] + (state.nearby?.[k] ?? 0)])) as Record<Resource, number>;
   const asked = Object.fromEntries(RESOURCES.map((k) => [k, 0])) as Record<Resource, number>;
   const note = (k: Resource, amount: number, why: string) => { if (amount >= 1) launch.auto.push({ resource: k, amount, why }); };
@@ -504,7 +518,7 @@ function economyOf(state: GameState): Economy {
   for (const k of LIFTABLE) {
     const b = depotTarget(state, k);
     if (plan[k] === "import" || orb[k] >= b) continue;
-    note(k, up(k, Math.ceil(b - orb[k]), plan[k] === "export" ? exportReserve(surfaceUse, k) : AUTO_LIFT.keepSurface, "none"), state.targets?.[k] !== undefined ? "depot target" : "depot buffer");
+    note(k, up(k, Math.ceil(b - orb[k]), plan[k] === "export" ? exportReserve(surfaceUse, k) : AUTO_LIFT.keepSurface, "none"), "depot target");
   }
   // 4. exports: whatever capacity is left lifts the surplus above the surface reserve
   for (const k of LIFTABLE) if (plan[k] === "export") note(k, up(k, Infinity, exportReserve(surfaceUse, k), "none"), "export");

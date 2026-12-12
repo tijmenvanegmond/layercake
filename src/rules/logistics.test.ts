@@ -147,10 +147,10 @@ test("lane routes are checked: real cargo, known rules, no duplicates, a cap per
   assert.match(checkRoute(e, { from: a, to: b, resource: "research", rule: { kind: "fixed", amount: 5 } })!, /cargo/);
   assert.match(checkRoute(e, { from: a, to: b, resource: "food", rule: { kind: "fixed", amount: 7 } })!, /rule/);
   e = addRoute(e, { from: a, to: b, resource: "food", rule: { kind: "fixed", amount: 5 } });
-  assert.match(checkRoute(e, { from: a, to: b, resource: "food", rule: { kind: "keep", level: 50 } })!, /already/);
+  assert.match(checkRoute(e, { from: a, to: b, resource: "food", rule: { kind: "keep", level: FREIGHT.keepLevels[0] } })!, /already/);
   for (const k of ["minerals", "alloys"] as const) e = addRoute(e, { from: a, to: b, resource: k, rule: { kind: "fixed", amount: 5 } });
   e = addRoute(e, { from: b, to: a, resource: "food", rule: { kind: "fixed", amount: 5 } });
-  assert.match(checkRoute(e, { from: a, to: b, resource: "food", rule: { kind: "keep", level: 100 } })!, /At most|already/);
+  assert.match(checkRoute(e, { from: a, to: b, resource: "food", rule: { kind: "keep", level: FREIGHT.keepLevels[1] } })!, /At most|already/);
   e = removeRoute(e, e.routes[0].id);
   assert.equal(e.routes.length, 3);
 });
@@ -176,8 +176,8 @@ test("a lane route flies one cargo per trip along its path, pays more, and deliv
 
 test("a keep route tops the destination up to its level, counting cargo on the way", () => {
   let { e, a, b } = twoSystems();
-  e = setOrbit(e, b, { food: 40 });
-  e = addRoute(e, { from: a, to: b, resource: "food", rule: { kind: "keep", level: 50 } });
+  e = setOrbit(e, b, { food: FREIGHT.keepLevels[0] - 10 });
+  e = addRoute(e, { from: a, to: b, resource: "food", rule: { kind: "keep", level: FREIGHT.keepLevels[0] } });
   e = dispatch({ ...e, month: e.month + 1 });
   assert.equal(freights(e).find((f) => f.route)!.cargo!.amount, 10, "just the gap");
   e = { ...e, hulls: [...e.hulls, { id: 99, home: a, hold: FREIGHTER.hold, busyUntil: 0 }] };
@@ -256,26 +256,40 @@ test("a long run conserves goods: freight never creates or loses any", () => {
   assert.ok(orb(e, b).minerals > 0, "the overflow moved");
 });
 
-test("depot targets: a colony sets what its depot keeps; a set target is a request the freighters fill", () => {
+test("depot targets: every depot keeps a target per good, and asks the rest of the system to fill it", () => {
   let { e, a, b } = pair();
   assert.throws(() => setTarget(colonyOn(e, b)!.state, "minerals", 33), /Unknown target/);
+  e = setOrbit(e, a, { food: 400, minerals: 100, alloys: 100 });
   e = setOrbit(e, b, { minerals: 0, food: 0 });
   const s = { ...colonyOn(e, b)!.state, stock: { ...colonyOn(e, b)!.state.stock, food: 0 } };
-  e = withColony(e, b, setTarget(s, "food", 100));
-  assert.equal(depotTarget(colonyOn(e, b)!.state, "food"), 100);
-  assert.equal(depotTarget(colonyOn(e, b)!.state, "minerals"), AUTO_LIFT.buffer.minerals, "the rest keep the default buffer");
-  assert.equal(requestsOf(e, colonyOn(e, b)!).food, 100);
+  e = withColony(e, b, setTarget(s, "food", 250));
+  assert.equal(depotTarget(colonyOn(e, b)!.state, "food"), 250);
+  assert.equal(depotTarget(colonyOn(e, b)!.state, "minerals"), AUTO_LIFT.buffer.minerals, "the rest keep the default");
+  assert.equal(requestsOf(e, colonyOn(e, b)!).food, 250);
   e = dispatch({ ...withNearby(e), month: e.month + 1 });
-  assert.ok(freights(e).some((f) => f.from === a && f.to === b && f.cargo!.resource === "food"), "food flies from a to fill b's target");
-  // back to the default: no request
+  const food = freights(e).filter((f) => f.from === a && f.to === b && f.cargo!.resource === "food");
+  assert.ok(food.length, "food flies from a to fill b's target");
+  assert.ok(orb(e, a).food >= depotTarget(colonyOn(e, a)!.state, "food"), "but never from below a's own target");
+  assert.ok(!freights(e).some((f) => f.cargo!.resource === "minerals"), "a's minerals are all its own target: nothing to share");
+  // back to the default
   e = withColony(e, b, setTarget(colonyOn(e, b)!.state, "food", undefined));
-  assert.equal(requestsOf(e, colonyOn(e, b)!).food ?? 0, 0);
+  assert.equal(requestsOf(e, colonyOn(e, b)!).food, AUTO_LIFT.buffer.food);
+});
+
+test("a build may draw on another depot's target stock; filling a target never does", () => {
+  let { e, a, b } = pair();
+  e = setOrbit(e, a, { alloys: depotTarget(colonyOn(e, a)!.state, "alloys") });
+  e = setOrbit(e, b, { alloys: 0 });
+  assert.equal(checkBuildFreighter(e, b), null, "b can count on a's target stock for a freighter");
+  e = buildFreighter(e, b);
+  e = dispatch({ ...withNearby(e), month: e.month + 1 });
+  assert.equal(freights(e).filter((f) => f.cargo!.resource === "alloys").reduce((t, f) => t + f.cargo!.amount, 0), FREIGHTER.cost.alloys, "just what the yard needs");
 });
 
 test("a farm world feeds a forge world: exports go up, freighters carry them, imports come down", () => {
   let { e, a, b } = pair();
   const sa = colonyOn(e, a)!.state, sb = colonyOn(e, b)!.state;
-  e = withColony(e, a, setPlan({ ...sa, stock: { ...sa.stock, minerals: 600 }, orbitStock: { ...sa.orbitStock, minerals: 0, alloys: 50, food: 50 } }, "minerals", "export"));
+  e = withColony(e, a, setPlan({ ...sa, stock: { ...sa.stock, minerals: 600 }, orbitStock: { ...sa.orbitStock, minerals: 100, alloys: 100, food: 100 } }, "minerals", "export"));
   e = withColony(e, b, setPlan({ ...sb, stock: { ...sb.stock, minerals: 0 }, orbitStock: { ...sb.orbitStock, minerals: 0 } }, "minerals", "import"));
   const level = importLevel(economy(colonyOn(e, b)!.state).surfaceUse, "minerals");
   assert.equal(importAsk(colonyOn(e, b)!.state).minerals, level, "the importer's depot asks for a full surface");
@@ -293,15 +307,17 @@ test("a farm world feeds a forge world: exports go up, freighters carry them, im
 test("an exporter lifts its surplus above the reserve; an importer brings down only what orbit doesn't need", () => {
   const { e, a } = pair();
   const s0 = colonyOn(e, a)!.state;
-  const ex = setPlan({ ...s0, stock: { ...s0.stock, food: 500 }, orbitStock: { ...s0.orbitStock, minerals: 40, alloys: 20, food: 0 }, lifts: [] }, "food", "export");
+  const ex = setPlan({ ...s0, stock: { ...s0.stock, food: 500 }, orbitStock: { ...s0.orbitStock, minerals: 100, alloys: 100, food: 0 }, lifts: [] }, "food", "export");
   const eco = economy(ex);
-  const up = eco.launch.auto.filter((x) => x.resource === "food" && x.why === "export").reduce((t, x) => t + x.amount, 0);
-  assert.ok(up > 0 && up <= eco.launch.capUp, "food goes up as far as capacity allows");
+  const up = eco.launch.auto.filter((x) => x.resource === "food").reduce((t, x) => t + x.amount, 0);
+  assert.equal(up, eco.launch.capUp, "food goes up as far as capacity allows");
   assert.ok(ex.stock.food + eco.net.food >= exportReserve(eco.surfaceUse, "food") - 1e-6, "never below the reserve");
   // an importer with goods its own build waits for keeps those in orbit
-  const im = setPlan({ ...s0, stock: { ...s0.stock, minerals: 0 }, orbitStock: { ...s0.orbitStock, minerals: 300, food: 0, alloys: 20 }, wants: { minerals: 250 }, lifts: [] }, "minerals", "import");
+  const im = setPlan({ ...s0, stock: { ...s0.stock, minerals: 0 }, orbitStock: { ...s0.orbitStock, minerals: 300, food: 0, alloys: 0 }, wants: { minerals: 250 }, lifts: [] }, "minerals", "import");
   const ei = economy(im);
-  assert.equal(ei.launch.imported.minerals, Math.min(importLevel(ei.surfaceUse, "minerals"), 300 - 250, ei.launch.capDown));
+  assert.ok((ei.launch.imported.minerals ?? 0) >= 1, "some comes down");
+  assert.ok(im.orbitStock.minerals + ei.orbitNet.minerals >= 250, "what the build waits for stays up");
+  assert.ok(im.stock.minerals + ei.net.minerals <= importLevel(ei.surfaceUse, "minerals") + 1e-6, "only up to the import level");
   assert.ok(!ei.launch.auto.some((x) => x.resource === "minerals"), "an importer never lifts what it imports");
 });
 

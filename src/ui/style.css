@@ -331,7 +331,11 @@ table.stocks { width: 100%; border-collapse: collapse; font-size: 14px; margin: 
 table.stocks tr:nth-child(2) td { background: #ffffff06; }
 table.stocks th, table.stocks td { text-align: right; padding: 1px 4px; }
 table.stocks td:first-child { text-align: left; }
-table.stocks tr.keep select { width: 100%; min-width: 0; padding: 0 1px; font-size: 13px; text-align: right; }
+.keeps { display: grid; gap: 1px; margin: 2px 0 4px; }
+.keeps small { color: #b9c3e6; }
+.keeps .keep { display: grid; grid-template-columns: 22px minmax(0, 1fr) 44px; align-items: center; gap: 6px; font-size: 14px; }
+.keeps .keep input { width: 100%; accent-color: #7fa8ff; }
+.keeps .keep b { text-align: right; font-variant-numeric: tabular-nums; }
 table.stocks tr.plan button { width: 100%; min-width: 0; }
 table.stocks tr.plan button.none { color: #6d7593; }
 table.stocks tr.plan button.export { color: #ffd27a; border-color: #b8873a; }

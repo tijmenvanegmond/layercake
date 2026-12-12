@@ -13,7 +13,7 @@
 //   until it lands (so it can be intercepted), and deliver() drops cargo whose destination is gone. A depot is a colony
 //   orbit, so blockading or taking an orbit cuts it out.
 import { FREIGHT, FREIGHTER, HULLS, INTERSTELLAR_FREIGHT_MULT, SHIP_CLASSES } from "./data.ts";
-import { depotCapacity, depotUsed, economy, freeSurface, importAsk, launchesBlocked, LIFTABLE, waitingFor } from "./engine.ts";
+import { depotCapacity, depotTarget, depotUsed, economy, freeSurface, importAsk, launchesBlocked, LIFTABLE, waitingFor } from "./engine.ts";
 import { pathBetween, planetOf, sysOf, travelTime } from "./galaxy.ts";
 import { RESOURCES } from "./types.ts";
 import type { Resource, Stock } from "./types.ts";
@@ -118,42 +118,46 @@ const landedIn = (e: Empire, system: number) => e.colonies.filter((c) => c.state
 /** Months of orbital upkeep each depot asks to keep on hand. */
 export const UPKEEP_MONTHS = 6;
 
-/** What a colony's depot asks for: goods its queued builds and shipyard wait for, an upkeep buffer for its orbitals,
- *  the depot targets the colony set, and (an importer) enough to keep its surface stocked. */
-export function requestsOf(e: Empire, c: Colony): Partial<Stock> {
-  const out = ownRequests(e, c);
-  for (const [k, v] of Object.entries(importAsk(c.state)) as [Resource, number][]) out[k] = (out[k] ?? 0) + v;
-  return out;
-}
-/** A depot's requests for orbit's own use (what launches never send down): all of requestsOf but the imports. */
-function ownRequests(e: Empire, c: Colony): Partial<Stock> {
-  const out: Partial<Stock> = { ...waitingFor(c.state) };
-  for (const [k, v] of Object.entries(c.state.targets ?? {}) as [Resource, number][]) if (v > 0) out[k] = (out[k] ?? 0) + v;
-  for (const y of e.yards) if (y.planet === c.planet) for (const [k, v] of Object.entries(y.waiting ?? {}) as [Resource, number][]) if (v > 0) out[k] = (out[k] ?? 0) + v;
+/** What a colony's depot asks for, in two tiers. `need`: goods its queued builds and shipyards wait for, an upkeep buffer
+ *  for its orbitals and parked warships, a trip's worth for outbound routes. `keep`: its depot targets and (an importer)
+ *  enough to keep its surface stocked. A need may draw on another depot's target stock; filling a target never does. */
+export function asksOf(e: Empire, c: Colony): { need: Partial<Stock>; keep: Partial<Stock> } {
+  const need: Partial<Stock> = { ...waitingFor(c.state) };
+  for (const y of e.yards) if (y.planet === c.planet) for (const [k, v] of Object.entries(y.waiting ?? {}) as [Resource, number][]) if (v > 0) need[k] = (need[k] ?? 0) + v;
   const use = economy(c.state).orbit.flat().filter((o) => o !== null);
   for (const k of LIFTABLE) {
     const burn = -use.reduce((t, o) => t + Math.min(0, o.yield[k] ?? 0), 0);
-    if (burn > 0) out[k] = (out[k] ?? 0) + burn * UPKEEP_MONTHS;
+    if (burn > 0) need[k] = (need[k] ?? 0) + burn * UPKEEP_MONTHS;
   }
   // warships parked over this planet draw upkeep from its depot
   for (const w of e.warships.filter((w) => w.to === undefined && w.planet === c.planet))
-    for (const [k, v] of Object.entries(SHIP_CLASSES[w.cls ?? "frigate"].upkeep) as [Resource, number][]) out[k] = (out[k] ?? 0) + v * UPKEEP_MONTHS;
+    for (const [k, v] of Object.entries(SHIP_CLASSES[w.cls ?? "frigate"].upkeep) as [Resource, number][]) need[k] = (need[k] ?? 0) + v * UPKEEP_MONTHS;
   // outbound lane routes (and trade routes that sell) want a trip's worth ready in orbit
   for (const r of e.routes) {
     if (r.from !== c.planet) continue;
     // a trip's worth of goods (selling or carrying; buying flies out empty). Its fee is paid in credits.
     const trip = r.rule.kind === "fixed" ? r.rule.amount : FREIGHTER.hold;
-    if (r.trade?.side !== "buy") out[r.resource] = (out[r.resource] ?? 0) + trip;
+    if (r.trade?.side !== "buy") need[r.resource] = (need[r.resource] ?? 0) + trip;
   }
-  return out;
+  const keep: Partial<Stock> = {};
+  for (const k of LIFTABLE) { const t = depotTarget(c.state, k); if (t > 0) keep[k] = t; }
+  for (const [k, v] of Object.entries(importAsk(c.state)) as [Resource, number][]) keep[k] = (keep[k] ?? 0) + v;
+  return { need, keep };
 }
-/** The rest of the system's depots, less what their own requests need: what a colony here can count on getting. */
+const plus = (a: Partial<Stock>, b: Partial<Stock>) => { const out = { ...a }; for (const [k, v] of Object.entries(b) as [Resource, number][]) out[k] = (out[k] ?? 0) + v; return out; };
+/** Everything a colony's depot asks for (needs, targets and imports). */
+export function requestsOf(e: Empire, c: Colony): Partial<Stock> {
+  const a = asksOf(e, c);
+  return plus(a.need, a.keep);
+}
+/** The rest of the system's depots, less what their own needs take (their target stock counts as spare): what a
+ *  colony here can count on getting for its builds. */
 export function nearbyFor(e: Empire, planet: number, asks?: Map<number, Partial<Stock>>): Stock {
   const out = zero();
   if (e.colonies.find((c) => c.planet === planet)?.state.blockaded) return out; // cut off from the rest of the system
   for (const c of landedIn(e, sysOf(planet))) {
     if (c.planet === planet || c.state.blockaded) continue;
-    const own = asks?.get(c.planet) ?? requestsOf(e, c);
+    const own = asks?.get(c.planet) ?? asksOf(e, c).need;
     for (const k of LIFTABLE) out[k] += Math.max(0, c.state.orbitStock[k] - (own[k] ?? 0));
   }
   return out;
@@ -162,14 +166,11 @@ export function nearbyFor(e: Empire, planet: number, asks?: Map<number, Partial<
 export function withNearby(e: Empire): Empire {
   // each depot's requests once (not once per neighbour: that grew with the square of the colonies in a system)
   const landed = e.colonies.filter((c) => c.state.phase === "colony");
-  const own = new Map(landed.map((c) => [c.planet, ownRequests(e, c)]));
-  const asks = new Map(landed.map((c) => {
-    const out = { ...own.get(c.planet)! };
-    for (const [k, v] of Object.entries(importAsk(c.state)) as [Resource, number][]) out[k] = (out[k] ?? 0) + v;
-    return [c.planet, out];
-  }));
-  // wants (what launches never send down) leave imports out: those are in orbit to go down
-  return { ...e, colonies: e.colonies.map((c) => (c.state.phase === "colony" ? { ...c, state: { ...c.state, nearby: nearbyFor(e, c.planet, asks), wants: own.get(c.planet)! } } : c)) };
+  const asks = new Map(landed.map((c) => [c.planet, asksOf(e, c)]));
+  const needs = new Map([...asks].map(([p, a]) => [p, a.need]));
+  // wants (what launches never send down): needs and targets, not imports (those are in orbit to go down)
+  const wants = (c: Colony) => { const a = asks.get(c.planet)!, out = { ...a.need }; for (const k of LIFTABLE) { const t = depotTarget(c.state, k); if (t > 0) out[k] = (out[k] ?? 0) + t; } return out; };
+  return { ...e, colonies: e.colonies.map((c) => (c.state.phase === "colony" ? { ...c, state: { ...c.state, nearby: nearbyFor(e, c.planet, needs), wants: wants(c) } } : c)) };
 }
 /** Goods a colony can count on: its own depot plus the spare in the rest of its system. */
 export function available(e: Empire, planet: number): Stock {
@@ -254,19 +255,26 @@ export function dispatch(e: Empire): Empire {
   for (const s of systems) {
     const members = [...cols.keys()].filter((p) => sysOf(p) === s);
     if (members.length < 2) continue;
-    const asks = new Map(members.map((p) => [p, requestsOf(e, cols.get(p)!)]));
-    const spare = (p: number, k: Resource) => stocks.get(p)![k] - (asks.get(p)![k] ?? 0);
-    for (const p of members) for (const k of LIFTABLE) {
-      let need = (asks.get(p)![k] ?? 0) - stocks.get(p)![k] - inFlight(p, k);
-      while (need >= 1) {
-        // no 1-unit trips: wait for a load worth flying, unless that is all that's asked
-        const src = members.filter((q) => q !== p && spare(q, k) >= Math.min(need, FREIGHT.shareMin)).sort((a, b) => spare(b, k) - spare(a, k))[0];
-        if (src === undefined) break;
-        const h = nearestHull(s, src);
-        if (!h) break;
-        const n = fly(h, src, p, k, Math.min(need, spare(src, k)));
-        if (n < 1) break;
-        need -= n;
+    const tiers = new Map(members.map((p) => [p, asksOf(e, cols.get(p)!)]));
+    const all = new Map([...tiers].map(([p, a]) => [p, plus(a.need, a.keep)]));
+    const spare = (p: number, k: Resource) => stocks.get(p)![k] - (all.get(p)![k] ?? 0);
+    // first what builds, yards, upkeep and routes need (from anything beyond the others' needs, their targets too),
+    // then targets and imports (only from what the others hold beyond their own targets)
+    for (const pass of ["need", "keep"] as const) {
+      const ask = pass === "need" ? (p: number) => tiers.get(p)!.need : (p: number) => all.get(p)!;
+      const free = pass === "need" ? (q: number, k: Resource) => stocks.get(q)![k] - (tiers.get(q)!.need[k] ?? 0) : spare;
+      for (const p of members) for (const k of LIFTABLE) {
+        let need = (ask(p)[k] ?? 0) - stocks.get(p)![k] - inFlight(p, k);
+        while (need >= 1) {
+          // no 1-unit trips: wait for a load worth flying, unless that is all that's asked
+          const src = members.filter((q) => q !== p && free(q, k) >= Math.min(need, FREIGHT.shareMin)).sort((a, b) => free(b, k) - free(a, k))[0];
+          if (src === undefined) break;
+          const h = nearestHull(s, src);
+          if (!h) break;
+          const n = fly(h, src, p, k, Math.min(need, free(src, k)));
+          if (n < 1) break;
+          need -= n;
+        }
       }
     }
     // 3. overflow: a depot over capacity sends its most plentiful good to the depot with most room
