@@ -108,9 +108,10 @@ export const BUILDINGS: BuildingDef[] = [
   { id: "vertical_farm", name: "Vertical Farm", short: "VFm", districts: ["city"], cost: 150, tech: "vertical_farms",
     effect: { add: { food: 3, energy: -1 } }, desc: "+3 food in the city" },
   // planet tapping (core.ts): a bore down to the molten core. Big output, but it drains the planet's core for everyone on it
-  { id: "core_tap", name: "Core Tap", short: "Tap", districts: ["mine", "energy"], cost: 300, tech: "core_tap",
+  // (2026-12-12, Tijmen "core draining isn't worth it": a burst of alloys, twice the drain; see CORE)
+  { id: "core_tap", name: "Core Tap", short: "Tap", districts: ["mine", "energy"], cost: 250, tech: "core_tap",
     terrain: ["volcano"], anyTerrainTech: "mantle_bores", core: true,
-    effect: { add: { energy: 8, minerals: 4, alloys: 1 } }, desc: "+8 power, +4 minerals, +1 alloy from the molten core. Drains the core" },
+    effect: { add: { alloys: 4, minerals: 4, energy: 4 } }, desc: "+4 alloys, +4 minerals, +4 power smelted from the molten core. Drains the core 2 a month" },
   // defences and barracks (ground war, ground.ts): military districts only
   { id: "flak_battery", name: "Flak Battery", short: "Flk", districts: ["military"], cost: 120, flak: 0.08, skyGuns: { attack: 6 },
     effect: { add: { energy: -1 } }, desc: "Shoots down 8% more of every landing on this planet, and hits enemy warships in the low orbit slot right above" },
@@ -333,6 +334,8 @@ export const TECHS: TechDef[] = [
     desc: "Generators, mines and industry can be built on volcanoes (generators +4 power, industry +1 alloy there)." },
   { id: "core_tap", name: "Core Tap", branch: "deep", cost: 320, requires: ["lava_foundations", "geothermal_taps"],
     desc: "Unlocks the Core Tap on a volcano's mine or generator: big output that drains the planet's molten core." },
+  { id: "heat_exchangers", name: "Heat Exchangers", branch: "deep", cost: 240, requires: ["core_tap"],
+    desc: "Core Taps keep full output until the core is down to 25% (not 50%). The ground still quakes below 50%." },
   { id: "mantle_bores", name: "Mantle Bores", branch: "deep", cost: 400, requires: ["core_tap", "crystal_lattices"],
     desc: "Core Taps can go on any mine or generator, not only on volcanoes." },
   { id: "war_orbital_defence", name: "Orbital Defence", branch: "military", cost: 120,
@@ -929,8 +932,10 @@ export const CORE = {
   bodyMult: { planet: 1, moon: 0.5, belt: 0, ring: 0 } as Record<string, number>,
   regen: { lava_moon: 0.6 } as Record<string, number>,
   /** Heat a lit tap draws a month. */
-  tapDrain: 1,
+  tapDrain: 2,
   fadeBelow: 0.5,
+  /** Heat Exchangers: taps keep full output down to this instead (quakes still start at quakeBelow). */
+  exchangers: { tech: "heat_exchangers", fadeBelow: 0.25 },
   quakeBelow: 0.5,
   /** Chance a month of a quake, per tap, at no heat left (scaled down toward quakeBelow), capped at quakeMax. */
   quake: 0.06,

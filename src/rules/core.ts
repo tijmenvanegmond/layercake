@@ -19,8 +19,10 @@ export const coreLeft = (s: Pick<GameState, "planetClass" | "blocks" | "core">) 
 };
 /** Heat left as a share of a full core (0 with no core at all). */
 export const heatOf = (s: Pick<GameState, "planetClass" | "blocks" | "core">) => { const max = coreMax(s); return max ? coreLeft(s) / max : 0; };
-/** How hard a tap runs at this heat: full down to CORE.fadeBelow, then falling to nothing. */
-export const tapFactor = (heat: number) => (heat >= CORE.fadeBelow ? 1 : Math.max(0, heat / CORE.fadeBelow));
+/** Heat a tap runs at full output down to (lower with Heat Exchangers). */
+export const fadeOf = (techs: readonly string[] = []) => (techs.includes(CORE.exchangers.tech) ? CORE.exchangers.fadeBelow : CORE.fadeBelow);
+/** How hard a tap runs at this heat: full down to fadeOf(techs), then falling to nothing. */
+export const tapFactor = (heat: number, techs: readonly string[] = []) => { const f = fadeOf(techs); return heat >= f ? 1 : Math.max(0, heat / f); };
 /** Does this block have a Core Tap on it? */
 export const isTap = (b: Block) => buildingsOn(b).some((id) => BUILDING_BY_ID[id]?.core);
 /** Heat a month kneaded back in (a tidal moon). */
@@ -66,7 +68,10 @@ export function coreMonth(s: GameState, dark: ReadonlySet<number> = new Set()): 
   if (extinct) blocks = blocks.map((b) => (CORE.dead[b.terrain] ? { ...b, terrain: CORE.dead[b.terrain] } : b));
   if (was > 0 && core <= 0) log.push({ tick: t, text: `The planet's core went cold: ${extinct ? "its volcanoes are extinct, its vents quiet, and " : ""}the Core Taps have nothing left to draw`, kind: "bad" });
   else if (extinct) log.push({ tick: t, text: "The planet's core is cold: its volcanoes and vents died down", kind: "info" });
-  else if (heat >= CORE.fadeBelow && core / max < CORE.fadeBelow) log.push({ tick: t, text: "The core is cooling: Core Taps give less from now on, and the ground grows restless", kind: "bad" });
+  else if (heat >= CORE.quakeBelow && core / max < CORE.quakeBelow)
+    log.push({ tick: t, text: `The core is cooling: ${fadeOf(s.techs) < CORE.quakeBelow ? "the Heat Exchangers keep the Core Taps at full for now, but" : "Core Taps give less from now on, and"} the ground grows restless`, kind: "bad" });
+  else if (fadeOf(s.techs) < CORE.quakeBelow && heat >= fadeOf(s.techs) && core / max < fadeOf(s.techs))
+    log.push({ tick: t, text: "The core is down to its last heat: Core Taps give less from now on", kind: "bad" });
   const coreDrain = drain || undefined;
   if (core === s.core && blocks === s.blocks && coreDrain === s.coreDrain && !log.length) return s;
   return logged({ ...s, blocks, core, coreDrain }, ...log);

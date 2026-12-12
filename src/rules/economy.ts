@@ -137,7 +137,7 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], syn 
     if (b.district === "city" || L <= 1) apply(i, { add: d.yield }, `${d.name} district`);
     else apply(i, { add: scaleYield(d.yield, LEVELS.output[L]) }, `${d.name} district L${L}`);
     for (const id of buildingsOn(b)) {
-      const bd = BUILDING_BY_ID[id], k = bd.core ? tapFactor(heat) : 1;
+      const bd = BUILDING_BY_ID[id], k = bd.core ? tapFactor(heat, techs) : 1;
       // a Core Tap gives what the core has left to give (core.ts)
       if (k < 1) apply(i, { add: scaleYield(bd.effect.add ?? {}, k) }, `${bd.name} at ${Math.round(k * 100)}%: the core is ${k > 0 ? "cooling" : "cold"}`);
       else apply(i, bd.effect, `${bd.name}: ${bd.desc}`);
