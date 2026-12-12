@@ -28,6 +28,7 @@ import { className, planetColor, planetPos, drawnR, STAR_BY_ID } from "./system.
 import { toggleNav } from "./nav.ts";
 import { alerts } from "./alerts.ts";
 import { tipProvider } from "./tip.ts";
+import { blockLinkLines, linkChangeHtml } from "./links.ts";
 import { holderName } from "./war.ts";
 import { economy } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
@@ -51,7 +52,8 @@ export function tipHtml(): string {
     const p = ui.state.phase === "colony" ? preview(ui.state, a) : null;
     const delta = p ? OUTPUTS.filter((k) => Math.abs(p[k]) >= 0.05).map((k) => `${signed(p[k])} ${RES_SHORT[k]}`).join(" ") : "";
     const scan = revealText(a);
-    return `<b class="pos">✓ ${toolName(ui.tool)}</b>${delta ? `<div>${delta} /mo</div>` : ""}${scan ? `<div>${scan}</div>` : ""}<div class="zero">click to do it</div>`;
+    const links = ui.state.phase === "colony" ? linkChangeHtml(ui.state, a) : "";
+    return `<b class="pos">✓ ${toolName(ui.tool)}</b>${delta ? `<div>${delta} /mo</div>` : ""}${links}${scan ? `<div>${scan}</div>` : ""}<div class="zero">click to do it</div>`;
   }
   if (ui.hover.level !== undefined) { const id = ui.state.orbit[ui.hover.block][ui.hover.level]; return id ? `<b>${ORBITAL_BY_ID[id].name}</b>` : ""; }
   const b = ui.state.blocks[ui.hover.block];
@@ -83,6 +85,7 @@ tipProvider({
     if (h.level !== undefined) { const y = yieldLine(eco.orbit[h.block]?.[h.level]?.yield); return html + (y ? `<div>${y}</div>` : ""); }
     const b = ui.state.blocks[h.block], t = TERRAIN_BY_ID[b.terrain], y = b.vision ? yieldLine(eco.blocks[h.block]?.yield) : "";
     if (y) html += `<div>${y}</div>`;
+    html += blockLinkLines(eco.synergies, h.block).join("");
     if (b.vision && t.blocker && !b.district) html += `<div class="zero">${t.blocker}</div>`;
     if (b.holder) html += `<div class="neg">Held by ${holderName(b.holder)}</div>`;
     return html;

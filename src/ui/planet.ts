@@ -12,12 +12,13 @@ import { planetR } from "./system.ts";
 import { baseOf } from "./camera.ts";
 import { cityPops } from "../rules/pops.ts";
 import { STARS } from "../rules/data.ts";
-import { activeSynergies, heatOf, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, scansOf, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
+import { activeSynergies, linkKey, heatOf, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, scansOf, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
 import type { Scan } from "../rules/engine.ts";
-import type { ActiveSynergy, Economy } from "../rules/engine.ts";
+import type { Economy } from "../rules/engine.ts";
+import { glowsOf, glowSvg } from "./links.ts";
 import type { GameState } from "../rules/types.ts";
 import { actionFor, hoverBlock, ui } from "./state.ts";
-import { ang, bands, CX, CY, DEPOSIT_BAND, geo, hubR, labelClass, layerOf as bandOf, link, ORBIT_R0, orbitRadius, pt, rad, ringFace, svg, T0, upright, wedge, xy } from "./util.ts";
+import { ang, bands, CX, CY, DEPOSIT_BAND, geo, hubR, labelClass, ORBIT_R0, orbitRadius, pt, rad, ringFace, svg, T0, upright, wedge, xy } from "./util.ts";
 
 export function renderPlanet(eco: Economy) {
   const n = ui.state.blocks.length;
@@ -144,18 +145,10 @@ export function renderPlanet(eco: Economy) {
     out += `<path class="cliff" d="M${pt(T0 - 2, a)} L${pt(top + 2, a)}"><title>Cliff: no synergies across it, and city reach costs an extra step to cross it</title></path>`;
   }
 
-  // synergy links: current ones, plus new ones the hovered action would create (dashed)
-  const key = (s: ActiveSynergy) => `${s.synergy.id}:${Math.min(s.a, s.b)}:${Math.max(s.a, s.b)}`;
-  const now = new Set(eco.synergies.map(key));
-  const after = ghost ? activeSynergies(ghost.blocks) : eco.synergies;
-  const afterKeys = new Set(after.map(key));
-  const slot = new Map<string, number>();
-  const nextSlot = (s: ActiveSynergy) => { const p = `${Math.min(s.a, s.b)}-${bandOf(s.synergy.b)}`; const k = slot.get(p) ?? 0; slot.set(p, k + 1); return k; };
-  for (const s of after) {
-    const involved = focus === null || s.a === focus || s.b === focus;
-    out += link(n, shown.blocks, s, nextSlot(s), `${now.has(key(s)) ? "" : "new"} ${involved ? "" : "dim"}`);
-  }
-  for (const s of eco.synergies) if (!afterKeys.has(key(s))) out += link(n, ui.state.blocks, s, nextSlot(s), "dim");
+  // neighbour links: a glow rising from each shared edge; the hovered order's new links dashed, the ones it breaks grey
+  const after = ghost ? activeSynergies(ghost.blocks, ghost.techs) : eco.synergies;
+  const glows = ui.state.phase === "colony" ? glowsOf(n, eco.synergies, after, focus, linkKey) : [];
+  out += glowSvg(n, shown.blocks, glows, pixel);
 
   // pops: a small count inside the ring under each of your cities (the colony's pops shared out by housing)
   if (ui.state.phase === "colony") cityPops(ui.state).forEach((p, i) => {
@@ -167,7 +160,7 @@ export function renderPlanet(eco: Economy) {
   out += renderOrbit(shown, eco);
   svg.innerHTML = out;
   pixelRing(shown.blocks, ui.state.phase === "colony", ui.colony !== null ? armyOnRing(ui.colony, ui.state) : [], eco.power.dark,
-    shown.orbit.map((o, i) => (isOrbital(o[0], "elevator") ? i : -1)).filter((i) => i >= 0), body, heatOf(ui.state));
+    shown.orbit.map((o, i) => (isOrbital(o[0], "elevator") ? i : -1)).filter((i) => i >= 0), body, heatOf(ui.state), glows);
 }
 
 /** The star's colour in the viewed system (a belt circles it: it sits in the middle of the belt's view). */

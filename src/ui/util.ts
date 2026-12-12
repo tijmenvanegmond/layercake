@@ -1,7 +1,6 @@
 // Shared UI helpers: DOM access, number formatting, resource labels and the ring geometry.
 import { HAPPY } from "../rules/data.ts";
-import type { ActiveSynergy } from "../rules/engine.ts";
-import type { Block, Match, Output } from "../rules/types.ts";
+import type { Output } from "../rules/types.ts";
 import { px } from "./icons.ts";
 import { warpGeo } from "./warp.ts";
 
@@ -98,20 +97,6 @@ export function wedge(n: number, i: number, [r0, r1]: readonly [number, number])
   const g0 = 2 / r0, g1 = 2 / r1; // ~2px gap between wedges at either edge
   return `M${pt(r1, a - half + g1)} A${rad(r1)},${rad(r1)} 0 0 1 ${pt(r1, a + half - g1)} `
     + `L${pt(r0, a + half - g0)} A${rad(r0)},${rad(r0)} 0 0 0 ${pt(r0, a - half + g0)} Z`;
-}
-
-export const layerOf = (m: Match): Layer => (m.building ? "building" : m.district || m.focus ? "district" : "terrain");
-
-/** Arc across the shared edge of two neighbouring blocks, in the layer the synergy cares about. */
-export function link(n: number, blocks: Block[], s: ActiveSynergy, k: number, cls: string): string {
-  const order: Layer[] = ["terrain", "district", "building"];
-  const layer = order[Math.max(order.indexOf(layerOf(s.synergy.a)), order.indexOf(layerOf(s.synergy.b)))];
-  const r = Math.min(bands(blocks[s.a].height)[layer][1], bands(blocks[s.b].height)[layer][1]) - 9 - k * 9;
-  let a0 = ang(n, s.a), a1 = ang(n, s.b);
-  if (Math.abs(a1 - a0) > Math.PI) { if (a0 < a1) a0 += 2 * Math.PI; else a1 += 2 * Math.PI; }
-  const [from, to] = a0 < a1 ? [a0, a1] : [a1, a0];
-  const span = (to - from) * 0.3, mid = (from + to) / 2;
-  return `<path class="link ${s.synergy.bad ? "bad" : "good"} ${cls}" d="M${pt(r, mid - span)} A${rad(r)},${rad(r)} 0 0 1 ${pt(r, mid + span)}"><title>${s.synergy.desc}</title></path>`;
 }
 
 export function labelClass(hex: string) {
