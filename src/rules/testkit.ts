@@ -50,7 +50,7 @@ export function flatRing(cities: number[], n = 10): GameState {
   const { e, a } = richColony();
   const s = colonyOn(e, a)!.state;
   const blocks = s.blocks.slice(0, n).map((b, i) => ({ ...b, terrain: "plains", height: 1, vision: 2 as const, owned: false, holder: undefined, taken: undefined,
-    district: cities.includes(i) ? "city" : null, building: null, level: cities.includes(i) ? 1 : 0, border: 3, growth: 0 }));
+    district: cities.includes(i) ? "city" : null, building: null, level: cities.includes(i) ? 1 : 0, border: 2, growth: 0 }));
   return settle({ ...s, blocks, orbit: blocks.map(() => [null, null]), queue: [], units: 0 });
 }
 

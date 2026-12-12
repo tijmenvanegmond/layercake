@@ -834,40 +834,32 @@ export const POWER = {
  *  Going up draws power per unit at the launch site, cheapest capacity first: elevators, then spaceports, then shuttles. */
 export const LAUNCH = {
   /** Shuttles from the colony itself: slow and dear. */
-  base: 10,
-  upEnergy: 0.2,
+  base: 20,
+  upEnergy: 0.05,
   /** Per Spaceport building. */
   spaceport: 20,
-  spaceportEnergy: 0.1,
+  spaceportEnergy: 0.03,
   /** Per Space Elevator: the fast, cheap way up. */
   elevator: 60,
-  elevatorEnergy: 0.02,
+  elevatorEnergy: 0.01,
   downMult: 2,
   amounts: [1, 2, 5, 10, 20, 50, 100, 200],
 };
 
-/** Orbital depots: every colony's orbit stores goods for the whole system. Launches stop when it is full;
- *  freighters move overflow to depots with room. */
-export const DEPOT = { base: 400, perDepot: 600 };
+/** Orbital depots: every colony's orbit stores goods for the whole system, up to its capacity (Orbital Depots and
+ *  research grow it). The capacity is split into a share per good (GameState.shares, percent, `shares` by default), and
+ *  per good the planet feeds its share (launches top it up from the surface) or drains it (freighters fill it from the
+ *  rest of the system and launches bring it down to the surface). Launches stop when the depot is full; freighters move
+ *  overflow to depots with room. */
+export const DEPOT = { base: 400, perDepot: 600, shares: { minerals: 40, alloys: 30, food: 30 } as Partial<Stock>, shareStep: 5 };
 
 /** Automatic launches: every month launch capacity lifts what orbit waits for (builds, shipyards, upkeep, outbound
- *  routes), then manual launch orders, then tops up a small buffer from what the surface has beyond `keepSurface`. */
+ *  routes), then manual launch orders, then feeds each good's depot share from what the surface can spare. */
 export const AUTO_LIFT = {
-  /** What a depot keeps on hand unless the colony sets its own target (GameState.targets). */
-  buffer: { minerals: 40, alloys: 20 } as Partial<Stock>,
-  keepSurface: 50,
-  /** The depot targets a colony can pick for a good. A target you set is also a request: freighters fill it. */
-  targets: [0, 100, 250, 500, 2000],
-};
-
-/** Specialised worlds (GameState.plan, per good).W Export: launches lift everything the surface has beyond a reserve,
- *  and the system's freighters take it where it is asked for. Import: the depot asks for enough to keep the surface
- *  stocked, and launches bring it down as it arrives (down is free). Both scale with what the surface uses a month. */
-export const PLAN = {
-  /** An exporter keeps this many months of its own use on the surface (at least `reserveMin`). */
-  reserveMonths: 3, reserveMin: 20,
-  /** An importer keeps this many months of its use on the surface (at least `importMin`). */
-  importMonths: 6, importMin: 30,
+  /** A feeding surface keeps this much of a good (or `feedMonths` of its own use, if more) and lifts only the rest. */
+  keepSurface: 50, feedMonths: 3,
+  /** A draining surface is kept stocked from the depot up to `drainMonths` of its use (at least `drainMin`). */
+  drainMonths: 6, drainMin: 30,
 };
 
 /** Build times in months. A colony's builders (BUILDERS) work the first orders of the queue side by side. */
