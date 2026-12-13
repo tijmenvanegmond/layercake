@@ -13,7 +13,7 @@ import { arrivals, buildRing, buildShip, lacks, buildWarship, checkBuildRing, ch
 import { PLAYER } from "./trade.ts";
 import type { GameState, LogEntry, Stock } from "./types.ts";
 import type { ShipClass } from "./data.ts";
-import { clampRel, rivalArming } from "./war.ts";
+import { besieging, clampRel, rivalArming } from "./war.ts";
 
 const WAR_FLEET = 3;
 /** Rivals only hold minerals back for ships once they make at least this many a month. */
@@ -92,7 +92,7 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
     // not straight after a failed landing and not while troops are on the way. Troop ships gather in high orbit over the
     // target until they are strong enough to go down (invasions.ts), so it sends one where a few would do (up to five
     // ships' worth); reinforcing a foothold is always worth it
-    const ready = (r.invadeAfter ?? 0) <= month && !r.fleet.some((f) => f.kind === "troops");
+    const ready = (r.invadeAfter ?? 0) <= month && !besieging(r, month) && !r.fleet.some((f) => f.kind === "troops");
     const target = ready ? e.colonies.find((c) => c.state.blockaded && r.warships.some((w) => w.to === undefined && w.at === sysOf(c.planet))) : undefined;
     const yard = target && byFreeYard(x).find((c) => !checkInvade(x, c.planet, target.planet));
     const foothold = target && r.colonies.some((c) => c.planet === target.planet);
@@ -150,21 +150,26 @@ export function diplomacy(e: Empire, news: LogEntry[]): Empire {
     const r = { ...r0 };
     const theirs = systemsOf(r.colonies);
     let { met, relation, pact } = r;
+    let metAt = r.metAt;
     if (!met && ([...theirs].some((s) => e.known.includes(s)) || [...mine].some((s) => r.known.includes(s)))) {
       met = true;
+      metAt = e.month;
       news.push({ tick: e.month, text: `First contact: the ${rivalName(r)}`, kind: "info" });
     }
     if (!met) return r;
     let pairs = 0;
     for (const a of mine) for (const b of theirs) if (near(a, b)) pairs++;
-    relation = clampRel(relation - pairs * DIPLOMACY.friction + (pact ? DIPLOMACY.pactWarmth : 0));
+    // borders chafe, pacts warm, and with neither a sour relation slowly mends
+    const mend = !pairs && !pact && !r.war && relation < 0 ? Math.min(DIPLOMACY.cooling, -relation) : 0;
+    relation = clampRel(relation - pairs * DIPLOMACY.friction + (pact ? DIPLOMACY.pactWarmth : 0) + mend);
     if (pact && relation < DIPLOMACY.pactMin) {
       pact = false;
       news.push({ tick: e.month, text: `The ${rivalName(r)} tore up the trade pact`, kind: "bad" });
     }
     if (pact) colonies = colonies.map((c) => (landed(c) ? { ...c, state: addStock(c.state, "research", DIPLOMACY.pactResearch) } : c));
+    if (relation < WAR.aiArmBelow && r.relation >= WAR.aiArmBelow && !r.war) news.push({ tick: e.month, text: `The ${rivalName(r)} are building up their navy`, kind: "bad" });
     if (relation < DIPLOMACY.hostile && r.relation >= DIPLOMACY.hostile) news.push({ tick: e.month, text: `The ${rivalName(r)} now count you as an enemy`, kind: "bad" });
-    return { ...r, met, relation, pact };
+    return { ...r, met, metAt, relation, pact };
   });
   // rivals that have met each other trade under a pact of their own
   const holds = (r: Rival) => systemsOf(r.colonies);

@@ -25,7 +25,7 @@ import { arrivals, bodiesMonth, shipyards } from "./ships.ts";
 import { settleTrades } from "./trade.ts";
 import type { GameState, LogEntry } from "./types.ts";
 import { clampRel, rivalWar, warMonth } from "./war.ts";
-export { checkDeclare, checkMove, checkPeace, checkStation, declareWar, fleetTime, moveFleet, offerPeace, over, station, stationed } from "./war.ts";
+export { checkDeclare, checkMove, checkPeace, checkStation, checkTribute, declareWar, payTribute, tributeOf, warReady, fleetTime, moveFleet, offerPeace, over, station, stationed } from "./war.ts";
 export { addRoute, available, checkRoute, removeRoute, routeThroughput, setPriority, systemOrbit } from "./logistics.ts";
 export { hops, travelTime } from "./galaxy.ts";
 export * from "./factions.ts";

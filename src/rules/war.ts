@@ -438,7 +438,7 @@ export function declareWar(e: Empire, id: string): Empire {
   const r = e.rivals.find((x) => x.id === id)!;
   return {
     ...e,
-    rivals: e.rivals.map((x) => (x.id === id ? { ...x, pact: false, war: { since: e.month }, relation: clampRel(Math.min(x.relation, DIPLOMACY.hostile) - WAR.declarePenalty) } : x)),
+    rivals: e.rivals.map((x) => (x.id === id ? { ...x, pact: false, threat: undefined, war: { since: e.month }, relation: clampRel(Math.min(x.relation, DIPLOMACY.hostile) - WAR.declarePenalty) } : x)),
     news: [...(e.news ?? []), { tick: e.month, text: `You declared war on the ${rivalName(r)}`, kind: "bad" as const }].slice(-30),
   };
 }
@@ -468,6 +468,36 @@ export function offerPeace(e: Empire, id: string): Empire {
 }
 
 // ------------------------------------------------------------------ the rivals' war plans
+/** A war the rival started is still in its siege months: no troop ships and no marches on you yet. */
+export const besieging = (r: Rival, month: number) => !!r.war?.theirs && month - r.war.since < WAR.siege;
+/** Whether a rival may start getting ready for war: not in the opening of the game, nor soon after meeting you. */
+export const warReady = (e: Empire, r: Rival) => e.month >= WAR.opening && e.month - (r.metAt ?? 0) >= WAR.afterContact;
+/** Its colony system fewest jumps from one of yours (it masses its fleet there). */
+function stagingOf(g: Galaxy, r: Rival, mine: Set<number>): number {
+  const hops = (s: number) => Math.min(...[...mine].map((m) => pathBetween(g, s, m).length || 99));
+  return [...colonySystems(r.colonies)].sort((a, b) => hops(a) - hops(b) || a - b)[0];
+}
+/** The tribute a rival asks of you. */
+export const tributeOf = (e: Empire) => WAR.tribute + WAR.tributePerColony * landedIn(e.colonies).length;
+const seenAt = (e: Empire, s: number) => (e.known.includes(s) ? `in ${nameOf(e.galaxy, s)}` : "beyond your charts");
+export function checkTribute(e: Empire, id: string): string | null {
+  const r = e.rivals.find((x) => x.id === id);
+  if (!r?.threat) return "They aren't asking for anything";
+  if (e.credits < r.threat.tribute) return `Needs ¢${r.threat.tribute}`;
+  return null;
+}
+/** Pay what a rival massing for war demands: it stands down, and relations ease above hostile. */
+export function payTribute(e: Empire, id: string): Empire {
+  const why = checkTribute(e, id);
+  if (why) throw new Error(why);
+  const r = e.rivals.find((x) => x.id === id)!;
+  return {
+    ...e,
+    credits: Math.round((e.credits - r.threat!.tribute) * 100) / 100,
+    rivals: e.rivals.map((x) => (x.id === id ? { ...x, threat: undefined, relation: clampRel(Math.max(x.relation, DIPLOMACY.hostile + WAR.tributeRelief)) } : x)),
+    news: [...(e.news ?? []), { tick: e.month, text: `You paid the ${rivalName(r)} ¢${r.threat!.tribute}: they stood their fleet down`, kind: "info" as const }].slice(-30),
+  };
+}
 /** Whether a rival wants (more) warships now. */
 export const rivalArming = (r: Rival) => (atWar(r) || r.relation < WAR.aiArmBelow) && r.warships.length < WAR.aiFleet;
 
@@ -477,14 +507,28 @@ export function rivalWar(e: Empire, r: Rival, news: LogEntry[]): Rival {
   const g = e.galaxy, mine = colonySystems(e.colonies);
   let ws = r.warships;
   if (!r.war) {
-    if (r.met && r.relation < DIPLOMACY.hostile && ws.length >= WAR.aiReady && mine.size) {
-      news.push({ tick: e.month, text: `The ${rivalName(r)} declared war on you`, kind: "bad" });
-      return { ...r, pact: false, war: { since: e.month } };
+    const hostile = r.met && r.relation < DIPLOMACY.hostile && mine.size > 0;
+    let threat = r.threat;
+    if (threat && !hostile) {
+      news.push({ tick: e.month, text: `The ${rivalName(r)} stood their fleet down`, kind: "good" });
+      threat = undefined;
+    } else if (!threat && hostile && warReady(e, r)) {
+      // the build-up: mass the fleet in the open at its system nearest you, and name a price
+      threat = { at: e.month + WAR.warning, staging: stagingOf(g, r, mine), tribute: tributeOf(e) };
+      news.push({ tick: e.month, text: `The ${rivalName(r)} are massing warships ${seenAt(e, threat.staging)} and demand ¢${threat.tribute}: pay, or war in about ${WAR.warning} months`, kind: "bad" });
+    } else if (threat) {
+      const massed = stationed(ws, threat.staging).length;
+      if (e.month === threat.at - WAR.lastCall) news.push({ tick: e.month, text: `Last call: the ${rivalName(r)} will strike in ${WAR.lastCall} months unless you pay ¢${threat.tribute}`, kind: "bad" });
+      if (e.month >= threat.at && massed >= WAR.aiReady) {
+        news.push({ tick: e.month, text: `The ${rivalName(r)} declared war on you`, kind: "bad" });
+        return { ...r, pact: false, threat: undefined, war: { since: e.month, theirs: true } };
+      }
     }
-    // at peace: bring the fleet home, to high orbit over its first colony
-    const home = r.colonies[0] ? sysOf(r.colonies[0].planet) : null;
-    for (const s of parkedSystems(ws)) if (home !== null && s !== home) ws = sendStack(g, ws, s, home, e.month, r.colonies[0].planet, 1);
-    return { ...r, warships: ws };
+    // at peace: the fleet sits at home, in high orbit over its first colony (or over its colony where it masses)
+    const base = threat ? landedIn(r.colonies).find((c) => sysOf(c.planet) === threat!.staging) ?? r.colonies[0] : r.colonies[0];
+    const home = base ? sysOf(base.planet) : null;
+    for (const s of parkedSystems(ws)) if (home !== null && s !== home) ws = sendStack(g, ws, s, home, e.month, base.planet, 1);
+    return { ...r, warships: ws, threat };
   }
   if (!ws.length && !r.war.suing && e.month - r.war.since >= WAR.minMonths) {
     // beaten in space: it asks for peace, and you choose when to accept (an invasion may be under way)

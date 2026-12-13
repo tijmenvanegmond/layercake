@@ -3,7 +3,7 @@ import { aiMiners, assignMiner, checkAssign, mineMonth, minersOn, recallMiner, r
 import { BELT, BODIES, COLONY_SHIP, DIPLOMACY, GROUND, HULLS, POP, RING, SHIP_CLASSES, SURVEY_SHIP, YARD_QUEUE } from "./data.ts";
 import type { ShipClass } from "./data.ts";
 import { bodyOfClass, newGame, ORBITAL_BY_ID, orbitals, TECH_BY_ID, techMult, techSum, yardsBlocked } from "./engine.ts";
-import { allSides, colonyOn, empireTechs, gone, HOME, landed, othersOn, playerSide, rivalOn, shipInOrbit, shipsLeft, sideName, systemsOf, withColony } from "./factions.ts";
+import { allSides, colonyOn, empireTechs, gone, HOME, landed, othersOn, playerSide, rivalName, rivalOn, shipInOrbit, shipsLeft, sideName, systemsOf, withColony } from "./factions.ts";
 import type { Colony, Empire, Flight, Rival, Yard } from "./factions.ts";
 import { laneNeighbours, pathBetween, pid, planetOf, sysOf, travelTime } from "./galaxy.ts";
 import { draft, draftable } from "./ground.ts";
@@ -62,8 +62,9 @@ function settle(e: Empire, f: Flight, news: LogEntry[]): Empire {
   const state = others.length ? syncRing([{ by: "self", state: fresh }, ...others])[0] : fresh;
   if (others.length) news.push({ tick: e.month, text: `${p.name} is shared: ${[...new Set(others.map((o) => o.by))].map(sideName).join(", ")} already hold${others.length === 1 && others[0].by !== "player" ? "s" : ""} land there`, kind: "info" });
   // settling a system a rival already holds sours relations
-  const rivals = e.rivals.map((r) => (systemsOf(r.colonies).has(sysOf(f.to)) && !e.colonies.some((c) => sysOf(c.planet) === sysOf(f.to))
-    ? { ...r, relation: clampRel(r.relation - DIPLOMACY.intrusion) } : r));
+  const intruded = (r: Rival) => systemsOf(r.colonies).has(sysOf(f.to)) && !e.colonies.some((c) => sysOf(c.planet) === sysOf(f.to));
+  const rivals = e.rivals.map((r) => (intruded(r) ? { ...r, relation: clampRel(r.relation - DIPLOMACY.intrusion) } : r));
+  for (const r of e.rivals) if (intruded(r) && r.met) news.push({ tick: e.month, text: `The ${rivalName(r)} resent you settling in their system (relation -${DIPLOMACY.intrusion})`, kind: "bad" });
   news.push({ tick: e.month, text: `Colony ship arrived at ${p.name}: scan, then land`, kind: "good" });
   // the colony ship carries a freighter tender (more with Tender Fleets), which stays with the new colony
   const id = e.nextId, tenders = 1 + techSum(empireTechs(e), "tenders");

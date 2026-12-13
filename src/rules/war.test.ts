@@ -2,10 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ORBITALS, DIPLOMACY, TECHS, WAR, WARSHIP } from "./data.ts";
 import { apply, check, economy, setLift } from "./engine.ts";
-import { buildWarship, shipyardsAt, warshipMonths, checkBuildWarship, checkMove, checkPeace, checkStation, colonyOn, declareWar, moveFleet, offerPeace, station, tickEmpire, withColony } from "./empire.ts";
+import { buildWarship, shipyardsAt, warshipMonths, checkBuildWarship, checkMove, checkPeace, checkStation, checkTribute, colonyOn, payTribute, declareWar, moveFleet, offerPeace, station, tickEmpire, withColony } from "./empire.ts";
 import type { Empire, Rival } from "./empire.ts";
 import { laneNeighbours, pathBetween, pid, sysOf } from "./galaxy.ts";
-import { battle, fleetTime, heldAgainst, newWarship } from "./war.ts";
+import { battle, besieging, fleetTime, heldAgainst, newWarship } from "./war.ts";
 import type { Warship } from "./war.ts";
 import { build, richColony, withShipyard } from "./testkit.ts";
 
@@ -205,17 +205,59 @@ test("a hostile rival arms itself by the same shipyard rules", () => {
   assert.ok(e.rivals[0].yards.some((y) => y.kind === "warship") || e.rivals[0].warships.length > 0);
 });
 
-test("a hostile, armed rival declares war and sends its fleet at your colonies", () => {
+test("a hostile, armed rival masses its fleet and demands tribute for a year, then declares war and strikes", () => {
   let { e, a } = richColony();
   const theirs = sysOf(e.rivals[0].colonies[0].planet);
-  e = withRival(e, { relation: DIPLOMACY.hostile - 10, warships: ships(WAR.aiReady, theirs, 500) });
+  e = { ...withRival(e, { relation: DIPLOMACY.hostile - 10, warships: ships(WAR.aiReady, theirs, 500) }), month: WAR.opening };
   e = tickEmpire(e);
-  assert.ok(e.rivals[0].war, "war declared");
-  assert.ok(e.news.some((n) => /declared war/.test(n.text)));
+  const t = e.rivals[0].threat!;
+  assert.ok(t, "a build-up first, not war");
+  assert.equal(e.rivals[0].war, null);
+  assert.equal(t.staging, theirs);
+  assert.ok(e.news.some((n) => /massing warships .* demand ¢/.test(n.text)));
+  e = months(e, WAR.warning - WAR.lastCall);
+  assert.equal(e.rivals[0].war, null);
+  assert.ok(e.news.some((n) => /Last call/.test(n.text)));
+  e = months(e, WAR.lastCall);
+  assert.ok(e.rivals[0].war, "war declared when the warning runs out");
+  assert.equal(e.rivals[0].threat, undefined);
+  assert.ok(besieging(e.rivals[0], e.month) && !besieging(e.rivals[0], e.month + WAR.siege), "it blockades for a while before troops go in");
   e = tickEmpire(e);
   assert.ok(e.rivals[0].warships.every((w) => w.to === sysOf(a)), "striking your system");
   e = months(e, fleetTime(e.galaxy, theirs, sysOf(a)));
   assert.equal(colonyOn(e, a)!.state.blockaded, true);
+});
+
+test("no rival war in the opening years or soon after meeting you", () => {
+  let { e } = richColony();
+  const theirs = sysOf(e.rivals[0].colonies[0].planet);
+  e = withRival(e, { relation: -100, warships: ships(WAR.aiReady, theirs, 500) });
+  e = months(e, 24);
+  assert.equal(e.rivals[0].war, null);
+  assert.equal(e.rivals[0].threat, undefined, "not even a threat this early");
+  e = { ...e, month: WAR.opening, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, metAt: WAR.opening - 1 } : r)) };
+  e = months(e, WAR.afterContact - 2);
+  assert.equal(e.rivals[0].threat, undefined, "just met: it waits");
+  e = months(e, 3);
+  assert.ok(e.rivals[0].threat);
+});
+
+test("paying the tribute, or mending relations, stands a massing rival down", () => {
+  let { e } = richColony();
+  const theirs = sysOf(e.rivals[0].colonies[0].planet);
+  e = { ...withRival(e, { relation: DIPLOMACY.hostile - 10, warships: ships(WAR.aiReady, theirs, 500) }), month: WAR.opening };
+  e = tickEmpire(e);
+  const id = e.rivals[0].id, due = e.rivals[0].threat!.tribute;
+  assert.equal(checkTribute({ ...e, credits: due - 1 }, id), `Needs ¢${due}`);
+  const paid = payTribute({ ...e, credits: due + 5 }, id);
+  assert.equal(paid.credits, 5);
+  assert.equal(paid.rivals[0].threat, undefined);
+  assert.ok(paid.rivals[0].relation >= DIPLOMACY.hostile);
+  assert.equal(months(paid, WAR.warning + 2).rivals[0].war, null, "no war after paying");
+  // or relations climb back above hostile on their own: it stands down
+  const mended = tickEmpire({ ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, relation: DIPLOMACY.hostile + 5 } : r)) });
+  assert.equal(mended.rivals[0].threat, undefined);
+  assert.ok(mended.news.some((n) => /stood their fleet down/.test(n.text)));
 });
 
 test("old saves migrate to war (no fleets, nobody at war)", async () => {
