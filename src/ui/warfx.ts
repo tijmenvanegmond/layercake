@@ -9,7 +9,7 @@ import { banner, burst, flashPath, floatText, ring, sfx, shake } from "./fx.ts";
 import { systemXY } from "./galaxy.ts";
 import { ui } from "./state.ts";
 import { planetPos } from "./system.ts";
-import { ang, fmt, ORBIT_R0, xy } from "./util.ts";
+import { ang, fmt, fresh, ORBIT_R0, xy } from "./util.ts";
 import { fleetAnchor, holderColor } from "./war.ts";
 import { galaxySpot } from "./movers.ts";
 import { afterShow, playDrop, playSkirmish } from "./arcade.ts";
@@ -53,9 +53,9 @@ export function warFeedback(was: Empire, now: Empire) {
       booms++;
     }
     // civilian ships caught: a flash where they were, in flight
-    const gone = new Set(sd.fleet[1]);
+    const gone = new Set(sd.fleet[1].map((f) => JSON.stringify(f))); // by value: a month from the worker is all new objects
     for (const f of sd.fleet[0]) {
-      if (gone.has(f) || f.arrive <= now.month || sd.fleet[1].some((x) => x.hull !== undefined && x.hull === f.hull && x.depart === f.depart)) continue;
+      if (gone.has(JSON.stringify(f)) || f.arrive <= now.month || sd.fleet[1].some((x) => x.hull !== undefined && x.hull === f.hull && x.depart === f.depart)) continue;
       if (f.kind === "troops" && f.arrive <= now.month + 0) continue;
       const p = flightAt(now, f);
       if (!p) continue;
@@ -99,9 +99,7 @@ export function warFeedback(was: Empire, now: Empire) {
     } else ground();
   }
   // turning points get a banner
-  const seen = new Set(was.news ?? []);
-  for (const n of now.news ?? []) {
-    if (seen.has(n)) continue;
+  for (const n of fresh(was.news, now.news)) {
     const big = /fell|wiped out|conquered|is yours|landed|declared war|Peace with|sue for peace/.test(n.text);
     if (!big) continue;
     afterShow(() => banner(n.text.split(/\. |: accept/)[0], n.kind === "good" ? "#7dffa8" : n.kind === "bad" ? "#ff8b8b" : YOU));

@@ -1,7 +1,7 @@
 // Browser entry: wires up effects, then runs the game clock.
 import { afterShow, flushLater, showing, skipShows } from "./arcade.ts";
 import { onBattleEnd } from "./battle.ts";
-import { colonyOn, gameOver, tickEmpire } from "../rules/empire.ts";
+import { colonyOn, gameOver } from "../rules/empire.ts";
 import type { Empire } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { checkWin, tickFeedback } from "./feedback.ts";
@@ -12,7 +12,8 @@ import { render, renderNewGame } from "./render.ts";
 import { autosave, checkpoint, clock, clockRuns, SAVE_KEY, ui } from "./state.ts";
 import { renderMovers } from "./movers.ts";
 import { loadHistory, recordHistory } from "./history.ts";
-import { $ } from "./util.ts";
+import { $, fresh } from "./util.ts";
+import { ahead, nextMonth } from "./ahead.ts";
 
 import "./input.ts"; // registers mouse, keyboard and button handlers
 import "./zoom.ts"; // wheel, pinch and drag: zoom, pan and the zoom between levels
@@ -42,8 +43,7 @@ function starfield() {
 function newsFromElsewhere(was: Empire) {
   for (const c of ui.empire.colonies) {
     if (ui.view === "planet" && c.planet === ui.colony) continue;
-    const old = new Set(colonyOn(was, c.planet)?.state.log ?? []);
-    for (const e of c.state.log ?? []) if (!old.has(e)) toast(`${planetOf(ui.empire.galaxy, c.planet)!.name}: ${e.text}`, e.kind);
+    for (const e of fresh(colonyOn(was, c.planet)?.state.log, c.state.log)) toast(`${planetOf(ui.empire.galaxy, c.planet)!.name}: ${e.text}`, e.kind);
   }
 }
 
@@ -63,7 +63,7 @@ function report(err: unknown, pause = true) {
   const msg = err instanceof Error ? err.message : String(err);
   console.error("[layercake]", err);
   // a month that fails would fail again next frame: pause, so the player sees it and the save stays the last good month
-  if (pause) ui.speed = 0;
+  if (pause) { ui.speed = 0; acc = 0; }
   if (reported.has(msg) && !pause) return;
   reported.add(msg);
   toast(`⚠ Something broke (${msg}). The game is paused; your save is the month before. Please report this.`, "bad", 20000);
@@ -85,23 +85,30 @@ function step(now: number) {
   clock.phase = Math.min(0.999, acc);
   if (now - lastMovers > 90) { lastMovers = now; renderMovers(); }
   drawSiege(now);
+  const running = !!ui.speed && clockRuns() && !ui.over;
+  if (running) ahead(ui.empire); // the next month is worked out in a worker while this one plays
   if (acc >= 1) {
     const before = ui.state, was = ui.empire;
-    // a month that throws leaves the empire as it was (acc is dropped, report() pauses the clock)
-    while (acc >= 1) { acc -= 1; const next = tickEmpire(ui.empire); ui.empire = next; recordHistory(next); }
+    // a month that throws leaves the empire as it was (report() drops acc and pauses the clock)
+    const next = nextMonth(was);
+    // not worked out yet (you changed something, or the worker is slower than the clock): the clock waits, the page doesn't
+    if (!next) { acc = 1; return; }
+    acc = Math.min(acc - 1, 0.999);
+    ui.empire = next; recordHistory(next);
+    if (running) ahead(next);
     if (ui.view === "planet") tickFeedback(before, ui.state);
     newsFromElsewhere(was);
     warFeedback(was, ui.empire);
     siegeFeedback(was, ui.empire);
     afterShow(() => render()); // troops hidden while their pods come down appear once they land
     // your first colony ship arriving anywhere: go straight to it
-    const fresh = ui.empire.colonies.find((c) => !colonyOn(was, c.planet));
-    if (fresh && (ui.colony === null || (!colonyOn(ui.empire, ui.colony) && ui.foreign !== "wild") || fresh.planet === ui.colony)) {
-      Object.assign(ui, { colony: fresh.planet, at: sysOf(fresh.planet), selected: idxOf(fresh.planet), view: "planet", tool: { kind: "scan" }, pinned: null, menu: null });
+    const settled = ui.empire.colonies.find((c) => !colonyOn(was, c.planet));
+    if (settled && (ui.colony === null || (!colonyOn(ui.empire, ui.colony) && ui.foreign !== "wild") || settled.planet === ui.colony)) {
+      Object.assign(ui, { colony: settled.planet, at: sysOf(settled.planet), selected: idxOf(settled.planet), view: "planet", tool: { kind: "scan" }, pinned: null, menu: null });
       sfx.orbit(); setTimeout(sfx.scan, 250);
     }
-    const seen = new Set(was.news ?? []); // news made by your own clicks was toasted already
-    for (const n of ui.empire.news ?? []) if (!seen.has(n)) afterShow(() => { toast(n.text.startsWith("Researched") ? `🔬 ${n.text}` : n.text, n.kind, 6000); if (n.kind === "bad") sfx.bad(); else if (n.text.startsWith("Researched")) sfx.research(); else sfx.good(); });
+    // news made by your own clicks was toasted already
+    for (const n of fresh(was.news, ui.empire.news)) afterShow(() => { toast(n.text.startsWith("Researched") ? `🔬 ${n.text}` : n.text, n.kind, 6000); if (n.kind === "bad") sfx.bad(); else if (n.text.startsWith("Researched")) sfx.research(); else sfx.good(); });
     checkWin();
     checkpoint(was.month ?? 0);
     const end = gameOver(ui.empire);
