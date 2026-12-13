@@ -188,7 +188,7 @@ export function jumpPoints(s: number) {
     return `<g class="jump ${known(n) ? "" : "dim"}" data-jump="${n}"><circle class="jump-hit" cx="${f1(x)}" cy="${f1(y)}" r="18"/>`
       + `<rect class="jump-gate" x="${f1(x - 6)}" y="${f1(y - 6)}" width="12" height="12" transform="rotate(45 ${f1(x)} ${f1(y)})"/>`
       + `<text class="jump-name" x="${f1(lx)}" y="${f1(ly + 4)}">${name}</text>`
-      + `<title>Jump point to ${known(n) ? sname(n) : "an unsurveyed system"}${ui.fleet !== null || ui.army !== null ? ": right-click to send the picked fleet or army there" : ": double-click to open"}</title></g>`;
+      + `<title>Jump point to ${known(n) ? sname(n) : "an unsurveyed system"}${ui.fleet !== null || ui.army !== null ? ": right-click to send the picked fleet or army there" : ": click twice to go through"}</title></g>`;
   }).join("");
 }
 

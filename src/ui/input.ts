@@ -591,15 +591,8 @@ export function colonize(k: number) {
   ring(x, y, CLASS_BY_ID[p.planetClass].color, 60, 3);
   toast(`🚀 Colony ship launched to ${p.name} (${className(p)}, ${p.size} blocks): arrives in ${f.arrive - f.depart} months`, "good");
 }
-// Maps re-render on every click, which swaps the clicked element and breaks the browser's dblclick,
-// so double-clicks are detected here: the same target clicked twice within DOUBLE_MS.
-const DOUBLE_MS = 400;
-let lastClick = { key: "", at: 0 };
-function isDouble(key: string) {
-  const now = performance.now(), dbl = lastClick.key === key && now - lastClick.at < DOUBLE_MS;
-  lastClick = dbl ? { key: "", at: 0 } : { key, at: now };
-  return dbl;
-}
+/** A jump point has no selection of its own: this is the one clicked last, so a second click goes through. */
+let pickedJump: string | null = null;
 /** A click on one of your fleet markers picks that fleet (again: the next fleet in the same stack). */
 function clickMyFleet(e: Event) {
   const m = (e.target as Element).closest("[data-myfleet]");
@@ -613,7 +606,8 @@ galaxySvg.addEventListener("click", (e) => {
   if (clickMyFleet(e)) return;
   const g = (e.target as Element).closest("[data-gsys]");
   const s = g ? Number(g.getAttribute("data-gsys")) : null;
-  if (s !== null && isDouble(`g${s}`) && ui.empire.known.includes(s)) { showSystem(s); sfx.click(); render(); return; }
+  // one click picks a system; a click on the picked one opens it
+  if (s !== null && s === ui.gsel && ui.empire.known.includes(s)) { showSystem(s); sfx.click(); render(); return; }
   ui.gsel = s;
   if (g) sfx.click();
   render();
@@ -657,13 +651,15 @@ sysSvg.addEventListener("contextmenu", (e) => {
 });
 sysSvg.addEventListener("click", (e) => {
   if (clickMyFleet(e) || goContext(e)) return;
-  // a jump point: double-click goes through to the system it leads to
+  // a jump point: a second click goes through to the system it leads to
   const j = (e.target as Element).closest("[data-jump]");
-  if (j) { const n = Number(j.getAttribute("data-jump")); if (isDouble(`j${n}`)) { if (ui.empire.known.includes(n)) showSystem(n); else { ui.view = "galaxy"; ui.gsel = n; } sfx.click(); render(); } return; }
+  if (j) { const n = Number(j.getAttribute("data-jump")); const key = `${ui.at}:${n}`; if (pickedJump !== key) { pickedJump = key; sfx.click(); render(); } else { pickedJump = null; if (ui.empire.known.includes(n)) showSystem(n); else { ui.view = "galaxy"; ui.gsel = n; } sfx.click(); render(); } return; }
   const g = (e.target as Element).closest("[data-planet]");
+  pickedJump = null;
   if (!g) { ui.selected = null; render(); return; }
+  // one click picks a planet; a click on the picked one opens it
   const k = Number(g.getAttribute("data-planet"));
-  if (isDouble(`p${ui.at}:${k}`)) { openPlanet(k); render(); return; }
+  if (ui.selected === k) { openPlanet(k); render(); return; }
   pickPlanet(k);
 });
 /** A click on the faint context behind a view (the star, a neighbouring world, the galaxy core): go there. */
@@ -734,7 +730,7 @@ export function showSystem(s: number) {
   ui.selected = ui.colony !== null && sysOf(ui.colony) === s ? idxOf(ui.colony) : null;
 }
 
-/** Double-click a planet (or zoom into it): any world with ground opens, yours to work, anyone else's to look at;
+/** Click a picked planet again (or zoom into it): any world with ground opens, yours to work, anyone else's to look at;
  *  a gas giant or a belt is just selected. */
 export function openPlanet(k: number) {
   const id = pid(ui.at, k);

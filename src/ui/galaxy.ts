@@ -50,7 +50,7 @@ export function renderGalaxy() {
       + theirs.map((r, k) => `<circle class="claim" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${18 + k * 5}" stroke="${rcolor(r)}"/>`).join("")
       + `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${k ? 11 : 7}" fill="${color}"/>`
       + `<text class="gname" x="${x.toFixed(1)}" y="${(y + 30).toFixed(1)}">${k ? sys.name : "?"}${s === HOME ? " ⌂" : ""}${cols ? ` 🏠${cols > 1 ? cols : ""}` : ""}</text>`
-      + `<title>${k ? `${sys.name}: ${STAR_BY_ID[sys.star].name}, ${sys.planets.length} planets${theirs.length ? `; held by ${theirs.map(rname).join(", ")}` : ""}` : "Unsurveyed system"}</title></g>`;
+      + `<title>${k ? `${sys.name}: ${STAR_BY_ID[sys.star].name}, ${sys.planets.length} planets${theirs.length ? `; held by ${theirs.map(rname).join(", ")}` : ""}${s === ui.gsel ? ". Click again to open" : ""}` : "Unsurveyed system"}</title></g>`;
   });
   out += galaxyFleets() + `<g id="gmovers"></g><g id="gplan" class="plan">${galaxyPlan()}</g>`;
   galaxySvg.innerHTML = out;
