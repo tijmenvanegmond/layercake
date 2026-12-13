@@ -75,7 +75,7 @@ export const DISTRICTS: DistrictDef[] = [
   // A bare one comes with a base garrison of 4 infantry (Tijmen 2026-12-11: drafted at once when it is built), holds
   // that many more, raises infantry like a city of its level, and takes the enemy a month longer.
   { id: "military", name: "Military", short: "Mil", color: "#8a6a5a", terrain: ["plains", "fertile", "mountain", "ore", "crater"], cost: 100,
-    yield: { workers: -1, energy: -1 }, garrison: 4, fort: 1 },
+    yield: { workers: -1, energy: -1 }, garrison: 4, fort: 1, slots: [0, 1, 2, 3] }, // a slot per level (Tijmen 2026-12-13)
 ];
 
 export const BUILDINGS: BuildingDef[] = [
@@ -172,9 +172,9 @@ export const LEVELS = {
   focusCost: 200,
 };
 /** What each district level adds, for the menu (the numbers are in LEVELS and CITY). */
-export const LEVEL_PERKS: { level: number; text?: string; city: string }[] = [
-  { level: 2, text: "+50% output (and jobs)", city: "+2 housing, +1 reach" },
-  { level: 3, text: "Second building slot; hub: synergies here +50%, a month longer to take", city: "+2 housing, +1 reach, second building slot, picks a focus" },
+export const LEVEL_PERKS: { level: number; text?: string; military?: string; city: string }[] = [
+  { level: 2, text: "+50% output (and jobs)", military: "Second building slot, +50% garrison", city: "+2 housing, +1 reach" },
+  { level: 3, text: "Second building slot; hub: synergies here +50%, a month longer to take", military: "Third building slot; hub: synergies here +50%, a month longer to take", city: "+2 housing, +1 reach, second building slot, picks a focus" },
   { level: 4, city: "+2 housing, +1 reach, hub: synergies here +50%, a month longer to take" },
   { level: 5, city: "+2 housing, +1 reach, its focus counts double" },
 ];

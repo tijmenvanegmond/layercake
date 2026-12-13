@@ -41,6 +41,8 @@ export interface TerrainDef {
 export interface RuinFindDef { id: string; weight: number; gain: Partial<Stock>; text: string }
 
 export interface DistrictDef {
+  /** Building slots at each level (index = level), if not the usual 1, and 2 from LEVELS.slot2. */
+  slots?: number[];
   /** Ground war: more infantry the colony keeps, and months more the enemy needs to take this block. */
   garrison?: number;
   fort?: number;
@@ -415,6 +417,8 @@ export interface Block {
   building: string | null;
   /** The second building, on a district of level LEVELS.slot2 or more. */
   building2?: string | null;
+  /** The third building, on a district whose `slots` give it three (a Military district at level 3). */
+  building3?: string | null;
   /** A city's specialisation (CITY_FOCI id), from level LEVELS.slot2. */
   focus?: string;
   /** District level (1..LEVELS.max; 0 without a district; levelOf reads it). A city claims blocks within `level` steps. */

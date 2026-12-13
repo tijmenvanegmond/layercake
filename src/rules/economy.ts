@@ -333,7 +333,7 @@ export function economy(state: GameState): Economy {
 }
 function economyOf(state: GameState): Economy {
   // blocks enemy troops hold produce nothing for you (and their cities house none of your workers)
-  const mine = state.blocks.some((b) => b.holder) ? state.blocks.map((b) => (b.holder ? { ...b, district: null, building: null, building2: null, focus: undefined } : b)) : state.blocks;
+  const mine = state.blocks.some((b) => b.holder) ? state.blocks.map((b) => (b.holder ? { ...b, district: null, building: null, building2: null, building3: null, focus: undefined } : b)) : state.blocks;
   const syn = activeSynergies(mine, state.techs);
   const raw = rawYields(mine, state.orbit, state.techs, syn, heatOf(state));
   const n = state.blocks.length;

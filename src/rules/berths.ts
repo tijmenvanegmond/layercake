@@ -4,7 +4,7 @@
 // pods of an enemy. It bombs only the block right under its slot (Tijmen), what its fleet's bombing order allows ("off",
 // "military": troops and defence buildings, "all": every building and district level too). Ground guns shoot back up at the slots they reach (skyFire).
 import { BERTH } from "./data.ts";
-import { BUILDING_BY_ID, buildingsOn, economy, mateOf, ringDist } from "./engine.ts";
+import { BUILDING_BY_ID, buildingsOn, economy, mateOf, ringDist, withoutBuilding } from "./engine.ts";
 import type { Empire } from "./factions.ts";
 import { atWarWith, factionOf, patchFaction, shipsOf, sideName, sideOf, sides } from "./factions.ts";
 import { planetOf } from "./galaxy.ts";
@@ -163,7 +163,7 @@ export const military = (id: string) => { const b = BUILDING_BY_ID[id]; return !
  *  level. Null: nothing to hit. */
 export function bombTarget(b: Block, mode: Bombard): { kind: "building"; id: string } | { kind: "level" } | null {
   if (mode === "off" || !b.owned || b.holder) return null;
-  const bs = [...(b.building2 ? [b.building2] : []), ...(b.building ? [b.building] : [])];
+  const bs = [...buildingsOn(b)].reverse();
   const mil = bs.find(military);
   if (mil) return { kind: "building", id: mil };
   if (mode !== "all") return null;
@@ -175,8 +175,7 @@ function knock(s: GameState, i: number, t: NonNullable<ReturnType<typeof bombTar
   const blocks = s.blocks.map((b, k) => {
     if (k !== i) return b;
     if (t.kind === "level") return { ...b, level: b.level - 1 };
-    if (b.building2 === t.id) { const { building2: _b, ...rest } = b; return rest as Block; }
-    return { ...b, building: b.building2 ?? null, ...(b.building2 ? { building2: undefined } : {}) };
+    return withoutBuilding(b, t.id);
   });
   return { ...s, blocks };
 }

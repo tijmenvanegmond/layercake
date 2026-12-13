@@ -4,6 +4,7 @@
 // firing this month (siegeOf: the same picks bombardment and skyFire make) on a loop of its own, in pixel squares, on a
 // layer over the planet that the planet's re-renders never touch. Nothing here changes the game.
 import { colonyOn, shellingOf, siegeOf } from "../rules/empire.ts";
+import { buildingsOn } from "../rules/engine.ts";
 import { shieldOf } from "../rules/ground.ts";
 import type { Empire } from "../rules/empire.ts";
 import { sideOf, sides } from "../rules/factions.ts";
@@ -242,7 +243,7 @@ export function siegeFeedback(was: Empire, now: Empire) {
     if (!c || !o || c.state.blocks.length !== o.state.blocks.length) continue;
     c.state.blocks.forEach((b, i) => {
       const ob = o.state.blocks[i];
-      const lost = [ob.building, ob.building2].filter((x) => x && x !== b.building && x !== b.building2).length + (b.district === ob.district && b.level < ob.level ? 1 : 0);
+      const lost = buildingsOn(ob).filter((x) => !buildingsOn(b).includes(x)).length + (b.district === ob.district && b.level < ob.level ? 1 : 0);
       if (!lost || !hit.has(i)) return;
       const p = blockPt(st, i, 40);
       setTimeout(() => { burst(p[0], p[1], "#fff3c4", 12, 34); burst(p[0], p[1], "#ff7a3a", 20, 60); ring(p[0], p[1], "#ffb057", 60, 4); floatText(p[0], p[1] - 24, "destroyed", "#ff9b8b", { size: 15 }); }, booms * 200);
