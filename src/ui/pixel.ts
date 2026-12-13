@@ -131,6 +131,7 @@ const BUILDING: Record<string, Sprite> = {
   barracks: { rows: ["....r", "...rr", "rrrrr", "wWwWw", "wwiww"] },
   war_factory: { rows: ["B..B.", "B..B.", "BBBBB", "bkkkb", "bkkkb", "bbbbb"], smoke: [[0, 6, "smoke"]] },
   commando_school: { rows: ["..E..", "..s..", "kkkkk", "kWkWk", "kkikk"] },
+  artillery_park: { rows: ["....s", "...s.", "..s..", ".SkS.", "SkLkS", "SSSSS"] },
 };
 
 /** Troops on the ring (armyOnRing): c is the side's colour, y a hard hat, k dark kit, s a gun barrel. */
@@ -139,6 +140,8 @@ const SOLDIER: Record<Soldier["kind"], string[][]> = {
   engineer: [[".y.", "ccc", ".c.", "c.c"], [".y.", "ccc", ".c.", ".c."]],
   commando: [[".k.", "kck", ".k.", "k.k"], [".k.", "kck", ".k.", ".k."]],
   armor: [["..cc..", "ccccss", "kkkkk."], ["..cc..", "ccccss", ".kkkkk"]],
+  // a field gun: barrel cocked up, its crew's colour on the shield, recoiling on the second frame
+  artillery: [["....s", "...s.", ".cs..", "ccc..", "k.k.."], ["...s.", "..s..", ".cs..", "ccc..", "k.k.."]],
 };
 
 // ------------------------------------------------------------------ strip drawing (into an RGBA buffer)

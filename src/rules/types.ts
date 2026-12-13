@@ -94,7 +94,7 @@ export interface BuildingDef {
 }
 
 /** Ground troop types besides infantry (which cities raise, counted in GameState.units). */
-export type TroopId = "armor" | "engineer" | "commando";
+export type TroopId = "armor" | "engineer" | "commando" | "artillery";
 export type Troops = Partial<Record<TroopId, number>>;
 /** A ground stack (Tijmen 2026-12-10): troops standing on one block of a ring, moved block by block by orders instead
  *  of the old automatic front. `to` is where it is headed (along the ring, the short way round that isn't blocked by
@@ -483,7 +483,7 @@ export interface GameState {
   /** A colony that began as a troop landing (ground.ts), not a colony ship: if it falls, the invasion failed (the news
    *  says the landing force was wiped out, never that a colony fell), even if it took cities on the way. */
   beachhead?: boolean;
-  /** Specialist troops (armor, engineers, commandos), trained by buildings. */
+  /** Specialist troops (armor, engineers, commandos, artillery), trained by buildings. */
   troops?: Troops;
   /** Population: one number for the colony (fractions grow into whole pops). Housing comes from blocks that give workers
    *  (cities), jobs from blocks that take them. Undefined (hand-built test states) means "exactly as many as housing". */

@@ -41,13 +41,13 @@ export function militaryPanel(k: number) {
 export const holderColor = (id: string) => (id === "player" ? YOU : RIVAL_BY_ID[id]?.color ?? "#e06060");
 export const holderName = (id: string) => (id === "player" ? "your troops" : `${RIVAL_BY_ID[id]?.name ?? "enemy"} troops`);
 const units = (x: number) => Math.floor(x);
-const TROOP_ICON: Record<string, string> = { armor: "armor", engineer: "engineer", commando: "commando" };
+const TROOP_ICON: Record<string, string> = { armor: "armor", engineer: "engineer", commando: "commando", artillery: "artillery" };
 /** " · 2 armor · 1 engineer" for a specialist mix. */
-const mix = (t: Troops | undefined) => Object.entries(t ?? {}).filter(([, v]) => (v ?? 0) > 0).map(([k, v]) => ` · ${v} ${TROOP_ICON[k]}${v! > 1 && k !== "armor" ? "s" : ""}`).join("");
+const mix = (t: Troops | undefined) => Object.entries(t ?? {}).filter(([, v]) => (v ?? 0) > 0).map(([k, v]) => ` · ${v} ${TROOP_ICON[k]}${v! > 1 && k !== "armor" && k !== "artillery" ? "s" : ""}`).join("");
 
 /** Troops standing on the ring for the pixel art: each stack on its block (a few figures per type, so the mix reads at
  *  a glance), and a guard or two from each side's garrison by its cities. */
-export interface Soldier { block: number; kind: "infantry" | "armor" | "engineer" | "commando"; color: string; slot: number }
+export interface Soldier { block: number; kind: "infantry" | "armor" | "engineer" | "commando" | "artillery"; color: string; slot: number }
 export function armyOnRing(planet: number, s: GameState): Soldier[] {
   if (s.phase !== "colony") return [];
   const out: Soldier[] = [], used = new Map<number, number>();
@@ -58,7 +58,7 @@ export function armyOnRing(planet: number, s: GameState): Soldier[] {
     for (const x of st.stacks ?? []) {
       if ((by !== "player" && !(s.blocks[x.block]?.vision >= 1)) || x.block === landingBlock()) continue;
       const t = x.troops;
-      const want: [Soldier["kind"], number][] = [["armor", Math.min(2, t.armor ?? 0)], ["engineer", Math.min(1, t.engineer ?? 0)], ["commando", Math.min(1, t.commando ?? 0)], ["infantry", Math.min(4, Math.ceil(x.units / 4))]];
+      const want: [Soldier["kind"], number][] = [["armor", Math.min(2, t.armor ?? 0)], ["engineer", Math.min(1, t.engineer ?? 0)], ["commando", Math.min(1, t.commando ?? 0)], ["artillery", Math.min(1, t.artillery ?? 0)], ["infantry", Math.min(4, Math.ceil(x.units / 4))]];
       for (const [kind, count] of want) for (let c = 0; c < count; c++) add(x.block, kind, color);
     }
     // the garrison: a guard by each city while it has troops

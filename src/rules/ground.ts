@@ -5,7 +5,8 @@
 //   up to GROUND.cap per city level (+ Barracks, military districts, a Citadel); a new military district musters its
 //   base garrison at once (actions.ts), drafting POP.infantry pops per unit (POP.specialist per
 //   specialist), never below POP.reserve pops. A levy doubles the rate and keeps POP.levy.cap times the garrison.
-//   Buildings with `trains` add armor, engineers and commandos (TROOPS).
+//   Buildings with `trains` add armor, engineers, commandos and artillery (TROOPS).
+// - Artillery shells enemy troops a block or two away every month, before anyone moves (shellsOf; GROUND.artillery).
 // - The garrison defends: it fights for every block the colony holds and never attacks. Troops that land, or are
 //   mustered out of the garrison, stand on the ring as stacks (Tijmen 2026-12-10: drop pods land on a tile and you move
 //   them, instead of the old automatic front). A stack walks toward its order a block at a time (GROUND.walk months, +1
@@ -26,7 +27,7 @@ const r2 = (x: number) => Math.round(x * 100) / 100;
 export const own = (b: Block) => b.owned && !b.holder;
 const DISTRICT = Object.fromEntries(DISTRICTS.map((d) => [d.id, d])) as Record<string, DistrictDef>;
 const BUILDING = Object.fromEntries(BUILDINGS.map((b) => [b.id, b])) as Record<string, BuildingDef>;
-const SPECIALISTS: TroopId[] = ["engineer", "commando", "armor"]; // the order they are lost in, after infantry
+const SPECIALISTS: TroopId[] = ["artillery", "engineer", "commando", "armor"]; // the order they are lost in, after infantry (the guns are a soft target)
 export const POWER = Object.fromEntries(TROOPS.map((t) => [t.id, t.power])) as Record<TroopId | "infantry", number>;
 const cityLevels = (s: GameState) => s.blocks.reduce((t, b) => t + (b.district === "city" && !b.holder ? b.level : 0), 0);
 /** Levels of the districts that recruit: cities and military districts. */
@@ -68,11 +69,11 @@ export function flakShare(defender: GameState) {
 
 /** What a landing loses to the defender's flak (one unit is one drop pod; infantry is hit first, commandos never). */
 export function flakLosses(defender: GameState, infantry: number, troops: Troops = {}, share = flakShare(defender)): { lost: number; infantry: number; troops: Troops } {
-  const exposed = infantry + (troops.engineer ?? 0) + (troops.armor ?? 0);
+  const exposed = infantry + (troops.engineer ?? 0) + (troops.armor ?? 0) + (troops.artillery ?? 0);
   let left = Math.min(exposed, Math.round(exposed * share));
   const lost = left, hit: Troops = {};
   const inf = Math.min(infantry, left); left -= inf;
-  for (const k of ["engineer", "armor"] as const) { const n = Math.min(troops[k] ?? 0, left); if (n) hit[k] = n; left -= n; }
+  for (const k of ["artillery", "engineer", "armor"] as const) { const n = Math.min(troops[k] ?? 0, left); if (n) hit[k] = n; left -= n; }
   return { lost, infantry: inf, troops: hit };
 }
 
@@ -428,6 +429,76 @@ export function march(views: GroundView[], atWar: (a: string, b: string) => bool
     }
   }
   return { views: vs.map((v) => ({ ...v, state: tidy(v.state) })), events };
+}
+
+// ------------------------------------------------------------------ artillery
+/** A gun crew's fire this month: `by`'s guns standing on `from` (a stack, or the garrison on its own land) hit `foe`'s
+ *  stack `stack` on `block`, or, with no stack given, `foe`'s garrison holding `block`. */
+export interface Shell { by: string; foe: string; from: number; block: number; guns: number; power: number; stack?: number }
+/** Blocks a side's artillery reaches (Ground Forces: one more). */
+export const artilleryRange = (s: GameState) => GROUND.artillery.range + (s.techs?.includes(GROUND.artillery.rangeTech) ? 1 : 0);
+/** How hard a shell from block i lands on block j: half as hard up a cliff, harder from above. */
+export function shellMod(blocks: Block[], i: number, j: number) {
+  const d = blocks[j].height - blocks[i].height, A = GROUND.artillery;
+  return d >= CLIFF ? A.cliff : d < 0 ? 1 + A.high : 1;
+}
+/** Every side's artillery fire on one planet this month (worked out together, before any of it lands): each stack's
+ *  guns hit the strongest enemy stack in reach, else the garrison of the nearest enemy block in reach; the garrison's
+ *  guns hit the strongest enemy stack in reach of its own land. Pure: the rules and the planet view both use it. */
+export function shellsOf(views: GroundView[], atWar: (a: string, b: string) => boolean): Shell[] {
+  const out: Shell[] = [];
+  for (const v of views) {
+    const s = v.state, garrisonGuns = s.troops?.artillery ?? 0;
+    if (s.phase !== "colony") continue;
+    const shooters = stacksOf(s).filter((x) => (x.troops.artillery ?? 0) > 0);
+    if (!shooters.length && !garrisonGuns) continue;
+    const foes = views.filter((f) => f.by !== v.by && f.state.phase === "colony" && atWar(v.by, f.by));
+    if (!foes.length) continue;
+    const n = s.blocks.length, range = artilleryRange(s);
+    const domed = new Map(foes.map((f) => [f.by, shieldedBy(f.state)]));
+    // the strongest enemy stack within range of any of `froms` (and the nearest of those blocks to fire from)
+    const stackIn = (froms: number[], min: number) => {
+      let best: { f: GroundView; y: Stack; from: number } | null = null;
+      for (const f of foes) for (const y of stacksOf(f.state)) {
+        if (domed.get(f.by)!(y.block)) continue;
+        const from = [...froms].sort((a, b) => ringDist(n, a, y.block) - ringDist(n, b, y.block) || a - b)[0], d = ringDist(n, from, y.block);
+        if (d < min || d > range) continue;
+        if (!best || strength(y) > strength(best.y)) best = { f, y, from };
+      }
+      return best;
+    };
+    const fire = (from: number, block: number, foe: string, guns: number, stack?: number) =>
+      out.push({ by: v.by, foe, from, block, guns, power: r2(guns * GROUND.artillery.shell * shellMod(s.blocks, from, block)), ...(stack !== undefined ? { stack } : {}) });
+    for (const x of shooters) {
+      const guns = x.troops.artillery!, hit = stackIn([x.block], 1);
+      if (hit) { fire(x.block, hit.y.block, hit.f.by, guns, hit.y.id); continue; }
+      // no troops in reach: the nearest enemy block in reach whose garrison still stands
+      const near = s.blocks.map((_, k) => k).filter((k) => { const d = ringDist(n, x.block, k); return d >= 1 && d <= range; })
+        .sort((a, b) => ringDist(n, x.block, a) - ringDist(n, x.block, b) || a - b);
+      for (const k of near) {
+        const f = foes.find((g) => holderIn(v, k) === g.by);
+        if (f && strength(f.state) >= 1 && !domed.get(f.by)!(k)) { fire(x.block, k, f.by, guns); break; }
+      }
+    }
+    if (garrisonGuns) {
+      const mine = s.blocks.map((b, k) => (own(b) ? k : -1)).filter((k) => k >= 0);
+      const hit = mine.length ? stackIn(mine, 0) : null;
+      if (hit) fire(hit.from, hit.y.block, hit.f.by, garrisonGuns, hit.y.id);
+    }
+  }
+  return out;
+}
+/** A month of artillery on one planet: every shell in shellsOf lands (stacks lose strength, infantry first; a garrison
+ *  hit loses it from the garrison). */
+export function shell(views: GroundView[], atWar: (a: string, b: string) => boolean): { views: GroundView[]; shells: Shell[] } {
+  const shells = shellsOf(views, atWar);
+  if (!shells.length) return { views, shells };
+  const vs = views.map((v) => ({ ...v }));
+  for (const sh of shells) {
+    const f = vs.find((v) => v.by === sh.foe)!;
+    f.state = sh.stack !== undefined ? { ...f.state, stacks: stacksOf(f.state).map((y) => (y.id === sh.stack ? takeLosses(y, sh.power) : y)) } : takeLosses(f.state, sh.power);
+  }
+  return { views: vs.map((v) => ({ ...v, state: tidy(v.state) })), shells };
 }
 
 /** Rivals' ground orders on one planet (and the tests' stand-in for a player): muster part of a big enough garrison
