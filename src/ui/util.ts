@@ -1,6 +1,6 @@
 // Shared UI helpers: DOM access, number formatting, resource labels and the ring geometry.
 import { HAPPY } from "../rules/data.ts";
-import type { Output } from "../rules/types.ts";
+import type { LogEntry, Output } from "../rules/types.ts";
 import { px } from "./icons.ts";
 import { warpGeo } from "./warp.ts";
 
@@ -9,6 +9,13 @@ export const RES_SHORT: Record<Output, string> = { minerals: "⛏", energy: "⚡
 export const RES_COLOR: Record<Output, string> = { minerals: "#e0b070", energy: "#ffe066", food: "#8fe07a", alloys: "#c0c8e0", research: "#9fc4ff" };
 export const RES_NAME: Record<Output, string> = { minerals: "Minerals", energy: "Power", food: "Food", alloys: "Alloys", research: "Research" };
 
+/** The entries of `now` that `was` didn't have, by what they say (a month worked out in the worker comes back as new
+ *  objects, so the same entry is a different object). */
+export function fresh(was: readonly LogEntry[] | undefined, now: readonly LogEntry[] | undefined): LogEntry[] {
+  const key = (e: LogEntry) => `${e.tick} ${e.kind} ${e.text}`, left = new Map<string, number>();
+  for (const e of was ?? []) left.set(key(e), (left.get(key(e)) ?? 0) + 1);
+  return (now ?? []).filter((e) => { const n = left.get(key(e)) ?? 0; if (n) left.set(key(e), n - 1); return !n; });
+}
 
 export const $ = (id: string) => document.getElementById(id)!;
 export const svg = $("planet") as unknown as SVGSVGElement;

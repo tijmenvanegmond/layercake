@@ -12,7 +12,7 @@ import { laneNeighbours, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import { orbitSpan } from "../rules/nav.ts";
 import { CLASS_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { GameState, Resource, SystemPlanet } from "../rules/types.ts";
-import { ui } from "./state.ts";
+import { ui, viewable } from "./state.ts";
 import type { SideTab } from "./state.ts";
 import { cams, moving } from "./camera.ts";
 import { beltPanel, beltShips } from "./bodies.ts";
@@ -58,6 +58,10 @@ export function planetPos(k: number): [number, number] {
   return [CX + x * Math.cos(a) - y * Math.sin(a), CY + x * Math.sin(a) + y * Math.cos(a)];
 }
 
+/** A picked world you can open says so on hover: a click on the picked one goes in. */
+const openHint = (k: number) =>
+  k === ui.selected && (colonyOn(ui.empire, pid(ui.at, k)) || viewable(ui.sys.planets[k])) ? ". Click again to go in" : "";
+
 export function renderSystem() {
   const star = STAR_BY_ID[ui.sys.star];
   const t = performance.now() / 1000;
@@ -98,7 +102,7 @@ export function renderSystem() {
       + (owner ? `<circle class="claim" cx="${x}" cy="${y}" r="${(r + 3 * bodyK()).toFixed(1)}" stroke="${RIVAL_BY_ID[owner.id].color}"/>` : "")
       + (p.kind === "ring" ? `<circle class="ring-body" cx="${x}" cy="${y}" r="${r}" stroke="${planetColor(p)}"/>`
         : `<circle cx="${x}" cy="${y}" r="${r}" fill="${p.kind === "gas" ? "url(#gas)" : planetColor(p)}"/><circle class="shade" cx="${x}" cy="${y}" r="${r}"/>`)
-      + `<title>${p.name}: ${className(p)}${sizeText(p)}</title></g></g></g>`;
+      + `<title>${p.name}: ${className(p)}${sizeText(p)}${openHint(k)}</title></g></g></g>`;
   });
   out += `<text class="core-text" x="${CX}" y="${CY + sr + 26}" font-size="20" font-weight="700">${ui.sys.name}</text>`;
   out += `<text class="core-text" x="${CX}" y="${CY + sr + 46}" font-size="13" fill-opacity=".7">${star.name}</text>`;
@@ -250,7 +254,7 @@ export function renderSystemSide() {
     + systemYards(ui.at) + fleetBlock());
   let html = "";
   const p = ui.selected !== null ? ui.sys.planets[ui.selected] : null;
-  if (!p) html = ui.empire.colonies.length ? `<h3>${ui.sys.name}</h3><div>Click a planet to see it. Tab cycles through your colonies, then the system and galaxy maps.</div>`
+  if (!p) html = ui.empire.colonies.length ? `<h3>${ui.sys.name}</h3><div>Click a planet to pick it, click it again to go in. Tab cycles through your colonies, then the system and galaxy maps.</div>`
     : `<h3>Pick a world</h3><div>Your colony ship has arrived at ${ui.sys.name}. Click a planet to look at it, then send the ship. Temperate worlds (inside the faint green band) are the easiest start; hot and cold ones have harsher terrain and richer ore.</div>`;
   else {
     const k = ui.selected!, id = pid(ui.at, k);
