@@ -60,6 +60,6 @@ export function renderNav() {
   }
   const mine = ui.empire.fleet.map((f) => ({ f, owner: "you", color: "#ffd36b" }));
   if (mine.length) html += `<h3>Your ships in flight</h3>${fleetList(mine)}`;
-  html += `<div class="zero nav-hint">Click to jump · double-click on the maps to open · Esc to go back up</div>`;
+  html += `<div class="zero nav-hint">Click to jump · on the maps, click a picked star or planet again to open it · Esc to go back up</div>`;
   setHtml("nav", html);
 }
