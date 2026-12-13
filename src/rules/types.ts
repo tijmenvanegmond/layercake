@@ -495,6 +495,8 @@ export interface GameState {
   charge?: number;
   /** Blocks switched off by hand: they draw no power and do nothing (housing halved), so the rest stays lit. */
   off?: number[];
+  /** A rival colony saving up for its best build: it doesn't weigh its options again before this month (ai.ts aiBuild). */
+  aiRest?: number;
   /** Months left of a solar flare: generators at half. */
   flare?: number;
   /** Last month ended with blocks shed for want of power (so the log says so once, not every month). */

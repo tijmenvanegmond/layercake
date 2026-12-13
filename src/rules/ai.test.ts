@@ -80,6 +80,23 @@ test("aiBuild buys the best worth for its minerals, and saves up for it rather t
   assert.deepEqual(aiBuild(poor).queue.map((o) => o.action), check(poor, top.a) ? [] : [top.a, ...aiBuild(poor).queue.slice(1).map((o) => o.action)]);
 });
 
+test("aiBuild: a colony that finds nothing to buy rests (doesn't weigh its options again) a while, unless it runs short", () => {
+  const s = { ...colony(), queue: [], tick: 0, seed: 0, stock: { ...colony().stock, minerals: 5000, alloys: 500 } };
+  // no land of its own and every orbit slot taken: nothing to build, so it rests half a year
+  const full = { ...s, blocks: s.blocks.map((b) => ({ ...b, owned: false })), orbit: s.orbit.map(() => ["habitat", "habitat"]) };
+  const rested = aiBuild(full);
+  assert.equal(rested.queue.length, 0);
+  assert.equal(rested.aiRest, 6);
+  // resting, a rich colony buys nothing; once the rest is over it does
+  assert.ok(aiBuild(s).queue.length > 0);
+  assert.equal(aiBuild({ ...s, tick: 3, aiRest: 6 }).queue.length, 0);
+  assert.ok(aiBuild({ ...s, tick: 6, aiRest: 6 }).queue.length > 0);
+  // short of a good (here food, with mouths to feed), it looks again at once
+  const hungry = { ...s, tick: 3, aiRest: 6, stock: { ...s.stock, food: 0 }, pops: 40 };
+  assert.ok(economy(hungry).shortages.includes("food"));
+  assert.ok(aiBuild(hungry).queue.length > 0);
+});
+
 test("needs: what piles up is worth little, what runs short a lot", () => {
   const s = colony(), e = economy(s);
   const full = needs({ ...s, stock: { ...s.stock, food: 5000 } }, e), empty = needs({ ...s, stock: { ...s.stock, food: 0 } }, { ...e, net: { ...e.net, food: -2 } });
