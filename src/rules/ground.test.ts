@@ -5,7 +5,7 @@ import { check, economy, newGame, settle, TERRAIN_BY_ID } from "./engine.ts";
 import { bombarding, breaching, checkDrop, checkInvade, checkSend, colonyOn, dropOdds, dropTargets, exposedAt, invade, landersOf, orderDrop, othersOn, sendShip, shellingOf, tickEmpire, withColony } from "./empire.ts";
 import type { Drop, Empire } from "./empire.ts";
 import { sysOf } from "./galaxy.ts";
-import { armyStrength, beaten, checkMove, fightMods, flakLosses, freeSites, garrisonCap, groundOrders, march, muster, musterSite, nextTarget, orderMove, raise, routeOf, shell, shellsOf, shieldOf, standDown, stepCost, strength, takeLosses, walkCost } from "./ground.ts";
+import { armyStrength, beaten, checkMove, fightMods, flakLosses, freeSites, garrisonCap, groundOrders, march, muster, musterSite, nextTarget, orderMove, raise, mergeStacks, routeOf, shell, shellsOf, splitStack, shieldOf, standDown, stepCost, strength, takeLosses, walkCost } from "./ground.ts";
 import type { GroundEvent } from "./ground.ts";
 import { borders, freeLand, holders, syncRing } from "./shared.ts";
 import type { GameState } from "./types.ts";
@@ -142,6 +142,31 @@ test("artillery shells enemy troops next door: stacks first, else the garrison; 
   assert.equal(shellsOf(views(guns, them), () => false).length, 0);
   // the guns are a soft target: lost right after the infantry
   assert.deepEqual(takeLosses({ units: 0, troops: { artillery: 2, armor: 1 } }, GROUND.artillery.shell * 2 / 2).troops, { artillery: 1, armor: 1 });
+});
+
+test("split a stack (half, or the guns with an escort); the parts stay apart until merged", () => {
+  let [you, them] = pair();
+  you = { ...you, stacks: [{ id: 1, block: 1, units: 9, troops: { artillery: 2, armor: 1 } }] };
+  const half = splitStack(you, 1, "half");
+  assert.deepEqual(half.stacks!.map((x) => [x.units, x.troops]), [[5, { artillery: 1, armor: 1 }], [4, { artillery: 1 }]]);
+  const guns = splitStack(you, 1, "guns");
+  assert.deepEqual(guns.stacks!.map((x) => [x.block, x.units, x.troops]), [[1, 7, { armor: 1 }], [1, 2, { artillery: 2 }]]);
+  // a month standing on the same block: still two stacks
+  [you, them] = month(guns, them);
+  assert.equal(you.stacks!.length, 2, "not merged back");
+  // the guns stay back while the rest marches off
+  you = orderMove(you, 1, 2);
+  [you, them] = month(you, them);
+  assert.deepEqual(you.stacks!.map((x) => x.block).sort(), [1, 2]);
+  // walked back together and merged: one stack, everything in it
+  you = orderMove(you, 1, 1);
+  for (let m = 0; m < 2; m++) [you, them] = month(you, them);
+  const one = mergeStacks(you, 1);
+  assert.equal(one.stacks!.length, 1);
+  assert.deepEqual([one.stacks![0].units, one.stacks![0].troops], [9, { armor: 1, artillery: 2 }]);
+  // nothing to split off: a lone gun
+  const lone = { ...you, stacks: [{ id: 1, block: 1, units: 0, troops: { artillery: 1 } }] };
+  assert.equal(splitStack(lone, 1, "half"), lone);
 });
 
 test("regression: a stack worn below one whole soldier is gone, not left as a 0 on the ring", () => {

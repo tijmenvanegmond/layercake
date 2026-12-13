@@ -236,7 +236,7 @@ function tidy(s: GameState): GameState {
   const out: Stack[] = [];
   for (const x of s.stacks ?? []) {
     if (whole(x) < 1) continue; // less than one whole soldier left: the stack is gone (no "0" chips lingering)
-    const same = out.find((y) => y.block === x.block && y.to === x.to);
+    const same = !x.apart && out.find((y) => !y.apart && y.block === x.block && y.to === x.to);
     if (same) Object.assign(same, { units: r2(same.units + x.units), troops: addT(same.troops, x.troops), push: Math.max(same.push ?? 0, x.push ?? 0) || undefined });
     else out.push({ ...x });
   }
@@ -305,6 +305,38 @@ export function muster(s: GameState, units: number, specialists = true, block = 
   const troops = specialists ? { ...(s.troops ?? {}) } : {};
   return addStack({ ...s, units: r2((s.units ?? 0) - units), troops: specialists ? {} : s.troops }, block, units, troops);
 }
+/** What splitting stack x by `how` takes away: half of everything ("half", whole units), or its guns with a quarter of
+ *  its infantry as their escort ("guns"). Null if that leaves either side empty. */
+export function splitPart(x: Stack, how: "half" | "guns"): { units: number; troops: Troops } | null {
+  const troops: Troops = {};
+  let units: number;
+  if (how === "guns") {
+    if (!(x.troops.artillery ?? 0)) return null;
+    troops.artillery = x.troops.artillery;
+    units = Math.floor(x.units / 4);
+  } else {
+    units = Math.floor(x.units / 2);
+    for (const [k, v] of Object.entries(x.troops) as [TroopId, number][]) if (Math.floor(v / 2)) troops[k] = Math.floor(v / 2);
+  }
+  const part = { units, troops }, rest = { units: r2(x.units - units), troops: Object.fromEntries(Object.entries(x.troops).map(([k, v]) => [k, (v ?? 0) - (troops[k as TroopId] ?? 0)])) as Troops };
+  return whole(part) >= 1 && whole(rest) >= 1 ? part : null;
+}
+/** Split stack `id` in two on its block (Tijmen 2026-12-13, "allowing splitting forces"): the part goes off as a new
+ *  stack, standing still; both stay apart (no merging back) until mergeStacks. */
+export function splitStack(s: GameState, id: number, how: "half" | "guns"): GameState {
+  const x = stacksOf(s).find((y) => y.id === id), part = x && splitPart(x, how);
+  if (!x || !part) return s;
+  const rest = { ...x, units: r2(x.units - part.units), troops: Object.fromEntries(Object.entries(x.troops).map(([k, v]) => [k, (v ?? 0) - (part.troops[k as TroopId] ?? 0)]).filter(([, v]) => v)) as Troops, apart: true };
+  return { ...s, stacks: [...stacksOf(s).map((y) => (y.id === id ? rest : y)), { id: nextId(s), block: x.block, units: part.units, troops: part.troops, apart: true }] };
+}
+/** Your stacks standing on `block` become one again (the first one's order holds). */
+export function mergeStacks(s: GameState, block: number): GameState {
+  const here = stackAt(s, block);
+  if (here.length < 2) return s;
+  const one: Stack = { ...here[0], units: r2(here.reduce((t, y) => t + y.units, 0)), troops: here.slice(1).reduce((t, y) => addT(t, y.troops), here[0].troops), apart: undefined };
+  return { ...s, stacks: [...stacksOf(s).filter((y) => y.block !== block), one] };
+}
+
 /** A stack on your own land goes back into the garrison. */
 export function standDown(s: GameState, id: number): GameState {
   const x = stacksOf(s).find((y) => y.id === id);

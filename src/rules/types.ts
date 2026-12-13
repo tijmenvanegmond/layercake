@@ -101,7 +101,9 @@ export type Troops = Partial<Record<TroopId, number>>;
 /** A ground stack (Tijmen 2026-12-10): troops standing on one block of a ring, moved block by block by orders instead
  *  of the old automatic front. `to` is where it is headed (along the ring, the short way round that isn't blocked by
  *  open water); `push` counts months toward the next block (walking, or winning a fight for it). */
-export interface Stack { id: number; block: number; units: number; troops: Troops; to?: number; push?: number }
+export interface Stack { id: number; block: number; units: number; troops: Troops; to?: number; push?: number;
+  /** Split off by hand (Tijmen 2026-12-13): never merged with another stack on its block until you merge them. */
+  apart?: boolean }
 export interface TroopDef {
   id: TroopId | "infantry";
   name: string;

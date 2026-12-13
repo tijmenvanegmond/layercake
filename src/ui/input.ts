@@ -20,7 +20,7 @@ import { closeMenu, menuAction, menuEl, openMenu } from "./menu.ts";
 import { ring, sfx, shake, toast, toggleMute } from "./fx.ts";
 import { HOTKEYS, render, renderNewGame, TOOL_TEXT, toolKey } from "./render.ts";
 import { actionFor, clockRuns, resetEmpire, SIDE_TABS, rewind, rewindPoint, sameTarget, save, saveArt, ui, viewable } from "./state.ts";
-import { checkMove, muster, musterSite, orderMove, setLevy, standDown } from "../rules/ground.ts";
+import { checkMove, mergeStacks, muster, musterSite, orderMove, setLevy, splitStack, standDown } from "../rules/ground.ts";
 import { moveHint, pickedStack } from "./ground.ts";
 import { withColony } from "../rules/empire.ts";
 import type { BlockTool, GalaxyTab, SideTab, Target, Tool } from "./state.ts";
@@ -495,6 +495,8 @@ document.addEventListener("click", (e) => {
       if (el.dataset.muster) { const musterAt = musterSite(st); put(muster(st, Number(el.dataset.muster))); sfx.build(); const x = colonyOn(ui.empire, k)!.state.stacks?.find((y) => y.block === musterAt && y.to === undefined); if (x) { if (ui.colony !== k) viewColony(k); ui.stack = x.id; } toast("🪖 Troops formed up: right-click a block to send them", "good"); }
       else if (el.dataset.stackpick) { const id = Number(el.dataset.stackpick), pick = ui.stack === id ? null : id; if (pick !== null && ui.colony !== k) viewColony(k); ui.stack = pick; sfx.click(); }
       else if (el.dataset.stackstop) { const id = Number(el.dataset.stackstop), x = st.stacks?.find((y) => y.id === id); if (x) put(orderMove(st, id, x.block)); sfx.click(); }
+      else if (el.dataset.split) { const id = Number(el.dataset.sid), next = splitStack(st, id, el.dataset.split as "half" | "guns"); put(next); ui.stack = Math.max(...(next.stacks ?? []).map((y) => y.id)); sfx.click(); toast("🪖 Split: the new stack is picked, right-click a block to send it", "good"); }
+      else if (el.dataset.merge) { put(mergeStacks(st, Number(el.dataset.merge))); ui.stack = colonyOn(ui.empire, k)!.state.stacks?.find((y) => y.block === Number(el.dataset.merge))?.id ?? null; sfx.click(); }
       else if (el.dataset.standdown) { put(standDown(st, Number(el.dataset.standdown))); if (ui.stack === Number(el.dataset.standdown)) ui.stack = null; sfx.click(); }
     }
   }
