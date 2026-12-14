@@ -18,6 +18,7 @@ import { refreshTip } from "./tip.ts";
 import "./restip.ts"; // the bar's graphs
 import { renderMenu } from "./menu.ts";
 import { renderResearch } from "./research.ts";
+import { saveRows } from "./saveio.ts";
 import { deliveriesTo } from "../rules/logistics.ts";
 import { actionFor, clockRuns, ui } from "./state.ts";
 import type { BlockTool, SideTab, Tool } from "./state.ts";
@@ -137,7 +138,7 @@ export function renderBar(eco: Economy, st: GameState = ui.state) {
   setHtml("bar", `<span class="chips">${res}${w}${cr}</span><span class="spacer"></span>${goal}${time}${nav}${research}${opts}`);
 }
 
-/** The options popover: sound, ring style, a new galaxy. */
+/** The options popover: sound, ring style, save files, a new galaxy. */
 function renderOpts() {
   const el = $("opts");
   el.hidden = !ui.opts;
@@ -145,7 +146,7 @@ function renderOpts() {
   setHtml("opts-body", `<h3>Options</h3><div class="optrow">`
     + `<button data-mute class="${isMuted() ? "" : "on"}">${isMuted() ? "🔇 Sound off" : "🔊 Sound on"} <kbd>M</kbd></button>`
     + `<button data-art="pixel" class="${ui.art.pixel ? "on" : ""}" title="Pixel art, or the classic labelled bands">${ui.art.pixel ? "Pixel ring" : "Classic ring"}</button>`
-    + `<button data-art="night" class="${ui.art.night ? "on" : ""}" title="The sun moves round the planet">${ui.art.night ? "Day and night" : "Always day"}</button></div>`);
+    + `<button data-art="night" class="${ui.art.night ? "on" : ""}" title="The sun moves round the planet">${ui.art.night ? "Day and night" : "Always day"}</button></div>` + saveRows());
 }
 
 const TABS: [SideTab, string, string][] = [["colony", "⚒ Colony", "Colony (Q)"], ["yard", "🛠 Yard", "Shipyard (W)"], ["military", "⚔ Forces", "Warships and troops (E)"], ["logistics", "📦 Freight", "Freight (R)"], ["synergies", "✦", "Links (Y)"]];
