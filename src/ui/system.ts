@@ -6,7 +6,7 @@ import { hostOf, quote } from "../rules/trade.ts";
 import { forcesPanel, systemPlan } from "./command.ts";
 import { jumpPoints, renderMovers } from "./movers.ts";
 import { FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT, STARS, SYSTEM } from "../rules/data.ts";
-import { holderColor, invadePanel, militaryPanel, sharedLine, systemFleets } from "./war.ts";
+import { holderColor, invadePanel, sharedLine, systemFleets } from "./war.ts";
 import { idxOf, laneNeighbours, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import { orbitSpan } from "../rules/nav.ts";
 import { CLASS_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
@@ -298,7 +298,7 @@ export function renderSystemSide() {
   const k0 = ui.selected, mine = k0 !== null && ui.sys.planets[k0]?.kind !== "belt" ? colonyOn(ui.empire, pid(ui.at, k0)) : undefined;
   const ours = mine && landed(mine) ? mine.planet : null;
   setHtml("yards", systemYards(ui.at) + (ours !== null ? yardPanel(ours, false) : ""));
-  setHtml("military", forcesPanel(ours !== null ? { label: `Here · ${pname(ours)}`, html: militaryPanel(ours) } : null));
+  setHtml("military", forcesPanel());
   setHtml("logistics", systemOrbitLine(ui.at) + (ours !== null ? freightPanel(ours) : `<div class="zero" style="font-size:12px">Pick one of your colonies for its freight.</div>`));
   let html = "";
   const p = ui.selected !== null ? ui.sys.planets[ui.selected] : null;

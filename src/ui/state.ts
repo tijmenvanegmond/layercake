@@ -428,6 +428,8 @@ export const ui = {
   drop: null as number | null,
   /** The ground stack picked on the ring in view (its id in your colony there): right-click a block to send it. */
   stack: null as number | null,
+  /** The colony whose garrison row is open in the Forces tab. */
+  garrison: null as number | null,
   /** ticks per second, 0 = paused */
   speed: 1,
   won: false,

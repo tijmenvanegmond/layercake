@@ -6,7 +6,7 @@ import type { Bombard } from "../rules/berths.ts";
 import { checkDetach, checkScrap, checkTransfer, detachShip, scrapShip, shipName, transferShip, checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
 import type { Order, Stance } from "../rules/navy.ts";
 import { buildMiner, buildRing, cancelYard, moveYard, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, recallFromBelt, sendMiner, checkDisband, checkRaiseArmy, disbandArmy, raiseArmy } from "../rules/empire.ts";
-import { attackFleet, commandTo, pickArmy, pickCiv, pickFleet, pickMiner, pickShip, refreshPlan, showForces } from "./command.ts";
+import { attackFleet, commandTo, pickArmy, pickCiv, pickFleet, pickGarrison, pickMiner, pickShip, refreshPlan, showForces } from "./command.ts";
 import { minerName } from "./mining.ts";
 import { focusOn } from "./camera.ts";
 import { civByKey } from "./fleet.ts";
@@ -203,7 +203,7 @@ svg.addEventListener("click", (e) => {
   }
   // a click on one of your ground stacks picks it (again: lets go)
   const chip = (e.target as Element).closest("[data-stack]");
-  if (chip && !ui.foreign && ui.drop === null && !ui.tool) { const id = Number(chip.getAttribute("data-stack")); ui.stack = ui.stack === id ? null : id; if (ui.stack !== null) showForces("here"); closeMenu(); sfx.click(); render(); return; }
+  if (chip && !ui.foreign && ui.drop === null && !ui.tool) { const id = Number(chip.getAttribute("data-stack")); ui.stack = ui.stack === id ? null : id; if (ui.stack !== null) showForces("armies"); closeMenu(); sfx.click(); render(); return; }
   const t = targetOf(e);
   if (!t) { ui.pinned = null; closeMenu(); render(); return; }
   if (ui.drop !== null && ui.drop === ui.colony && t.level === undefined) {
@@ -293,7 +293,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (ui.help) ui.help = false; else if (ui.opts) ui.opts = false; else if (ui.tray) ui.tray = false; else if (ui.drop !== null) ui.drop = null;
     else if (ui.stack !== null) ui.stack = null;
-    else if (ui.menu) closeMenu(); else if (ui.fleet !== null || ui.army !== null || ui.ship !== null || ui.civ !== null || ui.miner !== null) pickFleet(null); else goUp();
+    else if (ui.menu) closeMenu(); else if (ui.fleet !== null || ui.army !== null || ui.ship !== null || ui.civ !== null || ui.miner !== null || ui.garrison !== null) pickFleet(null); else goUp();
     render(); return;
   }
   if (e.key === "?" || (e.key === "/" && e.shiftKey)) { ui.help = !ui.help; render(); return; }
@@ -343,6 +343,7 @@ document.addEventListener("click", (e) => {
   // outliner rows: a click opens the row in place, a click on the open row closes it
   else if (el.dataset.fleetcard) { const id = Number(el.dataset.fleetcard); closeMenu(); pickFleet(ui.fleet === id && ui.ship === null && el.classList.contains("orow") ? null : id); sfx.click(); }
   else if (el.dataset.armycard) { const p = Number(el.dataset.armycard); closeMenu(); pickArmy(ui.army === p && el.classList.contains("orow") ? null : p); sfx.click(); }
+  else if (el.dataset.garrison) { const k = Number(el.dataset.garrison); pickGarrison(ui.garrison === k ? null : k); sfx.click(); }
   else if (el.dataset.civpick) { const key = el.dataset.civpick; if (ui.civ === key) pickFleet(null); else pickCiv(key); sfx.click(); }
   else if (el.dataset.shipclose) { ui.ship = null; ui.scrapArm = null; sfx.click(); }
   else if (el.dataset.zoomto) { zoomTo(el.dataset.zoomto); sfx.click(); }
@@ -535,8 +536,11 @@ document.addEventListener("click", (e) => {
     }
   }
   else if (el.dataset.levy) {
-    const on = el.dataset.levy === "on";
-    ui.state = setLevy(ui.state, on); save(); sfx.click();
+    const on = el.dataset.levy === "on", k = el.dataset.levyat !== undefined ? Number(el.dataset.levyat) : ui.colony;
+    // the garrison of the colony in view, or (system map) of the one the button names
+    if (k === ui.colony) ui.state = setLevy(ui.state, on);
+    else if (k !== null) { const c = colonyOn(ui.empire, k); if (c) ui.empire = withColony(ui.empire, k, setLevy(c.state, on)); }
+    save(); sfx.click();
     toast(on ? "📯 Levy called: your cities draft more infantry" : "📯 Levy stood down: the extra infantry go back to work", "info");
   }
   else if (el.dataset.droppick) {

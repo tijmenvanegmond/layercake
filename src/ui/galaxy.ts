@@ -63,7 +63,7 @@ export function renderGalaxySide() {
   const atWar = ui.empire.rivals.some((r) => r.war);
   const tabs: [GalaxyTab, string, string][] = [["factions", "⚑ Factions", "Q"], ["trade", "💰 Trade", "W"], ["military", "⚔ Forces", "E"], ["freight", "📦 Freight", "R"]];
   setHtml("tabs", tabStrip(tabs, ui.gtab, "data-gtab", { factions: atWar ? "!" : "", military: fleets ? `${fleets}` : "" }));
-  const body = ui.gtab === "military" ? forcesPanel(null)
+  const body = ui.gtab === "military" ? forcesPanel()
     : ui.gtab === "factions" ? `<h3>Factions <span class="sub">${known.length}/${g.systems.length} systems known · ${plural(ui.empire.colonies.filter(landed).length, "colony", "colonies")}</span></h3>${ui.empire.rivals.map(factionRow).join("")}`
     : ui.gtab === "trade" ? tradeOverview()
     : logisticsOverview();

@@ -74,11 +74,15 @@ export function layerOrders(k: number) {
   const s = sysOf(k);
   const here = navy().filter((f) => { const ms = members(ws(), f.id); return ms.length && ms.every((w) => w.to === undefined && w.at === s); });
   if (!here.length) return "";
-  return here.map((f) => {
-    const ms = members(ws(), f.id), p = overPlanet(ms[0]), l = layerOf(ms[0]);
-    const btns = ([1, 0] as Layer[]).map((x) => `<button data-fleetsend="${f.id}" data-fto="${s}" data-fplanet="${k}" data-flayer="${x}" class="${p === k && l === x ? "on" : ""}" title="${LAYERS[x].desc}">${LAYERS[x].short}</button>`).join("");
-    return `<div class="orbit-row"><b>${esc(f.name)}</b> ⚔${ms.length} ${btns}${p !== k ? ` <small class="zero">over ${pname(p)}</small>` : ""}</div>`;
-  }).join("");
+  return here.map((f) => `<div class="orbit-row"><b>${esc(f.name)}</b> ⚔${members(ws(), f.id).length} ${layerButtons(f.id, k)}</div>`).join("");
+}
+/** Buttons putting a fleet parked in planet k's system into high or low orbit over k (instant), or "" if it is elsewhere. */
+export function layerButtons(fid: number, k: number): string {
+  const s = sysOf(k), ms = members(ws(), fid);
+  if (!ms.length || !ms.every((w) => w.to === undefined && w.at === s)) return "";
+  const p = overPlanet(ms[0]), l = layerOf(ms[0]);
+  return ([1, 0] as Layer[]).map((x) => `<button data-fleetsend="${fid}" data-fto="${s}" data-fplanet="${k}" data-flayer="${x}" class="${p === k && l === x ? "on" : ""}" title="${LAYERS[x].desc}">${LAYERS[x].short}</button>`).join("")
+    + (p !== k ? ` <small class="zero">now over ${pname(p)}</small>` : "");
 }
 
 /** On a blockaded colony of yours: send each fleet that isn't here to break it (high orbit over the planet). */

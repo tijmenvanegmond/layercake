@@ -1,5 +1,5 @@
 // Renders the header bar and side panels, and dispatches to the planet or system view.
-import { foreignPanel, militaryPanel } from "./war.ts";
+import { foreignPanel } from "./war.ts";
 import { planetOf, sysOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
@@ -76,7 +76,7 @@ function draw() {
     side.dataset.tab = tab;
     setHtml("tabs", tabStrip([["colony", ui.foreign ? "⚑ Planet" : "🚀 Landing", "Q"], ["military", "⚔ Forces", "E"]], tab, "data-tab", {}));
     for (const id of ["yards", "logistics", "synergies"]) setHtml(id, "");
-    setHtml("military", forcesPanel(null));
+    setHtml("military", forcesPanel());
   }
   if (ui.foreign) {
     setHtml("tools", "");
@@ -202,12 +202,12 @@ export function renderTools() {
   setHtml("tools", `${armed}${foodPanel(economy(ui.state))}${queuePanel()}`);
 }
 
-/** The Yard and Forces tabs (planet view, your colony): Forces is the outliner, with this colony's orbit and ground first. */
+/** The Yard and Forces tabs (planet view, your colony): Forces is the outline of what is at this planet. */
 function renderYard() {
   const k = ui.colony, landedHere = k !== null && ui.state.phase === "colony";
   if (!landedHere) return;
   setHtml("yards", yardPanel(k, true));
-  setHtml("military", forcesPanel({ label: `Here · ${planetOf(ui.empire.galaxy, k)!.name}`, html: militaryPanel(k) }));
+  setHtml("military", forcesPanel());
 }
 
 function toolLabel(t: NonNullable<Tool>) {
