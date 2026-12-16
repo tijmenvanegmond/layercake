@@ -103,18 +103,22 @@ export function shake(strength = 6) {
     { duration: 320, easing: "ease-out" });
 }
 
-/** Every toast, newest last, with the game month it came in: the alerts tray shows them as a log. */
-export const toastLog: { text: string; kind: string; month: number }[] = [];
+/** Every toast, newest last, with the game month it came in: the alerts tray shows them as a log. An error also keeps
+ *  its detail (stack, where you were) so it can be copied whole into a report. */
+export const toastLog: { text: string; kind: string; month: number; detail?: string }[] = [];
 let clock = () => 0;
 export function setClock(f: () => number) { clock = f; }
 
-export function toast(text: string, kind: "good" | "bad" | "info" | "syn" = "info", ms = 4200) {
-  toastLog.push({ text, kind, month: clock() });
+export function toast(text: string, kind: "good" | "bad" | "info" | "syn" = "info", ms = 4200, detail?: string) {
+  const entry = { text, kind, month: clock(), detail };
+  toastLog.push(entry);
   if (toastLog.length > 40) toastLog.shift();
   if (!toastBox) return;
   const d = document.createElement("div");
   d.className = `toast ${kind}`;
   d.innerHTML = pxText(text);
+  // an error toast is a button: click it to copy the whole report
+  if (detail) { d.classList.add("copy"); d.title = "Click to copy the error"; d.onclick = () => void copyLog([entry]); }
   toastBox.prepend(d);
   while (toastBox.children.length > 5) toastBox.lastElementChild!.remove();
   d.animate([{ opacity: 0, transform: "translateY(-10px) scale(.96)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "ease-out" });
@@ -122,6 +126,28 @@ export function toast(text: string, kind: "good" | "bad" | "info" | "syn" = "inf
     const a = d.animate([{ opacity: 1 }, { opacity: 0, transform: "translateX(30px)" }], { duration: 300, fill: "forwards" });
     a.onfinish = () => d.remove();
   }, ms);
+}
+
+/** One log line as text for a bug report: month, what it said, then the detail if it has one. */
+export const logText = (t: (typeof toastLog)[number]) => `M${t.month} ${t.text}${t.detail ? `\n${t.detail}` : ""}`;
+
+/** Put text on the clipboard. The clipboard API can be blocked (a sandboxed page): then the old copy command. */
+export async function copyText(text: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* blocked: try the old way */ }
+  const box = document.createElement("textarea");
+  box.value = text; box.style.cssText = "position:fixed;opacity:0;top:0;left:0";
+  document.body.append(box); box.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { /* nothing left to try */ }
+  box.remove();
+  return ok;
+}
+
+/** Copy log lines (the tray's Recent, or one error toast) and say so. */
+export async function copyLog(lines: (typeof toastLog)[number][]) {
+  const ok = await copyText(lines.map(logText).join("\n"));
+  if (ok) { sfx.click(); toast(lines.length > 1 ? `Copied ${lines.length} events` : "Copied", "info", 1800); toastLog.pop(); } // (not an event)
+  else { sfx.error(); toast("Copying was blocked: open the alerts tray (N) and select the text", "bad", 6000); }
 }
 
 /** Pulse an HTML element (e.g. a resource counter). */

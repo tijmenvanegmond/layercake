@@ -68,7 +68,9 @@ function report(err: unknown, pause = true) {
   if (pause) { ui.speed = 0; acc = 0; }
   if (reported.has(msg) && !pause) return;
   reported.add(msg);
-  toast(`⚠ Something broke (${msg}). The game is paused; your save is the month before. Please report this.`, "bad", 20000);
+  const stack = err instanceof Error && err.stack ? err.stack : "(no stack)";
+  const where = `view ${ui.view}, colony ${ui.colony ?? "-"}, speed ${ui.speed}, ${navigator.userAgent}`;
+  toast(`⚠ Something broke (${msg}). The game is ${pause ? "paused; your save is the month before" : "still running"}. Click to copy it for a report.`, "bad", 20000, `${stack}\n${where}`);
   try { render(); } catch { /* the toast is what counts */ }
 }
 // errors outside the loop (a click handler, a show's own animation) are shown too, without pausing

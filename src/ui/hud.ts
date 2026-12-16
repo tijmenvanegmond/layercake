@@ -34,9 +34,13 @@ export function renderTray() {
   if (!ui.tray) return;
   const list = alerts(ui.empire);
   const rows = list.map((a, i) => `<button class="alert ${a.kind}" data-alert="${i}">${a.kind === "bad" ? "⚠" : a.kind === "warn" ? "⏳" : "·"} ${esc(a.text)}</button>`).join("");
-  const log = toastLog.slice(-14).reverse().map((t) => `<div class="logrow ${t.kind}"><span class="m">M${t.month}</span>${esc(t.text)}</div>`).join("");
+  // newest first; each line copies on its copy button (an error with its stack), the text can be selected too
+  const n = toastLog.length, recent = toastLog.slice(-14).map((t, i) => [t, n - Math.min(14, n) + i] as const).reverse();
+  const log = recent.map(([t, i]) => `<div class="logrow ${t.kind}"><span class="m">M${t.month}</span><span class="t">${esc(t.text)}</span>`
+    + `<button class="cp" data-copylog="${i}" title="${t.detail ? "Copy this error with its details" : "Copy this line"}">copy</button></div>`).join("");
+  const all = n ? `<button class="cp" data-copylog="all" title="Copy every recent event, errors with their details">copy all</button>` : "";
   setHtml("tray", `<h3>Needs you <span class="sub">${list.length || ""}</span></h3>${rows || `<div class="zero hint">All quiet.</div>`}`
-    + `<h3>Recent</h3>${log || `<div class="zero hint">Nothing yet.</div>`}`);
+    + `<h3>Recent ${all}</h3>${log || `<div class="zero hint">Nothing yet.</div>`}`);
 }
 
 const KEYS: [string, string][] = [
