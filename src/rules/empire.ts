@@ -66,7 +66,7 @@ export function tickEmpire(e: Empire): Empire {
   next = landings(next, news);
   next = researchMonth(next, news, month);
   next = withNearby(shipyards(arrivals(dispatch(withNearby(next)), news), news));
-  next = bodiesMonth(next, month);
+  next = bodiesMonth(next, month, news);
   // a faction that is gone (no colony, no colony ship) stays gone: it plays no more turns
   const rivals: Rival[] = [];
   let galaxy = next.galaxy;

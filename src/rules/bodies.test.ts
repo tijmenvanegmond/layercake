@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BELT, BODIES, RING } from "./data.ts";
+import { BELT, BODIES, DEBRIS, RING, SHIP_CLASSES } from "./data.ts";
 import { beltYield, minerIncome } from "./bodies.ts";
+import { addDebris, driftDebris, goodsIn, takeDebris, wreckOf } from "./debris.ts";
 import { apply, check, economy, extendCost, launchCapacity, mateOf, newGame, order } from "./engine.ts";
-import { buildMiner, buildRing, checkAssignMiner, checkBuildMiner, checkBuildRing, checkInvade, checkSend, colonyOn, dropTargets, invade, minersAt, newEmpire, recallFromBelt, sendMiner, tickEmpire, withColony } from "./empire.ts";
+import { buildMiner, buildRing, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, checkInvade, checkSend, colonyOn, dropTargets, invade, minersAt, newEmpire, recallFromBelt, sendMiner, tickEmpire, withColony } from "./empire.ts";
 import type { Empire } from "./empire.ts";
 import { pid, planetOf, sysOf } from "./galaxy.ts";
 import { generateSystem } from "./system.ts";
@@ -44,41 +45,106 @@ const addBelt = (e: Empire, sys: number, size: number, seed: number) => {
   return { belt, body, e: { ...e, galaxy: { ...e.galaxy, systems: e.galaxy.systems.map((s, i) => (i === sys ? { ...s, planets: [...s.planets, body] } : s)) } } };
 };
 
-test("mining ships: built at a shipyard, assigned to a belt, ship its ore to the system's depot every month", () => {
+test("mining ships: built at a shipyard (on auto), sent to a belt, they fill their hold and haul it home", () => {
   let { e, a } = richColony();
   let belt: number, body: SystemPlanet;
   ({ e, belt, body } = addBelt(e, Math.floor(a / 100), 4, 77));
-  assert.match(checkAssignMiner(e, belt)!, /No idle mining ship/);
+  const job = { kind: "belt" as const, at: belt };
+  assert.match(checkMinerJob(e, job)!, /No idle mining ship/);
   assert.equal(checkBuildMiner(e, a), null);
   const before = colonyOn(e, a)!.state.orbitStock.alloys;
   e = buildMiner(e, a);
   assert.equal(colonyOn(e, a)!.state.orbitStock.alloys, before - BELT.miner.alloys!);
   e = build(e);
-  assert.deepEqual(e.miners.map((m) => m.belt), [undefined], "one idle ship");
-  assert.equal(checkAssignMiner(e, belt), null);
-  e = sendMiner(e, belt);
+  assert.equal(e.miners.length, 1);
+  assert.ok(e.miners[0].auto, "a new ship starts on auto");
+  // stopped, it is idle and can be sent
+  e = orderMinerShip(e, e.miners[0].id, { job: null, auto: false });
+  assert.equal(checkMinerJob(e, job), null);
+  e = sendMiner(e, job);
   const m = e.miners[0];
-  assert.equal(m.belt, belt);
-  assert.ok((m.arrive ?? 0) > e.month, "it has to fly there");
-  // on the way it ships nothing; once there, the belt's yield lands in the depot each month
-  while (e.month < m.arrive!) e = tickEmpire(e);
-  const y = beltYield(body);
-  assert.deepEqual(minerIncome(e.galaxy, e.miners, e.month), y);
-  const m0 = colonyOn(e, a)!.state, eco = economy(m0);
-  const m1 = colonyOn(tickEmpire(e), a)!.state;
-  assert.ok(Math.abs(m1.orbitStock.minerals + m1.stock.minerals - (m0.orbitStock.minerals + m0.stock.minerals + eco.net.minerals + eco.orbitNet.minerals + y.minerals!)) < 1.5);
-  // recalled, it waits at the belt, idle
+  assert.deepEqual(m.job, job);
+  assert.equal(m.auto, undefined, "a picked job turns auto off");
+  assert.ok(m.to !== undefined && (m.arrive ?? 0) > e.month, "it has to fly (it finishes the trip it was on first)");
+  // it digs into its hold until full, then flies the load home and unloads it into the depot
+  const y = beltYield(body), months = Math.ceil(BELT.hold / goodsIn(y));
+  while (!(e.miners[0].at === belt && e.miners[0].to === undefined) && e.month < 200) e = tickEmpire(e);
+  let dug = 0;
+  for (let k = 0; k < months + 1 && e.miners[0].to === undefined; k++) { e = tickEmpire(e); dug++; }
+  assert.equal(e.miners[0].to, a, "full: it flies home");
+  assert.ok(Math.abs(goodsIn(e.miners[0].hold) - BELT.hold) < 0.6, `hold ${goodsIn(e.miners[0].hold)}`);
+  assert.ok(dug <= months + 1);
+  const hold = e.miners[0].hold, m0 = colonyOn(e, a)!.state;
+  const eco = economy(m0);
+  while (e.miners[0].to === a) e = tickEmpire(e);
+  // unloaded: the depot's minerals went up by the load (give or take what the colony made and used meanwhile)
+  assert.equal(goodsIn(e.miners[0].hold) < BELT.hold / 2, true, "unloaded, and digging again or on its way back");
+  const m1 = colonyOn(e, a)!.state;
+  assert.ok(m1.orbitStock.minerals + m1.stock.minerals > m0.orbitStock.minerals + m0.stock.minerals + (hold.minerals ?? 0) * 0.5 + Math.min(0, eco.net.minerals + eco.orbitNet.minerals) * 10,
+    "the load landed in the depot");
+  assert.ok((minerIncome(e.galaxy, e.miners, []).minerals ?? 0) > 0);
+  // recalled, it stops
   e = recallFromBelt(e, belt);
-  assert.deepEqual(e.miners[0], { id: m.id, at: belt });
+  assert.equal(e.miners[0].job, undefined);
 });
 
 test("belt berths are shared by every faction", () => {
   let { e, a } = richColony();
   let belt: number;
   ({ e, belt } = addBelt(e, Math.floor(a / 100), 4, 5));
-  e = { ...e, miners: [{ id: 90, at: a }], rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, miners: [1, 2, 3, 4].map((id) => ({ id, at: belt, belt, arrive: 0 })) } : r)) };
+  e = { ...e, miners: [{ id: 90, at: a, hold: {} }], rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, miners: [1, 2, 3, 4].map((id) => ({ id, at: belt, job: { kind: "belt" as const, at: belt }, hold: {} })) } : r)) };
   assert.deepEqual(minersAt(e, belt), [{ by: e.rivals[0].id, n: 4 }]);
-  assert.match(checkAssignMiner(e, belt)!, /No berths/);
+  assert.match(checkMinerJob(e, { kind: "belt", at: belt })!, /No berths/);
+});
+
+test("debris fields: wrecks add up per planet, drift apart, and are taken out in proportion", () => {
+  const w = wreckOf("cruiser");
+  assert.equal(w.alloys, Math.round(SHIP_CLASSES.cruiser.cost.alloys! * DEBRIS.share));
+  let f = addDebris([], 101, w, 3);
+  f = addDebris(f, 101, wreckOf("frigate"), 4);
+  assert.equal(f.length, 1, "one field per planet");
+  assert.equal(f[0].since, 3);
+  const total = goodsIn(f[0].goods);
+  assert.ok(goodsIn(driftDebris(f)[0].goods) < total);
+  const t = takeDebris(f, 101, 10);
+  assert.ok(Math.abs(goodsIn(t.got) - 10) < 0.5);
+  assert.ok(Math.abs(goodsIn(t.fields[0].goods) - (total - goodsIn(t.got))) < 0.5);
+  assert.equal(takeDebris(f, 101, 1e9).fields.length, 0, "emptied: gone");
+  let g = f;
+  for (let k = 0; k < 600 && g.length; k++) g = driftDebris(g);
+  assert.equal(g.length, 0, "left alone a field drifts away in the end");
+});
+
+test("battles leave debris; a mining ship salvages it and hauls it home (auto ships go for it first)", () => {
+  let { e, a } = richColony();
+  const r = e.rivals[0];
+  // a battle over your colony: your two frigates against their cruiser
+  e = { ...e, known: [...new Set([...e.known, sysOf(r.colonies[0].planet)])], warships: [newWarship(1, sysOf(a), a, 1), newWarship(2, sysOf(a), a, 1)],
+    rivals: e.rivals.map((x, i) => (i === 0 ? { ...x, met: true, relation: -90, war: { since: 0 }, warships: [newWarship(1, sysOf(a), a, 1, "cruiser")] } : x)) };
+  let k = 0;
+  while (!(e.debris ?? []).length && k++ < 12) e = tickEmpire(e);
+  assert.ok((e.debris ?? []).some((d) => d.planet === a), "a field over the planet");
+  // end the war so nothing else is shot; an auto mining ship parked at the colony goes for the field
+  e = { ...e, warships: [], rivals: e.rivals.map((x) => ({ ...x, war: null, warships: [] })), miners: [{ id: 50, at: a, auto: true, hold: {} }] };
+  const field = goodsIn(e.debris!.find((d) => d.planet === a)!.goods);
+  const before = colonyOn(e, a)!.state.orbitStock.alloys;
+  e = tickEmpire(e);
+  assert.equal(e.miners[0].job?.kind, "salvage");
+  for (let m = 0; m < 30 && (e.debris ?? []).some((d) => d.planet === a); m++) e = tickEmpire(e);
+  assert.ok(!(e.debris ?? []).some((d) => d.planet === a), `cleared (field was ${field})`);
+  for (let m = 0; m < 3; m++) e = tickEmpire(e);
+  assert.ok(colonyOn(e, a)!.state.orbitStock.alloys > before, "salvaged alloys landed in the depot");
+});
+
+test("mining ships in a system an enemy fleet holds are caught, and leave a little debris", () => {
+  let { e, a } = richColony();
+  e = { ...e, avoid: [sysOf(a)], miners: [{ id: 7, at: a, hold: { minerals: 10 } }] };
+  const news: { text: string }[] = [];
+  e = tickEmpire(e);
+  for (const n of e.news) news.push(n);
+  assert.equal(e.miners.length, 0);
+  assert.ok((e.debris ?? []).some((d) => d.planet === a));
+  assert.ok(news.some((n) => /mining ship/.test(n.text)));
 });
 
 test("rivals put mining ships on belts in systems they hold", () => {

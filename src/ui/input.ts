@@ -5,8 +5,9 @@ import { BOMBARDS } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
 import { checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
 import type { Order, Stance } from "../rules/navy.ts";
-import { buildMiner, buildRing, cancelYard, moveYard, checkAssignMiner, checkBuildMiner, checkBuildRing, recallFromBelt, sendMiner, checkDisband, checkRaiseArmy, disbandArmy, raiseArmy } from "../rules/empire.ts";
-import { attackFleet, commandTo, pickArmy, pickFleet, refreshPlan } from "./command.ts";
+import { buildMiner, buildRing, cancelYard, moveYard, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, recallFromBelt, sendMiner, checkDisband, checkRaiseArmy, disbandArmy, raiseArmy } from "../rules/empire.ts";
+import { attackFleet, commandTo, pickArmy, pickFleet, pickMiner, refreshPlan } from "./command.ts";
+import { minerName } from "./mining.ts";
 import { buildWarship, checkBuildWarship, checkDeclare, checkDrop, checkInvade, checkPeace, checkTribute, declareWar, payTribute, dropOdds, invade, offerPeace, orderDrop } from "../rules/empire.ts";
 import { addRoute, buildShip, colonyOn, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID } from "../rules/empire.ts";
 import { openResearch } from "./research.ts";
@@ -22,7 +23,7 @@ import { HOTKEYS, render, renderNewGame, TOOL_TEXT, toolKey } from "./render.ts"
 import { actionFor, clockRuns, resetEmpire, SIDE_TABS, rewind, rewindPoint, sameTarget, save, saveArt, ui, viewable } from "./state.ts";
 import { checkMove, mergeStacks, muster, musterSite, orderMove, setLevy, splitStack, standDown } from "../rules/ground.ts";
 import { moveHint, pickedStack } from "./ground.ts";
-import { withColony } from "../rules/empire.ts";
+import { landed, withColony } from "../rules/empire.ts";
 import { elementOf } from "./target.ts";
 import type { BlockTool, GalaxyTab, SideTab, Target, Tool } from "./state.ts";
 import { className, planetColor, planetPos, drawnR, STAR_BY_ID } from "./system.ts";
@@ -149,6 +150,7 @@ document.addEventListener("change", (ev) => {
     if (why) { sfx.error(); toast(why, "bad"); }
     else { ui.empire = mergeFleets(ui.empire, into, from); if (ui.fleet === from) ui.fleet = into; save(); sfx.click(); render(); }
   }
+  else if (t.dataset.minerhome) { const v = Number(t.value); minerOrder(Number(t.dataset.minerhome), { home: v < 0 ? null : v }); t.blur(); render(); }
   else if (t.dataset.escort !== undefined) { ui.escort = Number(t.value); t.blur(); sfx.click(); render(); }
 });
 // Shift held: the move preview on the galaxy map shows a waypoint after the queued ones
@@ -274,7 +276,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (ui.help) ui.help = false; else if (ui.opts) ui.opts = false; else if (ui.tray) ui.tray = false; else if (ui.drop !== null) ui.drop = null;
     else if (ui.stack !== null) ui.stack = null;
-    else if (ui.menu) closeMenu(); else if (ui.fleet !== null || ui.army !== null) pickFleet(null); else goUp();
+    else if (ui.menu) closeMenu(); else if (ui.fleet !== null || ui.army !== null || ui.miner !== null) pickFleet(null); else goUp();
     render(); return;
   }
   if (e.key === "?" || (e.key === "/" && e.shiftKey)) { ui.help = !ui.help; render(); return; }
@@ -332,6 +334,7 @@ document.addEventListener("click", (e) => {
   }
   else if (el.dataset.unpick !== undefined) { pickFleet(null); sfx.click(); }
   else if (el.dataset.outliner !== undefined) { ui.outlinerShut = !ui.outlinerShut; sfx.click(); }
+  else if (el.dataset.ofold) { const k = el.dataset.ofold; if (ui.folded.has(k)) ui.folded.delete(k); else ui.folded.add(k); sfx.click(); }
   else if (el.dataset.fleetjump) {
     const lead = leadOf(ui.empire.warships, Number(el.dataset.fleetjump));
     if (lead) { const s = lead.to ?? lead.at; if (ui.empire.known.includes(s)) { closeMenu(); showSystem(s); } }
@@ -391,15 +394,30 @@ document.addEventListener("click", (e) => {
     if (why) { sfx.error(); toast(why, "bad"); }
     else { ui.empire = buildMiner(ui.empire, k); save(); sfx.build(); toast(`⛏ Mining ship ${slipNote(k)}`, "good"); }
   }
-  else if (el.dataset.sendminer || el.dataset.recallminer) {
-    const belt = Number(el.dataset.sendminer ?? el.dataset.recallminer), why = el.dataset.sendminer ? checkAssignMiner(ui.empire, belt) : null;
+  else if (el.dataset.sendminer || el.dataset.salvage) {
+    const job = el.dataset.sendminer ? { kind: "belt" as const, at: Number(el.dataset.sendminer) } : { kind: "salvage" as const, at: Number(el.dataset.salvage) };
+    const why = checkMinerJob(ui.empire, job);
     if (why) { sfx.error(); toast(why, "bad"); }
-    else if (el.dataset.sendminer) {
-      ui.empire = sendMiner(ui.empire, belt); save(); sfx.build();
-      const m = ui.empire.miners.filter((x) => x.belt === belt).reduce((a, b) => ((b.arrive ?? 0) > (a.arrive ?? 0) ? b : a));
-      toast(`⛏ Mining ship on its way: starts work in ${Math.max(0, (m.arrive ?? 0) - ui.empire.month)} months`, "good");
+    else {
+      const idle = new Set(ui.empire.miners.filter((x) => !x.job && !x.auto).map((x) => x.id));
+      ui.empire = sendMiner(ui.empire, job); save(); sfx.build();
+      const m = ui.empire.miners.find((x) => idle.has(x.id) && x.job);
+      if (m) { ui.miner = m.id; toast(`⛏ ${minerName(m)} on its way: ${m.to !== undefined ? `there in ${Math.max(0, (m.arrive ?? 0) - ui.empire.month)} months` : "starts work now"}`, "good"); }
     }
-    else { ui.empire = recallFromBelt(ui.empire, belt); save(); sfx.click(); }
+  }
+  else if (el.dataset.recallminer) { ui.empire = recallFromBelt(ui.empire, Number(el.dataset.recallminer)); save(); sfx.click(); }
+  else if (el.dataset.minercard) { closeMenu(); pickMiner(Number(el.dataset.minercard)); sfx.click(); }
+  else if (el.dataset.minerjump) {
+    const m = ui.empire.miners.find((x) => x.id === Number(el.dataset.minerjump));
+    if (m) { const s = sysOf(m.to ?? m.at); if (ui.empire.known.includes(s)) { closeMenu(); showSystem(s); ui.miner = m.id; } }
+    sfx.click();
+  }
+  else if (el.dataset.minerjob) minerOrder(Number(el.dataset.minerjob), { job: { kind: el.dataset.kind as "belt" | "salvage", at: Number(el.dataset.at) } });
+  else if (el.dataset.minerauto) { const m = ui.empire.miners.find((x) => x.id === Number(el.dataset.minerauto)); if (m) minerOrder(m.id, { auto: !m.auto }); }
+  else if (el.dataset.minerstop) minerOrder(Number(el.dataset.minerstop), { job: null, auto: false });
+  else if (el.dataset.minerhomego) {
+    const m = ui.empire.miners.find((x) => x.id === Number(el.dataset.minerhomego));
+    if (m) minerOrder(m.id, { unload: true });
   }
   else if (el.dataset.extend !== undefined) {
     const why = check(ui.state, { kind: "extend" });
@@ -603,6 +621,18 @@ export function colonize(k: number) {
 }
 /** A jump point has no selection of its own: this is the one clicked last, so a second click goes through. */
 let pickedJump: string | null = null;
+/** Change a mining ship's orders, or say why not. */
+function minerOrder(id: number, o: Parameters<typeof orderMinerShip>[2]) {
+  try { ui.empire = orderMinerShip(ui.empire, id, o); save(); sfx.click(); } catch (err) { sfx.error(); toast((err as Error).message, "bad"); }
+}
+/** A click on one of your mining ships on the map picks it. */
+function clickMiner(e: Event) {
+  const m = (e.target as Element).closest("[data-miner]");
+  if (!m) return false;
+  pickMiner(Number(m.getAttribute("data-miner")));
+  sfx.click(); render();
+  return true;
+}
 /** A click on one of your fleet markers picks that fleet (again: the next fleet in the same stack). */
 function clickMyFleet(e: Event) {
   const m = (e.target as Element).closest("[data-myfleet]");
@@ -613,7 +643,7 @@ function clickMyFleet(e: Event) {
   return true;
 }
 galaxySvg.addEventListener("click", (e) => {
-  if (clickMyFleet(e)) return;
+  if (clickMiner(e) || clickMyFleet(e)) return;
   const g = (e.target as Element).closest("[data-gsys]");
   const s = g ? Number(g.getAttribute("data-gsys")) : null;
   // one click picks a system; a click on the picked one opens it
@@ -648,6 +678,7 @@ galaxySvg.addEventListener("mousemove", (e) => {
 galaxySvg.addEventListener("mouseleave", () => { if (ui.hoverSys !== null) { ui.hoverSys = null; refreshPlan(); } });
 // on the system map: right-click a planet to send the picked fleet (high orbit) or army over it, an enemy fleet to attack
 sysSvg.addEventListener("contextmenu", (e) => {
+  if (ui.miner !== null && minerRightClick(e)) return;
   if (ui.fleet === null && ui.army === null) return;
   e.preventDefault();
   const foe = enemyFleetAt(e);
@@ -659,8 +690,22 @@ sysSvg.addEventListener("contextmenu", (e) => {
   commandTo(ui.at, pid(ui.at, Number(g.getAttribute("data-planet"))), 1, e.shiftKey);
   render();
 });
+/** With a mining ship picked, a right-click on the system map: a belt or a debris field is its new job, your colony its
+ *  new home. */
+function minerRightClick(e: MouseEvent): boolean {
+  const g = (e.target as Element).closest("[data-planet]");
+  if (!g) return false;
+  e.preventDefault();
+  const id = pid(ui.at, Number(g.getAttribute("data-planet"))), p = planetOf(ui.empire.galaxy, id);
+  if (p?.kind === "belt") minerOrder(ui.miner!, { job: { kind: "belt", at: id } });
+  else if ((ui.empire.debris ?? []).some((d) => d.planet === id)) minerOrder(ui.miner!, { job: { kind: "salvage", at: id } });
+  else if (ui.empire.colonies.some((c) => c.planet === id && landed(c))) { minerOrder(ui.miner!, { home: id }); toast(`⛏ It unloads at ${p?.name ?? "?"} from now on`, "info"); }
+  else { sfx.error(); toast("Nothing to mine there: right-click a belt, a debris field or your colony", "bad"); }
+  render();
+  return true;
+}
 sysSvg.addEventListener("click", (e) => {
-  if (clickMyFleet(e) || goContext(e)) return;
+  if (clickMiner(e) || clickMyFleet(e) || goContext(e)) return;
   // a jump point: a second click goes through to the system it leads to
   const j = (e.target as Element).closest("[data-jump]");
   if (j) { const n = Number(j.getAttribute("data-jump")); const key = `${ui.at}:${n}`; if (pickedJump !== key) { pickedJump = key; sfx.click(); render(); } else { pickedJump = null; if (ui.empire.known.includes(n)) showSystem(n); else { ui.view = "galaxy"; ui.gsel = n; } sfx.click(); render(); } return; }

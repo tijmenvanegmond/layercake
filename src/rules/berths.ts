@@ -3,6 +3,7 @@
 // orbit reaches the blocks near its slot and near the slot's lane partner (mateOf): there it covers drops and meets the
 // pods of an enemy. It bombs only the block right under its slot (Tijmen), what its fleet's bombing order allows ("off",
 // "military": troops and defence buildings, "all": every building and district level too). Ground guns shoot back up at the slots they reach (skyFire).
+import { addDebris, wreckOf } from "./debris.ts";
 import { BERTH } from "./data.ts";
 import { BUILDING_BY_ID, buildingsOn, economy, mateOf, ringDist, withoutBuilding } from "./engine.ts";
 import type { Empire } from "./factions.ts";
@@ -142,13 +143,14 @@ export function skyFire(e: Empire, news: LogEntry[] = []): Empire {
     const hit = new Map<number, number>();
     for (const planet of new Set(ws.map(overPlanet))) for (const g of gunShots(e, by, planet)) hit.set(g.ship, (hit.get(g.ship) ?? 0) + g.attack);
     if (!hit.size) continue;
-    let lost = 0;
+    let lost = 0, debris = next.debris ?? [];
     next = patchFaction(next, by, (f) => ({ warships: f.warships.flatMap((w) => {
       const d = hit.get(w.id);
       if (!d) return [w];
-      if (w.hp - d <= 0) { lost++; return []; }
+      if (w.hp - d <= 0) { lost++; debris = addDebris(debris, overPlanet(w), wreckOf(w.cls ?? "frigate"), e.month); return []; }
       return [{ ...w, hp: w.hp - d }];
     }) }));
+    if (lost) next = { ...next, debris };
     if (lost) news.push({ tick: e.month, text: by === "player" ? `Ground guns shot down ${lost} of your warship${lost > 1 ? "s" : ""}` : `Your ground guns shot down ${lost} ${sideName(by)} warship${lost > 1 ? "s" : ""}`, kind: by === "player" ? "bad" : "good" });
   }
   return next;

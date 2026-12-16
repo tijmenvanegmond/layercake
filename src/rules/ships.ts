@@ -1,5 +1,7 @@
 // Ships and shipyards: flights and arrivals, colony, troop, war and freight ships, surveys, mining ships and ring habitats.
-import { aiMiners, assignMiner, checkAssign, mineMonth, minersOn, recallMiner, ringBody, ringColony } from "./bodies.ts";
+import { aiMiners, bestJob, minerTime, checkJob, idleMiner, mineMonth, minersOn, orderMiner, ringBody, ringColony } from "./bodies.ts";
+import type { Job } from "./bodies.ts";
+import { driftDebris } from "./debris.ts";
 import { BELT, BODIES, COLONY_SHIP, DIPLOMACY, GROUND, HULLS, POP, RING, SHIP_CLASSES, SURVEY_SHIP, YARD_QUEUE } from "./data.ts";
 import type { ShipClass } from "./data.ts";
 import { bodyOfClass, newGame, ORBITAL_BY_ID, orbitals, TECH_BY_ID, techMult, techSum, yardsBlocked } from "./engine.ts";
@@ -293,7 +295,7 @@ export function shipyards(e: Empire, news: LogEntry[]): Empire {
       colonies = [...colonies, { planet: pid(sysOf(y.planet), k), state: ringColony(body, empireTechs(e)) }];
       news.push({ tick: e.month, text: `${body.name} is finished: its first settlers moved in`, kind: "good" });
     }
-    else if (y.kind === "miner") { miners.push({ id: id++, at: y.planet }); news.push({ tick: e.month, text: `Mining ship ready at ${name}: assign it to an asteroid belt on the system map`, kind: "good" }); }
+    else if (y.kind === "miner") { miners.push({ id: id++, at: y.planet, auto: true, hold: {} }); news.push({ tick: e.month, text: `Mining ship ready at ${name}: on auto it finds its own belt or debris. Pick it on the system map to give it orders`, kind: "good" }); }
     else if (y.kind === "warship") { warships.push(newWarship(id++, sysOf(y.planet), y.planet, planetOf(galaxy, y.planet)?.kind === "ring" ? 0 : 1, y.cls)); news.push({ tick: e.month, text: `New ${SHIP_CLASSES[y.cls ?? "frigate"].name.toLowerCase()} at ${name}`, kind: "good" }); }
     else if (y.kind === "survey") {
       const to = pid(y.target!, 0);
@@ -332,29 +334,61 @@ export function buildMiner(e: Empire, planet: number): Empire {
   if (why) throw new Error(why);
   return pay(e, { planet, left: BELT.minerMonths, kind: "miner" }, BELT.miner);
 }
-/** Why you can't send a mining ship to this belt, or null. */
-export const checkAssignMiner = (e: Empire, belt: number) => checkAssign(e.galaxy, allSides(e), playerSide(e), e.known, belt);
-/** Send your nearest idle mining ship to this belt. */
-export function sendMiner(e: Empire, belt: number): Empire {
-  const why = checkAssignMiner(e, belt);
-  if (why) throw new Error(why);
-  return { ...e, miners: assignMiner(e.galaxy, playerSide(e), belt, e.month, e.avoid) };
+/** Why you can't give this job to a mining ship (`id`: that ship; none: your nearest idle one), or null. */
+export function checkMinerJob(e: Empire, job: Job, id?: number): string | null {
+  const me = id === undefined ? idleMiner(playerSide(e)) : e.miners.find((m) => m.id === id);
+  if (!me) return id === undefined ? "No idle mining ship: build one at a shipyard" : "No such ship";
+  return checkJob(e.galaxy, allSides(e), playerSide(e), e.known, e.debris ?? [], job, me);
 }
-/** Take one of your ships off this belt: it waits there for new orders. */
-export const recallFromBelt = (e: Empire, belt: number): Empire => ({ ...e, miners: recallMiner(playerSide(e), belt) });
+/** Give this job to your nearest idle mining ship. */
+export function sendMiner(e: Empire, job: Job): Empire {
+  const why = checkMinerJob(e, job);
+  if (why) throw new Error(why);
+  const idle = e.miners.filter((m) => !m.job && !m.auto), time = (m: { at: number; to?: number }) => minerTime(e.galaxy, m.to ?? m.at, job.at, e.avoid);
+  const m = idle.reduce((a, b) => (time(b) < time(a) ? b : a));
+  return { ...e, miners: orderMiner(e.galaxy, playerSide(e), m.id, e.month, { job }) };
+}
+/** Change one of your mining ships' orders: a new job (null: stop), auto on or off, its home colony (null: nearest),
+ *  or take its load home now. */
+export function orderMinerShip(e: Empire, id: number, o: { job?: Job | null; auto?: boolean; home?: number | null; unload?: boolean }): Empire {
+  if (o.job) { const why = checkMinerJob(e, o.job, id); if (why) throw new Error(why); }
+  const m = e.miners.find((x) => x.id === id);
+  if (!m) throw new Error("No such ship");
+  if (o.auto && o.job === undefined) o = { ...o, job: bestJob(e.galaxy, allSides(e), playerSide(e), m, e.debris ?? []) ?? m.job ?? null };
+  if (o.auto === undefined && o.job !== undefined) o = { ...o, auto: false };
+  return { ...e, miners: orderMiner(e.galaxy, playerSide(e), id, e.month, o) };
+}
+/** Take one of your ships off this belt (the last one sent): it stops and waits for new orders. */
+export function recallFromBelt(e: Empire, belt: number): Empire {
+  const on = e.miners.filter((m) => m.job?.at === belt);
+  if (!on.length) return e;
+  return orderMinerShip(e, on.reduce((a, b) => (b.id > a.id ? b : a)).id, { job: null, auto: false });
+}
 /** Who mines this belt: ships per side ("player" or a rival id). */
 export const minersAt = (e: Empire, belt: number) => minersOn(allSides(e), belt);
-/** Mining ships ship their ore; rivals add ships now and then; ring habitats keep their size on the map. */
-export function bodiesMonth(e: Empire, month: number): Empire {
-  let next: Empire = e.miners.length ? { ...e, colonies: mineMonth(e.galaxy, playerSide(e), month) as Colony[] } : e;
+/** Mining ships dig, salvage and haul (debris fields drift apart a little first); rivals add ships now and then; ring
+ *  habitats keep their size on the map. */
+export function bodiesMonth(e: Empire, month: number, news: LogEntry[] = []): Empire {
+  let debris = driftDebris(e.debris ?? []);
+  let next: Empire = e;
+  if (e.miners.length) {
+    const r = mineMonth(e.galaxy, allSides(e), playerSide(e), debris, month, true, news);
+    next = { ...next, colonies: r.colonies as Colony[], miners: r.miners };
+    debris = r.debris;
+  }
   const rivals = next.rivals.map((r, i) => {
     if (gone(r)) return r;
-    let x: Rival = r.miners.length ? { ...r, colonies: mineMonth(next.galaxy, { id: r.id, colonies: r.colonies, miners: r.miners }, month) as Colony[] } : r;
+    let x: Rival = r;
+    if (r.miners.length) {
+      const m = mineMonth(next.galaxy, allSides(next), { id: r.id, colonies: r.colonies, miners: r.miners, known: r.known, avoid: r.avoid }, debris, month, false, news);
+      x = { ...r, colonies: m.colonies as Colony[], miners: m.miners };
+      debris = m.debris;
+    }
     const add = aiMiners(next.galaxy, allSides(next), { id: x.id, colonies: x.colonies, miners: x.miners }, x.known, month, i, x.nextId);
     if (add) x = { ...x, colonies: add.colonies as Colony[], miners: add.miners, nextId: (x.nextId) + 1 };
     return x;
   });
-  next = { ...next, rivals };
+  next = { ...next, rivals, debris };
   // a ring that grew: its size on the system map follows its blocks
   let galaxy = next.galaxy;
   for (const c of next.colonies) {

@@ -16,6 +16,7 @@ import { ui, viewable } from "./state.ts";
 import type { SideTab } from "./state.ts";
 import { cams, moving } from "./camera.ts";
 import { beltPanel, beltShips } from "./bodies.ts";
+import { debrisArt, debrisOf, debrisPanel } from "./mining.ts";
 import { systemYards, yardPanel } from "./yard.ts";
 import { $, CX, CY, fmt, RES_SHORT, setHtml, sysSvg, xy } from "./util.ts";
 import { lightStep, orbUrl, starUrl } from "./orbs.ts";
@@ -120,7 +121,8 @@ function bodySvg(p: SystemPlanet, k: number) {
     + `<circle class="halo" r="${f1(r + (p.parent !== undefined ? 5 : 9) * K)}"/>${ownerRing(ids, r + 3.5 * K)}`
     + `<image class="orb" x="${f1(-r)}" y="${f1(-r)}" width="${f1(2 * r)}" height="${f1(2 * r)}"/>`
     + `<text class="body-name" y="${f1(r + (p.parent !== undefined ? 5 : 9) * K + 14 * K)}" font-size="${f1((p.parent !== undefined ? 11 : 14) * K)}"${name ? ` style="fill:${name}"` : ""}>${p.name}</text>`
-    + `<title>${p.name}: ${className(p)}${sizeText(p)}${ownerText(ids)}${openHint(k)}</title></g>`;
+    + debrisArt(pid(ui.at, k), 0, 0, r)
+    + `<title>${p.name}: ${className(p)}${sizeText(p)}${ownerText(ids)}${openHint(k)}${debrisOf(pid(ui.at, k)) ? " · debris field" : ""}</title></g>`;
 }
 /** Move the bodies round their orbits and light each from the star: call every frame on the system map. */
 export function placeBodies() {
@@ -303,6 +305,7 @@ export function renderSystemSide() {
   else {
     const k = ui.selected!, id = pid(ui.at, k);
     html = `<h3>${p.name}</h3><div><b>${className(p)}</b> · ${p.parent !== undefined ? `round ${ui.sys.planets[p.parent].name}` : `${ZONE_TEXT[p.zone]} · ${p.orbit} AU`}${sizeText(p, " · ")}</div>`;
+    html += debrisPanel(id);
     const moons = ui.sys.planets.filter((q) => q.parent === k);
     if (moons.length) html += `<div class="zero" style="font-size:12px">${moons.map((q) => `${q.kind === "ring" ? "💍" : "☾"} ${q.name}`).join(" · ")}</div>`;
     if (p.kind === "gas") html += `<div class="zero" style="margin-top:4px">No surface to land on.${moons.some((q) => q.kind === "moon") ? " Its moons are." : ""}</div>`;
