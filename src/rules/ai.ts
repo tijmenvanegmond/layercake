@@ -1,7 +1,7 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
 import { CITY_FOCI, CORE, DISTRICTS, FREIGHTER, HAPPY, LEVELS, MARKET, ORBITALS, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
-import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, launchCapacity, levelOf, LIFTABLE, linksAt, maxLevelOf, order, setLift, setPower, slotsOf } from "./engine.ts";
+import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, launchCapacity, levelOf, LIFTABLE, linksAt, maxLevelOf, orbitLinkChange, order, setLift, setPower, slotsOf } from "./engine.ts";
 import type { Economy } from "./engine.ts";
 import type { Action, Block, GameState, Mult, Output, Resource, Yield } from "./types.ts";
 import { demobilise } from "./ground.ts";
@@ -122,7 +122,7 @@ export function aiSwitch(s: GameState): GameState {
 }
 
 /** Buildings the AI puts on free slots for its economy (defences go up in aiMonth's armed step). */
-const ECONOMY_BUILDINGS = ["foundry", "smelter", "refinery", "recycler", "hydroponics", "purifier", "power_plant", "battery", "lab", "observatory", "arcology", "park", "vertical_farm", "core_tap", "spaceport"];
+const ECONOMY_BUILDINGS = ["foundry", "smelter", "refinery", "recycler", "hydroponics", "purifier", "power_plant", "wind_turbine", "battery", "lab", "observatory", "arcology", "park", "vertical_farm", "core_tap", "spaceport"];
 /** Orbital structures it builds for its economy, in either layer (shipyards, depots and guns have their own rules). */
 const ECONOMY_ORBITALS = ORBITALS.filter((o) => ["solar", "habitat", "zero_g", "elevator"].includes(o.kind));
 const GOODS: Output[] = ["minerals", "food", "alloys", "research", "energy"];
@@ -180,6 +180,13 @@ function linkGain(blocks: Block[], k: number, as: Block, techs: readonly string[
 /** Everything it could build on this colony with enough goods: districts on free land, levels, buildings in free
  *  slots, a focus for a grown city, and economy structures in both orbit layers. Cheap filters first, then the rules.
  *  `sites` per kind (the first ones round the ring), only the kinds in `keys` if given. */
+/** Good orbit links less bad ones that an orbital in this slot would add. */
+function orbitLinkGain(orbit: (string | null)[][], block: number, layer: number, id: string): number {
+  const n = orbit.length, near = [-2, -1, 0, 1, 2].some((d) => orbit[(block + d + n) % n].some((x, l) => x && !(d === 0 && l === layer)));
+  if (!near) return 0; // nothing within two slots: no link to make (keeps the planner cheap)
+  const { made, lost } = orbitLinkChange(orbit, block, layer, id), v = (l: typeof made) => l.reduce((t, x) => t + (x.synergy.bad ? -1 : 1), 0);
+  return v(made) - v(lost);
+}
 function options(s: GameState, armed: boolean, sites = 1, keys?: Set<string>, only?: number): { a: Action; key: string }[] {
   const rich = richOf(s), out: { a: Action; key: string }[] = [], seen = new Map<string, number>();
   const add = (a: Action, key: string) => {
@@ -189,7 +196,10 @@ function options(s: GameState, armed: boolean, sites = 1, keys?: Set<string>, on
   // the sites a kind is tried on: the ones where it would make the most neighbour links (good ones less bad ones) first,
   // then round the ring
   const ground: { a: Action; key: string; v: number }[] = [];
-  const site = (a: Action, key: string, k: number, as: Block) => { if (!keys || keys.has(key)) ground.push({ a, key, v: linkGain(s.blocks, k, as, s.techs) }); };
+  // (a wind turbine also leans to the highest ground: up to +0.9, so a link still wins)
+  const site = (a: Action, key: string, k: number, as: Block) => {
+    if (!keys || keys.has(key)) ground.push({ a, key, v: linkGain(s.blocks, k, as, s.techs) + (key === "wind_turbine" ? 0.3 * as.height : 0) });
+  };
   s.blocks.forEach((b, k) => {
     if (!b.owned || b.holder || (only !== undefined && k !== only)) return;
     if (!b.district) { for (const id of ["farm", "energy", "mine", "industry", "city"]) site({ kind: "district", id, block: k }, id, k, { ...b, district: id, level: 1 }); return; }
@@ -201,10 +211,14 @@ function options(s: GameState, armed: boolean, sites = 1, keys?: Set<string>, on
     if (b.district === "city" && slotsOf(b) > 1 && !b.focus) for (const f of CITY_FOCI) if (f.id !== "citadel" || armed) site({ kind: "focus", id: f.id, block: k }, f.id, k, { ...b, focus: f.id });
   });
   for (const g of ground.sort((x, y) => y.v - x.v)) add(g.a, g.key);
+  // orbitals too: the slots where they would make the most orbit links first
+  const sky: { a: Action; key: string; v: number }[] = [];
   if (only === undefined) s.orbit.forEach((slot, k) => ([0, 1] as const).forEach((layer) => {
     const here = slot[layer];
-    for (const o of ECONOMY_ORBITALS) if (o.layers.includes(layer) && (o.from ? here === o.from : !here)) add({ kind: "orbital", id: o.id, block: k, layer }, o.id);
+    for (const o of ECONOMY_ORBITALS) if (o.layers.includes(layer) && (o.from ? here === o.from : !here) && (!keys || keys.has(o.id)))
+      sky.push({ a: { kind: "orbital", id: o.id, block: k, layer }, key: o.id, v: orbitLinkGain(s.orbit, k, layer, o.id) });
   }));
+  for (const g of sky.sort((x, y) => y.v - x.v)) add(g.a, g.key);
   return out;
 }
 /** Its options, best worth for the price first: one site of each kind first, then a few more sites of the three best

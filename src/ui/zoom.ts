@@ -16,7 +16,7 @@ import { $, galaxySvg, sysSvg } from "./util.ts";
 
 const wrap = $("planet-wrap");
 /** The heads-up panels over the map keep their own wheel and clicks. */
-const onHud = (e: Event) => !!(e.target as Element).closest?.("#crumbs, #fleetbar, #toasts");
+const onHud = (e: Event) => !!(e.target as Element).closest?.("#crumbs, #toasts");
 
 let pressure: Push = NO_PUSH;
 /** After a level change, a trackpad's coasting wheel events mustn't carry on to the level after: wait for a pause. */

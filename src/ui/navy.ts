@@ -1,10 +1,9 @@
-// Fleet management in the UI: the fleet list (galaxy panel), orders on a picked system, blockades on an enemy
+// Fleet management in the UI (the fleets themselves are in the Forces tab, command.ts): orders on a picked system, blockades on an enemy
 // colony, and layer moves on a colony panel. The rules live in ../rules/navy.ts; buttons are handled in input.ts.
 import { FLEET, LAYERS } from "../rules/data.ts";
 import { pathBetween, planetOf, sysOf } from "../rules/galaxy.ts";
-import { checkMerge, checkOrder, checkSendFleet, checkSplit, etaTo, hullShare, leadOf, members, shipsOf, stanceOf } from "../rules/navy.ts";
+import { checkOrder, checkSendFleet, etaTo, leadOf, members, shipsOf } from "../rules/navy.ts";
 import { RIVAL_BY_ID } from "../rules/empire.ts";
-import { STANCE_TEXT } from "./command.ts";
 import type { Fleet, Order } from "../rules/navy.ts";
 import { layerOf, overPlanet } from "../rules/war.ts";
 import type { Layer } from "../rules/types.ts";
@@ -37,30 +36,6 @@ export function doing(f: Fleet) {
     : "holding";
   const joining = shipsOf(ws(), f.id).length - ms.length;
   return `${what} · ${away}${joining ? ` · ${joining} joining` : ""}`;
-}
-
-/** The galaxy panel's fleet list: name (edit in place), ships and hull, what it does, and its standing settings. */
-export function fleetsPanel() {
-  const list = navy();
-  let html = `<h3 style="margin-top:10px">Fleets</h3>`;
-  if (!list.length) return html + `<div class="zero" style="font-size:12px">No warships yet. Build them at a Space Shipyard; they gather in your first fleet.</div>`;
-  for (const f of list) {
-    const ships = shipsOf(ws(), f.id), others = list.filter((o) => o.id !== f.id && !checkMerge(ui.empire, o.id, f.id));
-    const split = checkSplit(ui.empire, f.id);
-    html += `<div class="fleet-row${ui.fleet === f.id ? " sel" : ""}" data-fleetrow="${f.id}">`
-      + `<div class="row"><input id="fn-${f.id}" class="fname" data-fleetname="${f.id}" value="${esc(f.name)}" maxlength="${FLEET.nameMax}" title="Rename">`
-      + `<span>⚔${ships.length}</span>${hullPips(hullShare(ships))}</div>`
-      + `<div class="fdoing">${doing(f)}</div>`
-      + `<div class="row fbtns">`
-      + `<button data-fleetpick="${f.id}" class="${ui.fleet === f.id ? "on" : ""}" title="Pick this fleet, then a system on the map (or an enemy colony on a system map) to give it orders">◎ Orders</button>`
-      + `<button data-fleetstance="${f.id}" title="${STANCE_TEXT[stanceOf(f)].tip}. Click for the next stance">${STANCE_TEXT[stanceOf(f)].icon} ${STANCE_TEXT[stanceOf(f)].name}</button>`
-      + `<button data-fleetreinforce="${f.id}" class="${f.reinforce ? "on" : ""}" title="${f.reinforce ? "New warships join this fleet (the nearest such fleet). Click to stop" : "Click to have new warships join this fleet"}">＋ Reinforce</button>`
-      + `<button data-fleetsplit="${f.id}" ${split ? `disabled title="${split}"` : `title="Split off the most damaged half as a new fleet"`}>✂ Split</button>`
-      + (f.order.kind !== "hold" ? `<button data-fleethold="${f.id}" title="Cancel the standing order: hold where it is">■ Hold</button>` : "")
-      + (others.length ? `<select id="fm-${f.id}" data-fleetmerge="${f.id}" title="Merge this fleet into another (ships elsewhere fly over)"><option value="">Merge into…</option>${others.map((o) => `<option value="${o.id}">${esc(o.name)}</option>`).join("")}</select>` : "")
-      + `</div></div>`;
-  }
-  return html;
 }
 
 /** Order buttons on a picked system (galaxy map) for the picked fleet, or for every fleet when none is picked. */
@@ -99,11 +74,15 @@ export function layerOrders(k: number) {
   const s = sysOf(k);
   const here = navy().filter((f) => { const ms = members(ws(), f.id); return ms.length && ms.every((w) => w.to === undefined && w.at === s); });
   if (!here.length) return "";
-  return here.map((f) => {
-    const ms = members(ws(), f.id), p = overPlanet(ms[0]), l = layerOf(ms[0]);
-    const btns = ([1, 0] as Layer[]).map((x) => `<button data-fleetsend="${f.id}" data-fto="${s}" data-fplanet="${k}" data-flayer="${x}" class="${p === k && l === x ? "on" : ""}" title="${LAYERS[x].desc}">${LAYERS[x].short}</button>`).join("");
-    return `<div class="orbit-row"><b>${esc(f.name)}</b> ⚔${ms.length} ${btns}${p !== k ? ` <small class="zero">over ${pname(p)}</small>` : ""}</div>`;
-  }).join("");
+  return here.map((f) => `<div class="orbit-row"><b>${esc(f.name)}</b> ⚔${members(ws(), f.id).length} ${layerButtons(f.id, k)}</div>`).join("");
+}
+/** Buttons putting a fleet parked in planet k's system into high or low orbit over k (instant), or "" if it is elsewhere. */
+export function layerButtons(fid: number, k: number): string {
+  const s = sysOf(k), ms = members(ws(), fid);
+  if (!ms.length || !ms.every((w) => w.to === undefined && w.at === s)) return "";
+  const p = overPlanet(ms[0]), l = layerOf(ms[0]);
+  return ([1, 0] as Layer[]).map((x) => `<button data-fleetsend="${fid}" data-fto="${s}" data-fplanet="${k}" data-flayer="${x}" class="${p === k && l === x ? "on" : ""}" title="${LAYERS[x].desc}">${LAYERS[x].short}</button>`).join("")
+    + (p !== k ? ` <small class="zero">now over ${pname(p)}</small>` : "");
 }
 
 /** On a blockaded colony of yours: send each fleet that isn't here to break it (high orbit over the planet). */

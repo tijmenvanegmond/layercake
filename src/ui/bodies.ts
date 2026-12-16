@@ -1,8 +1,11 @@
 // UI for the bodies that aren't planets: an asteroid belt's panel and its mining ships on the system map, and the
 // ring habitat's extend line. (Mining ships and rings are built from the shipyard panel, yard.ts.)
-import { BODIES, RING } from "../rules/data.ts";
-import { beltKind, beltYield, minerIncome } from "../rules/bodies.ts";
-import { checkAssignMiner, minersAt, RIVAL_BY_ID } from "../rules/empire.ts";
+import { BELT, BODIES, RING } from "../rules/data.ts";
+import { beltKind, beltYield, minerIncome, underWay } from "../rules/bodies.ts";
+import type { Miner } from "../rules/bodies.ts";
+import { goodsIn } from "../rules/debris.ts";
+import { minerArt, minerName, minerStatus } from "./mining.ts";
+import { checkMinerJob, minersAt, RIVAL_BY_ID } from "../rules/empire.ts";
 import { bodyOfClass, check, extendCost, queueEta } from "../rules/engine.ts";
 import { planetOf } from "../rules/galaxy.ts";
 import type { GameState, Resource, Stock } from "../rules/types.ts";
@@ -14,31 +17,35 @@ const costText = (c: Partial<Stock>) => (Object.entries(c) as [Resource, number]
 const yieldText = (y: Partial<Stock>) => (Object.entries(y) as [Resource, number][]).filter(([, v]) => v).map(([k, v]) => `+${v}${RES_SHORT[k]}`).join(" ") || "nothing";
 const sideName = (by: string) => (by === "player" ? "You" : RIVAL_BY_ID[by]?.name ?? by);
 
-/** The system panel on an asteroid belt: what it gives per ship, who works it, and sending or recalling your ships. */
+/** The system panel on an asteroid belt: what a ship digs here, who works it, your ships on it, and sending one. */
 export function beltPanel(belt: number): string {
-  const p = planetOf(ui.empire.galaxy, belt)!, all = minersAt(ui.empire, belt), used = all.reduce((t, x) => t + x.n, 0);
-  const mine = ui.empire.miners.filter((m) => m.belt === belt), coming = mine.filter((m) => (m.arrive ?? 0) > ui.empire.month).length;
-  const idle = ui.empire.miners.filter((m) => m.belt === undefined).length;
+  const e = ui.empire, p = planetOf(e.galaxy, belt)!, all = minersAt(e, belt), used = all.reduce((t, x) => t + x.n, 0);
+  const mine = e.miners.filter((m) => m.job?.kind === "belt" && m.job.at === belt);
+  const idle = e.miners.filter((m) => !m.job && !m.auto).length;
   let html = `<div style="margin-top:4px">${BODIES.belt.desc}.</div>`;
-  html += `<div style="margin-top:4px">${beltKind(p).name[0].toUpperCase() + beltKind(p).name.slice(1)} rock: each ship ships <b>${yieldText(beltYield(p))}</b> a month · ${used}/${p.size} berths taken</div>`;
-  html += `<div style="margin-top:4px">⛏ Your ships here: <b>${mine.length}</b>${coming ? ` (${coming} on the way)` : ""}${mine.length - coming ? ` · ${yieldText(minerIncome(ui.empire.galaxy, mine, ui.empire.month))} a month` : ""}</div>`;
+  html += `<div style="margin-top:4px">${beltKind(p).name[0].toUpperCase() + beltKind(p).name.slice(1)} rock: a ship digs <b>${yieldText(beltYield(p))}</b> a month into its hold (${BELT.hold}), then hauls it home · ${used}/${p.size} berths taken</div>`;
+  html += `<div style="margin-top:4px">⛏ Your ships on it: <b>${mine.length}</b>${mine.length ? ` · about ${yieldText(minerIncome(e.galaxy, mine, e.debris ?? []))} a month` : ""}</div>`;
+  if (mine.length) html += `<div class="minejobs">${mine.map((m) => { const st = minerStatus(m); return `<button data-minercard="${m.id}" class="${ui.miner === m.id ? "on" : ""}" title="Pick it">${minerName(m)} <small><span class="st ${st.cls}">${st.label}</span> ${st.where}</small></button>`; }).join("")}</div>`;
   const others = all.filter((x) => x.by !== "player");
   if (others.length) html += `<div style="font-size:12px">${others.map((x) => `<span style="color:${holderColor(x.by)}">⚑ ${sideName(x.by)}: ${x.n} ship${x.n === 1 ? "" : "s"}</span>`).join(" · ")}</div>`;
-  const why = checkAssignMiner(ui.empire, belt);
-  html += `<button class="big" data-sendminer="${belt}" ${why ? `disabled title="${why}"` : `title="Your nearest idle mining ship flies here and starts work"`}>⛏ Assign a mining ship <small>${idle} idle${why ? ` · ${why}` : ""}</small></button>`;
-  if (mine.length) html += ` <button data-recallminer="${belt}" title="One ship stops work and waits here, idle, for a new belt">Recall one</button>`;
+  const job = { kind: "belt" as const, at: belt }, why = checkMinerJob(e, job);
+  html += `<button class="big" data-sendminer="${belt}" ${why ? `disabled title="${why}"` : `title="Your nearest idle mining ship flies here and starts digging"`}>⛏ Send a mining ship <small>${idle} idle${why ? ` · ${why}` : ""}</small></button>`;
+  if (mine.length) html += ` <button data-recallminer="${belt}" title="The last ship sent here stops and waits for a new job">Recall one</button>`;
   return html;
 }
 
-/** Mining ships working a belt on the system map: a little pixel ship per ship, in its side's colour, spread round the band. */
+/** Mining ships at work on a belt on the system map: a little pixel ship each, in its side's colour, spread round
+ *  the band. (Ships flying to and from it are drawn by movers.ts.) */
 export function beltShips(belt: number, cx: number, cy: number, r: number): string {
-  let out = "", k = 0;
-  const all = minersAt(ui.empire, belt), total = all.reduce((t, x) => t + x.n, 0);
-  for (const x of all) for (let i = 0; i < x.n; i++, k++) {
-    const a = -Math.PI / 2 + (2 * Math.PI * k) / Math.max(total, 1) + belt * 0.37, px = cx + r * Math.cos(a), py = cy + r * Math.sin(a);
-    out += `<g class="miner" transform="translate(${px.toFixed(1)} ${py.toFixed(1)}) rotate(${((a * 180) / Math.PI + 90).toFixed(0)}) scale(2)"><rect x="-4" y="-3" width="8" height="6" fill="#c8ccd6"/><rect x="-2" y="-6" width="4" height="3" fill="${holderColor(x.by)}"/><rect x="-1" y="3" width="2" height="3" fill="#ffcf5a"/><title>${sideName(x.by)}${x.by === "player" ? "r" : "'s"} mining ship</title></g>`;
-  }
-  return out;
+  const e = ui.empire, here: { by: string; m: Miner }[] = [];
+  for (const [by, ms] of [["player", e.miners], ...e.rivals.map((x) => [x.id, x.miners] as const)] as [string, Miner[]][])
+    for (const m of ms) if (!underWay(m, e.month) && (m.to ?? m.at) === belt) here.push({ by, m });
+  return here.map(({ by, m }, k) => {
+    const a = -Math.PI / 2 + (2 * Math.PI * k) / Math.max(here.length, 1) + belt * 0.37, px = cx + r * Math.cos(a), py = cy + r * Math.sin(a);
+    const mine = by === "player";
+    return `<g transform="translate(${px.toFixed(1)} ${py.toFixed(1)})">${minerArt(holderColor(by), (a * 180) / Math.PI + 180, goodsIn(m.hold) > 0, mine && ui.miner === m.id, mine ? `data-miner="${m.id}"` : "",
+      `${sideName(by)}${mine ? `r ${minerName(m)}: digging, hold ${Math.round(goodsIn(m.hold))}/${BELT.hold}. Click to pick` : "'s mining ship"}`)}</g>`;
+  }).join("");
 }
 
 /** A ring habitat's line in the side panel: its size, and growing it by two segments. */

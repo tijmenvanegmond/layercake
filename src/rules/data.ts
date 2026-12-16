@@ -2,7 +2,7 @@
 // Ported from the Stellaris mod's tools/generate.py (terrain, districts, buildings, terrain bonuses,
 // synergies, techs, terrain actions), with Stellaris jobs/modifiers turned into direct per-tick yields.
 import type {
-  Body, BodyDef, BuildingDef, CityFocusDef, DepositDef, RuinFindDef, TroopDef, EventDef, OrbitalDef, OrbitSynergyDef, DigDef, DistrictDef, PlanetClassDef, Resource, StarDef, Stock, SynergyDef, TechBranchDef, TechDef,
+  Body, BodyDef, BuildingDef, CityFocusDef, DepositDef, RuinFindDef, TroopDef, EventDef, OrbitalDef, OrbitSynergyDef, SkyLinkDef, DigDef, DistrictDef, PlanetClassDef, Resource, StarDef, Stock, SynergyDef, TechBranchDef, TechDef,
   TerrainActionDef, TerrainBonusDef, TerrainDef,
 } from "./types.ts";
 
@@ -105,6 +105,10 @@ export const BUILDINGS: BuildingDef[] = [
     effect: { mult: { minerals: 0.5 } }, desc: "+50% minerals here" },
   { id: "power_plant", name: "Power Plant", short: "Pwr", districts: ["energy"], cost: 150,
     effect: { mult: { energy: 0.5 } }, desc: "+50% power here" },
+  // Tijmen 2026-12-16: "windmills (higher up the more energy)", then "it should've been a wind turbine". Needs no fuel and
+  // no power of its own; on a peak it beats a Power Plant, at sea level it's barely worth the slot. Goes in fields too.
+  { id: "wind_turbine", name: "Wind Turbine", short: "Wnd", districts: ["energy", "farm"], cost: 80,
+    effect: { add: { energy: 1 } }, desc: "+1 power, +1 more per height level: the higher, the windier" },
   { id: "vertical_farm", name: "Vertical Farm", short: "VFm", districts: ["city"], cost: 150, tech: "vertical_farms",
     effect: { add: { food: 3, energy: -1 } }, desc: "+3 food in the city" },
   // planet tapping (core.ts): a bore down to the molten core. Big output, but it drains the planet's core for everyone on it
@@ -202,6 +206,8 @@ export const TERRAIN_BONUSES: TerrainBonusDef[] = [
   { district: "city", terrain: "mountain", effect: { add: { workers: -1 } }, desc: "City in the mountains: -1 worker" },
   { district: "farm", terrain: "water", effect: { add: { food: 1 } }, desc: "Aquaculture: +1 food" },
   { district: "mine", deposit: "oil", effect: { add: { energy: 5 }, mult: { minerals: -0.75 } }, desc: "Oil well: +5 energy, little ore" },
+  { district: "energy", building: "wind_turbine", minHeight: 1, perLevel: true, effect: { add: { energy: 1 } }, desc: "Wind Turbine up high: +1 power per height level" },
+  { district: "farm", building: "wind_turbine", minHeight: 1, perLevel: true, effect: { add: { energy: 1 } }, desc: "Wind Turbine up high: +1 power per height level" },
   { district: "city", building: "observatory", minHeight: 1, perLevel: true, effect: { add: { research: 1 } }, desc: "Observatory up high: +1 research per height level" },
   // from research
   { district: "mine", deposit: "minerals", tech: "prospecting", effect: { add: { minerals: 1 } }, desc: "Prospecting: +1 mineral on a deposit" },
@@ -782,17 +788,39 @@ export const HULLS = [
   { id: "bulk", name: "Bulk Hauler", hold: 60, cost: { alloys: 60, minerals: 40 } as Partial<Stock>, buildMonths: 3, tech: "bulk_haulers" },
 ];
 
-/** Asteroid belts are mined by mining ships: built at a Space Shipyard like a freighter, then assigned to a belt, where
- *  each ship ships `yield` (plus the belt's own `extra`, picked by its seed) to your depot in that system every month.
- *  A belt has room for `size` ships (BODIES.belt), shared by every faction. */
+/** Asteroid belts are mined by mining ships: built at a Space Shipyard like a freighter, then told to work a belt (or a
+ *  debris field, DEBRIS), where each ship digs `yield` a month (plus the belt's own `extra`, picked by its seed) into
+ *  its hold. Full (`hold`), it flies the load to its depot (the nearest colony, or the one you pick), unloads, and goes
+ *  back. A belt has room for `size` ships working it (BODIES.belt), shared by every faction. */
 export const BELT = {
   miner: { alloys: 50, minerals: 30 } as Partial<Stock>,
   minerMonths: 3,
-  yield: { minerals: 4 } as Partial<Stock>,
+  yield: { minerals: 6 } as Partial<Stock>,
   /** What else a belt gives per ship, one per belt by its seed: metal-rich, icy, crystal or plain rock. */
-  extras: [{ name: "metal-rich", give: { alloys: 2 } }, { name: "icy", give: { food: 3 } }, { name: "crystalline", give: { research: 2 } }, { name: "rocky", give: { minerals: 3 } }] as { name: string; give: Partial<Stock> }[],
+  extras: [{ name: "metal-rich", give: { alloys: 3 } }, { name: "icy", give: { food: 4 } }, { name: "crystalline", give: { research: 3 } }, { name: "rocky", give: { minerals: 4 } }] as { name: string; give: Partial<Stock> }[],
+  /** Goods a mining ship carries before it flies home to unload. */
+  hold: 60,
+  /** Months per AU a mining ship takes to cross a system (light tugs, quicker than TRAVEL); trips between systems take
+   *  the usual time. */
+  perAU: 0.3,
   /** Ships a rival keeps per belt in a system it holds, and how often it thinks about adding one (months). */
   aiMiners: 2, aiEvery: 6,
+};
+/** Debris fields: what is left of the warships and armed stations destroyed in a battle, drifting over the planet they
+ *  fell at. Mining ships salvage them (no berths: anyone can pick at a field). A field drifts apart slowly. */
+export const DEBRIS = {
+  /** Share of a wreck's build cost (its alloys and minerals) left in the field. */
+  share: 0.4,
+  /** Research per wreck, from picking through enemy (and your own) hulls. */
+  research: 6,
+  /** Goods one mining ship salvages a month: faster than digging rock. */
+  rate: 16,
+  /** Share of each good that drifts off a month, and below how many goods in all a field is gone. */
+  decay: 0.015, min: 4,
+  /** A mining ship caught by an enemy fleet leaves this share of its cost (and its hold). */
+  minerShare: 0.5,
+  /** An auto miner only bothers with a field holding at least this much. */
+  worth: 20,
 };
 /** Ring habitats: built at a Space Shipyard (needs Habitat Rings), then extended two segments at a time. */
 export const RING = {
@@ -1001,11 +1029,28 @@ export const ORBITALS: OrbitalDef[] = [
     effect: { add: { energy: -3 } }, layers: [0], onDistrict: "military", guns: { hp: 150, attack: 30 },
     desc: "150 hull, hits harder than a cruiser" },
 ];
+/** Orbit links (economy.ts orbitSynergies): two structures next to each other in orbit, side by side in a layer or one
+ *  right above the other. A pair of the same kind fires both ways round (each gets onB). Kept few (Tijmen 2026-12-16:
+ *  "bit too many positives"). */
 export const ORBIT_SYNERGIES: OrbitSynergyDef[] = [
-  { id: "freight", name: "Freight line", a: "elevator", b: "zero_g", onB: { add: { alloys: 2 } }, desc: "Zero-G Foundry in the same lane as an Elevator: +2 alloys" },
-  { id: "dock", name: "Docking ring", a: "habitat", b: "solar", onA: { add: { workers: 1 } }, desc: "Habitat in the same lane as a Solar Array: +1 worker" },
-  { id: "power_beam", name: "Power beam", a: "solar", b: "zero_g", onB: { add: { energy: 1 } }, desc: "Solar Array in the same lane as a Zero-G Foundry: foundry +1 power" },
+  { id: "freight", name: "Freight line", a: "elevator", b: "zero_g", onB: { add: { alloys: 2 } }, desc: "Zero-G Foundry next to a Space Elevator: +2 alloys" },
+  // the supply chain (Tijmen 2026-12-16): elevator -> depot -> forges and shipyards
+  { id: "cargo_hub", name: "Cargo hub", a: "elevator", b: "depot", desc: "Orbital Depot next to a Space Elevator: a cargo hub, forges and shipyards next to it gain" },
+  { id: "cargo_relay", name: "Cargo hub", a: "depot", b: "depot", chain: true, desc: "Orbital Depot next to a cargo hub: becomes a hub too, carrying the chain on" },
+  { id: "supply_forge", name: "Supply chain", a: "depot", b: "zero_g", chain: true, onB: { add: { alloys: 3 } }, desc: "Zero-G Foundry next to a cargo hub: +3 alloys" },
+  { id: "supply_yard", name: "Supply chain", a: "depot", b: "shipyard", chain: true, onB: { add: { alloys: 2 } }, desc: "Shipyard next to a cargo hub: +2 alloys" },
+  { id: "solar_field", name: "Solar field", a: "solar", b: "solar", onB: { add: { energy: 1 } }, desc: "Solar Arrays next to each other: +1 power each" },
+  { id: "microgravity_lab", name: "Microgravity lab", a: "zero_g", b: "habitat", onB: { add: { research: 2 } }, desc: "Orbital Habitat next to a Zero-G Foundry: +2 research" },
+  { id: "exhaust", name: "Yard exhaust", a: "shipyard", b: "solar", onB: { add: { energy: -2 } }, bad: true, desc: "Solar Array next to a Space Shipyard: -2 power (exhaust fouls the panels)" },
 ];
+/** Sky links (economy.ts skyLinks): an orbital right over a block, in one of its layers, changes the district below. */
+export const SKY_LINKS: SkyLinkDef[] = [
+  { id: "power_feed", name: "Power feed", orbital: "solar", district: "energy", layers: [0], onBlock: { add: { energy: 2 } }, desc: "Solar Array in low orbit right over a Generator district: +2 power, beamed down" },
+  { id: "sun_shade", name: "Sun shade", orbital: "solar", district: "farm", layers: [0], onBlock: { mult: { food: -0.25 } }, bad: true, desc: "Solar Array in low orbit right over a farm: -25% food, it shades the fields" },
+];
+/** Building off the end of a Space Elevator (Tijmen 2026-12-16): an orbital beside the elevator in low orbit, or right
+ *  above it in high orbit, costs this much less (its goods come up the tether). */
+export const TETHER = { discount: 0.3 };
 /** Defence platforms repair this much a month out of battle. */
 export const DEFENCE = { repair: 10 };
 /** The colony itself: a small base yield so a bad start never softlocks. */

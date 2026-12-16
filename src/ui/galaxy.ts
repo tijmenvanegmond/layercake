@@ -1,7 +1,6 @@
 // The galaxy map: star systems on the galaxy ring, FTL lanes, and the side panel for surveying.
 import type { GalaxyTab } from "./state.ts";
 import { checkDeclare, checkPeace, checkPact, checkSurvey, surveyCost, HOME, landed, mood, RIVAL_BY_ID, surveyable, travelTime } from "../rules/empire.ts";
-import { fleetList, flights } from "./fleet.ts";
 import type { Rival } from "../rules/empire.ts";
 import { DIPLOMACY } from "../rules/data.ts";
 import { pid, planetOf, sysOf } from "../rules/galaxy.ts";
@@ -10,10 +9,10 @@ import { ui } from "./state.ts";
 import { routeRow, STAR_BY_ID } from "./system.ts";
 import { logisticsReport } from "../rules/logistics.ts";
 import { atWarSince, galaxyFleets, systemWarPanel, warButtons } from "./war.ts";
-import { fleetsPanel, systemOrders } from "./navy.ts";
-import { galaxyPlan } from "./command.ts";
+import { systemOrders } from "./navy.ts";
+import { forcesPanel, galaxyPlan } from "./command.ts";
 import { renderMovers } from "./movers.ts";
-import { CX, CY, fmt, galaxySvg, RES_SHORT, setHtml } from "./util.ts";
+import { CX, CY, fmt, galaxySvg, RES_SHORT, setHtml, tabStrip } from "./util.ts";
 import { market, PLAYER, tariff, tradeRoutesOf } from "../rules/trade.ts";
 import { LIFTABLE } from "../rules/engine.ts";
 import { MARKET } from "../rules/data.ts";
@@ -59,12 +58,12 @@ export function renderGalaxy() {
 
 export function renderGalaxySide() {
   const g = ui.empire.galaxy, known = ui.empire.known;
-  // tabs, like the planet view's: one panel at a time
+  // tabs, like the planet view's (Forces on E and Freight on R in every view)
   const fleets = ui.empire.navy.filter((f) => ui.empire.warships.some((w) => w.fleet === f.id)).length;
   const atWar = ui.empire.rivals.some((r) => r.war);
-  const tabs: [GalaxyTab, string, string][] = [["fleets", "⚔ Fleets", fleets ? `${fleets}` : ""], ["factions", "⚑ Factions", atWar ? "!" : ""], ["trade", "💰 Trade", ""], ["freight", "📦 Freight", ""]];
-  setHtml("tabs", tabs.map(([id, label, b]) => `<button data-gtab="${id}" class="${ui.gtab === id ? "on" : ""}">${label}${b ? `<span class="badge ${b === "!" ? "warn" : ""}">${b}</span>` : ""}</button>`).join(""));
-  const body = ui.gtab === "fleets" ? fleetsPanel() + `<h3 style="margin-top:10px">In flight</h3>${fleetList(flights(), "Nothing in flight.")}`
+  const tabs: [GalaxyTab, string, string][] = [["factions", "⚑ Factions", "Q"], ["trade", "💰 Trade", "W"], ["military", "⚔ Forces", "E"], ["freight", "📦 Freight", "R"]];
+  setHtml("tabs", tabStrip(tabs, ui.gtab, "data-gtab", { factions: atWar ? "!" : "", military: fleets ? `${fleets}` : "" }));
+  const body = ui.gtab === "military" ? forcesPanel()
     : ui.gtab === "factions" ? `<h3>Factions <span class="sub">${known.length}/${g.systems.length} systems known · ${plural(ui.empire.colonies.filter(landed).length, "colony", "colonies")}</span></h3>${ui.empire.rivals.map(factionRow).join("")}`
     : ui.gtab === "trade" ? tradeOverview()
     : logisticsOverview();
@@ -79,7 +78,7 @@ export function renderGalaxySide() {
     const cols = coloniesIn(s);
     if (cols.length) html += `<div class="zero" style="font-size:12px;margin-top:4px">Your colonies: ${cols.map((c) => planetOf(g, c.planet)!.name).join(", ")}</div>`;
     for (const r of rivalsIn(s)) html += `<div style="font-size:12px;margin-top:4px;color:${rcolor(r)}">⚑ ${rname(r)}: ${r.colonies.filter((c) => sysOf(c.planet) === s).map((c) => planetOf(g, c.planet)!.name).join(", ")}</div>`;
-    html += systemWarPanel(s) + systemOrders(s);
+    html += systemWarPanel(s) + (ui.fleet !== null ? systemOrders(s) : "");
     html += `<button data-opensys="${s}" class="big">Open the system map</button>`;
   } else {
     html = `<h3>Unsurveyed system</h3>`;

@@ -109,36 +109,46 @@ export function stacksSvg(planet: number, s: GameState): string {
   return out;
 }
 
-/** Ground forces in the colony panel: the garrison, muster buttons, and your stacks with their orders. */
-export function stacksPanel(k: number): string {
+/** Ground strength here (yours, and each enemy's in a war on this ring). */
+export function groundStrength(k: number): string {
   const s = colonyOn(ui.empire, k)?.state;
   if (!s || s.phase !== "colony") return "";
   const foes = othersOn(ui.empire, k).filter((o) => ui.empire.rivals.find((r) => r.id === o.by)?.war);
-  const mine = stacksOf(s);
-  if (!foes.length && !mine.length) return "";
-  let html = `<div class="gforces"><div class="ghead">🪖 Ground forces <small>strength ${Math.round(armyStrength(s))}${foes.length ? ` · theirs ${foes.map((f) => Math.round(armyStrength(f.state))).join(", ")}` : ""}</small></div>`;
+  return `strength ${Math.round(armyStrength(s))}${foes.length ? ` · theirs ${foes.map((f) => Math.round(armyStrength(f.state))).join(", ")}` : ""}`;
+}
+/** In a ground war: buttons forming stacks from the garrison (the garrison defends, stacks attack), and where the
+ *  garrison's guns fire. */
+export function musterRow(k: number): string {
+  const s = colonyOn(ui.empire, k)?.state;
+  if (!s || s.phase !== "colony") return "";
+  const foes = othersOn(ui.empire, k).filter((o) => ui.empire.rivals.find((r) => r.id === o.by)?.war);
+  let html = "";
   const g = Math.floor(s.units ?? 0), site = musterSite(s);
   if (g >= 1 && foes.length) {
     const half = Math.max(1, Math.floor(g / 2));
     const btn = (u: number, label: string) => { const why = checkMuster(s, u); return `<button data-muster="${u}" data-gp="${k}" ${why ? `disabled title="${why}"` : `title="Form ${u} infantry${u === g ? " and the specialists" : ""} from the garrison into a stack on block ${site + 1}: the garrison defends, stacks attack"`}>${label}</button>`; };
-    html += `<div class="row">${btn(half, `Muster ${half}`)}${half !== g ? btn(g, `Muster all ${g}`) : ""}</div>`;
+    html += `<div class="row">${btn(half, `🪖 Muster ${half}`)}${half !== g ? btn(g, `Muster all ${g}`) : ""}</div>`;
   }
-  // artillery: which block each stack's guns (and the garrison's) shell this month
-  const shells = shellingOf(ui.empire, k).filter((sh) => sh.by === "player");
-  const target = (x: Stack) => shells.find((sh) => sh.from === x.block && (x.troops.artillery ?? 0) > 0);
+  const mine = stacksOf(s), shells = shellingOf(ui.empire, k).filter((sh) => sh.by === "player");
   const home = shells.find((sh) => !mine.some((x) => (x.troops.artillery ?? 0) > 0 && x.block === sh.from));
   if (home) html += `<div class="ghint">The garrison's guns shell the troops on block ${home.block + 1}</div>`;
-  for (const x of mine) {
-    const on = x.id === ui.stack, home = s.blocks[x.block].owned && !s.blocks[x.block].holder;
-    const fire = target(x);
-    const what = (x.to === undefined ? `holding block ${x.block + 1}` : `block ${x.block + 1} ➜ ${x.to + 1}`) + (fire ? ` · shelling ${fire.block + 1}` : "");
-    html += `<div class="grow${on ? " on" : ""}"><button data-stackpick="${x.id}" data-gp="${k}" class="${on ? "on" : ""}" title="${on ? "Picked: right-click a block on the ring to send it" : "Pick it, then right-click a block on the ring"}">🪖 ${heads(x)} · ${what}</button>`
-      + (x.to !== undefined ? `<button data-stackstop="${x.id}" data-gp="${k}" title="Stop where it stands">■</button>` : "")
-      + (home ? `<button data-standdown="${x.id}" data-gp="${k}" title="Back into the garrison (defends every block you hold, never attacks)">⌂</button>` : "")
-      + (splitPart(x, "half") ? `<button data-split="half" data-sid="${x.id}" data-gp="${k}" title="Split in two: half of every kind of troop forms a stack of its own here">½</button>` : "")
-      + (splitPart(x, "guns") ? `<button data-split="guns" data-sid="${x.id}" data-gp="${k}" title="Detach the guns with a quarter of the infantry as escort">Guns</button>` : "")
-      + (stackAt(s, x.block).length > 1 && stackAt(s, x.block)[0].id === x.id ? `<button data-merge="${x.block}" data-gp="${k}" title="Merge your stacks on block ${x.block + 1} into one">Merge</button>` : "") + `</div>`;
-  }
-  if (mine.length && ui.stack === null) html += `<div class="ghint">Pick a stack, then right-click a block to move or attack.</div>`;
-  return html + `</div>`;
+  return html;
+}
+/** What a ground stack is doing, in a few words (its block, its march, what its guns shell). */
+export function stackDoing(k: number, x: Stack): string {
+  const fire = shellingOf(ui.empire, k).find((sh) => sh.by === "player" && sh.from === x.block && (x.troops.artillery ?? 0) > 0);
+  return (x.to === undefined ? `holding block ${x.block + 1}` : `block ${x.block + 1} ➜ ${x.to + 1}`) + (fire ? ` · shelling ${fire.block + 1}` : "");
+}
+/** A picked ground stack's orders, opened under its row: stop, back into the garrison, split, merge. */
+export function stackBody(k: number, x: Stack): string {
+  const s = colonyOn(ui.empire, k)?.state;
+  if (!s) return "";
+  const home = s.blocks[x.block].owned && !s.blocks[x.block].holder;
+  return `<div class="fmix">${heads(x)} · ${stackDoing(k, x)}</div><div class="row fbtns">`
+    + (x.to !== undefined ? `<button data-stackstop="${x.id}" data-gp="${k}" title="Stop where it stands">■ Stop</button>` : "")
+    + (home ? `<button data-standdown="${x.id}" data-gp="${k}" title="Back into the garrison (defends every block you hold, never attacks)">⌂ Stand down</button>` : "")
+    + (splitPart(x, "half") ? `<button data-split="half" data-sid="${x.id}" data-gp="${k}" title="Split in two: half of every kind of troop forms a stack of its own here">½ Split</button>` : "")
+    + (splitPart(x, "guns") ? `<button data-split="guns" data-sid="${x.id}" data-gp="${k}" title="Detach the guns with a quarter of the infantry as escort">Guns</button>` : "")
+    + (stackAt(s, x.block).length > 1 && stackAt(s, x.block)[0].id === x.id ? `<button data-merge="${x.block}" data-gp="${k}" title="Merge your stacks on block ${x.block + 1} into one">Merge</button>` : "")
+    + `</div><div class="fhint">Right-click a block on the ring: march there or attack</div>`;
 }

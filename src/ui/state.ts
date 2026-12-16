@@ -21,7 +21,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 27;
+export const SAVE_VERSION = 28;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -221,7 +221,23 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
     return { ...s, version: 27, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
       rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
   },
+  // v27 -> v28: mining ships fill a hold and haul it home (bodies.ts). A ship on a belt keeps it as its job (rivals' go
+  // on auto); one still on its way keeps flying there. No debris fields yet.
+  27: (s) => ({ ...s, version: 28, empire: { ...minersV28(s.empire, false, s.empire.month ?? 0),
+    rivals: s.empire.rivals.map((r: any) => minersV28(r, true, s.empire.month ?? 0)), debris: [] } }),
 };
+function minersV28(f: any, auto: boolean, month: number): any {
+  return { ...f, miners: (f.miners ?? []).map((m: any) => {
+    const out: any = { id: m.id, at: m.at, hold: {} };
+    if (m.belt !== undefined) {
+      out.job = { kind: "belt", at: m.belt };
+      if ((m.arrive ?? 0) > month && m.at !== m.belt) Object.assign(out, { to: m.belt, depart: month, arrive: m.arrive, path: [Math.floor(m.belt / 100)] });
+      else out.at = m.belt;
+    }
+    if (auto) out.auto = true;
+    return out;
+  }) };
+}
 
 /** v22 -> v23: fill in every Faction field (and a rival's war and partners) the save left out. */
 export function allFields(empire: any): any {
@@ -384,12 +400,20 @@ export const ui = {
   gsel: null as number | null,
   /** The fleet picked in the outliner: right-clicks on the maps give it orders. */
   fleet: null as number | null,
+  /** The mining ship picked in the outliner or on the map: right-clicks give it jobs. */
+  miner: null as number | null,
   /** The army picked in the outliner (the planet it waits over): right-clicks send it there. */
   army: null as number | null,
+  /** One warship picked (its id): the ship menu shows it. */
+  ship: null as number | null,
+  /** One of your civilian ships picked on the maps (key from civKey in fleet.ts): the ship menu shows it. */
+  civ: null as string | null,
+  /** The ship menu's Scrap was clicked once: a second click scraps that ship. */
+  scrapArm: null as number | null,
   /** The army's escort: a fleet id, -1 for none, null to take the strongest fleet beside it. */
   escort: null as number | null,
-  /** The outliner is folded away. */
-  outlinerShut: false,
+  /** Forces tab sections folded shut (Ships in flight and Elsewhere start folded: they can hold many ships). */
+  folded: new Set<string>(["ships", "elsewhere"]),
   /** The system under the mouse on the galaxy map (for the move preview), and whether Shift is down (queue). */
   hoverSys: null as number | null,
   shift: false,
@@ -404,6 +428,8 @@ export const ui = {
   drop: null as number | null,
   /** The ground stack picked on the ring in view (its id in your colony there): right-click a block to send it. */
   stack: null as number | null,
+  /** The colony whose garrison row is open in the Forces tab. */
+  garrison: null as number | null,
   /** ticks per second, 0 = paused */
   speed: 1,
   won: false,
@@ -412,12 +438,12 @@ export const ui = {
   /** How the ring is drawn: pixel art bent round the planet (or the classic solid bands), and whether the sun
    *  moves round it. Kept apart from the save, like the sound setting. */
   art: loadArt(),
-  /** Which side-panel tab the planet view shows. */
+  /** Which side-panel tab the planet and system views show ("military" is Forces, in every view). */
   tab: "colony" as SideTab,
   /** The options popover (sound, ring style, new game) is open. */
   opts: false,
   /** Which side-panel tab the galaxy view shows. */
-  gtab: "fleets" as GalaxyTab,
+  gtab: "military" as GalaxyTab,
   /** The alerts tray is open. */
   tray: false,
   /** The keys overlay is open. */
@@ -425,7 +451,7 @@ export const ui = {
   /** The game is over (you lost every colony, or every rival is gone): the end screen shows and the clock stops. */
   over: null as Outcome | null,
 };
-export type GalaxyTab = "fleets" | "factions" | "trade" | "freight";
+export type GalaxyTab = "factions" | "trade" | "military" | "freight";
 export type SideTab = "colony" | "yard" | "military" | "logistics" | "synergies";
 /** The side tabs in order, for the Q W E R Y keys. On the system map a picked colony shows the middle three. */
 export const SIDE_TABS: SideTab[] = ["colony", "yard", "military", "logistics", "synergies"];
@@ -448,7 +474,7 @@ ui.over = gameOver(ui.empire);
 /** Start over in a fresh system. */
 export function resetEmpire(seed: number) {
   ui.empire = newEmpire(seed); spare = null;
-  Object.assign(ui, { menu: null, preview: null, colony: null, at: 0, selected: null, gsel: null, view: "system", won: false, pinned: null, tool: null, over: null, drop: null, fleet: null, stack: null });
+  Object.assign(ui, { menu: null, preview: null, colony: null, at: 0, selected: null, gsel: null, view: "system", won: false, pinned: null, tool: null, over: null, drop: null, fleet: null, miner: null, stack: null });
   try { localStorage.removeItem(CHECK_KEY); localStorage.removeItem(BACK_KEY); } catch { /* storage blocked */ }
 }
 
@@ -492,7 +518,7 @@ export function importSave(s: Save) {
 function play(s: Save) {
   ui.empire = s.empire; spare = null; wild.clear();
   const c = s.colony !== null && colonyOn(s.empire, s.colony) ? s.colony : s.empire.colonies[0]?.planet ?? null;
-  Object.assign(ui, { colony: c, menu: null, preview: null, pinned: null, tool: null, over: gameOver(s.empire), drop: null, fleet: null, stack: null, speed: 0,
+  Object.assign(ui, { colony: c, menu: null, preview: null, pinned: null, tool: null, over: gameOver(s.empire), drop: null, fleet: null, miner: null, stack: null, speed: 0,
     won: false, gsel: null, army: null, view: c === null ? "system" : "planet", at: c === null ? 0 : sysOf(c), selected: c === null ? null : idxOf(c) });
 }
 

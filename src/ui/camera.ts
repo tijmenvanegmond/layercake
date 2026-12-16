@@ -3,7 +3,7 @@
 // everything inside keeps its own 1000-unit view and hit testing still works; screen shake uses `transform`, apart.
 import { planetOf, sysOf, idxOf } from "../rules/galaxy.ts";
 import { bodyOfClass } from "../rules/engine.ts";
-import { between, REST } from "./cam.ts";
+import { between, clampPan, MAX_ZOOM, REST } from "./cam.ts";
 import type { Cam, View } from "./cam.ts";
 import { systemXY } from "./galaxy.ts";
 import { ui } from "./state.ts";
@@ -11,7 +11,15 @@ import { planetPos, drawnR } from "./system.ts";
 import { $, ringZoom } from "./util.ts";
 
 export const cams: Record<View, Cam> = { galaxy: { ...REST }, system: { ...REST }, planet: { ...REST } };
-let anim: { from: Cam; to: Cam; t0: number; ms: number } | null = null;
+let anim: { from: Cam; to: Cam; t0: number; ms: number; fade: boolean } | null = null;
+/** Where the next render's camera should end up: centred on point u of a view (its 1000 units), zoomed to z. */
+let focus: { view: View; u: [number, number]; z: number } | null = null;
+/** Zoom to: on the next render, the camera glides to centre point u of view v (the view itself is set by the caller). */
+export function focusOn(v: View, u: [number, number], z: number) { focus = { view: v, u, z: Math.min(MAX_ZOOM[v], Math.max(1, z)) }; }
+function focusCam(f: NonNullable<typeof focus>, side: number): Cam {
+  const k = baseOf(f.view) * f.z * side / 1000;
+  return clampPan({ z: f.z, x: -(f.u[0] - 500) * k, y: -(f.u[1] - 500) * k }, side);
+}
 const MS = 420;
 
 /** The stage's middle on screen and its view square's side, in CSS pixels (untransformed: from the wrap around it). */
@@ -55,7 +63,7 @@ function step(now: number) {
   if (!anim) return;
   const t = (now - anim.t0) / anim.ms;
   cams[ui.view] = t >= 1 ? anim.to : between(anim.from, anim.to, t);
-  $("stage").style.opacity = t >= 1 ? "" : String(Math.min(1, 0.15 + t * 1.6));
+  if (anim.fade) $("stage").style.opacity = t >= 1 ? "" : String(Math.min(1, 0.15 + t * 1.6));
   if (t >= 1) anim = null;
   apply();
   if (anim) requestAnimationFrame(step);
@@ -70,7 +78,14 @@ const SUBJECT: Record<View, number> = { galaxy: 500, system: 480, planet: 470 };
 /** Called on every render: when the view changed, the new one zooms in from (or out to) where it sits in the old. */
 export function syncCamera() {
   const key = keyOf();
-  if (key === shown) { if (!anim) apply(); return; }
+  const f = focus && focus.view === ui.view ? focus : null;
+  focus = null;
+  if (key === shown) {
+    // zoom to something in the view already shown: glide there
+    if (f) { anim = { from: cams[ui.view], to: focusCam(f, stageBox().side), t0: performance.now(), ms: MS, fade: !!anim?.fade }; requestAnimationFrame(step); }
+    else if (!anim) apply();
+    return;
+  }
   const prev = shown;
   shown = key;
   if (!prev) { apply(); return; }
@@ -78,7 +93,7 @@ export function syncCamera() {
   const nv = ui.view, side = stageBox().side, old = cams[pv];
   const prevId = pidS === undefined || pidS === "null" ? null : Number(pidS);
   // the views left behind start from rest next time (the galaxy keeps its place: it's always the same map)
-  const to: Cam = nv === "galaxy" ? cams.galaxy : { ...REST };
+  const to: Cam = f ? focusCam(f, side) : nv === "galaxy" ? cams.galaxy : { ...REST };
   let from: Cam = { z: 0.94, x: 0, y: 0 };
   if (LEVEL[nv] > LEVEL[pv]) {
     // in: start as small as the thing was in the old view, where it was on screen
@@ -98,7 +113,7 @@ export function syncCamera() {
   }
   if (pv !== "galaxy") cams[pv] = { ...REST };
   cams[nv] = from;
-  anim = { from, to, t0: performance.now(), ms: MS };
+  anim = { from, to, t0: performance.now(), ms: MS, fade: true };
   $("stage").style.opacity = "0.15";
   apply();
   requestAnimationFrame(step);

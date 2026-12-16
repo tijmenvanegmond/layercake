@@ -11,13 +11,15 @@ import { TRAVEL } from "../rules/data.ts";
 import { layerOf, maxHp, overPlanet, tripOf } from "../rules/war.ts";
 import { fleetPower } from "../rules/navy.ts";
 import type { Warship } from "../rules/war.ts";
-import { flightText, flights } from "./fleet.ts";
+import { civKey, flightText, flights } from "./fleet.ts";
 import { systemXY } from "./galaxy.ts";
 import { clock, ui } from "./state.ts";
 import { planetPos } from "./system.ts";
 import { fleetMarker } from "./fleetart.ts";
 import { refreshPlan } from "./command.ts";
 import { CX, CY } from "./util.ts";
+import { goodsIn } from "../rules/debris.ts";
+import { minerArt, minerName, minerStatus } from "./mining.ts";
 
 const YOU = "#ffd36b";
 const sname = (s: number) => ui.empire.galaxy.systems[s]?.name ?? "?";
@@ -87,7 +89,9 @@ function civilians(items: Item[]) {
     const at = place(plan, f.depart, f.arrive);
     if (!at) return;
     lines += trail(path, at.seg, color, at.a, "");
-    items.push({ key: `c${i}`, xy: at.xy, inner: shipMark([0, 0], at.heading, color, `${flightText(f as Flight)} · ${Math.max(0, f.arrive - ui.empire.month)} months${owner === "you" ? "" : ` · ${owner}`}`) });
+    const mine = owner === "you", key = mine ? civKey(f) : "", on = mine && ui.civ === key;
+    const mark = shipMark([0, 0], at.heading, color, `${flightText(f as Flight)} · ${Math.max(0, f.arrive - ui.empire.month)} months${mine ? " · click for its menu" : ` · ${owner}`}`);
+    items.push({ key: `c${i}`, xy: at.xy, inner: mine ? `<g data-civ="${key}" class="civ ${on ? "on" : ""}">${on ? `<circle class="civ-sel" r="13"/>` : ""}<circle class="civ-hit" r="12"/>${mark}</g>` : mark });
   });
   return lines;
 }
@@ -181,6 +185,36 @@ function warships(items: Item[]) {
   return lines;
 }
 
+/** Mining ships: under way on their hauls (both maps), and at rest beside a planet on the system map (the ones working
+ *  a belt are drawn on the belt, system.ts). Yours can be picked with a click. */
+function miners(items: Item[]) {
+  let lines = "";
+  const g = ui.empire.galaxy, month = ui.empire.month;
+  for (const sd of sides()) {
+    const ms = sd.id === "player" ? ui.empire.miners : ui.empire.rivals.find((r) => r.id === sd.id)?.miners ?? [];
+    const rest = new Map<number, number>();
+    for (const m of ms) {
+      const mine = sd.id === "player", sel = mine && ui.miner === m.id, loaded = goodsIn(m.hold) > 0;
+      const attrs = mine ? `data-miner="${m.id}"` : "", title = `${sd.name === "You" ? "Your" : `${sd.name}:`} mining ship${mine ? ` (${minerName(m)}): ${minerStatus(m).label} ${minerStatus(m).where}. Click to pick` : ""}`;
+      if (m.to !== undefined && (m.arrive ?? 0) > month) {
+        if (!mine && !known(sysOf(m.at)) && !known(sysOf(m.to))) continue;
+        const path = m.path?.length ? m.path : [sysOf(m.at), sysOf(m.to)];
+        const at = place(navSegs(g, path, m.at, m.to, [], TRAVEL.perHop), m.depart ?? month, m.arrive ?? month);
+        if (!at) continue;
+        if (sel) lines += trail(path, at.seg, sd.color, at.a, "");
+        items.push({ key: `m${sd.id}:${m.id}`, xy: at.xy, inner: minerArt(sd.color, at.heading, loaded, sel, attrs, title) });
+        continue;
+      }
+      const p = m.to ?? m.at;
+      if (ui.view !== "system" || sysOf(p) !== ui.at || planetOf(g, p)?.kind === "belt") continue;
+      const k = rest.get(p) ?? 0, a = -2.2 + k * 0.55, [x, y] = planetPos(idxOf(p)), r = 30 + (k % 2) * 8;
+      rest.set(p, k + 1);
+      items.push({ key: `m${sd.id}:${m.id}`, xy: [x + Math.cos(a) * r, y + Math.sin(a) * r], inner: minerArt(sd.color, (a * 180) / Math.PI + 90, loaded, sel, attrs, title) });
+    }
+  }
+  return lines;
+}
+
 /** The system map's jump points: one per lane, on the rim toward the system it leads to. */
 export function jumpPoints(s: number) {
   return laneNeighbours(ui.empire.galaxy, s).map((n) => {
@@ -200,7 +234,7 @@ export function renderMovers() {
   if (!el) return;
   spots.clear();
   const items: Item[] = [];
-  const lines = civilians(items) + warships(items);
+  const lines = civilians(items) + warships(items) + miners(items);
   parked(items);
   const sig = lines + items.map((i) => `${i.key}|${i.inner}`).join("");
   const at = (xy: XY) => `translate(${f1(xy[0])} ${f1(xy[1])})`;

@@ -13,7 +13,7 @@ import type { Resource } from "../rules/types.ts";
 import { systemXY } from "./galaxy.ts";
 import { planetPos } from "./system.ts";
 import { ang, bands, CX, CY, T0, xy } from "./util.ts";
-import { stacksPanel, stacksSvg } from "./ground.ts";
+import { groundStrength, musterRow, stacksSvg } from "./ground.ts";
 import { landingBlock } from "./arcade.ts";
 import type { GameState } from "../rules/types.ts";
 import { ui } from "./state.ts";
@@ -22,21 +22,12 @@ import { systemSpot } from "./movers.ts";
 import { RES_SHORT } from "./util.ts";
 
 const YOU = "#ffd36b";
-const sname = (s: number) => ui.empire.galaxy.systems[s]?.name ?? "?";
 const hull = (ws: Warship[]) => `${Math.round((ws.reduce((t, w) => t + w.hp, 0) / ws.reduce((t, w) => t + maxHp(w), 0)) * 100)}%`;
 /** "3 frigates, 1 cruiser". */
 export const shipMix = (ws: readonly Warship[]) => SHIP_CLASS_IDS.map((c) => [c, ws.filter((w) => (w.cls ?? "frigate") === c).length] as const)
   .filter(([, n]) => n).map(([c, n]) => `${n} ${SHIP_CLASSES[c].name.toLowerCase()}${n > 1 ? "s" : ""}`).join(", ");
 /** Enemy (at-war) rivals you can see at a system: you see fleets in systems you know. */
 const enemiesAt = (s: number) => (ui.empire.known.includes(s) ? ui.empire.rivals.filter((r) => stationed(r.warships, s).length) : []);
-
-/** The Forces tab: your warships in this colony's system and over it, the garrison and armies, any ground war
- *  and a blockade. Building warships and armies is the Yard tab's job. */
-export function militaryPanel(k: number) {
-  const s = sysOf(k), mine = stationed(ui.empire.warships, s);
-  return `${blockadeLine(k)}<h3>Warships <span class="sub">${sname(s)}</span></h3><div class="hulls">⚔ ${mine.length ? `${shipMix(mine)} (hull ${hull(mine)})` : "none in this system"}</div>`
-    + `${orbitFleetLine(k)}<h3>Ground</h3>${groundLine(k)}`;
-}
 
 export const holderColor = (id: string) => (id === "player" ? YOU : RIVAL_BY_ID[id]?.color ?? "#e06060");
 export const holderName = (id: string) => (id === "player" ? "your troops" : `${RIVAL_BY_ID[id]?.name ?? "enemy"} troops`);
@@ -97,15 +88,16 @@ export function armyOnRing(planet: number, s: GameState): Soldier[] {
   return out.sort((a, b) => +(a.kind === "armor") - +(b.kind === "armor"));
 }
 
-/** Your colony's garrison, who else holds land on this planet, and any ground war here. */
-export function groundLine(k: number) {
+/** A colony's garrison, opened under its row in the Forces tab: what it holds, mustering in a ground war, the levy,
+ *  raising an army, who else holds land here, and with a war on the ring, the invasion panel. */
+export function garrisonBody(k: number) {
   const s = colonyOn(ui.empire, k)?.state;
   if (!s || s.phase !== "colony") return "";
   const spare = draftable(s);
-  let html = `<div class="hulls" title="Cities raise ${GROUND.raise} infantry a month per level, up to ${GROUND.cap} per level (Barracks hold more). Every recruit is drafted from your pops: ${POP.infantry} pop per infantry, ${POP.specialist} per specialist, and never below ${POP.reserve} pops. War Factories, Barracks and Commando Schools train the specialists; they ride along on troop ships from here, and troop ships take their infantry from the garrison first.">🪖 Garrison ${units(s.units ?? 0)}/${units(garrisonCap(s))} infantry${mix(s.troops)}${spare < 1 ? ` <span class="neg">· no pops to draft</span>` : ""}</div>`;
-  const army = landersOf(ui.empire).find((l) => l.planet === k);
-  html += `<div class="row">${army ? `<button data-armycard="${k}" title="Pick it">🪖 Army of ${units(army.units)} waiting in orbit</button>` : ""}<button data-goyard title="Armies are troop ships: raise one at the shipyard">🪖 Raise an army ›</button></div>`;
-  html += `<button data-levy="${s.levy ? "off" : "on"}" class="${s.levy ? "on" : ""}" title="${s.levy ? `Stand the levy down: infantry over the normal cap go home and work again` : `Levy: cities raise infantry ${POP.levy.raise}x as fast and keep ${POP.levy.cap}x the garrison, drafting more of your pops`}">${s.levy ? "📯 Levy on: stand down" : "📯 Call a levy"}</button>`;
+  let html = `<div class="fmix" title="Cities raise ${GROUND.raise} infantry a month per level, up to ${GROUND.cap} per level (Barracks hold more). Every recruit is drafted from your pops: ${POP.infantry} pop per infantry, ${POP.specialist} per specialist, and never below ${POP.reserve} pops. War Factories, Barracks and Commando Schools train the specialists; they ride along on troop ships from here, and troop ships take their infantry from the garrison first.">${units(s.units ?? 0)}/${units(garrisonCap(s))} infantry${mix(s.troops)} · ${groundStrength(k)}${spare < 1 ? ` <span class="neg">· no pops to draft</span>` : ""}</div>`;
+  html += musterRow(k);
+  html += `<div class="row fbtns"><button data-levy="${s.levy ? "off" : "on"}" data-levyat="${k}" class="${s.levy ? "on" : ""}" title="${s.levy ? `Stand the levy down: infantry over the normal cap go home and work again` : `Levy: cities raise infantry ${POP.levy.raise}x as fast and keep ${POP.levy.cap}x the garrison, drafting more of your pops`}">${s.levy ? "📯 Levy on: stand down" : "📯 Call a levy"}</button>`
+    + `<button data-goyard title="Armies are troop ships: raise one at the shipyard">🪖 Raise an army ›</button></div>`;
   for (const o of othersOn(ui.empire, k)) {
     const r = ui.empire.rivals.find((x) => x.id === o.by)!, held = s.blocks.filter((b) => b.holder === o.by).length;
     const touching = fronts(s, o.by);
@@ -113,7 +105,6 @@ export function groundLine(k: number) {
       ? `<div class="blockade">⚔ Ground war here: the ${holderName(o.by).replace(" troops", "")} hold ${held} block${held === 1 ? "" : "s"}${touching ? "" : " (your borders don't touch)"}.</div>`
       : `<div class="shared" style="border-color:${holderColor(o.by)}">⚑ Shared planet: the ${holderName(o.by).replace(" troops", "")} hold ${held} block${held === 1 ? "" : "s"}${touching ? `. ${r.pact ? `Your pact turns each border edge into +${SHARED.exchange} 🔬 a month for both sides` : `Every border edge without a pact costs ${SHARED.tension} relation a month`}` : ""}.</div>`;
   }
-  html += stacksPanel(k);
   // a ground war here: the invasion panel (troop ships waiting overhead, drops, bombardment, cover)
   if (othersOn(ui.empire, k).some((o) => ui.empire.rivals.find((x) => x.id === o.by)?.war)) html += invadePanel(k);
   return html;

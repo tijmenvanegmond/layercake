@@ -1,8 +1,8 @@
 // Actions on a ring: what they cost and take, whether they're allowed (check), ordering them into the build queue, and applying them.
-import { BUILD_TIME, BUILDERS, CITY, DIG, DISTRICTS, LAYERS, TERRAIN_ACTIONS, ORBIT_COST_STEP, POP, REFUND, RING, SPRAWL, LEVELS } from "./data.ts";
+import { BUILD_TIME, BUILDERS, CITY, DIG, DISTRICTS, LAYERS, TERRAIN_ACTIONS, ORBIT_COST_STEP, TETHER, POP, REFUND, RING, SPRAWL, LEVELS } from "./data.ts";
 import { coreLeft, coreMax } from "./core.ts";
-import { economy, LIFTABLE, linkKey, linksAt, r2 } from "./economy.ts";
-import type { ActiveSynergy } from "./economy.ts";
+import { economy, LIFTABLE, linkKey, linksAt, onTether, r2, skyLinks } from "./economy.ts";
+import type { ActiveSkyLink, ActiveSynergy } from "./economy.ts";
 import { freeSlot, SLOTS, actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ruinFind, scanBlocked, scanOf, scanWith, settle, slotsOf, TECH_BY_ID, techBlocked, techMult, techSum, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, waitingFor, levelOf, maxLevelOf, reachOf } from "./ring.ts";
 import { RESOURCES } from "./types.ts";
 import type { Action, Block, DistrictDef, GameState, OrbitalDef, Order, Output, Resource, Stock } from "./types.ts";
@@ -10,7 +10,7 @@ import type { Action, Block, DistrictDef, GameState, OrbitalDef, Order, Output, 
 /** Orbital cost of structure `id` over block i in a layer (rises with the layer; a Spaceport below takes a share off). */
 export function orbitalCost(s: GameState, id: string, i: number, layer: number = ORBITAL_BY_ID[id].layers[0]): Partial<Record<Resource, number>> {
   const b = s.blocks[i], disc = b ? Math.max(0, ...buildingsOn(b).map((x) => BUILDING_BY_ID[x].orbitDiscount ?? 0)) : 0;
-  const k = (1 + ORBIT_COST_STEP * layer) * (1 - disc);
+  const k = (1 + ORBIT_COST_STEP * layer) * (1 - disc) * (id !== "elevator" && onTether(s.orbit, i, layer) ? 1 - TETHER.discount : 1);
   return Object.fromEntries(Object.entries(ORBITAL_BY_ID[id].cost).map(([r, v]) => [r, Math.round(v * k)]));
 }
 /** Everything paid for a station so far: each level's step over its slot. */
@@ -500,6 +500,14 @@ export function linkChange(state: GameState, a: Action): { made: ActiveSynergy[]
   const after = apply(state, a), was = linksAt(state.blocks, a.block, state.techs), now = linksAt(after.blocks, a.block, after.techs);
   const wk = new Set(was.map(linkKey)), nk = new Set(now.map(linkKey));
   return { made: now.filter((s) => !wk.has(linkKey(s))), lost: was.filter((s) => !nk.has(linkKey(s))) };
+}
+/** The sky links (an orbital over a district) an order makes and breaks, over the block it touches. */
+export function skyLinkChange(state: GameState, a: Action): { made: ActiveSkyLink[]; lost: ActiveSkyLink[] } {
+  if (check(state, a) || !("block" in a)) return { made: [], lost: [] };
+  const after = apply(state, a), at = (s: GameState) => skyLinks(s.blocks, s.orbit).filter((x) => x.block === a.block);
+  const key = (x: ActiveSkyLink) => `${x.link.id}:${x.block}-${x.level}`, was = at(state), now = at(after);
+  const wk = new Set(was.map(key)), nk = new Set(now.map(key));
+  return { made: now.filter((x) => !wk.has(key(x))), lost: was.filter((x) => !nk.has(key(x))) };
 }
 export function preview(state: GameState, a: Action): Record<Output, number> | null {
   if (check(state, a)) return null;

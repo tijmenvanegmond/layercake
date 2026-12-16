@@ -1,5 +1,5 @@
 // Renders the header bar and side panels, and dispatches to the planet or system view.
-import { foreignPanel, militaryPanel } from "./war.ts";
+import { foreignPanel } from "./war.ts";
 import { planetOf, sysOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
@@ -10,7 +10,8 @@ import type { Economy, Held } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { GameState, Resource } from "../rules/types.ts";
 import { isMuted } from "./fx.ts";
-import { alertButton, crumbs, renderFleetbar, renderHelp, renderTray } from "./hud.ts";
+import { alertButton, crumbs, renderHelp, renderTray } from "./hud.ts";
+import { forcesPanel } from "./command.ts";
 import { queueEtas } from "../rules/research.ts";
 import { renderPlanet } from "./planet.ts";
 import { renderOver } from "./over.ts";
@@ -24,16 +25,20 @@ import { actionFor, clockRuns, ui } from "./state.ts";
 import type { BlockTool, SideTab, Tool } from "./state.ts";
 import { deliveryLines, hullLine, renderSystem, renderSystemSide, systemOrbitLine } from "./system.ts";
 import { yardPanel } from "./yard.ts";
-import { $, fmt, geo, moodFace, RES_SHORT, galaxySvg, ringInv, setHtml, signed, svg, sysSvg } from "./util.ts";
+import { $, fmt, geo, tabStrip, moodFace, RES_SHORT, galaxySvg, ringInv, setHtml, signed, svg, sysSvg } from "./util.ts";
 import { happiness, unrestLine } from "../rules/pops.ts";
 import { ringLine } from "./bodies.ts";
 import { syncCamera } from "./camera.ts";
 
 // ------------------------------------------------------------------ render
 let lastView = "";
+let lastPick = "";
 export function render() {
   draw();
   refreshTip();
+  // a newly picked fleet, ship, army or miner opens in the Forces tab: bring its row into view
+  const pick = `${ui.fleet}:${ui.ship}:${ui.army}:${ui.miner}:${ui.civ}`;
+  if (pick !== lastPick) { lastPick = pick; document.querySelector("#side .oitem")?.scrollIntoView({ block: "nearest" }); }
 }
 function draw() {
   const eco = economy(ui.state);
@@ -47,14 +52,12 @@ function draw() {
   sysSvg.style.display = sysView ? "" : "none";
   const side = $("side");
   side.dataset.view = ui.view;
-  side.dataset.tab = ui.view === "planet" && ui.state.phase === "colony" ? ui.tab : "colony";
-  if (ui.view === "system") setHtml("tabs", "");
+  side.dataset.tab = ui.tab;
   renderBar(barEco, own);
   renderOpts();
   renderTray();
   renderHelp();
   renderOver();
-  renderFleetbar();
   renderNav();
   if (ui.view !== "planet") renderMenu();
   galaxySvg.style.display = ui.view === "galaxy" ? "" : "none";
@@ -67,14 +70,21 @@ function draw() {
   if (sysView) { renderSystem(); renderSystemSide(); renderResearch(); return; }
   renderPlanet(eco);
   renderMenu();
+  if (ui.foreign || ui.state.phase !== "colony") {
+    // a rival's planet, or your colony ship still in orbit: the planet, and your forces
+    const tab = ui.tab === "military" ? "military" : "colony";
+    side.dataset.tab = tab;
+    setHtml("tabs", tabStrip([["colony", ui.foreign ? "⚑ Planet" : "🚀 Landing", "Q"], ["military", "⚔ Forces", "E"]], tab, "data-tab", {}));
+    for (const id of ["yards", "logistics", "synergies"]) setHtml(id, "");
+    setHtml("military", forcesPanel());
+  }
   if (ui.foreign) {
-    side.dataset.tab = "colony";
-    for (const id of ["tabs", "tools", "yards", "military", "logistics", "synergies"]) setHtml(id, "");
+    setHtml("tools", "");
     setHtml("info", foreignPanel(ui.colony!));
     renderResearch();
     return;
   }
-  renderTabs(eco);
+  if (ui.state.phase === "colony") renderTabs(eco);
   renderTools();
   renderYard();
   renderLogistics(eco);
@@ -152,7 +162,6 @@ function renderOpts() {
 const TABS: [SideTab, string, string][] = [["colony", "⚒ Colony", "Colony (Q)"], ["yard", "🛠 Yard", "Shipyard (W)"], ["military", "⚔ Forces", "Warships and troops (E)"], ["logistics", "📦 Freight", "Freight (R)"], ["synergies", "✦", "Links (Y)"]];
 /** Planet view tabs: one panel at a time instead of a long scroll. Badges flag what wants attention. */
 function renderTabs(eco: Economy) {
-  if (ui.state.phase !== "colony") { setHtml("tabs", ""); return; }
   const L = eco.launch, k = ui.colony;
   const badge: Record<SideTab, string> = {
     colony: ui.state.queue.length ? `${ui.state.queue.length}` : "",
@@ -161,7 +170,7 @@ function renderTabs(eco: Economy) {
     logistics: Object.keys(L.held).length ? "!" : "",
     synergies: `${eco.synergies.length + eco.orbitSynergies.length || ""}`,
   };
-  setHtml("tabs", TABS.map(([id, label, key]) => `<button data-tab="${id}" class="${ui.tab === id ? "on" : ""}" title="${key}">${label}${badge[id] ? `<span class="badge ${badge[id] === "!" ? "warn" : ""}">${badge[id]}</span>` : ""}</button>`).join(""));
+  setHtml("tabs", tabStrip(TABS, ui.tab, "data-tab", badge));
 }
 
 export const HOTKEYS: Record<string, string> = {
@@ -193,11 +202,12 @@ export function renderTools() {
   setHtml("tools", `${armed}${foodPanel(economy(ui.state))}${queuePanel()}`);
 }
 
-/** The Yard and Forces tabs (planet view, your colony). */
+/** The Yard and Forces tabs (planet view, your colony): Forces is the outline of what is at this planet. */
 function renderYard() {
   const k = ui.colony, landedHere = k !== null && ui.state.phase === "colony";
-  setHtml("yards", landedHere ? yardPanel(k, true) : "");
-  setHtml("military", landedHere ? militaryPanel(k) : "");
+  if (!landedHere) return;
+  setHtml("yards", yardPanel(k, true));
+  setHtml("military", forcesPanel());
 }
 
 function toolLabel(t: NonNullable<Tool>) {
