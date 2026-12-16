@@ -468,13 +468,26 @@ button.share.on { border-image-source: var(--f-good); }
 .ringbar span { flex: 1; }
 
 /* orbit layers: two faint rings (low, high), slots on them, and warships flying along them */
-.layer-ring { fill: none; stroke: #7fa8ff; stroke-opacity: .07; stroke-width: 22; pointer-events: none; }
-.layer-ring.l1 { stroke-opacity: .09; }
+.layer-ring { fill: none; stroke: #9fc0ff; stroke-opacity: .22; stroke-width: 1.5; pointer-events: none; }
+.layer-ring.l1 { stroke-opacity: .16; stroke-dasharray: 6 5; }
+/* orbit links: a beam along the orbit (or straight up, low to high) between neighbouring orbitals */
+.olink path { fill: none; stroke-linecap: round; }
+.olink .olink-glow { stroke-width: 5; stroke-opacity: .08; }
+.olink .olink-core { stroke-width: 1.5; stroke-opacity: .45; }
+.olink.near .olink-glow, .olink.new .olink-glow, .olink:hover .olink-glow { stroke-opacity: .2; }
+.olink.near .olink-core, .olink.new .olink-core, .olink:hover .olink-core { stroke-opacity: .9; }
+.olink .olink-hit { stroke: #000; stroke-opacity: 0; stroke-width: 16; cursor: help; }
+.olink.good .olink-glow, .olink.mixed .olink-glow { stroke: #5fd38a; } .olink.good .olink-core { stroke: #b6ffd0; }
+.olink.mixed .olink-core { stroke: #ffd36b; }
+.olink.bad .olink-glow { stroke: #ff6b6b; } .olink.bad .olink-core { stroke: #ffc0b0; }
+.olink.new .olink-core { stroke-dasharray: 6 5; }
+.olink.lost .olink-glow { stroke: #8a90a4; } .olink.lost .olink-core { stroke: #c8ccd8; stroke-dasharray: 3 5; stroke-opacity: .6; }
 .layer-lbl { fill: #9db4ff; fill-opacity: .55; font-size: 9px; font-weight: 700; letter-spacing: 1px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
 .osprite { image-rendering: pixelated; pointer-events: none; }
 .pip circle.hit { fill: #000; fill-opacity: 0; stroke: none; }
 .pip.hover circle.hit { stroke: #e6ebff; stroke-opacity: .6; stroke-width: 1.5; stroke-dasharray: 3 3; }
 .pip.syn .osprite { filter: drop-shadow(0 0 2px var(--good)); }
+.pip.badlink .osprite { filter: drop-shadow(0 0 2px var(--bad)); }
 .pip.hurt .osprite { filter: drop-shadow(0 0 2px var(--bad)); }
 .pip.ghost .osprite { opacity: .6; }
 .pip-lbl.up { fill: #ffd36b; }
@@ -760,14 +773,12 @@ table.over-stats td:last-child { text-align: right; color: var(--gold); font-var
 .ghit { fill: transparent; stroke: none; cursor: pointer; }
 .ghit:hover { fill: #ffd36b; fill-opacity: .12; stroke: #ffd36b88; stroke-width: 1.5; }
 .ghit.sel { fill: #ffd36b; fill-opacity: .16; stroke: #ffd36b; stroke-width: 2; }
-/* orbit slots: a glowing see-through section of the orbit band over each block (Tijmen 2026-12-10, replaced the orbs) */
-.pip .seg { fill: #7fa8ff; fill-opacity: .06; stroke: #9fc0ff; stroke-opacity: .16; stroke-width: 1; transition: fill-opacity .12s, stroke-opacity .12s; }
-.pip.slot .seg.on { fill-opacity: .16; stroke-opacity: .45; }
-.pip.slot:hover .seg, .pip.slot.hover .seg { fill: #a9c4ff; fill-opacity: .3; stroke: #e6ebff; stroke-opacity: .9; filter: drop-shadow(0 0 6px #7fa8ffcc); }
-.pip .seg.hit { fill-opacity: .02; stroke-opacity: .07; }
-.pip.hover .seg.hit, .pip:hover .seg.hit { fill-opacity: .1; stroke-opacity: .4; }
-.pip.syn .seg.hit { stroke: var(--good); stroke-opacity: .35; }
-.pip.queued .seg { fill: #ffd36b; fill-opacity: .12; stroke: #ffd36b; stroke-opacity: .5; stroke-dasharray: 4 3; }
+/* orbit slots: an invisible hover area over each block; open ones a dot on the orbit line, lit as an arc (Tijmen 2026-12-16: clear orbits) */
+.pip .seg { fill: #000; fill-opacity: 0; stroke: none; }
+.pip .slot-dot { fill: #9fc0ff; fill-opacity: .35; pointer-events: none; }
+.pip .slot-arc { fill: none; stroke: #9fc0ff; stroke-opacity: .5; stroke-width: 4; stroke-linecap: round; pointer-events: none; }
+.pip.slot:hover .slot-arc, .pip.hover .slot-arc { stroke: #e6ebff; stroke-opacity: .9; filter: drop-shadow(0 0 4px #7fa8ffcc); }
+.pip.queued .slot-arc { stroke: #ffd36b; stroke-opacity: .7; stroke-dasharray: 4 3; }
 #menu .mi.lvup:hover { border-image-source: var(--f-hover); }
 
 /* a picked city's range: a faint warm wash over the blocks it claims */

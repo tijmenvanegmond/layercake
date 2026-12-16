@@ -3,8 +3,8 @@ import { aiLand, aiMonth } from "./ai.ts";
 import { flakShare, garrisonCap, stepCost } from "./ground.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildingsOn, activeSynergies, linkChange, builders, buildEtas, moveOrder, popNews, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, siteOf, ruinFind, scanOf, scansOf, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, preview, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
-import { BASE_YIELD, POP, POWER, EVENTS, AUTO_LIFT, BUILD_TIME, BUILDERS, CITY_FOCI, LEVELS, LAUNCH, REFUND, BUILDINGS, CITY, DEPOSITS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCAN, DIG, DISTRICTS, MAX_BLOCKS, MAX_HEIGHT, MIN_BLOCKS, PLANET_CLASSES, RUIN_FINDS, SPRAWL, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
+import { buildingsOn, activeSynergies, linkChange, builders, buildEtas, moveOrder, popNews, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, siteOf, ruinFind, scanOf, scansOf, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, orbitLinkChange, preview, skyLinkChange, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
+import { BASE_YIELD, POP, POWER, EVENTS, AUTO_LIFT, BUILD_TIME, BUILDERS, CITY_FOCI, LEVELS, LAUNCH, REFUND, BUILDINGS, CITY, DEPOSITS, ORBIT_COST_STEP, TETHER, ORBIT_SYNERGIES, ORBITALS, SCAN, DIG, DISTRICTS, MAX_BLOCKS, MAX_HEIGHT, MIN_BLOCKS, PLANET_CLASSES, RUIN_FINDS, SPRAWL, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
 import type { Block, GameState } from "./types.ts";
 
 /** A hand-built planet: each entry is "terrain/district/building/height/deposit" with "-" for none.
@@ -243,7 +243,7 @@ test("orbit: two layers (low, high) with one slot per block each; a block and it
   assert.match(check(t, { kind: "orbital", id: "solar", block: 2, layer: 1 })!, /taken/, "one slot per layer: orbit is finite");
   assert.deepEqual(orbitalCost(t, "solar", 2, 1), { alloys: Math.round(30 * (1 + ORBIT_COST_STEP)) }, "higher costs more");
   assert.equal(check(t, { kind: "orbital", id: "solar", block: 2, layer: 2 as never }), "No such slot", "no mid orbit any more");
-  assert.equal(economy(t).power.supply - economy(s).power.supply, 8, "solar power feeds the colony's grid");
+  assert.equal(economy(t).power.supply - economy(s).power.supply, 4 + 4 + 2, "solar power feeds the colony's grid (+1 each: stacked arrays link)");
   // each structure has its layers
   assert.match(check({ ...t, techs: [...t.techs, "elevator_theory"] }, { kind: "orbital", id: "elevator", block: 3, layer: 1 })!, /low orbit/);
   assert.equal(check(t, { kind: "orbital", id: "shipyard", block: 3, layer: 0 }), null);
@@ -254,7 +254,7 @@ test("orbit: two layers (low, high) with one slot per block each; a block and it
   assert.equal(u.orbitStock.alloys, t.orbitStock.alloys + Math.floor(Math.round(30 * 1.5) * REFUND));
 });
 
-test("orbit: the elevator is tethered to the block below, boosts it, and lane synergies span both ends", () => {
+test("orbit: the elevator is tethered to the block below, boosts it, and orbit links join neighbours (side by side or stacked)", () => {
   const s = planet(["mountain/mine", "plains/city", "plains/city", "plains/city", "plains/city", "plains/city"], { alloys: 2000, minerals: 1000 }, ["elevator_theory", "orbital_logistics"]);
   const before = economy(s).blocks[0].yield.minerals!;
   assert.match(check(s, { kind: "orbital", id: "elevator", block: 0, layer: 1 })!, /low orbit/);
@@ -264,12 +264,54 @@ test("orbit: the elevator is tethered to the block below, boosts it, and lane sy
   assert.equal(t.stock.minerals, 1000 - ORBITALS.find((o) => o.id === "elevator")!.groundCost!.minerals!, "its foot is paid from the surface");
   assert.equal(economy(t).blocks[0].yield.minerals, before * 1.5);
   assert.match(check(t, { kind: "building", id: "refinery", block: 0 })!, /foot/, "it takes the building slot below");
-  t = apply(t, { kind: "orbital", id: "zero_g", block: 3, layer: 1 }); // opposite block 0: same lane
-  const e = economy(t);
-  assert.equal(e.orbitSynergies.length, 1);
-  assert.equal(e.orbit[3][1]!.yield.alloys, 4 + 2, "freight line from the elevator across the planet");
-  t = apply(t, { kind: "orbital", id: "zero_g", block: 1, layer: 0 }); // other lane: no freight
-  assert.equal(economy(t).orbitSynergies.length, 1);
+  t = apply(t, { kind: "orbital", id: "zero_g", block: 3, layer: 1 }); // opposite block 0: the lane no longer links
+  assert.equal(economy(t).orbitSynergies.length, 0, "the far side of the planet is not a neighbour");
+  t = apply(t, { kind: "orbital", id: "zero_g", block: 0, layer: 1 }); // right above the elevator: stacked
+  let e = economy(t);
+  assert.deepEqual(e.orbitSynergies.map((x) => x.synergy.id), ["freight"]);
+  assert.equal(e.orbit[0][1]!.yield.alloys, 4 + 2, "freight line straight up the tether");
+  t = apply(t, { kind: "orbital", id: "zero_g", block: 5, layer: 0 }); // beside it in low orbit, wrapping round the ring
+  e = economy(t);
+  assert.equal(e.orbit[5][0]!.yield.alloys, 4 + 2, "freight line along low orbit");
+  assert.deepEqual(orbitLinkChange(t.orbit, 1, 0, "solar").made.map((x) => x.synergy.id), [], "block 1 low touches only the elevator: no link");
+  assert.deepEqual(orbitLinkChange(t.orbit, 5, 1, "habitat").made.map((x) => x.synergy.id).sort(), ["microgravity_lab", "microgravity_lab"], "above one foundry, beside the other");
+  // building off the end of the elevator: beside it in low orbit, or right above it, costs less
+  assert.equal(orbitalCost(t, "solar", 1, 0).alloys, Math.round(30 * (1 - TETHER.discount)), "beside the elevator");
+  assert.equal(orbitalCost(t, "solar", 2, 0).alloys, 30, "two blocks away: full price");
+  assert.equal(orbitalCost(s, "solar", 0, 1).alloys, Math.round(30 * (1 + ORBIT_COST_STEP)), "no elevator yet: full price");
+  const two = apply(apply(t, { kind: "orbital", id: "solar", block: 1, layer: 1 }), { kind: "orbital", id: "solar", block: 2, layer: 1 });
+  assert.equal(economy(two).orbitSynergies.filter((x) => x.synergy.id === "solar_field").length, 2, "a pair of the same kind links both ways round");
+});
+
+test("supply chain: elevator -> depot -> forge and shipyard; the depot must be fed by the elevator", () => {
+  const s = planet(["mountain/mine", "plains/city", "plains/city", "plains/city", "plains/city", "plains/city", "plains/city", "plains/city"], { alloys: 3000, minerals: 3000 }, ["elevator_theory", "orbital_logistics"]);
+  let t = apply(s, { kind: "orbital", id: "depot", block: 1, layer: 0 });
+  t = apply(t, { kind: "orbital", id: "zero_g", block: 2, layer: 0 });
+  t = apply(t, { kind: "orbital", id: "shipyard", block: 1, layer: 1 });
+  assert.deepEqual(economy(t).orbitSynergies.map((x) => x.synergy.id), [], "no elevator: no chain");
+  const made = orbitLinkChange(t.orbit, 0, 0, "elevator").made.map((x) => x.synergy.id).sort();
+  assert.deepEqual(made, ["cargo_hub", "supply_forge", "supply_yard"], "the elevator lights the whole chain, two slots away too");
+  const u = apply(t, { kind: "orbital", id: "elevator", block: 0, layer: 0 });
+  assert.equal(economy(u).orbit[2][0]!.yield.alloys! - economy(t).orbit[2][0]!.yield.alloys!, 3);
+  assert.equal(economy(u).orbit[1][1]!.yield.alloys, 2);
+  // a depot next to a hub is a hub too: the chain runs on down a line of depots
+  let v = s;
+  for (const k of [1, 2, 3]) v = apply(v, { kind: "orbital", id: "depot", block: k, layer: 0 });
+  v = apply(v, { kind: "orbital", id: "zero_g", block: 4, layer: 0 });
+  const w = apply(v, { kind: "orbital", id: "elevator", block: 0, layer: 0 });
+  assert.equal(economy(w).orbit[4][0]!.yield.alloys! - economy(v).orbit[4][0]!.yield.alloys!, 3, "fed through two relay depots");
+});
+
+test("sky links: a Solar Array in low orbit right over a Generator feeds it, over a farm it shades the fields", () => {
+  const s = planet(["plains/energy", "fertile/farm", "plains/city", "plains/city", "plains/city", "plains/city"], { alloys: 2000, minerals: 1000 });
+  const gen = economy(s).blocks[0].yield.energy!, food = economy(s).blocks[1].yield.food!;
+  assert.deepEqual(economy(apply(s, { kind: "orbital", id: "solar", block: 0, layer: 1 })).skyLinks, [], "only from low orbit");
+  let t = apply(s, { kind: "orbital", id: "solar", block: 0, layer: 0 });
+  assert.deepEqual(economy(t).skyLinks.map((x) => x.link.id), ["power_feed"]);
+  assert.equal(economy(t).blocks[0].yield.energy, gen + 2);
+  assert.deepEqual(skyLinkChange(t, { kind: "orbital", id: "solar", block: 1, layer: 0 }).made.map((x) => x.link.id), ["sun_shade"]);
+  t = apply(t, { kind: "orbital", id: "solar", block: 1, layer: 0 });
+  assert.ok(economy(t).blocks[1].yield.food! < food, "less food under the array");
 });
 
 test("survey satellites: a wide survey from high orbit, a narrow deep scan from low; research widens both", () => {

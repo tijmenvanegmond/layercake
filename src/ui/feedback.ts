@@ -1,5 +1,5 @@
 // Turns state changes into juice: bursts, floating numbers, toasts and sounds.
-import { activeSynergies, linkKey, DEPOSIT_BY_ID, DISTRICT_BY_ID, economy, FOCUS_BY_ID, goalReached, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { activeSynergies, linkKey, orbitLinkKey, DEPOSIT_BY_ID, DISTRICT_BY_ID, economy, FOCUS_BY_ID, goalReached, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { RESOURCES } from "../rules/types.ts";
 import type { Action, GameState } from "../rules/types.ts";
 import { burst, flashPath, floatText, pulse, ring, sfx, shake, toast } from "./fx.ts";
@@ -51,12 +51,12 @@ export function synergyFeedback(before: GameState, after: GameState) {
     setTimeout(() => { burst(x, y, col, 10, 36); ring(x, y, col, 40, 3); floatText(x, y - 14, s.synergy.bad ? "⚠" : "✦", col, { size: 26 }); }, 250 + k * 150);
     k++;
   }
-  const orbKey = (o: { synergy: { id: string }; a: Target; b: Target }) => `${o.synergy.id}:${o.a.block}-${o.a.level}:${o.b.block}-${o.b.level}`;
-  const owas = new Set(economy(before).orbitSynergies.map(orbKey));
+  const owas = new Set(economy(before).orbitSynergies.map(orbitLinkKey));
   for (const o of economy(after).orbitSynergies) {
-    if (owas.has(orbKey(o))) continue;
+    if (owas.has(orbitLinkKey(o))) continue;
     const [x, y] = pipAt(o.a.block, o.a.level ?? 0);
-    setTimeout(() => { ring(x, y, "#5fd38a", 40, 3); floatText(x, y - 14, "✦", "#5fd38a", { size: 26 }); }, 250 + k * 150);
+    const col = o.synergy.bad ? "#ff6b6b" : "#5fd38a";
+    setTimeout(() => { ring(x, y, col, 40, 3); floatText(x, y - 14, o.synergy.bad ? "⚠" : "✦", col, { size: 26 }); }, 250 + k * 150);
     k++;
   }
   if (k) setTimeout(() => (k && activeSynergies(after.blocks, after.techs).some((s) => s.synergy.bad && !was.has(linkKey(s))) ? sfx.bad() : sfx.synergy()), 220);

@@ -15,10 +15,10 @@ import { lightStep, orbUrl } from "./orbs.ts";
 import { baseOf } from "./camera.ts";
 import { cityPops } from "../rules/pops.ts";
 import { STARS } from "../rules/data.ts";
-import { buildingsOn, activeSynergies, linkKey, siteOf, heatOf, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
+import { buildingsOn, activeSynergies, linkKey, orbitSynergies, siteOf, heatOf, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
 import type { Scan } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
-import { glowsOf, glowSvg } from "./links.ts";
+import { glowsOf, glowSvg, orbitGlowSvg } from "./links.ts";
 import type { GameState } from "../rules/types.ts";
 import { actionFor, hoverBlock, ui } from "./state.ts";
 import { ang, bands, CX, CY, DEPOSIT_BAND, geo, hubR, labelClass, ORBIT_R0, orbitRadius, pt, rad, ringFace, svg, T0, upright, wedge, xy } from "./util.ts";
@@ -270,24 +270,33 @@ function scanArc(n: number, sc: Scan, r: number, cls: string): string {
 
 export function renderOrbit(shown: GameState, eco: Economy): string {
   const n = shown.blocks.length;
-  const synPos = new Set(eco.orbitSynergies.flatMap((x) => [x.a, x.b]).map((p) => `${p.block}-${p.level}`));
+  const synPos = new Set([...eco.orbitSynergies.filter((x) => !x.synergy.bad).flatMap((x) => [x.a, x.b]), ...eco.skyLinks.filter((x) => !x.link.bad)].map((p) => `${p.block}-${p.level}`));
+  const badPos = new Set([...eco.orbitSynergies.filter((x) => x.synergy.bad).flatMap((x) => [x.a, x.b]), ...eco.skyLinks.filter((x) => x.link.bad)].map((p) => `${p.block}-${p.level}`));
   const hull = onHull(), layers = [0, 1] as const;
-  const scale = hull ? 2.5 : orbitScale(n), band = hull ? 22 : 24; // half the radial depth of a slot's section
-  // each slot is a section of its orbit's band over its block: a faint glow when open, brighter when focused, dim when taken
-  const seg = (i: number, layer: number, cls: string) => { const R = layerR(layer); return `<path class="seg ${cls}" d="${wedge(n, i, [R - band, R + band])}"/>`; };
+  const scale = hull ? 2.5 : orbitScale(n), band = hull ? 22 : 24; // half the radial depth of a slot's hover area
+  // the orbits are clear lines (Tijmen 2026-12-16: no bands): a slot's hover area is invisible, an open slot a faint
+  // dot on the line, and the focused or hovered one lights up as a short arc along its orbit
+  const hit = (i: number, layer: number) => { const R = layerR(layer); return `<path class="seg" d="${wedge(n, i, [R - band, R + band])}"/>`; };
+  const arc = (i: number, layer: number) => {
+    const R = layerR(layer), a = ang(n, i), h = Math.PI / n - 3 / rad(R);
+    return `<path class="slot-arc" d="M${pt(R, a - h)} A${rad(R).toFixed(1)},${rad(R).toFixed(1)} 0 0 1 ${pt(R, a + h)}"/>`;
+  };
   const focus = ui.menu?.target.block ?? ui.hover?.block ?? null;
   // warships parked in front of orbitals (berths.ts lets them share the slot): named in the orbital's tooltip
   const inFront = new Map<string, number>();
   if (ui.colony !== null && !battleShowing()) for (const ws of [ui.empire.warships, ...(ui.empire.known.includes(sysOf(ui.colony)) ? ui.empire.rivals.map((r) => r.warships) : [])])
     for (const w of over(ws, ui.colony)) if (w.slot !== undefined) inFront.set(`${w.slot}-${layerOf(w)}`, (inFront.get(`${w.slot}-${layerOf(w)}`) ?? 0) + 1);
   let out = "";
-  // the two layers: faint rings, named in the gap left of the top
+  // the two orbits: thin lines, named in the gap left of the top
   const la = ang(n, Math.floor((3 * n) / 4) - 1) + Math.PI / n;
   for (const l of LAYERS) {
     out += `<circle class="layer-ring l${l.id}" cx="${CX}" cy="${CY}" r="${rad(layerR(l.id))}"><title>${l.name}: ${l.desc}</title></circle>`;
     const [x, y] = xy(layerR(l.id), la);
     out += `<text class="layer-lbl" x="${x.toFixed(1)}" y="${y.toFixed(1)}">${l.short.toUpperCase()}</text>`;
   }
+  // orbit links between neighbouring orbitals, under the sprites; the hovered order's new ones dashed, lost ones grey
+  const links = shown === ui.state ? eco.orbitSynergies : orbitSynergies(shown.orbit);
+  if (ui.state.phase === "colony") out += orbitGlowSvg(n, eco.orbitSynergies, links, focus);
   for (let i = 0; i < n; i++) {
     const a = ang(n, i), open = openOver(ui.state, i);
     for (const layer of layers) {
@@ -296,10 +305,10 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
       if (id) {
         const isNew = !ui.state.orbit[i][layer];
         const dmg = ui.state.orbitDamage?.[`${i}-${layer}`];
-        const cls = ["pip", `o-${id}`, synPos.has(`${i}-${layer}`) ? "syn" : "", isNew ? "ghost" : "", hov ? "hover" : "", dmg ? "hurt" : ""].join(" ");
+        const cls = ["pip", `o-${id}`, synPos.has(`${i}-${layer}`) ? "syn" : "", badPos.has(`${i}-${layer}`) ? "badlink" : "", isNew ? "ghost" : "", hov ? "hover" : "", dmg ? "hurt" : ""].join(" ");
         const def = ORBITAL_BY_ID[id], q = ui.state.phase === "colony" ? queuedOn(ui.state, i, layer) : undefined;
         const up = q ? ` (upgrading: ${queueEta(ui.state, ui.state.queue.indexOf(q))} months)` : "";
-        out += `<g class="${cls}" data-pip="${i}-${layer}">${seg(i, layer, "hit")}${orbitalSprite(id, x, y, scale, spriteA(a))}`
+        out += `<g class="${cls}" data-pip="${i}-${layer}">${hit(i, layer)}${hov ? arc(i, layer) : ""}${orbitalSprite(id, x, y, scale, spriteA(a))}`
           + `<title>${def.name}${def.level > 1 ? ` (level ${def.level})` : ""}, ${LAYERS[layer].name.toLowerCase()} over ${hull ? "segment" : "block"} ${i + 1}${dmg ? `, damaged: ${dmg}` : ""}${up}${inFront.has(`${i}-${layer}`) ? `, ${inFront.get(`${i}-${layer}`)} warship${inFront.get(`${i}-${layer}`)! > 1 ? "s" : ""} in front` : ""}</title>`
           + (q ? `<text class="pip-lbl up" x="${(x + 8 * scale).toFixed(1)}" y="${(y - 7 * scale).toFixed(1)}" font-size="11">⚒</text>` : "") + `</g>`;
         continue;
@@ -310,7 +319,8 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
       const on = focus === i || hov;
       const eta = q ? queueEta(ui.state, ui.state.queue.indexOf(q)) : 0;
       const qid = q ? (q.action as { id: string }).id : null;
-      out += `<g class="pip ${q ? "queued" : "slot"} ${hov || (ui.menu?.target.block === i && ui.menu.target.level === layer) ? "hover" : ""}" data-pip="${i}-${layer}">${seg(i, layer, on ? "on" : "")}`
+      const lit = hov || (ui.menu?.target.block === i && ui.menu.target.level === layer);
+      out += `<g class="pip ${q ? "queued" : "slot"} ${lit ? "hover" : ""}" data-pip="${i}-${layer}">${hit(i, layer)}${lit || on || q ? arc(i, layer) : `<circle class="slot-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2"/>`}`
         + (qid ? `<g opacity=".45">${orbitalSprite(qid, x, y, scale, spriteA(a))}</g>` : "")
         + `<title>${q ? `Building ${ORBITAL_BY_ID[(q.action as { id: string }).id].name}: ${eta} months` : `Build in ${LAYERS[layer].name.toLowerCase()} here`}</title>`
         + (q || on ? `<text class="pip-lbl" x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="${n > 40 ? 7 : n > 20 ? 9 : 11}">${q ? `⚒${eta}` : "+"}</text>` : "") + `</g>`;

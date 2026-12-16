@@ -2,7 +2,7 @@
 // Ported from the Stellaris mod's tools/generate.py (terrain, districts, buildings, terrain bonuses,
 // synergies, techs, terrain actions), with Stellaris jobs/modifiers turned into direct per-tick yields.
 import type {
-  Body, BodyDef, BuildingDef, CityFocusDef, DepositDef, RuinFindDef, TroopDef, EventDef, OrbitalDef, OrbitSynergyDef, DigDef, DistrictDef, PlanetClassDef, Resource, StarDef, Stock, SynergyDef, TechBranchDef, TechDef,
+  Body, BodyDef, BuildingDef, CityFocusDef, DepositDef, RuinFindDef, TroopDef, EventDef, OrbitalDef, OrbitSynergyDef, SkyLinkDef, DigDef, DistrictDef, PlanetClassDef, Resource, StarDef, Stock, SynergyDef, TechBranchDef, TechDef,
   TerrainActionDef, TerrainBonusDef, TerrainDef,
 } from "./types.ts";
 
@@ -1029,11 +1029,28 @@ export const ORBITALS: OrbitalDef[] = [
     effect: { add: { energy: -3 } }, layers: [0], onDistrict: "military", guns: { hp: 150, attack: 30 },
     desc: "150 hull, hits harder than a cruiser" },
 ];
+/** Orbit links (economy.ts orbitSynergies): two structures next to each other in orbit, side by side in a layer or one
+ *  right above the other. A pair of the same kind fires both ways round (each gets onB). Kept few (Tijmen 2026-12-16:
+ *  "bit too many positives"). */
 export const ORBIT_SYNERGIES: OrbitSynergyDef[] = [
-  { id: "freight", name: "Freight line", a: "elevator", b: "zero_g", onB: { add: { alloys: 2 } }, desc: "Zero-G Foundry in the same lane as an Elevator: +2 alloys" },
-  { id: "dock", name: "Docking ring", a: "habitat", b: "solar", onA: { add: { workers: 1 } }, desc: "Habitat in the same lane as a Solar Array: +1 worker" },
-  { id: "power_beam", name: "Power beam", a: "solar", b: "zero_g", onB: { add: { energy: 1 } }, desc: "Solar Array in the same lane as a Zero-G Foundry: foundry +1 power" },
+  { id: "freight", name: "Freight line", a: "elevator", b: "zero_g", onB: { add: { alloys: 2 } }, desc: "Zero-G Foundry next to a Space Elevator: +2 alloys" },
+  // the supply chain (Tijmen 2026-12-16): elevator -> depot -> forges and shipyards
+  { id: "cargo_hub", name: "Cargo hub", a: "elevator", b: "depot", desc: "Orbital Depot next to a Space Elevator: a cargo hub, forges and shipyards next to it gain" },
+  { id: "cargo_relay", name: "Cargo hub", a: "depot", b: "depot", chain: true, desc: "Orbital Depot next to a cargo hub: becomes a hub too, carrying the chain on" },
+  { id: "supply_forge", name: "Supply chain", a: "depot", b: "zero_g", chain: true, onB: { add: { alloys: 3 } }, desc: "Zero-G Foundry next to a cargo hub: +3 alloys" },
+  { id: "supply_yard", name: "Supply chain", a: "depot", b: "shipyard", chain: true, onB: { add: { alloys: 2 } }, desc: "Shipyard next to a cargo hub: +2 alloys" },
+  { id: "solar_field", name: "Solar field", a: "solar", b: "solar", onB: { add: { energy: 1 } }, desc: "Solar Arrays next to each other: +1 power each" },
+  { id: "microgravity_lab", name: "Microgravity lab", a: "zero_g", b: "habitat", onB: { add: { research: 2 } }, desc: "Orbital Habitat next to a Zero-G Foundry: +2 research" },
+  { id: "exhaust", name: "Yard exhaust", a: "shipyard", b: "solar", onB: { add: { energy: -2 } }, bad: true, desc: "Solar Array next to a Space Shipyard: -2 power (exhaust fouls the panels)" },
 ];
+/** Sky links (economy.ts skyLinks): an orbital right over a block, in one of its layers, changes the district below. */
+export const SKY_LINKS: SkyLinkDef[] = [
+  { id: "power_feed", name: "Power feed", orbital: "solar", district: "energy", layers: [0], onBlock: { add: { energy: 2 } }, desc: "Solar Array in low orbit right over a Generator district: +2 power, beamed down" },
+  { id: "sun_shade", name: "Sun shade", orbital: "solar", district: "farm", layers: [0], onBlock: { mult: { food: -0.25 } }, bad: true, desc: "Solar Array in low orbit right over a farm: -25% food, it shades the fields" },
+];
+/** Building off the end of a Space Elevator (Tijmen 2026-12-16): an orbital beside the elevator in low orbit, or right
+ *  above it in high orbit, costs this much less (its goods come up the tether). */
+export const TETHER = { discount: 0.3 };
 /** Defence platforms repair this much a month out of battle. */
 export const DEFENCE = { repair: 10 };
 /** The colony itself: a small base yield so a bad start never softlocks. */

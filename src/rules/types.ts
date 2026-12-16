@@ -316,10 +316,24 @@ export interface OrbitalDef {
   tech?: string;
 }
 
-/** Fires for every pair of orbital structures in the same lane (a block and its opposite share one lane). */
 /** Orbit layers around a planet: 0 low, 1 high. Each layer has one slot over every block. */
 export type Layer = 0 | 1;
 
+/** An orbital right over a block with this district (any layer): onBlock lands on the block below. */
+export interface SkyLinkDef {
+  id: string;
+  name: string;
+  /** Orbital family (kind). */
+  orbital: string;
+  district: string;
+  /** The layers it works from (Tijmen 2026-12-16: solar over the ground only from low orbit). */
+  layers: number[];
+  onBlock: Effect;
+  desc: string;
+  bad?: boolean;
+}
+
+/** Two orbit structures next to each other (side by side in a layer, or stacked over one block). */
 export interface OrbitSynergyDef {
   id: string;
   name: string;
@@ -328,6 +342,10 @@ export interface OrbitSynergyDef {
   onA?: Effect;
   onB?: Effect;
   desc: string;
+  /** A bad link (drawn red). */
+  bad?: boolean;
+  /** A chain link: side a must be a cargo hub (a depot next to an elevator or to another hub; economy.ts cargoHubs). */
+  chain?: boolean;
 }
 
 /** Something that happens out of the blue. Picked by weight every EVENTS.every months (seeded, so replays match). */

@@ -479,3 +479,11 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Tijmen: "windmills (higher up the more energy)", then "it should've been a wind turbine, and remove grain mill". A Wind Turbine is a building (80 minerals, no tech) on a Generator or a farm: +1 power, +1 per height level (0 to 3, so 1 to 4). No workers or upkeep of its own. On a peak it beats a Power Plant, low down it doesn't, and Power Plants keep vents, volcanoes and cooling water.
 - The blades turn faster the higher the block stands; the build menu tooltip has a ⛰ Height row with what the height adds there.
 - Rivals weigh it like any building and try the highest generator or farm first.
+
+
+## Clear orbits and orbit links (2026-12-16, PR #63)
+
+- Tijmen: "the orbit should just be clear, instead of bands" and "Orbits should have adjacencies". Orbits are thin lines; orbit links join orbitals side by side in a layer or stacked low/high (the opposite-block lane no longer links, it only decides where you may build).
+- Tijmen: "bit too many positives, building from the end of a space elevator should be encouraged. solar directly above agriculture, bad. directly above generator, good. also the lines are a bit too much". Four orbit links left (Freight line, Solar field, Microgravity lab, Yard exhaust); orbitals at the end of an elevator cost 30% less; Solar over a Generator +2 power, over a farm -25% food; beams faint unless they touch the focused block.
+- Tijmen: "solar over ground should only happen in lower orbit, also lets give chaining bonus from the elevator, into depot, into forges/shipyards". Sky links only from low orbit; Cargo hub (depot by an elevator) feeds Supply chain links: Zero-G Foundry +3 alloys, Shipyard +2 alloys next to that depot.
+- Tijmen: "depots next to cargo hubs should also become cargo hubs": a line of depots carries the chain from the elevator (cargoHubs).

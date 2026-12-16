@@ -1,9 +1,9 @@
 // A colony's economy: synergies, yields, staffing, power, launches and food. economy() is memoised per state.
-import { AUTO_LIFT, CITY, DEPOT, HAPPY, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SYNERGIES, TERRAIN_BONUSES, LEVELS } from "./data.ts";
-import { actionName, baseYield, bodyOf, BUILDING_BY_ID, buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, hasBuilding, isCliff, isOrbital, matches, mateOf, ORBITAL_BY_ID, orbitals, techSum, TERRAIN_BY_ID, waitingFor, focusMult, isHub, levelOf } from "./ring.ts";
+import { AUTO_LIFT, CITY, DEPOT, HAPPY, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SKY_LINKS, SYNERGIES, TERRAIN_BONUSES, LEVELS } from "./data.ts";
+import { actionName, baseYield, bodyOf, BUILDING_BY_ID, buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, hasBuilding, isCliff, isOrbital, matches, ORBITAL_BY_ID, orbitals, techSum, TERRAIN_BY_ID, waitingFor, focusMult, isHub, levelOf } from "./ring.ts";
 import { heatOf, tapFactor } from "./core.ts";
 import { OUTPUTS, RESOURCES } from "./types.ts";
-import type { Block, Effect, TerrainBonusDef, GameState, Layer, Lift, Mult, Plan, OrbitSynergyDef, Resource, Stock, SynergyDef, Yield } from "./types.ts";
+import type { Block, Effect, TerrainBonusDef, GameState, Layer, Lift, Mult, Plan, OrbitSynergyDef, Resource, SkyLinkDef, Stock, SynergyDef, Yield } from "./types.ts";
 
 export interface ActiveSynergy { synergy: SynergyDef; a: number; b: number }
 
@@ -75,6 +75,8 @@ export interface Economy {
   /** [block][layer], same shape as state.orbit (null for an empty slot). */
   orbit: (BlockEconomy | null)[][];
   orbitSynergies: ActiveOrbitSynergy[];
+  /** Orbitals right over a district they help or hinder. */
+  skyLinks: ActiveSkyLink[];
   /** Surface stock change per month, launches included. */
   net: Record<Resource, number>;
   /** Orbital stock change per month, launches included. */
@@ -113,19 +115,68 @@ function multInto(t: Mult, m: Mult | undefined) {
 export interface OrbitPos { block: number; level: number }
 export interface ActiveOrbitSynergy { synergy: OrbitSynergyDef; a: OrbitPos; b: OrbitPos }
 
-/** Orbit synergies: every pair of structures in the same lane (over a block or over its opposite). */
+/** Orbit links: every pair of neighbouring structures in orbit (Tijmen 2026-12-16: "orbits should have adjacencies"):
+ *  side by side in the same layer (over blocks i and i + 1), or stacked (low and high over the same block). A pair fires
+ *  each way round that matches, so two Solar Arrays side by side both get their share. */
 export function orbitSynergies(orbit: (string | null)[][]): ActiveOrbitSynergy[] {
-  const out: ActiveOrbitSynergy[] = [];
-  const n = orbit.length;
-  for (let lane = 0; lane < n / 2; lane++) {
-    const all: OrbitPos[] = [lane, mateOf(n, lane)].flatMap((block) => orbit[block].flatMap((id, level) => (id ? [{ block, level }] : [])));
-    const id = (p: OrbitPos) => orbit[p.block][p.level];
-    for (const a of all) for (const b of all) {
-      if (a === b) continue;
-      for (const s of ORBIT_SYNERGIES) if (isOrbital(id(a), s.a) && isOrbital(id(b), s.b)) out.push({ synergy: s, a, b });
+  const out: ActiveOrbitSynergy[] = [], n = orbit.length;
+  const id = (p: OrbitPos) => orbit[p.block]?.[p.level] ?? null;
+  // a chain link (OrbitSynergyDef.chain) needs side a to be a cargo hub: a depot next to an elevator, or next to another
+  // hub (Tijmen 2026-12-16), so a line of depots carries the chain on to forges and yards
+  const hubs = cargoHubs(orbit), fed = (p: OrbitPos, chain?: boolean) => !chain || hubs.has(`${p.block}-${p.level}`);
+  for (const [p, q] of orbitPairs(n)) {
+    if (!id(p) || !id(q)) continue;
+    for (const s of ORBIT_SYNERGIES) {
+      if (isOrbital(id(p), s.a) && isOrbital(id(q), s.b) && fed(p, s.chain)) out.push({ synergy: s, a: p, b: q });
+      if (isOrbital(id(q), s.a) && isOrbital(id(p), s.b) && fed(q, s.chain)) out.push({ synergy: s, a: q, b: p });
     }
   }
   return out;
+}
+/** Cargo hubs: depots next to a Space Elevator, and depots next to a hub, as "block-level" keys. */
+export function cargoHubs(orbit: (string | null)[][]): Set<string> {
+  const n = orbit.length, out = new Set<string>(), id = (p: OrbitPos) => orbit[p.block]?.[p.level] ?? null;
+  const todo: OrbitPos[] = [];
+  orbit.forEach((stack, block) => stack.forEach((x, level) => {
+    const p = { block, level };
+    if (isOrbital(x, "depot") && orbitNeighbours(n, p).some((q) => isOrbital(id(q), "elevator"))) { out.add(`${block}-${level}`); todo.push(p); }
+  }));
+  for (let p = todo.pop(); p; p = todo.pop()) for (const q of orbitNeighbours(n, p))
+    if (isOrbital(id(q), "depot") && !out.has(`${q.block}-${q.level}`)) { out.add(`${q.block}-${q.level}`); todo.push(q); }
+  return out;
+}
+/** The three slots next to p: either side in its layer, and the one above or below it. */
+export const orbitNeighbours = (n: number, p: OrbitPos): OrbitPos[] =>
+  [{ block: (p.block + n - 1) % n, level: p.level }, { block: (p.block + 1) % n, level: p.level }, { block: p.block, level: 1 - p.level }];
+/** Every pair of neighbouring orbit slots once: along each layer (wrapping round), then low under high. */
+export function orbitPairs(n: number): [OrbitPos, OrbitPos][] {
+  const out: [OrbitPos, OrbitPos][] = [];
+  for (let level = 0; level < 2; level++) for (let block = 0; block < n; block++) out.push([{ block, level }, { block: (block + 1) % n, level }]);
+  for (let block = 0; block < n; block++) out.push([{ block, level: 0 }, { block, level: 1 }]);
+  return out;
+}
+export interface ActiveSkyLink { link: SkyLinkDef; block: number; level: number }
+/** Sky links: each orbital right over a block whose district it affects (SKY_LINKS). */
+export function skyLinks(blocks: Block[], orbit: (string | null)[][]): ActiveSkyLink[] {
+  const out: ActiveSkyLink[] = [];
+  orbit.forEach((stack, block) => stack.forEach((id, level) => {
+    const d = blocks[block]?.district;
+    if (id && d) for (const link of SKY_LINKS) if (link.district === d && isOrbital(id, link.orbital) && link.layers.includes(level)) out.push({ link, block, level });
+  }));
+  return out;
+}
+/** Is slot (block, layer) at the end of a Space Elevator: beside one in low orbit, or right above one? (TETHER) */
+export function onTether(orbit: (string | null)[][], block: number, layer: number): boolean {
+  const n = orbit.length, el = (i: number) => isOrbital(orbit[(i + n) % n]?.[0], "elevator");
+  return layer === 0 ? el(block - 1) || el(block + 1) : layer === 1 && el(block);
+}
+export const orbitLinkKey = (s: ActiveOrbitSynergy) => `${s.synergy.id}:${s.a.block}-${s.a.level}:${s.b.block}-${s.b.level}`;
+/** The orbit links an orbital in slot (block, level) would make and break, anywhere it reaches (a chain link can be
+ *  two slots away), so the whole orbit is compared. */
+export function orbitLinkChange(orbit: (string | null)[][], block: number, level: number, id: string | null): { made: ActiveOrbitSynergy[]; lost: ActiveOrbitSynergy[] } {
+  const was = orbitSynergies(orbit), now = orbitSynergies(orbit.map((o, k) => (k === block ? o.map((x, l) => (l === level ? id : x)) : o)));
+  const wk = new Set(was.map(orbitLinkKey)), nk = new Set(now.map(orbitLinkKey));
+  return { made: now.filter((s) => !wk.has(orbitLinkKey(s))), lost: was.filter((s) => !nk.has(orbitLinkKey(s))) };
 }
 /** Index of each orbit structure in the flat list rawYields returns after the blocks. */
 function orbitIndex(orbit: (string | null)[][]): (p: OrbitPos) => number {
@@ -186,6 +237,7 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], tech
     apply(at({ block, level }), o.effect, `${o.name}: ${o.desc}`);
     if (o.anchor && blocks[block].district) apply(block, o.anchor, `${o.name} overhead: ${o.desc}`);
   }));
+  for (const s of skyLinks(blocks, orbit)) apply(s.block, s.link.onBlock, `${s.link.name}: ${s.link.desc}`);
   for (const s of orbitSynergies(orbit)) {
     apply(at(s.a), s.synergy.onA, `${s.synergy.name}: ${s.synergy.desc}`);
     apply(at(s.b), s.synergy.onB, `${s.synergy.name}: ${s.synergy.desc}`);
@@ -563,6 +615,7 @@ function economyOf(state: GameState): Economy {
     blocks: all.slice(0, n),
     orbit: state.orbit.map((stack, block) => stack.map((id, level) => (id ? all[at({ block, level })] : null))),
     orbitSynergies: orbitSynergies(state.orbit),
+    skyLinks: skyLinks(mine, state.orbit),
     net, orbitNet, orbitShortages, launch, workersSupply: r2(supply), workersDemand: demand, staffing, housing, pops, upkeep, surfaceUse, shortages, synergies: syn, power,
     credits: landed ? focusCredits(mine, syn, new Set(darkBlocks)) : 0,
   };

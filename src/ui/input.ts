@@ -36,7 +36,7 @@ import { toggleNav } from "./nav.ts";
 import { alerts } from "./alerts.ts";
 import { tipProvider } from "./tip.ts";
 import { tileArt } from "./pixel.ts";
-import { blockLinkLines, linkChangeHtml } from "./links.ts";
+import { blockLinkLines, linkChangeHtml, skyLinkLines, slotLinkLines } from "./links.ts";
 import { holderName } from "./war.ts";
 import { jobName, slipNote } from "./slipways.ts";
 import { economy } from "../rules/engine.ts";
@@ -93,10 +93,10 @@ tipProvider({
     if (h && h.level === undefined && !ui.tool && pickedStack()) return `<b>Block ${h.block + 1}</b>${moveHint(h.block).html}`;
     if (!html || !h || ui.tool || ui.state.phase !== "colony") return html;
     const eco = ecoOf(ui.state);
-    if (h.level !== undefined) { const y = yieldLine(eco.orbit[h.block]?.[h.level]?.yield); return html + (y ? `<div>${y}</div>` : ""); }
+    if (h.level !== undefined) { const y = yieldLine(eco.orbit[h.block]?.[h.level]?.yield); return html + (y ? `<div>${y}</div>` : "") + slotLinkLines(eco.orbitSynergies, { block: h.block, level: h.level }).join("") + skyLinkLines(eco.skyLinks, h.block, h.level).join(""); }
     const b = ui.state.blocks[h.block], t = TERRAIN_BY_ID[b.terrain], y = b.vision ? yieldLine(eco.blocks[h.block]?.yield) : "";
     if (y) html += `<div>${y}</div>`;
-    html += blockLinkLines(eco.synergies, h.block).join("");
+    html += blockLinkLines(eco.synergies, h.block).join("") + skyLinkLines(eco.skyLinks, h.block).join("");
     // buildable or not, said plainly (Tijmen 2026-12-12): what open ground takes, or why nothing can go here
     const site = siteOf(ui.state, h.block);
     if (site?.open.length) html += `<div class="pos">Open ground: ${site.open.map((d) => DISTRICT_BY_ID[d].name).join(", ")}</div>`;
