@@ -23,6 +23,7 @@ import { actionFor, clockRuns, resetEmpire, SIDE_TABS, rewind, rewindPoint, same
 import { checkMove, mergeStacks, muster, musterSite, orderMove, setLevy, splitStack, standDown } from "../rules/ground.ts";
 import { moveHint, pickedStack } from "./ground.ts";
 import { withColony } from "../rules/empire.ts";
+import { elementOf } from "./target.ts";
 import type { BlockTool, GalaxyTab, SideTab, Target, Tool } from "./state.ts";
 import { className, planetColor, planetPos, drawnR, STAR_BY_ID } from "./system.ts";
 import { toggleNav } from "./nav.ts";
@@ -298,10 +299,12 @@ document.addEventListener("keydown", (e) => {
   render();
 });
 document.addEventListener("click", (e) => {
+  const t = elementOf(e.target);
+  if (!t) return;
   // a click anywhere outside a popover closes it
-  if (ui.opts && !(e.target as Element).closest("#opts, [data-opts]")) { ui.opts = false; render(); }
-  if (ui.tray && !(e.target as Element).closest("#tray, [data-tray]")) { ui.tray = false; render(); }
-  const el = (e.target as Element).closest("button");
+  if (ui.opts && !t.closest("#opts, [data-opts]")) { ui.opts = false; render(); }
+  if (ui.tray && !t.closest("#tray, [data-tray]")) { ui.tray = false; render(); }
+  const el = t.closest("button");
   if (!el) return;
   if (el.dataset.tool) {
     const k = el.dataset.tool as NonNullable<Tool>["kind"];
