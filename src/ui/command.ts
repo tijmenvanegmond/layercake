@@ -145,14 +145,19 @@ export function statusLine(f: Fleet) {
   return `<span class="st ${cls}">${label}</span> <span class="where">${esc(more)}</span>`;
 }
 
+/** An outliner section's header: a click folds it shut or opens it. `n`: what it holds, shown either way. */
+export const osec = (key: string, label: string, n: string) => {
+  const shut = ui.folded.has(key);
+  return `<button class="osec" data-ofold="${key}" title="${shut ? "Show" : "Fold"} ${label.toLowerCase()}">${shut ? "▸" : "▾"} ${label}<span class="n">${n}</span></button>`;
+};
 export function renderOutliner() {
   const fleets = navy(), arms = armies();
   if (!fleets.length && !arms.length && !ui.empire.miners.length) { setHtml("fleetbar", ""); return; }
   let html = `<div class="outliner"><div class="ohead"><b>Outliner</b><span class="zero">⚔${fleets.length} 🪖${arms.length}${ui.empire.miners.length ? ` ⛏${ui.empire.miners.length}` : ""}</span><button class="ib" data-outliner title="${ui.outlinerShut ? "Show" : "Fold"} the outliner">${ui.outlinerShut ? "▸" : "▾"}</button></div>`;
   if (!ui.outlinerShut) {
     if (fleets.length) {
-      html += `<div class="osec">Fleets</div>`;
-      for (const f of fleets) {
+      html += osec("fleets", "Fleets", `${fleets.length}`);
+      if (!ui.folded.has("fleets")) for (const f of fleets) {
         const ms = shipsOf(ws(), f.id);
         html += `<button class="orow ${ui.fleet === f.id ? "on" : ""} ${f.repairing ? "hurt" : ""}" data-fleetcard="${f.id}" title="Pick ${esc(f.name)}: right-click the maps to give it orders">`
           + `<span class="on">${esc(f.name)}${f.army ? " 🪖" : ""}</span><span class="os">⚔${ms.length} ◆${fleetPower(ms)}</span>`
@@ -162,13 +167,13 @@ export function renderOutliner() {
     // ground stacks on your colonies' rings (src/ui/ground.ts): a click views the ring and picks the stack
     const ground = ui.empire.colonies.flatMap((c) => (c.state.stacks ?? []).map((x) => ({ planet: c.planet, x })));
     if (arms.length || ground.length) {
-      html += `<div class="osec">Armies</div>`;
-      for (const { planet, x } of ground) {
+      html += osec("armies", "Armies", `${arms.length + ground.length}`);
+      if (!ui.folded.has("armies")) for (const { planet, x } of ground) {
         const on = ui.colony === planet && ui.stack === x.id;
         html += `<button class="orow army ${on ? "on" : ""}" data-stackpick="${x.id}" data-gp="${planet}" title="Pick these troops on the ring: right-click a block to send them">`
           + `<span class="on">Troops · ${esc(pname(planet))}</span><span class="os">🪖${pods(x)}</span><span class="ol"><span class="st ${x.to !== undefined ? "warn" : "dim"}">${x.to !== undefined ? `➜ block ${x.to + 1}` : "Holding"}</span> <span class="where">block ${x.block + 1}</span></span></button>`;
       }
-      for (const a of arms) {
+      if (!ui.folded.has("armies")) for (const a of arms) {
         const n = Math.floor(a.units);
         if (a.kind === "waiting") {
           const st = a.lander!.drop !== undefined ? `<span class="st bad">⬇ Dropping</span>` : exposedAt(ui.empire, a.planet) ? `<span class="st bad">⚠ Under fire</span>`

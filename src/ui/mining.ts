@@ -10,6 +10,7 @@ import { checkMinerJob, landed, playerSide, RIVAL_BY_ID } from "../rules/empire.
 import { laneNeighbours, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import type { Resource, Stock } from "../rules/types.ts";
 import { esc } from "./esc.ts";
+import { osec } from "./command.ts";
 import { ui } from "./state.ts";
 import { RES_SHORT } from "./util.ts";
 
@@ -37,7 +38,9 @@ export function minerStatus(m: Miner): { label: string; cls: string; where: stri
 export function minerRows(): string {
   const ms = ui.empire.miners;
   if (!ms.length) return "";
-  let html = `<div class="osec">Mining</div>`;
+  const hauling = ms.filter((m) => minerStatus(m).label.includes("Hauling")).length, idle = ms.filter((m) => !m.job && !m.auto).length;
+  let html = osec("mining", "Mining", `${ms.length}${hauling ? ` · ${hauling} hauling` : ""}${idle ? ` · ${idle} idle` : ""}`);
+  if (ui.folded.has("mining")) return html;
   for (const m of ms) {
     const st = minerStatus(m), fill = goodsIn(m.hold) / BELT.hold;
     html += `<button class="orow miner ${ui.miner === m.id ? "on" : ""}" data-minercard="${m.id}" title="Pick ${minerName(m)}: give it a job, or right-click a belt, a debris field or your colony on the system map">`

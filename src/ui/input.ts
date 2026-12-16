@@ -331,6 +331,7 @@ document.addEventListener("click", (e) => {
   }
   else if (el.dataset.unpick !== undefined) { pickFleet(null); sfx.click(); }
   else if (el.dataset.outliner !== undefined) { ui.outlinerShut = !ui.outlinerShut; sfx.click(); }
+  else if (el.dataset.ofold) { const k = el.dataset.ofold; if (ui.folded.has(k)) ui.folded.delete(k); else ui.folded.add(k); sfx.click(); }
   else if (el.dataset.fleetjump) {
     const lead = leadOf(ui.empire.warships, Number(el.dataset.fleetjump));
     if (lead) { const s = lead.to ?? lead.at; if (ui.empire.known.includes(s)) { closeMenu(); showSystem(s); } }

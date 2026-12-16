@@ -408,6 +408,8 @@ export const ui = {
   escort: null as number | null,
   /** The outliner is folded away. */
   outlinerShut: false,
+  /** Outliner sections folded shut (Mining starts folded: it can hold many ships). */
+  folded: new Set<string>(["mining"]),
   /** The system under the mouse on the galaxy map (for the move preview), and whether Shift is down (queue). */
   hoverSys: null as number | null,
   shift: false,
