@@ -471,8 +471,10 @@ button.share.on { border-image-source: var(--f-good); }
 .layer-ring.l1 { stroke-opacity: .16; stroke-dasharray: 6 5; }
 /* orbit links: a beam along the orbit (or straight up, low to high) between neighbouring orbitals */
 .olink path { fill: none; stroke-linecap: round; }
-.olink .olink-glow { stroke-width: 9; stroke-opacity: .22; }
-.olink .olink-core { stroke-width: 2.5; stroke-opacity: .9; }
+.olink .olink-glow { stroke-width: 5; stroke-opacity: .08; }
+.olink .olink-core { stroke-width: 1.5; stroke-opacity: .45; }
+.olink.near .olink-glow, .olink.new .olink-glow, .olink:hover .olink-glow { stroke-opacity: .2; }
+.olink.near .olink-core, .olink.new .olink-core, .olink:hover .olink-core { stroke-opacity: .9; }
 .olink .olink-hit { stroke: #000; stroke-opacity: 0; stroke-width: 16; cursor: help; }
 .olink.good .olink-glow, .olink.mixed .olink-glow { stroke: #5fd38a; } .olink.good .olink-core { stroke: #b6ffd0; }
 .olink.mixed .olink-core { stroke: #ffd36b; }
@@ -484,6 +486,7 @@ button.share.on { border-image-source: var(--f-good); }
 .pip circle.hit { fill: #000; fill-opacity: 0; stroke: none; }
 .pip.hover circle.hit { stroke: #e6ebff; stroke-opacity: .6; stroke-width: 1.5; stroke-dasharray: 3 3; }
 .pip.syn .osprite { filter: drop-shadow(0 0 2px var(--good)); }
+.pip.badlink .osprite { filter: drop-shadow(0 0 2px var(--bad)); }
 .pip.hurt .osprite { filter: drop-shadow(0 0 2px var(--bad)); }
 .pip.ghost .osprite { opacity: .6; }
 .pip-lbl.up { fill: #ffd36b; }

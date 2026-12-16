@@ -470,3 +470,8 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Stacks shell enemy troops first, else the enemy garrison next door (softening it before an assault); the garrison's guns only shell troops, so two colonies side by side don't grind each other down forever.
 - Cliffs halve shells fired up them, downhill adds 25%, Shield Domes stop them.
 
+
+## Clear orbits and orbit links (2026-12-16, PR #63)
+
+- Tijmen: "the orbit should just be clear, instead of bands" and "Orbits should have adjacencies". Orbits are thin lines; orbit links join orbitals side by side in a layer or stacked low/high (the opposite-block lane no longer links, it only decides where you may build).
+- Tijmen: "bit too many positives, building from the end of a space elevator should be encouraged. solar directly above agriculture, bad. directly above generator, good. also the lines are a bit too much". Four orbit links left (Freight line, Solar field, Microgravity lab, Yard exhaust); orbitals at the end of an elevator cost 30% less; Solar over a Generator +2 power, over a farm -25% food; beams faint unless they touch the focused block.

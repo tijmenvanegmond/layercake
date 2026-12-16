@@ -2,7 +2,7 @@
 // Ported from the Stellaris mod's tools/generate.py (terrain, districts, buildings, terrain bonuses,
 // synergies, techs, terrain actions), with Stellaris jobs/modifiers turned into direct per-tick yields.
 import type {
-  Body, BodyDef, BuildingDef, CityFocusDef, DepositDef, RuinFindDef, TroopDef, EventDef, OrbitalDef, OrbitSynergyDef, DigDef, DistrictDef, PlanetClassDef, Resource, StarDef, Stock, SynergyDef, TechBranchDef, TechDef,
+  Body, BodyDef, BuildingDef, CityFocusDef, DepositDef, RuinFindDef, TroopDef, EventDef, OrbitalDef, OrbitSynergyDef, SkyLinkDef, DigDef, DistrictDef, PlanetClassDef, Resource, StarDef, Stock, SynergyDef, TechBranchDef, TechDef,
   TerrainActionDef, TerrainBonusDef, TerrainDef,
 } from "./types.ts";
 
@@ -1002,18 +1002,22 @@ export const ORBITALS: OrbitalDef[] = [
     desc: "150 hull, hits harder than a cruiser" },
 ];
 /** Orbit links (economy.ts orbitSynergies): two structures next to each other in orbit, side by side in a layer or one
- *  right above the other. A pair of the same kind fires both ways round (each gets onB). */
+ *  right above the other. A pair of the same kind fires both ways round (each gets onB). Kept few (Tijmen 2026-12-16:
+ *  "bit too many positives"). */
 export const ORBIT_SYNERGIES: OrbitSynergyDef[] = [
   { id: "freight", name: "Freight line", a: "elevator", b: "zero_g", onB: { add: { alloys: 2 } }, desc: "Zero-G Foundry next to a Space Elevator: +2 alloys" },
-  { id: "dock", name: "Docking ring", a: "habitat", b: "solar", onA: { add: { workers: 1 } }, desc: "Orbital Habitat next to a Solar Array: +1 worker" },
-  { id: "power_beam", name: "Power beam", a: "solar", b: "zero_g", onB: { add: { energy: 1 } }, desc: "Solar Array next to a Zero-G Foundry: foundry +1 power" },
   { id: "solar_field", name: "Solar field", a: "solar", b: "solar", onB: { add: { energy: 1 } }, desc: "Solar Arrays next to each other: +1 power each" },
   { id: "microgravity_lab", name: "Microgravity lab", a: "zero_g", b: "habitat", onB: { add: { research: 2 } }, desc: "Orbital Habitat next to a Zero-G Foundry: +2 research" },
-  { id: "cargo_spine", name: "Cargo spine", a: "depot", b: "zero_g", onB: { add: { alloys: 1 } }, desc: "Zero-G Foundry next to an Orbital Depot: +1 alloys" },
-  { id: "crew_quarters", name: "Crew quarters", a: "shipyard", b: "habitat", onB: { add: { workers: 2 } }, desc: "Orbital Habitat next to a Space Shipyard: +2 workers (crews live aboard)" },
-  { id: "shared_farms", name: "Shared hydroponics", a: "habitat", b: "habitat", onB: { add: { food: 1 } }, desc: "Orbital Habitats next to each other: +1 food each" },
   { id: "exhaust", name: "Yard exhaust", a: "shipyard", b: "solar", onB: { add: { energy: -2 } }, bad: true, desc: "Solar Array next to a Space Shipyard: -2 power (exhaust fouls the panels)" },
 ];
+/** Sky links (economy.ts skyLinks): an orbital right over a block (either layer) changes the district below. */
+export const SKY_LINKS: SkyLinkDef[] = [
+  { id: "power_feed", name: "Power feed", orbital: "solar", district: "energy", onBlock: { add: { energy: 2 } }, desc: "Solar Array right over a Generator district: +2 power, beamed down" },
+  { id: "sun_shade", name: "Sun shade", orbital: "solar", district: "farm", onBlock: { mult: { food: -0.25 } }, bad: true, desc: "Solar Array right over a farm: -25% food, it shades the fields" },
+];
+/** Building off the end of a Space Elevator (Tijmen 2026-12-16): an orbital beside the elevator in low orbit, or right
+ *  above it in high orbit, costs this much less (its goods come up the tether). */
+export const TETHER = { discount: 0.3 };
 /** Defence platforms repair this much a month out of battle. */
 export const DEFENCE = { repair: 10 };
 /** The colony itself: a small base yield so a bad start never softlocks. */

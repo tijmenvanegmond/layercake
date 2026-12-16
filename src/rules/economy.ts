@@ -1,9 +1,9 @@
 // A colony's economy: synergies, yields, staffing, power, launches and food. economy() is memoised per state.
-import { AUTO_LIFT, CITY, DEPOT, HAPPY, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SYNERGIES, TERRAIN_BONUSES, LEVELS } from "./data.ts";
+import { AUTO_LIFT, CITY, DEPOT, HAPPY, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SKY_LINKS, SYNERGIES, TERRAIN_BONUSES, LEVELS } from "./data.ts";
 import { actionName, baseYield, bodyOf, BUILDING_BY_ID, buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, hasBuilding, isCliff, isOrbital, matches, ORBITAL_BY_ID, orbitals, techSum, TERRAIN_BY_ID, waitingFor, focusMult, isHub, levelOf } from "./ring.ts";
 import { heatOf, tapFactor } from "./core.ts";
 import { OUTPUTS, RESOURCES } from "./types.ts";
-import type { Block, Effect, GameState, Layer, Lift, Mult, Plan, OrbitSynergyDef, Resource, Stock, SynergyDef, Yield } from "./types.ts";
+import type { Block, Effect, GameState, Layer, Lift, Mult, Plan, OrbitSynergyDef, Resource, SkyLinkDef, Stock, SynergyDef, Yield } from "./types.ts";
 
 export interface ActiveSynergy { synergy: SynergyDef; a: number; b: number }
 
@@ -75,6 +75,8 @@ export interface Economy {
   /** [block][layer], same shape as state.orbit (null for an empty slot). */
   orbit: (BlockEconomy | null)[][];
   orbitSynergies: ActiveOrbitSynergy[];
+  /** Orbitals right over a district they help or hinder. */
+  skyLinks: ActiveSkyLink[];
   /** Surface stock change per month, launches included. */
   net: Record<Resource, number>;
   /** Orbital stock change per month, launches included. */
@@ -134,6 +136,21 @@ export function orbitPairs(n: number): [OrbitPos, OrbitPos][] {
   for (let level = 0; level < 2; level++) for (let block = 0; block < n; block++) out.push([{ block, level }, { block: (block + 1) % n, level }]);
   for (let block = 0; block < n; block++) out.push([{ block, level: 0 }, { block, level: 1 }]);
   return out;
+}
+export interface ActiveSkyLink { link: SkyLinkDef; block: number; level: number }
+/** Sky links: each orbital right over a block whose district it affects (SKY_LINKS). */
+export function skyLinks(blocks: Block[], orbit: (string | null)[][]): ActiveSkyLink[] {
+  const out: ActiveSkyLink[] = [];
+  orbit.forEach((stack, block) => stack.forEach((id, level) => {
+    const d = blocks[block]?.district;
+    if (id && d) for (const link of SKY_LINKS) if (link.district === d && isOrbital(id, link.orbital)) out.push({ link, block, level });
+  }));
+  return out;
+}
+/** Is slot (block, layer) at the end of a Space Elevator: beside one in low orbit, or right above one? (TETHER) */
+export function onTether(orbit: (string | null)[][], block: number, layer: number): boolean {
+  const n = orbit.length, el = (i: number) => isOrbital(orbit[(i + n) % n]?.[0], "elevator");
+  return layer === 0 ? el(block - 1) || el(block + 1) : layer === 1 && el(block);
 }
 export const orbitLinkKey = (s: ActiveOrbitSynergy) => `${s.synergy.id}:${s.a.block}-${s.a.level}:${s.b.block}-${s.b.level}`;
 /** The orbit links an orbital in slot (block, level) would make and break (only its own neighbours, so it stays cheap). */
@@ -212,6 +229,7 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], tech
     apply(at({ block, level }), o.effect, `${o.name}: ${o.desc}`);
     if (o.anchor && blocks[block].district) apply(block, o.anchor, `${o.name} overhead: ${o.desc}`);
   }));
+  for (const s of skyLinks(blocks, orbit)) apply(s.block, s.link.onBlock, `${s.link.name}: ${s.link.desc}`);
   for (const s of orbitSynergies(orbit)) {
     apply(at(s.a), s.synergy.onA, `${s.synergy.name}: ${s.synergy.desc}`);
     apply(at(s.b), s.synergy.onB, `${s.synergy.name}: ${s.synergy.desc}`);
@@ -577,6 +595,7 @@ function economyOf(state: GameState): Economy {
     blocks: all.slice(0, n),
     orbit: state.orbit.map((stack, block) => stack.map((id, level) => (id ? all[at({ block, level })] : null))),
     orbitSynergies: orbitSynergies(state.orbit),
+    skyLinks: skyLinks(mine, state.orbit),
     net, orbitNet, orbitShortages, launch, workersSupply: r2(supply), workersDemand: demand, staffing, housing, pops, upkeep, surfaceUse, shortages, synergies: syn, power,
     credits: landed ? focusCredits(mine, syn, new Set(darkBlocks)) : 0,
   };

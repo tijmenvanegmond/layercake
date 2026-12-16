@@ -319,6 +319,19 @@ export interface OrbitalDef {
 /** Orbit layers around a planet: 0 low, 1 high. Each layer has one slot over every block. */
 export type Layer = 0 | 1;
 
+/** An orbital right over a block with this district (any layer): onBlock lands on the block below. */
+export interface SkyLinkDef {
+  id: string;
+  name: string;
+  /** Orbital family (kind). */
+  orbital: string;
+  district: string;
+  onBlock: Effect;
+  desc: string;
+  bad?: boolean;
+}
+
+/** Two orbit structures next to each other (side by side in a layer, or stacked over one block). */
 export interface OrbitSynergyDef {
   id: string;
   name: string;

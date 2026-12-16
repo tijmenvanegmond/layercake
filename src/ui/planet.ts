@@ -270,7 +270,8 @@ function scanArc(n: number, sc: Scan, r: number, cls: string): string {
 
 export function renderOrbit(shown: GameState, eco: Economy): string {
   const n = shown.blocks.length;
-  const synPos = new Set(eco.orbitSynergies.flatMap((x) => [x.a, x.b]).map((p) => `${p.block}-${p.level}`));
+  const synPos = new Set([...eco.orbitSynergies.filter((x) => !x.synergy.bad).flatMap((x) => [x.a, x.b]), ...eco.skyLinks.filter((x) => !x.link.bad)].map((p) => `${p.block}-${p.level}`));
+  const badPos = new Set([...eco.orbitSynergies.filter((x) => x.synergy.bad).flatMap((x) => [x.a, x.b]), ...eco.skyLinks.filter((x) => x.link.bad)].map((p) => `${p.block}-${p.level}`));
   const hull = onHull(), layers = [0, 1] as const;
   const scale = hull ? 2.5 : orbitScale(n), band = hull ? 22 : 24; // half the radial depth of a slot's hover area
   // the orbits are clear lines (Tijmen 2026-12-16: no bands): a slot's hover area is invisible, an open slot a faint
@@ -295,7 +296,7 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
   }
   // orbit links between neighbouring orbitals, under the sprites; the hovered order's new ones dashed, lost ones grey
   const links = shown === ui.state ? eco.orbitSynergies : orbitSynergies(shown.orbit);
-  if (ui.state.phase === "colony") out += orbitGlowSvg(n, eco.orbitSynergies, links);
+  if (ui.state.phase === "colony") out += orbitGlowSvg(n, eco.orbitSynergies, links, focus);
   for (let i = 0; i < n; i++) {
     const a = ang(n, i), open = openOver(ui.state, i);
     for (const layer of layers) {
@@ -304,7 +305,7 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
       if (id) {
         const isNew = !ui.state.orbit[i][layer];
         const dmg = ui.state.orbitDamage?.[`${i}-${layer}`];
-        const cls = ["pip", `o-${id}`, synPos.has(`${i}-${layer}`) ? "syn" : "", isNew ? "ghost" : "", hov ? "hover" : "", dmg ? "hurt" : ""].join(" ");
+        const cls = ["pip", `o-${id}`, synPos.has(`${i}-${layer}`) ? "syn" : "", badPos.has(`${i}-${layer}`) ? "badlink" : "", isNew ? "ghost" : "", hov ? "hover" : "", dmg ? "hurt" : ""].join(" ");
         const def = ORBITAL_BY_ID[id], q = ui.state.phase === "colony" ? queuedOn(ui.state, i, layer) : undefined;
         const up = q ? ` (upgrading: ${queueEta(ui.state, ui.state.queue.indexOf(q))} months)` : "";
         out += `<g class="${cls}" data-pip="${i}-${layer}">${hit(i, layer)}${hov ? arc(i, layer) : ""}${orbitalSprite(id, x, y, scale, spriteA(a))}`
