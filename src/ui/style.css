@@ -233,13 +233,25 @@ button.locked { opacity: .5; }
 /* ---- system map */
 .zone { fill: none; stroke: #5fd38a; stroke-opacity: .07; }
 .orbit-line { fill: none; stroke: #2a3050; stroke-width: 1.5; }
-#system .orbit-line, #system .moon-path, #system .claim, #system .ring-body, #system .halo { vector-effect: non-scaling-stroke; }
+#system .orbit-line, #system .moon-path, #system .claim, #system .halo { vector-effect: non-scaling-stroke; }
 .orbit-line.sel { stroke: #7fa8ff88; stroke-dasharray: 4 6; }
 .sun-glow { pointer-events: none; animation: sunpulse 4s ease-in-out infinite; transform-origin: 500px 500px; }
 @keyframes sunpulse { 50% { transform: scale(1.06); } }
-.spin { transform-origin: 500px 500px; animation-name: spin; animation-timing-function: linear; animation-iteration-count: infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
 .sys-planet { cursor: pointer; }
+/* the bodies are pixel art (system/orbs.ts), lit from the star; names under them, moons' only when zoomed in or picked */
+image.orb { image-rendering: pixelated; pointer-events: none; }
+#system .claim { stroke-dasharray: none; stroke-width: 2.5; opacity: .95; }
+.body-name { fill: #8d96c4; text-anchor: middle; pointer-events: none; paint-order: stroke; stroke: #07080f; stroke-width: 3px; }
+.sys-planet.sel .body-name, .sys-planet:hover .body-name { fill: #fff; }
+.sys-planet.moon .body-name, .sys-planet.ring .body-name { display: none; }
+#sbodies.zoomed .sys-planet .body-name, .sys-planet.moon.sel .body-name, .sys-planet.moon:hover .body-name, .sys-planet.ring.sel .body-name, .sys-planet.ring:hover .body-name { display: inline; }
+.belt-name { fill: #7a7066; }
+.whos { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 4px; }
+.who { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 13px; }
+.who small { color: var(--dim); margin-left: auto; }
+.who-worlds { flex-basis: 100%; margin-left: 14px; display: flex; flex-wrap: wrap; gap: 2px 8px; }
+.who-worlds button.link { border: none; border-image: none; background: none; padding: 0; font-size: 12px; color: #9db4ff; cursor: pointer; }
+.who-worlds button.link:hover { color: #fff; text-decoration: underline; }
 /* moons, asteroid belts and ring habitats */
 .moon-path { fill: none; stroke: #2a305099; stroke-width: 1; stroke-dasharray: 2 4; pointer-events: none; }
 .ring-body { fill: none; stroke-width: 3.5; }
@@ -273,14 +285,13 @@ button.locked { opacity: .5; }
 .sys-planet .halo { fill: transparent; stroke: transparent; stroke-width: 2; }
 .sys-planet:hover .halo { stroke: #ffffff55; }
 .sys-planet.sel .halo { stroke: #7fa8ff; stroke-dasharray: 3 4; }
-.sys-planet.home .halo { stroke: #ffd36b; }
-.sys-planet .shade { fill: url(#shade); pointer-events: none; }
+.sys-planet.home:not(.sel):not(:hover) .halo { stroke: transparent; } /* the owner ring says it is yours */
 .plist { display: flex; flex-direction: column; gap: 4px; }
 .plist button { text-align: left; font-size: 14px; }
 .plist button small { display: block; color: var(--dim); font-size: 12px; margin-left: 16px; }
 .dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; box-shadow: 0 0 0 1px #05060c; }
 button.big { display: block; width: 100%; margin-top: 6px; padding: 2px 8px; text-align: left; border-image-source: var(--f-on); }
-@media (prefers-reduced-motion: reduce) { .spin { animation-duration: 0s !important; } .sun-glow { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .sun-glow { animation: none; } }
 .route { display: flex; align-items: center; gap: 6px; font-size: 13px; margin: 2px 0; }
 .route button { padding: 0 6px; font-size: 11px; margin-left: auto; }
 button.big small { display: block; color: #b9c3e6; font-size: 12px; }

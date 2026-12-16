@@ -1,5 +1,5 @@
 // The system map: the star, orbits and planets, and the side panel for picking a world.
-import { checkSend, colonyOn, eta, landed, systemOrbit, launchSite, RIVAL_BY_ID, rivalOn, routeThroughput, shipInOrbit, shipsLeft, travelTime } from "../rules/empire.ts";
+import { allSides, checkSend, colonyOn, eta, landed, systemOrbit, launchSite, RIVAL_BY_ID, rivalOn, routeThroughput, shipInOrbit, shipsLeft, travelTime } from "../rules/empire.ts";
 import { deliveriesTo, docked, hullsAt, routeStatus } from "../rules/logistics.ts";
 import type { Route } from "../rules/logistics.ts";
 import { hostOf, quote } from "../rules/trade.ts";
@@ -7,8 +7,8 @@ import { fleetList, flights } from "./fleet.ts";
 import { systemPlan } from "./command.ts";
 import { jumpPoints, renderMovers } from "./movers.ts";
 import { FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT, STARS, SYSTEM } from "../rules/data.ts";
-import { invadePanel, militaryPanel, sharedLine, systemFleets } from "./war.ts";
-import { laneNeighbours, pid, planetOf, sysOf } from "../rules/galaxy.ts";
+import { holderColor, invadePanel, militaryPanel, sharedLine, systemFleets } from "./war.ts";
+import { idxOf, laneNeighbours, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import { orbitSpan } from "../rules/nav.ts";
 import { CLASS_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { GameState, Resource, SystemPlanet } from "../rules/types.ts";
@@ -18,6 +18,7 @@ import { cams, moving } from "./camera.ts";
 import { beltPanel, beltShips } from "./bodies.ts";
 import { systemYards, yardPanel } from "./yard.ts";
 import { $, CX, CY, fmt, RES_SHORT, setHtml, sysSvg, xy } from "./util.ts";
+import { lightStep, orbUrl, starUrl } from "./orbs.ts";
 
 // ------------------------------------------------------------------ system view
 export const STAR_BY_ID = Object.fromEntries(STARS.map((s) => [s.id, s]));
@@ -49,7 +50,7 @@ function satOffset(k: number): [number, number] {
   const sibs = ui.sys.planets.map((q, j) => (q.parent === p.parent ? j : -1)).filter((j) => j >= 0), m = sibs.indexOf(k);
   return [(planetR(host) + 12 + m * 11) * bodyK(), ((p.seed % 360) * Math.PI) / 180];
 }
-/** Where planet k is drawn right now (matches the CSS spin). */
+/** Where planet k is drawn right now. */
 export function planetPos(k: number): [number, number] {
   const p = ui.sys.planets[k];
   const a = ((startAngle(p) + (360 * ((performance.now() / 1000) % period(k))) / period(k)) * Math.PI) / 180;
@@ -64,12 +65,10 @@ const openHint = (k: number) =>
 
 export function renderSystem() {
   const star = STAR_BY_ID[ui.sys.star];
-  const t = performance.now() / 1000;
   const lum = Math.sqrt(star.luminosity);
   const [z0, z1] = [auR(SYSTEM.temperate[0] * lum), auR(SYSTEM.temperate[1] * lum)];
   let out = `<defs><radialGradient id="sun"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="${star.color}"/><stop offset="1" stop-color="${star.color}" stop-opacity="0"/></radialGradient>`
-    + `<linearGradient id="gas" x1="0" y1="0" x2="0" y2="1">${[0, 0.2, 0.35, 0.55, 0.7, 0.85, 1].map((o, k) => `<stop offset="${o}" stop-color="${k % 2 ? "#b77a45" : "#e8c08a"}"/>`).join("")}</linearGradient>`
-    + `<radialGradient id="shade" cx=".2" cy=".5" r=".95"><stop offset=".35" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".8"/></radialGradient></defs>`;
+    + `</defs>`;
   out += neighbourhood();
   // the temperate band, where a colony does best
   const zr = Math.max(0, (z0 + z1) / 2), zw = Math.max(2, z1 - z0);
@@ -79,36 +78,66 @@ export function renderSystem() {
     if (p.kind === "belt") { // a band of loose rock all the way round; clicking anywhere on it picks it
       const r = orbitR(k).toFixed(1);
       out += `<g class="belt ${k === ui.selected ? "sel" : ""}" data-planet="${k}"><circle class="belt-hit" cx="${CX}" cy="${CY}" r="${r}"/>`
-        + `<circle class="belt-rocks" cx="${CX}" cy="${CY}" r="${r}"/><circle class="belt-rocks b2" cx="${CX}" cy="${CY}" r="${(orbitR(k) + 5).toFixed(1)}"/><title>${p.name}: asteroid belt, ${p.size} berths for mining ships</title></g>` + beltShips(pid(ui.at, k), CX, CY, orbitR(k) + 2.5);
+        + `<circle class="belt-rocks" cx="${CX}" cy="${CY}" r="${r}"/><circle class="belt-rocks b2" cx="${CX}" cy="${CY}" r="${(orbitR(k) + 5).toFixed(1)}"/><title>${p.name}: asteroid belt, ${p.size} berths for mining ships</title></g>`
+        + `<text class="body-name belt-name" x="${CX}" y="${(CY - orbitR(k) - 9).toFixed(1)}" font-size="${(11 * bodyK()).toFixed(1)}">${p.name}</text>` + beltShips(pid(ui.at, k), CX, CY, orbitR(k) + 2.5);
       return;
     }
     out += `<circle class="orbit-line ${k === ui.selected ? "sel" : ""}" cx="${CX}" cy="${CY}" r="${orbitR(k).toFixed(1)}"/>`;
   });
-  const sr = 26 + Math.min(40, star.luminosity * 6);
-  out += `<circle class="sun-glow" cx="${CX}" cy="${CY}" r="${sr * 3}" fill="url(#sun)"/><circle cx="${CX}" cy="${CY}" r="${(sr * 0.55 * Math.max(0.5, bodyK())).toFixed(1)}" fill="${star.color}"/>`;
-  ui.sys.planets.forEach((p, k) => {
-    if (p.kind === "belt") return;
-    const r = drawnR(p);
-    let x = CX + orbitR(p.parent ?? k), y = CY, extra = "";
-    if (p.parent !== undefined) { // beside its planet, with a faint path round it
-      const [d, t] = satOffset(k);
-      extra = `<circle class="moon-path" cx="${x}" cy="${CY}" r="${d.toFixed(1)}"/>`;
-      x += d * Math.cos(t); y += d * Math.sin(t);
-    }
-    const cls = ["sys-planet", k === ui.selected ? "sel" : "", colonyOn(ui.empire, pid(ui.at, k)) ? "home" : "", p.kind].join(" ");
-    const owner = rivalOn(ui.empire, pid(ui.at, k));
-    out += `<g class="spin" style="animation-duration:${period(k)}s;animation-delay:-${(t % period(k)).toFixed(2)}s"><g transform="rotate(${startAngle(p)} ${CX} ${CY})">`
-      + extra + `<g class="${cls}" data-planet="${k}"><circle class="halo" cx="${x}" cy="${y}" r="${(r + (p.parent !== undefined ? 5 : 9) * bodyK()).toFixed(1)}"/>`
-      + (owner ? `<circle class="claim" cx="${x}" cy="${y}" r="${(r + 3 * bodyK()).toFixed(1)}" stroke="${RIVAL_BY_ID[owner.id].color}"/>` : "")
-      + (p.kind === "ring" ? `<circle class="ring-body" cx="${x}" cy="${y}" r="${r}" stroke="${planetColor(p)}"/>`
-        : `<circle cx="${x}" cy="${y}" r="${r}" fill="${p.kind === "gas" ? "url(#gas)" : planetColor(p)}"/><circle class="shade" cx="${x}" cy="${y}" r="${r}"/>`)
-      + `<title>${p.name}: ${className(p)}${sizeText(p)}${openHint(k)}</title></g></g></g>`;
-  });
-  out += `<text class="core-text" x="${CX}" y="${CY + sr + 26}" font-size="20" font-weight="700">${ui.sys.name}</text>`;
-  out += `<text class="core-text" x="${CX}" y="${CY + sr + 46}" font-size="13" fill-opacity=".7">${star.name}</text>`;
+  // the star: a pixel disc with its corona, in a soft glow that stays inside the innermost orbits
+  const sr = 26 + Math.min(40, star.luminosity * 6), sd = sr * 0.55 * Math.max(0.5, bodyK());
+  out += `<circle class="sun-glow" cx="${CX}" cy="${CY}" r="${(sr * 1.9).toFixed(1)}" fill="url(#sun)"/>`
+    + `<g class="star-body"><image class="orb" href="${starUrl(star.color, sd * 1.5)}" x="${(CX - sd * 1.5).toFixed(1)}" y="${(CY - sd * 1.5).toFixed(1)}" width="${(sd * 3).toFixed(1)}" height="${(sd * 3).toFixed(1)}"/><title>${ui.sys.name}: ${star.name}</title></g>`;
+  out += `<g id="sbodies">${ui.sys.planets.map((p, k) => (p.kind === "belt" ? "" : bodySvg(p, k))).join("")}</g>`;
   out += jumpPoints(ui.at) + systemFleets(ui.at) + `<g id="smovers"></g><g id="splan" class="plan">${systemPlan(ui.at)}</g>`;
   sysSvg.innerHTML = out;
+  placeBodies();
   renderMovers();
+}
+
+/** Who lives on body k of this system: you first, then the rivals, by side id. */
+export const ownersOf = (k: number) => allSides(ui.empire).filter((x) => x.colonies.some((c) => c.planet === pid(ui.at, k))).map((x) => x.id);
+const f1 = (v: number) => v.toFixed(1);
+/** A ring split into one arc per side that lives there (a shared planet shows each of its peoples). */
+function ownerRing(ids: string[], r: number) {
+  if (!ids.length) return "";
+  if (ids.length === 1) return `<circle class="claim" r="${f1(r)}" stroke="${holderColor(ids[0])}"/>`;
+  const gap = 0.35, step = (2 * Math.PI) / ids.length;
+  return ids.map((id, i) => {
+    const a0 = -Math.PI / 2 + i * step + gap / 2, a1 = a0 + step - gap;
+    return `<path class="claim" d="M${f1(Math.cos(a0) * r)} ${f1(Math.sin(a0) * r)} A${f1(r)} ${f1(r)} 0 ${step - gap > Math.PI ? 1 : 0} 1 ${f1(Math.cos(a1) * r)} ${f1(Math.sin(a1) * r)}" stroke="${holderColor(id)}"/>`;
+  }).join("");
+}
+const ownerText = (ids: string[]) => (ids.length ? ` · ${ids.map((id) => (id === "player" ? "yours" : RIVAL_BY_ID[id]?.name ?? id)).join(" + ")}` : "");
+/** One body on the map, drawn at 0,0 (placeBodies moves it round its orbit): its pixel picture lit from the star,
+ *  a ring in the colours of whoever lives there, its name, and the paths of its moons. */
+function bodySvg(p: SystemPlanet, k: number) {
+  const r = drawnR(p), ids = ownersOf(k), K = bodyK();
+  const cls = ["sys-planet", k === ui.selected ? "sel" : "", ids.includes("player") ? "home" : "", ids.length ? "owned" : "", p.kind].join(" ");
+  const paths = ui.sys.planets.map((q, j) => (q.parent === k ? `<circle class="moon-path" r="${f1(satOffset(j)[0])}"/>` : "")).join("");
+  const name = ids.length ? holderColor(ids[0]) : "";
+  return `<g class="${cls}" data-planet="${k}" data-body="${k}" data-lived="${ids.length ? 1 : 0}">${paths}`
+    + `<circle class="halo" r="${f1(r + (p.parent !== undefined ? 5 : 9) * K)}"/>${ownerRing(ids, r + 3.5 * K)}`
+    + `<image class="orb" x="${f1(-r)}" y="${f1(-r)}" width="${f1(2 * r)}" height="${f1(2 * r)}"/>`
+    + `<text class="body-name" y="${f1(r + (p.parent !== undefined ? 5 : 9) * K + 14 * K)}" font-size="${f1((p.parent !== undefined ? 11 : 14) * K)}"${name ? ` style="fill:${name}"` : ""}>${p.name}</text>`
+    + `<title>${p.name}: ${className(p)}${sizeText(p)}${ownerText(ids)}${openHint(k)}</title></g>`;
+}
+/** Move the bodies round their orbits and light each from the star: call every frame on the system map. */
+export function placeBodies() {
+  const el = ui.view === "system" ? document.getElementById("sbodies") : null;
+  if (!el) return;
+  el.classList.toggle("zoomed", cams.system.z >= 1.4);
+  for (const g of el.children) {
+    const k = Number(g.getAttribute("data-body")), p = ui.sys.planets[k];
+    if (!p) continue;
+    const [x, y] = planetPos(k);
+    g.setAttribute("transform", `translate(${f1(x)} ${f1(y)})`);
+    const img = g.querySelector("image.orb"), step = String(lightStep(Math.atan2(CY - y, CX - x)));
+    if (img && img.getAttribute("data-step") !== step) {
+      img.setAttribute("href", orbUrl(p, planetR(p), Number(step), g.getAttribute("data-lived") === "1"));
+      img.setAttribute("data-step", step);
+    }
+  }
 }
 
 /** Behind the system, faint: the galaxy round it, blown up with this system in the middle, so its lanes run out
@@ -240,6 +269,21 @@ function fleetBlock() {
   return here.length ? `<h3 style="margin-top:10px">In flight</h3>${fleetList(here)}` : "";
 }
 
+/** Who is in this system: each side's worlds (click one to pick it) and its warships here. */
+function whosHere() {
+  const rows = allSides(ui.empire).map((x) => {
+    const worlds = x.colonies.filter((c) => sysOf(c.planet) === ui.at).map((c) => idxOf(c.planet));
+    const r = ui.empire.rivals.find((y) => y.id === x.id);
+    const ships = (x.id === "player" ? ui.empire.warships : r?.warships ?? []).filter((w) => w.to === undefined && w.at === ui.at).length;
+    if (!worlds.length && !ships) return "";
+    const name = x.id === "player" ? "You" : r?.met ? RIVAL_BY_ID[x.id].name : "Unknown faction";
+    const war = r?.war ? ` <small class="neg">at war</small>` : "";
+    return `<div class="who"><span class="dot" style="background:${holderColor(x.id)}"></span><b>${name}</b>${war}${ships ? `<small>⚔ ${ships}</small>` : ""}`
+      + `<span class="who-worlds">${worlds.map((k) => `<button class="link" data-pick-body="${k}">${ui.sys.planets[k].name}</button>`).join(" ")}</span></div>`;
+  }).join("");
+  return rows ? `<div class="whos">${rows}</div>` : `<div class="zero" style="font-size:12px">Nobody lives here yet.</div>`;
+}
+
 /** The tabs a picked colony shows on the system map: its yard, its military, its freight. */
 const SYSTEM_TABS: [SideTab, string, string][] = [["yard", "🛠 Yard", "W"], ["military", "⚔ Forces", "E"], ["logistics", "📦 Freight", "R"]];
 const systemTab = (): SideTab => (SYSTEM_TABS.some(([t]) => t === ui.tab) ? ui.tab : "yard");
@@ -254,7 +298,7 @@ export function renderSystemSide() {
     + systemYards(ui.at) + fleetBlock());
   let html = "";
   const p = ui.selected !== null ? ui.sys.planets[ui.selected] : null;
-  if (!p) html = ui.empire.colonies.length ? `<h3>${ui.sys.name}</h3><div>Click a planet to pick it, click it again to go in. Tab cycles through your colonies, then the system and galaxy maps.</div>`
+  if (!p) html = ui.empire.colonies.length ? `<h3>${ui.sys.name}</h3>${whosHere()}<div class="zero" style="font-size:12px;margin-top:4px">Click a planet to pick it, click it again to go in.</div>`
     : `<h3>Pick a world</h3><div>Your colony ship has arrived at ${ui.sys.name}. Click a planet to look at it, then send the ship. Temperate worlds (inside the faint green band) are the easiest start; hot and cold ones have harsher terrain and richer ore.</div>`;
   else {
     const k = ui.selected!, id = pid(ui.at, k);
