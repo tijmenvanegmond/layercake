@@ -139,7 +139,8 @@ const SOLDIER: Record<Soldier["kind"], string[][]> = {
   infantry: [[".c.", "ccc", ".c.", "c.c"], [".c.", "ccc", ".c.", ".c."]],
   engineer: [[".y.", "ccc", ".c.", "c.c"], [".y.", "ccc", ".c.", ".c."]],
   commando: [[".k.", "kck", ".k.", "k.k"], [".k.", "kck", ".k.", ".k."]],
-  armor: [["..cc..", "ccccss", "kkkkk."], ["..cc..", "ccccss", ".kkkkk"]],
+  // a little tank: turret and barrel, hull in the side's colour, tracks rolling (the two frames swap the wheels)
+  armor: [["...cc...", "..cccsss", ".cccccc.", "kkkkkkkk", "k.k.k.k."], ["...cc...", "..cccsss", ".cccccc.", "kkkkkkkk", ".k.k.k.k"]],
   // a field gun: barrel cocked up, its crew's colour on the shield, recoiling on the second frame
   artillery: [["....s", "...s.", ".cs..", "ccc..", "k.k.."], ["...s.", "..s..", ".cs..", "ccc..", "k.k.."]],
 };
@@ -424,6 +425,10 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     const rows = SOLDIER[u.kind][(Math.floor((frame + u.slot * 3 + u.block * 5) / 4) + u.slot) % 2], w = rows[0].length;
     const at = (u.kind === "armor" ? 1 : 2) + ((u.slot * 5 + (u.kind === "armor" ? 7 : u.kind === "engineer" ? 4 : u.kind === "commando" ? 10 : 0)) % (TILE - w - 1));
     const s0 = surfaceRow(b.vision >= 1 ? b.height : 1);
+    // a tank gets a dark outline, so it stands out from the soldiers round it
+    if (u.kind === "armor") rows.forEach((line, r) => { for (let c = 0; c < w; c++) if (line[c] !== ".")
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (r + dr >= 0 && r + dr < rows.length && c + dc >= 0 && c + dc < w ? rows[r + dr][c + dc] === "." : r + dr >= 0)
+        put(at + c + dc, s0 + rows.length - 1 - r - dr, "#1a1c26", true); });
     rows.forEach((line, r) => { for (let c = 0; c < w; c++) {
       const ch = line[c]; if (ch === ".") continue;
       put(at + c, s0 + rows.length - 1 - r, ch === "c" ? u.color : ch === "y" ? P.lit : ch === "s" ? P.steel : "#1a1c26", true);

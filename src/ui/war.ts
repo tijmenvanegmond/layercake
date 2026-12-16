@@ -7,7 +7,7 @@ import { bombarding, dropOdds, exposedAt, landersOf, checkInvade, checkTribute, 
 import type { Rival } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { classOf, layerOf, maxHp, overPlanet } from "../rules/war.ts";
-import { CLASS_BY_ID } from "../rules/engine.ts";
+import { CLASS_BY_ID, hasBuilding } from "../rules/engine.ts";
 import type { Warship } from "../rules/war.ts";
 import type { Resource } from "../rules/types.ts";
 import { systemXY } from "./galaxy.ts";
@@ -58,13 +58,21 @@ export function armyOnRing(planet: number, s: GameState): Soldier[] {
     for (const x of st.stacks ?? []) {
       if ((by !== "player" && !(s.blocks[x.block]?.vision >= 1)) || x.block === landingBlock()) continue;
       const t = x.troops;
-      const want: [Soldier["kind"], number][] = [["armor", Math.min(2, t.armor ?? 0)], ["engineer", Math.min(1, t.engineer ?? 0)], ["commando", Math.min(1, t.commando ?? 0)], ["artillery", Math.min(1, t.artillery ?? 0)], ["infantry", Math.min(4, Math.ceil(x.units / 4))]];
+      const want: [Soldier["kind"], number][] = [["armor", Math.min(2, t.armor ?? 0)], ["engineer", Math.min(1, t.engineer ?? 0)], ["commando", Math.min(1, t.commando ?? 0)], ["artillery", Math.min(1, t.artillery ?? 0)], ["infantry", Math.min((t.armor ?? 0) ? 2 : 4, Math.ceil(x.units / 4))]]; // fewer figures round a tank, so it reads
       for (const [kind, count] of want) for (let c = 0; c < count; c++) add(x.block, kind, color);
     }
-    // the garrison: a guard by each city while it has troops
-    if ((st.units ?? 0) >= 1) s.blocks.forEach((b, i) => { if (b.district === "city" && (by === "player" ? b.owned && !b.holder : b.holder === by)) add(i, "infantry", color); });
+    // the garrison: a guard by each city while it has troops, its tanks by its War Factories (else its cities), its
+    // guns by its Artillery Parks
+    const theirs = (i: number) => (by === "player" ? s.blocks[i].owned && !s.blocks[i].holder : s.blocks[i].holder === by);
+    const homes = (id: string) => { const at = s.blocks.map((b, i) => (theirs(i) && hasBuilding(b, id) ? i : -1)).filter((i) => i >= 0); return at.length ? at : s.blocks.map((b, i) => (theirs(i) && b.district === "city" ? i : -1)).filter((i) => i >= 0); };
+    if ((st.units ?? 0) >= 1) s.blocks.forEach((b, i) => { if (b.district === "city" && theirs(i)) add(i, "infantry", color); });
+    for (const [kind, id, most] of [["armor", "war_factory", 4], ["artillery", "artillery_park", 2]] as const) {
+      const at = homes(id), n = Math.min(most, st.troops?.[kind] ?? 0);
+      for (let k = 0; k < n && at.length; k++) add(at[k % at.length], kind, color);
+    }
   }
-  return out;
+  // tanks last: drawn over the soldiers round them
+  return out.sort((a, b) => +(a.kind === "armor") - +(b.kind === "armor"));
 }
 
 /** Your colony's garrison, who else holds land on this planet, and any ground war here. */
