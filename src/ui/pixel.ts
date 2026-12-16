@@ -139,13 +139,17 @@ const SOLDIER: Record<Soldier["kind"], string[][]> = {
   infantry: [[".c.", "ccc", ".c.", "c.c"], [".c.", "ccc", ".c.", ".c."]],
   engineer: [[".y.", "ccc", ".c.", "c.c"], [".y.", "ccc", ".c.", ".c."]],
   commando: [[".k.", "kck", ".k.", "k.k"], [".k.", "kck", ".k.", ".k."]],
-  // a little tank: turret and barrel, hull in the side's colour, tracks rolling (the two frames swap the wheels)
-  armor: [["...cc...", "..cccsss", ".cccccc.", "kkkkkkkk", "k.k.k.k."], ["...cc...", "..cccsss", ".cccccc.", "kkkkkkkk", ".k.k.k.k"]],
+  // a tank, facing out along the ring: a lit turret with its gun, a hull in the side's colour shaded light on top and dark
+  // below, and tracks with road wheels that roll between the two frames (h light, c side colour, d dark, w wheel)
+  armor: [["....hh.....", "...hccsssss", ".hhhhhhhh..", "dcccccccccd", "kkkkkkkkkkk", ".kwkwkwkwk."],
+    ["....hh.....", "...hccsssss", ".hhhhhhhh..", "dcccccccccd", "kkkkkkkkkkk", ".wkwkwkwkw."]],
   // a field gun: barrel cocked up, its crew's colour on the shield, recoiling on the second frame
   artillery: [["....s", "...s.", ".cs..", "ccc..", "k.k.."], ["...s.", "..s..", ".cs..", "ccc..", "k.k.."]],
 };
 
 // ------------------------------------------------------------------ strip drawing (into an RGBA buffer)
+/** `c` made lighter (k > 1, toward white) or darker (k < 1). */
+const tint = (c: string, k: number) => "#" + rgb(c).map((v) => Math.round(k >= 1 ? v + (255 - v) * (k - 1) : v * k).toString(16).padStart(2, "0")).join("");
 const rgbCache = new Map<string, [number, number, number]>();
 const rgb = (c: string) => { let v = rgbCache.get(c); if (!v) { v = [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16)) as [number, number, number]; rgbCache.set(c, v); } return v; };
 const NIGHT = [16, 20, 44];
@@ -417,21 +421,25 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
   });
   // neighbour links: a light rising from the shared edge, in front of the land and behind the troops
   for (const g of glows) linkGlow(buf, W, blocks, g, frame);
-  // troops stand on the ground in front of everything, a few per block, marching on the spot
+  // troops stand on the ground in front of everything, a few per block, marching on the spot; a block with a tank
+  // keeps it in the middle and its soldiers at the edge, so it reads
+  const tanked = new Set(army.filter((u) => u.kind === "armor").map((u) => u.block));
   for (const u of army) {
     const b = blocks[u.block];
     if (!b) continue;
     x0 = u.block * TILE; f = 1; dim = 1; out = false;
     const rows = SOLDIER[u.kind][(Math.floor((frame + u.slot * 3 + u.block * 5) / 4) + u.slot) % 2], w = rows[0].length;
-    const at = (u.kind === "armor" ? 1 : 2) + ((u.slot * 5 + (u.kind === "armor" ? 7 : u.kind === "engineer" ? 4 : u.kind === "commando" ? 10 : 0)) % (TILE - w - 1));
+    const at = u.kind === "armor" ? 2 : tanked.has(u.block) ? TILE - w - (u.slot % 2 ? 0 : 1)
+      : 2 + ((u.slot * 5 + (u.kind === "engineer" ? 4 : u.kind === "commando" ? 10 : 0)) % (TILE - w - 1));
     const s0 = surfaceRow(b.vision >= 1 ? b.height : 1);
-    // a tank gets a dark outline, so it stands out from the soldiers round it
+    // a tank gets a dark outline, so it stands out from the ground and the soldiers
     if (u.kind === "armor") rows.forEach((line, r) => { for (let c = 0; c < w; c++) if (line[c] !== ".")
-      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (r + dr >= 0 && r + dr < rows.length && c + dc >= 0 && c + dc < w ? rows[r + dr][c + dc] === "." : r + dr >= 0)
-        put(at + c + dc, s0 + rows.length - 1 - r - dr, "#1a1c26", true); });
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1]]) if (r + dr >= rows.length || c + dc < 0 || c + dc >= w || rows[r + dr][c + dc] === ".")
+        put(at + c + dc, s0 + rows.length - 1 - r - dr, "#14161e", true); });
+    const col: Record<string, string> = { c: u.color, h: tint(u.color, 1.35), d: tint(u.color, 0.6), y: P.lit, s: P.steel, w: "#8a90a0" };
     rows.forEach((line, r) => { for (let c = 0; c < w; c++) {
       const ch = line[c]; if (ch === ".") continue;
-      put(at + c, s0 + rows.length - 1 - r, ch === "c" ? u.color : ch === "y" ? P.lit : ch === "s" ? P.steel : "#1a1c26", true);
+      put(at + c, s0 + rows.length - 1 - r, col[ch] ?? "#1a1c26", true);
     } });
   }
   return buf;
