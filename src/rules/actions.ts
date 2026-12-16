@@ -48,10 +48,11 @@ export function build(s: GameState): GameState {
     (o.left > 0 ? next : done).push(o);
   }
   s = { ...s, orbitStock, queue: next };
-  for (const o of done) {
+  // a ring extension moves blocks along, so it lands after whatever else finished this month
+  for (const o of [...done.filter((x) => x.action.kind !== "extend"), ...done.filter((x) => x.action.kind === "extend")]) {
     const what = actionName(o.action), why = check(rich(s), o.action);
     s = why ? logged(refund(s, o), { tick: s.tick, text: `${what} cancelled (${why}); costs refunded`, kind: "bad" })
-      : logged(effect(s, o.action), { tick: s.tick, text: `${what} finished${"block" in o.action ? ` on block ${o.action.block + 1}` : ""}`, kind: "good" });
+      : logged(effect(s, o.action), { tick: s.tick, text: `${what} finished${"block" in o.action && o.action.kind !== "extend" ? ` on block ${o.action.block + 1}` : ""}`, kind: "good" });
   }
   return s;
 }
@@ -144,7 +145,7 @@ export function buildEtas(s: GameState): { done: number[]; next: number } {
 export const queueEta = (s: GameState, k: number) => buildEtas(s).done[k] ?? 0;
 /** The queued order on this block's ground, or (with a layer) in that orbit slot over it, if any. */
 export const queuedOn = (s: GameState, block: number, layer?: number) =>
-  (s.queue ?? []).find((o) => "block" in o.action && o.action.block === block
+  (s.queue ?? []).find((o) => "block" in o.action && o.action.kind !== "extend" && o.action.block === block
     && (layer === undefined ? o.action.kind !== "orbital" : o.action.kind === "orbital" && o.action.layer === layer));
 /** A grounded structure (the elevator's foot) on this block, built or queued. */
 const footOn = (s: GameState, block: number) => {
@@ -249,6 +250,7 @@ export function check(state: GameState, a: Action): string | null {
     if (state.phase !== "colony") return "Land first";
     if (state.blocks.length + 2 > body.size.max) return `Already the biggest ring (${body.size.max} segments)`;
     if ((state.queue ?? []).some((o) => o.action.kind === "extend")) return "Already extending";
+    if (!state.blocks[a.block]) return "No such block";
     return queueFull(state) ?? afford(state, a);
   }
   if (body.noMining && (a.kind === "dig" || (a.kind === "district" && a.id === "mine"))) return "Made ground: nothing to mine or dig";
@@ -409,7 +411,7 @@ export function effect(state: GameState, a: Action): GameState {
     const { [`${a.block}-${a.layer}`]: _gone, ...orbitDamage } = state.orbitDamage ?? {};
     return { ...state, stock, orbit, orbitStock, orbitDamage };
   }
-  if (a.kind === "extend") return extendRing({ ...state, stock });
+  if (a.kind === "extend") return extendRing({ ...state, stock }, a.block);
   const blocks = state.blocks.map((b) => ({ ...b }));
   const b = blocks[a.block];
   switch (a.kind) {
@@ -478,15 +480,22 @@ function muster(s: GameState, units: number): GameState {
   return { ...s, units: r2((s.units ?? 0) + n), ...(s.pops !== undefined ? { pops: r2(s.pops - n * POP.infantry) } : {}) };
 }
 
-/** A ring habitat grows by two new segments (bare plains), one inserted at n/2 and one at the end: block i < n/2 keeps
- *  its index, the rest move up one, so every block keeps its lane partner and the two new ones share a lane. Whatever
- *  points at blocks (orders, switched-off blocks, orbit damage) moves with them. */
-export function extendRing(s: GameState): GameState {
-  const n = s.blocks.length, half = n / 2;
-  const at = (i: number) => (i >= half ? i + 1 : i);
+/** Where an extension after `block` puts its two new segments (their indices once in): one right after the block, one
+ *  right after its lane partner, half the ring away. */
+export function extendSlots(n: number, block: number): [number, number] {
+  const k = (((block % (n / 2)) + n / 2) % (n / 2)) + 1;
+  return [k, k + n / 2 + 1];
+}
+/** A ring habitat grows by two new segments (bare plains, flat like the rest), one right after `block` and one right
+ *  after its lane partner. Blocks before the first gap keep their index, those between the gaps move up one, the rest
+ *  two, so every block keeps its lane partner and the two new ones share a lane. Whatever points at blocks (orders,
+ *  switched-off blocks, orbit damage) moves with them. */
+export function extendRing(s: GameState, block: number): GameState {
+  const n = s.blocks.length, k = extendSlots(n, block)[0], j = k + n / 2; // gaps before old blocks k and j
+  const at = (i: number) => i + (i >= k ? 1 : 0) + (i >= j ? 1 : 0);
   const fresh = (): Block => ({ terrain: "plains", height: 1, deposit: "none", district: null, building: null, level: 0, border: 0, growth: 0, owned: false, vision: 2 });
-  const blocks = [...s.blocks.slice(0, half), fresh(), ...s.blocks.slice(half), fresh()];
-  const orbit = [...s.orbit.slice(0, half), emptyOrbit(), ...s.orbit.slice(half), emptyOrbit()];
+  const blocks = [...s.blocks.slice(0, k), fresh(), ...s.blocks.slice(k, j), fresh(), ...s.blocks.slice(j)];
+  const orbit = [...s.orbit.slice(0, k), emptyOrbit(), ...s.orbit.slice(k, j), emptyOrbit(), ...s.orbit.slice(j)];
   const queue = (s.queue ?? []).map((o) => ("block" in o.action ? { ...o, action: { ...o.action, block: at(o.action.block) } as Action } : o));
   const orbitDamage = Object.fromEntries(Object.entries(s.orbitDamage ?? {}).map(([k, v]) => { const [b, l] = k.split("-").map(Number); return [`${at(b)}-${l}`, v]; }));
   return logged(settle({ ...s, blocks, orbit, queue, orbitDamage, off: (s.off ?? []).map(at) }), { tick: s.tick, text: `The ring grew two segments: ${n + 2} now`, kind: "good" });

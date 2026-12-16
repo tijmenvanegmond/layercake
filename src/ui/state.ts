@@ -11,7 +11,7 @@ import { batteryCapacity, CLASS_BY_ID, economy, goalReached, layerStacks, newGam
 import { FREIGHT, FREIGHTER, MARKET, START_ORBIT } from "../rules/data.ts";
 import type { Action, GameState, Layer, StarSystem, SystemPlanet } from "../rules/types.ts";
 
-export type BlockTool = "demolish" | "dig" | "scan" | "land" | "upgrade";
+export type BlockTool = "demolish" | "dig" | "scan" | "land" | "upgrade" | "extend";
 export type Tool =
   | { kind: "district" | "building" | "terrain" | "orbital"; id: string }
   | { kind: BlockTool }
@@ -21,7 +21,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 28;
+export const SAVE_VERSION = 29;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -225,6 +225,19 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   // on auto); one still on its way keeps flying there. No debris fields yet.
   27: (s) => ({ ...s, version: 28, empire: { ...minersV28(s.empire, false, s.empire.month ?? 0),
     rivals: s.empire.rivals.map((r: any) => minersV28(r, true, s.empire.month ?? 0)), debris: [] } }),
+  // v28 -> v29: you pick where a ring habitat grows (extend orders name a block), and rings are flat for good. A queued
+  // extension keeps growing where it always did (after block n/2 - 1, so one segment lands mid-list and one at the end);
+  // ground a tremor lifted on a ring settles back to height 1.
+  28: (s) => {
+    const colony = (c: any) => {
+      if (!c.state?.blocks || CLASS_BY_ID[c.state.planetClass]?.body !== "ring") return c;
+      const half = c.state.blocks.length / 2;
+      return { ...c, state: { ...c.state, blocks: c.state.blocks.map((b: any) => ({ ...b, height: 1 })),
+        queue: (c.state.queue ?? []).map((o: any) => (o.action?.kind === "extend" ? { ...o, action: { kind: "extend", block: half - 1 } } : o)) } };
+    };
+    return { ...s, version: 29, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
+      rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
+  },
 };
 function minersV28(f: any, auto: boolean, month: number): any {
   return { ...f, miners: (f.miners ?? []).map((m: any) => {

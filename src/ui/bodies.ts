@@ -51,7 +51,7 @@ export function beltShips(belt: number, cx: number, cy: number, r: number): stri
 /** A ring habitat's line in the side panel: its size, and growing it by two segments. */
 export function ringLine(s: GameState): string {
   if (bodyOfClass(s.planetClass) !== "ring" || s.phase !== "colony") return "";
-  const k = (s.queue ?? []).findIndex((o) => o.action.kind === "extend"), why = check(s, { kind: "extend" });
+  const k = (s.queue ?? []).findIndex((o) => o.action.kind === "extend"), why = check(s, { kind: "extend", block: 0 });
   if (k >= 0) return `<div class="ringline">💍 Ring habitat · ${s.blocks.length} segments · growing two more: ${queueEta(s, k)} mo</div>`;
-  return `<div class="ringline">💍 Ring habitat · ${s.blocks.length} segments <button data-extend ${why ? `disabled title="${why}"` : `title="Two new segments of bare plains, one each side of the ring"`}>+2 segments <small>${costText(extendCost(s))} · ${RING.extend.months} mo${why ? ` · ${why}` : ""}</small></button></div>`;
+  return `<div class="ringline">💍 Ring habitat · ${s.blocks.length} segments <button data-extend ${why ? `disabled title="${why}"` : `title="Two new segments of bare plains: pick a block on the ring, they go in after it and after its partner across the ring"`}>+2 segments <small>${costText(extendCost(s))} · ${RING.extend.months} mo${why ? ` · ${why}` : ""}</small></button></div>`;
 }

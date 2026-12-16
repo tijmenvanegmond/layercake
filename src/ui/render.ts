@@ -4,7 +4,7 @@ import { planetOf, sysOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { othersOn } from "../rules/empire.ts";
-import { AUTO_LIFT, BASE_YIELD, HAPPY, POP, BUILD_TIME, BUILDERS, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { AUTO_LIFT, BASE_YIELD, HAPPY, POP, BUILD_TIME, BUILDERS, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, RING, SCAN, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
 import { buildingsOn, bodyOfClass, popGrowth, actionName, depotCapacity, depotTarget, depotUsed, drainLevel, feedReserve, planOf, shareOf, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, buildEtas, builders, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
 import type { Economy, Held } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
@@ -370,6 +370,7 @@ export const TOOL_TEXT: Record<BlockTool, [string, string]> = {
   upgrade: ["Level up", `+1 district level (max ${CITY.maxLevel}).`],
   dig: ["Dig", `Lower a block one level for ${DIG.minerals}⛏ and dig out its deposit.`],
   demolish: ["Demolish", "Half the cost back."],
+  extend: ["Grow the ring", "Pick a block: a new segment goes in after it, and one after its partner across the ring."],
 };
 
 export function renderInfo(eco: Economy) {
@@ -413,6 +414,7 @@ export function renderInfo(eco: Economy) {
     const why = check(ui.state, a);
     if (why) html += `<div class="why">✗ ${why}</div>`;
     else if (a.kind === "upgrade") html += `<div>L${ui.state.blocks[a.block].level + 1} · ${costText(costOf(ui.state, a).surface)} → ${yieldList(preview(ui.state, a)!)}/mo</div>`;
+    else if (a.kind === "extend") html += `<div>${costText(costOf(ui.state, a).surface)} · ${RING.extend.months} mo</div>`;
     else if (a.kind === "orbital") html += `<div>${costText(orbitalCost(ui.state, a.id, a.block, a.layer))} → ${yieldList(preview(ui.state, a)!)}/mo</div>`;
     else if (ui.state.phase === "colony") html += `<div>→ ${yieldList(preview(ui.state, a)!)}/mo</div>`;
   }

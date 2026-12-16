@@ -83,7 +83,7 @@ export function gainedFeedback(before: GameState, after: GameState, skip = -1) {
 
 /** An order went into the construction queue: costs float off, scaffolding goes up. */
 export function orderFeedback(before: GameState, after: GameState, a: Action) {
-  if (!("block" in a)) return;
+  if (!("block" in a) || a.kind === "extend") { sfx.click(); return; }
   const o = after.queue[after.queue.length - 1];
   const [x, y] = a.kind === "orbital" ? pipAt(a.block, a.layer) : centerOf(a.block);
   if (a.kind !== "orbital") flashPath(wholePath(a.block), "#ffd36b"); else ring(x, y, "#ffd36b", 40, 3);
@@ -174,7 +174,7 @@ function actionFx(before: GameState, after: GameState, a: Exclude<Action, { kind
 
 export function tickFeedback(before: GameState, after: GameState) {
   const head = before.queue?.[0];
-  if (head && head.left <= 1 && "block" in head.action && after.queue.length < before.queue.length) actionFx(before, after, head.action);
+  if (head && head.left <= 1 && "block" in head.action && head.action.kind !== "extend" && after.queue.length < before.queue.length) actionFx(before, after, head.action);
   logFeedback(before, after, true);
   gainedFeedback(before, after);
   synergyFeedback(before, after);

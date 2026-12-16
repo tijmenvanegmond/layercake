@@ -487,3 +487,9 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Tijmen: "bit too many positives, building from the end of a space elevator should be encouraged. solar directly above agriculture, bad. directly above generator, good. also the lines are a bit too much". Four orbit links left (Freight line, Solar field, Microgravity lab, Yard exhaust); orbitals at the end of an elevator cost 30% less; Solar over a Generator +2 power, over a farm -25% food; beams faint unless they touch the focused block.
 - Tijmen: "solar over ground should only happen in lower orbit, also lets give chaining bonus from the elevator, into depot, into forges/shipyards". Sky links only from low orbit; Cargo hub (depot by an elevator) feeds Supply chain links: Zero-G Foundry +3 alloys, Shipyard +2 alloys next to that depot.
 - Tijmen: "depots next to cargo hubs should also become cargo hubs": a line of depots carries the chain from the elevator (cargoHubs).
+
+## Ring habitats: dearer, grown where you pick, flat (2026-12-16)
+- Tijmen: "ringworlds are too cheap currently, and would be neat if you could place its growing tiles. Also there shouldn't be different height levels on it".
+- My calls (reversible): a ring costs 900 alloys + 1200 minerals and 18 months (was 260 + 300, 10 months; a battleship is 320 + 160). Growing two segments costs 240 minerals + 120 alloys, 30% of that more each time, 6 months (was 120 + 40, +15%, 4 months): 6 to 48 segments is about 30k minerals + 15k alloys.
+- "+2 segments" arms a tool: pick a block, one new segment goes in after it and one after its lane partner (so lanes stay paired); the pick and the queued order show as gold seams on the ring. New segments stay bare plains.
+- Flat: uplift tremors and new-vein events skip rings (they were the only way ring ground changed height). Save v29 flattens rings in old saves and gives a queued extension the spot it always had.

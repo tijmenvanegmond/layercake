@@ -825,10 +825,11 @@ export const DEBRIS = {
 /** Ring habitats: built at a Space Shipyard (needs Habitat Rings), then extended two segments at a time. */
 export const RING = {
   tech: "habitat_rings",
-  cost: { alloys: 260, minerals: 300 } as Partial<Stock>,
-  buildMonths: 10,
-  /** Extending: two new segments, paid on the surface; each extension costs `grow` more than the last. */
-  extend: { minerals: 120, alloys: 40, grow: 0.15, months: 4 },
+  /** Tijmen 2026-12-16 "too cheap": a whole world, so about three battleships' worth (was 260a + 300m, 10 months). */
+  cost: { alloys: 900, minerals: 1200 } as Partial<Stock>,
+  buildMonths: 18,
+  /** Extending: two new segments, paid on the surface; each extension costs `grow` x the first more than the last. */
+  extend: { minerals: 240, alloys: 120, grow: 0.3, months: 6 },
   /** Settlers the ring's first city starts with. */
   pops: 3,
 };

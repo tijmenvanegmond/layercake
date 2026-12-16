@@ -1,16 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BELT, BODIES, DEBRIS, RING, SHIP_CLASSES } from "./data.ts";
-import { beltYield, minerIncome } from "./bodies.ts";
+import { beltYield, minerIncome, ringColony } from "./bodies.ts";
 import { addDebris, driftDebris, goodsIn, takeDebris, wreckOf } from "./debris.ts";
-import { apply, check, economy, extendCost, launchCapacity, mateOf, newGame, order } from "./engine.ts";
+import { apply, check, economy, extendCost, extendSlots, launchCapacity, mateOf, newGame, order, tick } from "./engine.ts";
 import { buildMiner, buildRing, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, checkInvade, checkSend, colonyOn, dropTargets, invade, minersAt, newEmpire, recallFromBelt, sendMiner, tickEmpire, withColony } from "./empire.ts";
 import type { Empire } from "./empire.ts";
 import { pid, planetOf, sysOf } from "./galaxy.ts";
 import { generateSystem } from "./system.ts";
 import { build, commandGround, dropAll, richColony, withShipyard } from "./testkit.ts";
 import { newWarship } from "./war.ts";
-import type { SystemPlanet } from "./types.ts";
+import type { GameState, SystemPlanet } from "./types.ts";
 
 test("moons and belts: seeded, listed after the planets, which stay exactly as before", () => {
   let moons = 0, belts = 0, giantsWithMoons = 0;
@@ -185,25 +185,32 @@ test("ring habitats: built at a shipyard, they join the system as a lived-in rin
   assert.match(check(rich, { kind: "orbital", id: "elevator", block: city, layer: 0 })!, /No elevators/);
 });
 
-test("ring habitats grow two segments at a time, and every block keeps its lane partner", () => {
+test("ring habitats grow two segments where you pick, and every block keeps its lane partner", () => {
   const p = { seed: 4, size: 6, planetClass: "ring_habitat" };
-  let s = apply(newGame(p.seed, p.size, p.planetClass), { kind: "scan", block: 0 });
-  s = { ...s, blocks: s.blocks.map((b) => ({ ...b, vision: 2 as const })) };
-  s = apply(s, { kind: "land", block: s.blocks.findIndex((_, i) => !check(s, { kind: "land", block: i })) });
-  s = { ...s, stock: { ...s.stock, minerals: 5000, alloys: 5000 }, orbit: s.orbit.map((o, i) => (i === 1 ? ["solar", null, null] : i === 4 ? [null, null, "solar"] : o)) };
-  const tagged = s.blocks.map((b, i) => ({ ...b, height: i % 3 }));
-  s = { ...s, blocks: tagged };
-  const n = s.blocks.length, pairs = Array.from({ length: n }, (_, i) => [s.blocks[i].height, s.blocks[mateOf(n, i)].height]);
-  const c0 = extendCost(s);
-  s = order(s, { kind: "extend" });
-  assert.match(check(s, { kind: "extend" })!, /Already extending/);
-  s = apply({ ...s, queue: [] }, { kind: "extend" }); // (the instant version of the order)
-  assert.equal(s.blocks.length, n + 2);
-  const m = s.blocks.length, old = (i: number) => (i < n / 2 ? i : i + 1);
-  for (let i = 0; i < n; i++) assert.deepEqual([s.blocks[old(i)].height, s.blocks[mateOf(m, old(i))].height], pairs[i], `block ${i}`);
-  assert.equal(s.orbit[1][0], "solar");
-  assert.equal(s.orbit[5][2], "solar", "orbit moves with its block");
-  assert.ok((extendCost(s).minerals ?? 0) > (c0.minerals ?? 0), "each extension costs more");
+  let s0 = apply(newGame(p.seed, p.size, p.planetClass), { kind: "scan", block: 0 });
+  s0 = { ...s0, blocks: s0.blocks.map((b) => ({ ...b, vision: 2 as const })) };
+  s0 = apply(s0, { kind: "land", block: s0.blocks.findIndex((_, i) => !check(s0, { kind: "land", block: i })) });
+  s0 = { ...s0, stock: { ...s0.stock, minerals: 9000, alloys: 9000 }, orbit: s0.orbit.map((o, i) => (i === 1 ? ["solar", null, null] : i === 4 ? [null, null, "solar"] : o)) };
+  s0 = { ...s0, blocks: s0.blocks.map((b, i) => ({ ...b, growth: 100 + i })) }; // a tag to follow each block by
+  const n = s0.blocks.length, tag = (s: GameState, i: number) => s.blocks[i].growth;
+  for (let pick = 0; pick < n; pick++) {
+    let s = order(s0, { kind: "extend", block: pick });
+    assert.match(check(s, { kind: "extend", block: pick })!, /Already extending/);
+    s = apply({ ...s, queue: [] }, { kind: "extend", block: pick }); // (the instant version of the order)
+    const m = s.blocks.length;
+    assert.equal(m, n + 2);
+    const fresh = s.blocks.map((b, i) => (b.growth === 0 ? i : -1)).filter((i) => i >= 0);
+    assert.deepEqual(fresh, extendSlots(n, pick), `pick ${pick}`);
+    assert.equal(mateOf(m, fresh[0]), fresh[1], "the new pair shares a lane");
+    const after = (t: number) => s.blocks.findIndex((b) => b.growth === t);
+    assert.ok(fresh.includes(after(100 + pick) + 1), "a new segment sits right after the picked block");
+    assert.ok(s.blocks.every((b) => b.height === 1), "flat");
+    for (let i = 0; i < n; i++) assert.equal(tag(s, mateOf(m, after(100 + i))), 100 + mateOf(n, i), `pick ${pick}, block ${i} keeps its partner`);
+    assert.equal(s.orbit[after(101)][0], "solar", "orbit moves with its block");
+    assert.equal(s.orbit[after(104)][2], "solar", "orbit moves with its block");
+  }
+  const grown = apply(s0, { kind: "extend", block: 0 });
+  assert.ok((extendCost(grown).minerals ?? 0) > (extendCost(s0).minerals ?? 0), "each extension costs more");
 });
 
 /** You built a ring at your home; it becomes the first rival's, at war with you, with your fleet in its low orbit. */
@@ -267,4 +274,10 @@ test("a grown rival builds ring habitats: the finished ring joins the galaxy and
   assert.ok(ring !== undefined, "it built a ring, and the galaxy knows it");
   for (let m = 0; m < 12; m++) e = tickEmpire(e);
   assert.ok(e.rivals[0].colonies.some((c) => c.planet === ring && c.state.phase === "colony"));
+});
+
+test("ring ground stays flat: no tremor lifts made ground, and no vein turns up in it", () => {
+  let s = { ...ringColony({ name: "R", orbit: 1, zone: "temperate", kind: "ring", planetClass: "ring_habitat", size: 12, seed: 3, parent: 0 }, []), nextEvent: 1 };
+  for (let t = 0; t < 600; t++) s = tick(s);
+  assert.ok(s.blocks.every((b) => b.height === 1 && b.deposit === "none"));
 });

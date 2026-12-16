@@ -576,5 +576,6 @@ export type Action =
   | { kind: "orbital"; id: string; block: number; layer: Layer }
   | { kind: "deorbit"; block: number; layer: Layer }
   | { kind: "research"; id: string }
-  /** Ring habitats: add two segments (one at the middle of the block list, one at its end, so every lane keeps its pair). */
-  | { kind: "extend" };
+  /** Ring habitats: add two segments, one right after `block` and one right after its lane partner, so every lane keeps
+   *  its pair (Tijmen 2026-12-16: you place where the ring grows). */
+  | { kind: "extend"; block: number };

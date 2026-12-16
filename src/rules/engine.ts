@@ -5,7 +5,7 @@ import { build } from "./actions.ts";
 import { coreMonth } from "./core.ts";
 import { BODIES, EVENTS, EVENTS_EVERY, POP, SCAN, START_ORBIT, START_STOCK } from "./data.ts";
 import { economy, popGrowth, r2, zero } from "./economy.ts";
-import { CLASS_BY_ID, emptyOrbit, evenSize, growthNeeded, logged, pickWeighted, popNews, reachOf, rng, scansPending, settle, TERRAIN_BY_ID } from "./ring.ts";
+import { bodyOf, CLASS_BY_ID, emptyOrbit, evenSize, growthNeeded, logged, pickWeighted, popNews, reachOf, rng, scansPending, settle, TERRAIN_BY_ID } from "./ring.ts";
 import { RESOURCES } from "./types.ts";
 import type { Block, GameState, LogEntry, Resource, Vision } from "./types.ts";
 export * from "./ring.ts";
@@ -85,8 +85,9 @@ export function tick(state: GameState): GameState {
     if (e.stock) for (const [k, v] of Object.entries(e.stock) as [Resource, number][]) stock[k] = Math.max(0, stock[k] + v);
     if (e.flare) { flare = e.flare; charge = 0; }
     if (e.special) {
+      const { flat, noMining } = bodyOf(state); // made ground: no tremors lift it, no veins turn up in it
       const pool = blocks.map((b, i) => i).filter((i) => blocks[i].owned
-        && (e.special === "new_deposit" ? blocks[i].deposit === "none" : !blocks[i].district && blocks[i].height < 3));
+        && (e.special === "new_deposit" ? !noMining && blocks[i].deposit === "none" : !flat && !blocks[i].district && blocks[i].height < 3));
       if (pool.length) {
         const i = pool[Math.floor(r() * pool.length)];
         blocks = blocks.map((b, k) => (k !== i ? b : e.special === "new_deposit" ? { ...b, deposit: "minerals" } : { ...b, height: b.height + 1 }));

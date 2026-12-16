@@ -33,7 +33,7 @@ export function renderPlanet(eco: Economy) {
   const ok = act !== null && !check(ui.state, act);
   const foot = ok ? scanOf(ui.state, act!) : null;
   const raw = ok ? apply(ui.state, act!) : null;
-  const ghost = raw && (act!.kind === "scan" ? null
+  const ghost = raw && (act!.kind === "scan" || act!.kind === "extend" ? null
     : { ...raw, blocks: raw.blocks.map((b, i) => (b.vision > ui.state.blocks[i].vision ? { ...b, vision: ui.state.blocks[i].vision } : b)) });
   const shown = ghost ?? ui.state;
   const hb = ui.preview && "block" in ui.preview ? ui.preview.block : hoverBlock();
@@ -134,7 +134,7 @@ export function renderPlanet(eco: Economy) {
 
   // construction: scaffolding over blocks with a queued order, with months left
   ui.state.queue.forEach((o, k) => {
-    if (o.action.kind === "orbital" || !("block" in o.action)) return;
+    if (o.action.kind === "orbital" || o.action.kind === "extend" || !("block" in o.action)) return;
     const i = o.action.block, bb = bands(ui.state.blocks[i].height);
     const [x, y] = xy((bb.district[0] + bb.building[1]) / 2, ang(n, i));
     out += `<g class="scaffold ${k === 0 ? "active" : ""}" data-i="${i}"><path d="${wedge(n, i, [bb.district[0], bb.building[1]])}"/>`
@@ -149,6 +149,16 @@ export function renderPlanet(eco: Economy) {
     const top = Math.max(bands(shown.blocks[i].height).terrain[1], bands(shown.blocks[j].height).terrain[1]);
     out += `<path class="cliff" d="M${pt(T0 - 2, a)} L${pt(top + 2, a)}"><title>Cliff: no synergies across it, and city reach costs an extra step to cross it</title></path>`;
   }
+
+  // growing a ring: where the two new segments go in, after the picked block and after its lane partner (the hovered
+  // pick bright, an ordered one dashed with its months left)
+  const seams = (block: number, cls: string, label = "") => [block, mateOf(n, block)].map((i) => {
+    const a = ang(n, i) + Math.PI / n, [x, y] = xy(bands(1).building[1] + 22, a);
+    return `<path class="${cls}" d="M${pt(DEPOSIT_BAND[0], a)} L${pt(bands(1).building[1] + 8, a)}"/>`
+      + (label ? `<text class="seam-eta" x="${x.toFixed(1)}" y="${y.toFixed(1)}">${label}</text>` : "");
+  }).join("");
+  ui.state.queue.forEach((o, k) => { if (o.action.kind === "extend") out += seams(o.action.block, "seam-new queued", `⚒${queueEta(ui.state, k)}`); });
+  if (ok && act!.kind === "extend") out += seams(act!.block, "seam-new");
 
   // neighbour links: a glow rising from each shared edge; the hovered order's new links dashed, the ones it breaks grey
   const after = ghost ? activeSynergies(ghost.blocks, ghost.techs) : eco.synergies;
