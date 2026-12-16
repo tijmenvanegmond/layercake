@@ -826,10 +826,11 @@ export const DEBRIS = {
 /** Ring habitats: built at a Space Shipyard (needs Habitat Rings), then extended two segments at a time. */
 export const RING = {
   tech: "habitat_rings",
-  cost: { alloys: 260, minerals: 300 } as Partial<Stock>,
-  buildMonths: 10,
-  /** Extending: two new segments, paid on the surface; each extension costs `grow` more than the last. */
-  extend: { minerals: 120, alloys: 40, grow: 0.15, months: 4 },
+  /** Tijmen 2026-12-16 "too cheap": a whole world, so about three battleships' worth (was 260a + 300m, 10 months). */
+  cost: { alloys: 900, minerals: 1200 } as Partial<Stock>,
+  buildMonths: 18,
+  /** Extending: two new segments, paid on the surface; each extension costs `grow` x the first more than the last. */
+  extend: { minerals: 240, alloys: 120, grow: 0.3, months: 6 },
   /** Settlers the ring's first city starts with. */
   pops: 3,
 };
@@ -842,7 +843,7 @@ export const BODIES: Record<Body, BodyDef> = {
   belt: { name: "Asteroid belt", size: { min: 4, max: 8 }, liftPower: 1, liftUp: 0, settle: "Asteroid belts can't be settled (yet): assign mining ships to it",
     desc: "Loose rock round the star. Nobody can live here yet, but mining ships assigned to it ship ore to your depot in the system every month" },
   ring: { name: "Ring habitat", size: { min: 6, max: 48 }, liftPower: 0, liftUp: 10, noMining: true, hull: true, flat: true, settle: "Ring habitats are built, not settled: build one at a shipyard",
-    desc: "A spinning ring you live inside: the ground faces in, and its two orbits circle outside the rim. Its spin flings launches out for free, so it needs no elevators. All made ground: nothing to mine or dig. Extend it two segments at a time" },
+    desc: "A spinning ring you live inside: the ground faces in, and its inner orbit sits in the hollow over the ground and its outer orbit circles outside the rim. Its spin flings launches out for free, so it needs no elevators. All made ground: nothing to mine or dig. Extend it two segments at a time" },
 };
 
 export const SYSTEM = {
@@ -977,6 +978,13 @@ export const ORBIT_COST_STEP = 0.5;
 export const LAYERS = [
   { id: 0, name: "Low orbit", short: "Low", desc: "Close in: elevator tops, shipyards, depots, foundries. Warships here cover drops and bombard. Shielded by high orbit in battle." },
   { id: 1, name: "High orbit", short: "High", desc: "Defence platforms and fleet anchorage: fleets arrive here, and it is hit first in battle." },
+] as const;
+/** A ring habitat's two orbits are the same layers by other names (Tijmen 2026-12-16): low orbit is the inner orbit, in
+ *  the hollow over its ground (which faces in), and high orbit the outer one, past its rim. Where stellar constructs
+ *  will dock, the inner orbit is the one next to the hub. */
+export const RING_LAYERS = [
+  { id: 0, name: "Inner orbit", short: "Inner", desc: "In the hollow, over the ground: shipyards, depots, foundries. Warships here cover drops and bombard. Shielded by the outer orbit in battle." },
+  { id: 1, name: "Outer orbit", short: "Outer", desc: "Past the rim: defence platforms and fleet anchorage. Fleets arrive here, troop ships wait here, and it is hit first in battle." },
 ] as const;
 /** The eight orbital structures. Most upgrade in place: an upgrade is its own entry (`from` the level below, `cost` is
  *  the step's price), so a slot holds one id and the rest of the rules read that entry. `kind` is the family id.

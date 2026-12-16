@@ -1,6 +1,6 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
 import { DEPOT, SHIP_CLASS_IDS, SHIP_CLASSES, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { buildingsOn, actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setShares, LIFTABLE, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { buildingsOn, mateOf, actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setShares, LIFTABLE, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { BOMBARDS } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
 import { checkDetach, checkScrap, checkTransfer, detachShip, scrapShip, shipName, transferShip, checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
@@ -60,6 +60,7 @@ export function tipHtml(): string {
     const why = check(ui.state, a);
     if (why) return `<b class="neg">✗ ${toolName(ui.tool)}</b><div>${why}</div>`;
     if (a.kind === "scan") return `<b class="pos">✓ ${toolName(ui.tool)}</b><div>${revealText(a)}</div><div class="zero">click to scan</div>`;
+    if (a.kind === "extend") return `<b class="pos">✓ ${toolName(ui.tool)}</b><div>New segments after block ${a.block + 1} and block ${mateOf(ui.state.blocks.length, a.block) + 1}</div><div class="zero">click to order it</div>`;
     const p = ui.state.phase === "colony" ? preview(ui.state, a) : null;
     const delta = p ? OUTPUTS.filter((k) => Math.abs(p[k]) >= 0.05).map((k) => `${signed(p[k])} ${RES_SHORT[k]}`).join(" ") : "";
     const scan = revealText(a);
@@ -185,7 +186,7 @@ export function doAction(a: Action) {
   if (ui.state.queue.length > before.queue.length) orderFeedback(before, ui.state, a);
   else feedback(before, ui.state, a);
   if (a.kind === "scan" && ui.state.scansLeft === 0) ui.tool = { kind: "land" };
-  if (a.kind === "land") ui.tool = null;
+  if (a.kind === "land" || a.kind === "extend") ui.tool = null;
   checkWin();
 }
 svg.addEventListener("mousemove", (e) => {
@@ -436,8 +437,8 @@ document.addEventListener("click", (e) => {
     if (m) minerOrder(m.id, { unload: true });
   }
   else if (el.dataset.extend !== undefined) {
-    const why = check(ui.state, { kind: "extend" });
-    if (why) { sfx.error(); toast(why, "bad"); } else { ui.state = order(ui.state, { kind: "extend" }); save(); sfx.build(); }
+    const why = check(ui.state, { kind: "extend", block: 0 });
+    if (why) { sfx.error(); toast(why, "bad"); } else pickTool({ kind: "extend" }); // then pick where on the ring
   }
   else if (el.dataset.buildring) {
     const k = Number(el.dataset.buildring), why = checkBuildRing(ui.empire, k);

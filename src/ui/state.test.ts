@@ -288,3 +288,21 @@ test("a version 27 save loads: mining ships keep their belt as their job (rivals
   assert.equal(s.empire.rivals[0].miners[0].auto, true);
   assert.deepEqual(s.empire.debris, []);
 });
+
+test("a version 28 save loads: a queued ring extension grows where it always did, and ring ground is flat", () => {
+  let e = newEmpire(6);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const old = JSON.parse(JSON.stringify({ version: 28, empire: e, colony: a }));
+  const st = old.empire.colonies.find((x: any) => x.planet === a).state, n = st.blocks.length;
+  const planet = { ...st, blocks: st.blocks.map((b: any, i: number) => ({ ...b, height: i % 3 })) };
+  old.empire.colonies = old.empire.colonies.map((x: any) => (x.planet === a ? { ...x, state: { ...planet, planetClass: "ring_habitat",
+    queue: [{ action: { kind: "extend" }, left: 3, total: 6, paid: {} }] } } : x));
+  old.empire.colonies.push({ planet: a + 1, state: planet });
+  const s = migrate(old)!;
+  assert.equal(s.version, SAVE_VERSION);
+  const ring = s.empire.colonies.find((x) => x.planet === a)!.state;
+  assert.deepEqual(ring.queue[0].action, { kind: "extend", block: n / 2 - 1 });
+  assert.ok(ring.blocks.every((b) => b.height === 1));
+  assert.ok(s.empire.colonies.find((x) => x.planet === a + 1)!.state.blocks.some((b) => b.height !== 1), "planets keep their hills");
+});

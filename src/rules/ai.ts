@@ -104,8 +104,9 @@ export function aiMonth(s: GameState, armed = false): GameState {
     : apply(s, { kind: "district", id: "city", block: k }).blocks.filter((b) => b.owned).length - owned));
   const best = Math.max(...gains);
   if (best > 0) return order(s, { kind: "district", id: "city", block: gains.indexOf(best) });
-  // a ring habitat with nothing left to build on: add two segments
-  if (!check(s, { kind: "extend" }) && !s.queue.some((o) => o.action.kind === "extend")) return order(s, { kind: "extend" });
+  // a ring habitat with nothing left to build on: add two segments, next to its first city (so its border takes them)
+  const grow = { kind: "extend" as const, block: Math.max(0, s.blocks.findIndex((b) => b.owned && !b.holder && b.district === "city")) };
+  if (!check(s, grow)) return order(s, grow);
   return s;
 }
 
