@@ -10,7 +10,7 @@ import { checkMinerJob, landed, playerSide, RIVAL_BY_ID } from "../rules/empire.
 import { laneNeighbours, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import type { Resource, Stock } from "../rules/types.ts";
 import { esc } from "./esc.ts";
-import { osec } from "./command.ts";
+import { openRow, osec, ZOOM_BTN } from "./command.ts";
 import { ui } from "./state.ts";
 import { RES_SHORT } from "./util.ts";
 
@@ -43,9 +43,10 @@ export function minerRows(): string {
   if (ui.folded.has("mining")) return html;
   for (const m of ms) {
     const st = minerStatus(m), fill = goodsIn(m.hold) / BELT.hold;
-    html += `<button class="orow miner ${ui.miner === m.id ? "on" : ""}" data-minercard="${m.id}" title="Pick ${minerName(m)}: give it a job, or right-click a belt, a debris field or your colony on the system map">`
+    const open = ui.miner === m.id;
+    html += openRow(`<button class="orow miner ${open ? "on" : ""}" data-minercard="${m.id}" title="${open ? "Close" : `Pick ${minerName(m)}: give it a job, or right-click a belt, a debris field or your colony on the system map`}">`
       + `<span class="on">${minerName(m)}${m.auto ? ' <small class="zero">auto</small>' : ""}</span><span class="os">${holdPips(fill)}</span>`
-      + `<span class="ol"><span class="st ${st.cls}">${st.label}</span> <span class="where">${esc(st.where)}</span></span></button>`;
+      + `<span class="ol"><span class="st ${st.cls}">${st.label}</span> <span class="where">${esc(st.where)}</span></span></button>`, open ? minerBody(m) : "");
   }
   return html;
 }
@@ -63,15 +64,12 @@ function jobsFor(m: Miner): Job[] {
   return jobs.sort((a, b) => t(a) - t(b)).slice(0, 8);
 }
 
-/** The picked mining ship: what it does and carries, and its orders. */
-export function minerPanel(m: Miner): string {
-  const e = ui.empire, st = minerStatus(m), depot = depotOf(e.galaxy, playerSide(e), m);
+/** The picked mining ship, opened under its row: what it does and carries, and its orders. */
+function minerBody(m: Miner): string {
+  const e = ui.empire, depot = depotOf(e.galaxy, playerSide(e), m);
   const inc = minerIncome(e.galaxy, [m], e.debris ?? []);
-  let html = `<div class="opanel"><div class="row ptitle"><b>⛏ ${minerName(m)}</b>`
-    + `<button class="ib" data-minerjump="${m.id}" title="Show it on the system map">⌖</button><button class="ib" data-unpick title="Let go (Esc)">✕</button></div>`
-    + `<div class="fwhere"><span class="st ${st.cls}">${st.label}</span> <span class="where">${esc(st.where)}</span></div>`
-    + `<div class="fstats"><span title="What it carries: full (${BELT.hold}), it flies home to unload">Hold ${Math.round(goodsIn(m.hold))}/${BELT.hold} ${holdPips(goodsIn(m.hold) / BELT.hold)}</span>`
-    + `${m.job ? `<span title="Roughly, over its trips">${goodsText(inc, "+")}/mo</span>` : ""}</div>`
+  let html = `<div class="row ptitle"><span class="fstats"><span title="What it carries: full (${BELT.hold}), it flies home to unload">Hold ${Math.round(goodsIn(m.hold))}/${BELT.hold} ${holdPips(goodsIn(m.hold) / BELT.hold)}</span>`
+    + `${m.job ? `<span title="Roughly, over its trips">${goodsText(inc, "+")}/mo</span>` : ""}</span>${ZOOM_BTN(`miner:${m.id}`)}</div>`
     + `<div class="fcargo">Job: <b>${m.job ? jobText(m.job) : "none"}</b>${m.auto ? " <small class=\"zero\">(auto picks)</small>" : ""} · unloads at <b>${depot ? esc(pname(depot.planet)) : "?"}</b></div>`;
   // jobs: a button each, nearest first
   const jobs = jobsFor(m);
@@ -92,7 +90,7 @@ export function minerPanel(m: Miner): string {
   html += `<div class="row fbtns"><button data-minerauto="${m.id}" class="${m.auto ? "on" : ""}" title="${m.auto ? "It picks its own job every trip (fresh debris first). Click to stop that" : "Let it pick its own job every trip: the best paying belt or debris field near your colonies"}">⟳ Auto</button>`
     + `<button data-minerhomego="${m.id}" ${goodsIn(m.hold) > 0 && depot && depot.planet !== m.at ? `title="Take what it carries home now"` : `disabled title="Nothing to take home, or it is home"`}>⇣ Unload now</button>`
     + `<button data-minerstop="${m.id}" ${m.job || m.auto ? `title="Drop its job: it waits where it ends up"` : `disabled title="Nothing to stop"`}>■ Stop</button></div>`
-    + `<div class="fhint">Right-click a belt or a debris field: work it · your colony: unload there</div></div>`;
+    + `<div class="fhint">Right-click a belt or a debris field: work it · your colony: unload there</div>`;
   return html;
 }
 

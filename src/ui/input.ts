@@ -6,7 +6,7 @@ import type { Bombard } from "../rules/berths.ts";
 import { checkDetach, checkScrap, checkTransfer, detachShip, scrapShip, shipName, transferShip, checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
 import type { Order, Stance } from "../rules/navy.ts";
 import { buildMiner, buildRing, cancelYard, moveYard, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, recallFromBelt, sendMiner, checkDisband, checkRaiseArmy, disbandArmy, raiseArmy } from "../rules/empire.ts";
-import { attackFleet, commandTo, pickArmy, pickCiv, pickFleet, pickMiner, pickShip, refreshPlan } from "./command.ts";
+import { attackFleet, commandTo, pickArmy, pickCiv, pickFleet, pickMiner, pickShip, refreshPlan, showForces } from "./command.ts";
 import { minerName } from "./mining.ts";
 import { focusOn } from "./camera.ts";
 import { civByKey } from "./fleet.ts";
@@ -203,7 +203,7 @@ svg.addEventListener("click", (e) => {
   }
   // a click on one of your ground stacks picks it (again: lets go)
   const chip = (e.target as Element).closest("[data-stack]");
-  if (chip && !ui.foreign && ui.drop === null && !ui.tool) { const id = Number(chip.getAttribute("data-stack")); ui.stack = ui.stack === id ? null : id; closeMenu(); sfx.click(); render(); return; }
+  if (chip && !ui.foreign && ui.drop === null && !ui.tool) { const id = Number(chip.getAttribute("data-stack")); ui.stack = ui.stack === id ? null : id; if (ui.stack !== null) showForces("here"); closeMenu(); sfx.click(); render(); return; }
   const t = targetOf(e);
   if (!t) { ui.pinned = null; closeMenu(); render(); return; }
   if (ui.drop !== null && ui.drop === ui.colony && t.level === undefined) {
@@ -301,9 +301,11 @@ document.addEventListener("keydown", (e) => {
   if (k === "F") { cycleFleet(); render(); return; }
   if (k === "Z") { const what = zoomTarget(); if (what) { zoomTo(what); sfx.click(); render(); } return; }
   const tabKey = ["Q", "W", "E", "R", "Y"].indexOf(k);
-  if (tabKey >= 0 && tabKey < 4 && ui.view === "galaxy") { ui.gtab = (["fleets", "factions", "trade", "freight"] as const)[tabKey]; sfx.click(); render(); return; }
+  // the side panel's tabs: Q W E R (Y), with Forces on E and Freight on R in every view
+  if (tabKey >= 0 && tabKey < 4 && ui.view === "galaxy") { ui.gtab = (["factions", "trade", "military", "freight"] as const)[tabKey]; sfx.click(); render(); return; }
   if (tabKey >= 0 && ui.view === "planet" && ui.state.phase === "colony" && !ui.foreign) { ui.tab = SIDE_TABS[tabKey]; sfx.click(); render(); return; }
-  if (tabKey >= 1 && tabKey <= 3 && ui.view === "system") { ui.tab = SIDE_TABS[tabKey]; sfx.click(); render(); return; }
+  if ((tabKey === 0 || tabKey === 2) && ui.view === "planet") { ui.tab = SIDE_TABS[tabKey]; sfx.click(); render(); return; }
+  if (tabKey >= 0 && tabKey <= 3 && ui.view === "system") { ui.tab = SIDE_TABS[tabKey]; sfx.click(); render(); return; }
   if (e.key === " ") { e.preventDefault(); if (clockRuns()) { ui.speed = ui.speed ? 0 : 1; sfx.click(); render(); } return; }
   if (e.key === "Tab" && ui.empire.colonies.length) { e.preventDefault(); cycleView(); render(); return; }
   if (k === "M") { toast(toggleMute() ? "🔇 Sound off" : "🔊 Sound on"); render(); return; }
@@ -338,8 +340,11 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.help !== undefined) { ui.help = !ui.help; sfx.click(); }
   else if (el.dataset.alert) { goAlert(Number(el.dataset.alert)); sfx.click(); }
   // picking a fleet or army only picks it: the camera stays (Tijmen 2026-12-16); its menu has Zoom to
-  else if (el.dataset.fleetcard) { closeMenu(); pickFleet(Number(el.dataset.fleetcard)); sfx.click(); }
-  else if (el.dataset.armycard) { closeMenu(); pickArmy(Number(el.dataset.armycard)); sfx.click(); }
+  // outliner rows: a click opens the row in place, a click on the open row closes it
+  else if (el.dataset.fleetcard) { const id = Number(el.dataset.fleetcard); closeMenu(); pickFleet(ui.fleet === id && ui.ship === null && el.classList.contains("orow") ? null : id); sfx.click(); }
+  else if (el.dataset.armycard) { const p = Number(el.dataset.armycard); closeMenu(); pickArmy(ui.army === p && el.classList.contains("orow") ? null : p); sfx.click(); }
+  else if (el.dataset.civpick) { const key = el.dataset.civpick; if (ui.civ === key) pickFleet(null); else pickCiv(key); sfx.click(); }
+  else if (el.dataset.shipclose) { ui.ship = null; ui.scrapArm = null; sfx.click(); }
   else if (el.dataset.zoomto) { zoomTo(el.dataset.zoomto); sfx.click(); }
   else if (el.dataset.shippick) { pickShip(Number(el.dataset.shippick)); sfx.click(); }
   else if (el.dataset.shipdetach) {
@@ -353,8 +358,6 @@ document.addEventListener("click", (e) => {
     else if (ui.scrapArm !== id) { ui.scrapArm = id; sfx.click(); }
     else { const name = shipLabel(id); ui.empire = scrapShip(ui.empire, id); pickFleet(null); save(); sfx.click(); toast(`✖ ${name} scrapped`, "info"); }
   }
-  else if (el.dataset.unpick !== undefined) { pickFleet(null); sfx.click(); }
-  else if (el.dataset.outliner !== undefined) { ui.outlinerShut = !ui.outlinerShut; sfx.click(); }
   else if (el.dataset.ofold) { const k = el.dataset.ofold; if (ui.folded.has(k)) ui.folded.delete(k); else ui.folded.add(k); sfx.click(); }
   else if (el.dataset.fleetmergehere) { ui.empire = mergeHere(ui.empire, Number(el.dataset.fleetmergehere)); save(); sfx.click(); }
   else if (el.dataset.fleetreturn) {
@@ -422,12 +425,7 @@ document.addEventListener("click", (e) => {
     }
   }
   else if (el.dataset.recallminer) { ui.empire = recallFromBelt(ui.empire, Number(el.dataset.recallminer)); save(); sfx.click(); }
-  else if (el.dataset.minercard) { closeMenu(); pickMiner(Number(el.dataset.minercard)); sfx.click(); }
-  else if (el.dataset.minerjump) {
-    const m = ui.empire.miners.find((x) => x.id === Number(el.dataset.minerjump));
-    if (m) { const s = sysOf(m.to ?? m.at); if (ui.empire.known.includes(s)) { closeMenu(); showSystem(s); ui.miner = m.id; } }
-    sfx.click();
-  }
+  else if (el.dataset.minercard) { const id = Number(el.dataset.minercard); closeMenu(); pickMiner(ui.miner === id ? null : id); sfx.click(); }
   else if (el.dataset.minerjob) minerOrder(Number(el.dataset.minerjob), { job: { kind: el.dataset.kind as "belt" | "salvage", at: Number(el.dataset.at) } });
   else if (el.dataset.minerauto) { const m = ui.empire.miners.find((x) => x.id === Number(el.dataset.minerauto)); if (m) minerOrder(m.id, { auto: !m.auto }); }
   else if (el.dataset.minerstop) minerOrder(Number(el.dataset.minerstop), { job: null, auto: false });
@@ -491,7 +489,6 @@ document.addEventListener("click", (e) => {
     if (why) { sfx.error(); toast(why, "bad"); }
     else { ui.empire = buildWarship(ui.empire, k, cls); save(); sfx.build(); toast(`⚔ ${SHIP_CLASSES[cls].name} ${slipNote(k)}`, "good"); }
   }
-  else if (el.dataset.fleetpick) { const id = Number(el.dataset.fleetpick); ui.fleet = ui.fleet === id ? null : id; sfx.click(); }
   else if (el.dataset.fleetstance) {
     const id = Number(el.dataset.fleetstance), f = ui.empire.navy?.find((x) => x.id === id);
     const next = (el.dataset.stance as Stance | undefined) ?? (f ? STANCES[(STANCES.indexOf(stanceOf(f)) + 1) % STANCES.length] : undefined);
@@ -509,7 +506,6 @@ document.addEventListener("click", (e) => {
     const id = Number(el.dataset.fleetsplit), why = checkSplit(ui.empire, id);
     if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = splitFleet(ui.empire, id); save(); sfx.click(); }
   }
-  else if (el.dataset.fleethold) { ui.empire = orderFleet(ui.empire, Number(el.dataset.fleethold), { kind: "hold" }); save(); sfx.click(); }
   else if (el.dataset.fleetsend) {
     const id = Number(el.dataset.fleetsend), to = Number(el.dataset.fto), why = checkSendFleet(ui.empire, id, to);
     const planet = el.dataset.fplanet ? Number(el.dataset.fplanet) : undefined, layer = el.dataset.flayer ? Number(el.dataset.flayer) as Layer : 1;
@@ -771,7 +767,7 @@ function goAlert(i: number) {
 const shipLabel = (id: number) => { const w = ui.empire.warships.find((x) => x.id === id); return w ? shipName(w) : "The ship"; };
 /** What Z zooms to: the ship, fleet or army picked. */
 function zoomTarget(): string | null {
-  return ui.ship !== null ? `ship:${ui.ship}` : ui.civ !== null ? `civ:${ui.civ}` : ui.fleet !== null ? `fleet:${ui.fleet}` : ui.army !== null ? `army:${ui.army}` : null;
+  return ui.ship !== null ? `ship:${ui.ship}` : ui.civ !== null ? `civ:${ui.civ}` : ui.fleet !== null ? `fleet:${ui.fleet}` : ui.army !== null ? `army:${ui.army}` : ui.miner !== null ? `miner:${ui.miner}` : null;
 }
 /** A point partway along a trip on the galaxy map. */
 function alongPath(path: readonly number[], depart: number, arrive: number): [number, number] {
@@ -812,6 +808,15 @@ function zoomTo(what: string) {
   if (kind === "fleet") { const l = leadOf(ui.empire.warships, Number(arg)); if (l) warship(l, false); }
   else if (kind === "ship") { const w = ui.empire.warships.find((x) => x.id === Number(arg)); if (w) warship(w, true); }
   else if (kind === "army") lookAtPlanet(Number(arg));
+  else if (kind === "miner") {
+    // a mining ship: its system map, centred on the body it is at (or the star while it flies in the system)
+    const m = ui.empire.miners.find((x) => x.id === Number(arg));
+    if (!m) return;
+    const there = m.to !== undefined && (m.arrive ?? 0) <= ui.empire.month ? m.to : m.at, flyingNow = m.to !== undefined && (m.arrive ?? 0) > ui.empire.month;
+    if (!known(sysOf(there))) return;
+    if (flyingNow) { if (ui.view !== "system" || ui.at !== sysOf(m.to!)) showSystem(sysOf(m.to!)); focusOn("system", [CX, CY], 1); }
+    else lookAtPlanet(there);
+  }
   else if (kind === "civ") {
     const f = civByKey(arg);
     if (!f) return;

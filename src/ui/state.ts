@@ -412,10 +412,8 @@ export const ui = {
   scrapArm: null as number | null,
   /** The army's escort: a fleet id, -1 for none, null to take the strongest fleet beside it. */
   escort: null as number | null,
-  /** The outliner is folded away. */
-  outlinerShut: false,
-  /** Outliner sections folded shut (Mining starts folded: it can hold many ships). */
-  folded: new Set<string>(["mining"]),
+  /** Forces tab sections folded shut (Mining and Ships in flight start folded: they can hold many ships). */
+  folded: new Set<string>(["mining", "ships"]),
   /** The system under the mouse on the galaxy map (for the move preview), and whether Shift is down (queue). */
   hoverSys: null as number | null,
   shift: false,
@@ -438,12 +436,12 @@ export const ui = {
   /** How the ring is drawn: pixel art bent round the planet (or the classic solid bands), and whether the sun
    *  moves round it. Kept apart from the save, like the sound setting. */
   art: loadArt(),
-  /** Which side-panel tab the planet view shows. */
+  /** Which side-panel tab the planet and system views show ("military" is Forces, in every view). */
   tab: "colony" as SideTab,
   /** The options popover (sound, ring style, new game) is open. */
   opts: false,
   /** Which side-panel tab the galaxy view shows. */
-  gtab: "fleets" as GalaxyTab,
+  gtab: "military" as GalaxyTab,
   /** The alerts tray is open. */
   tray: false,
   /** The keys overlay is open. */
@@ -451,7 +449,7 @@ export const ui = {
   /** The game is over (you lost every colony, or every rival is gone): the end screen shows and the clock stops. */
   over: null as Outcome | null,
 };
-export type GalaxyTab = "fleets" | "factions" | "trade" | "freight";
+export type GalaxyTab = "factions" | "trade" | "military" | "freight";
 export type SideTab = "colony" | "yard" | "military" | "logistics" | "synergies";
 /** The side tabs in order, for the Q W E R Y keys. On the system map a picked colony shows the middle three. */
 export const SIDE_TABS: SideTab[] = ["colony", "yard", "military", "logistics", "synergies"];

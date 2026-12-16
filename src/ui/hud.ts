@@ -1,9 +1,8 @@
-// The heads-up layer over every view: breadcrumbs (galaxy › system › planet), the alerts tray, the fleet bar and the
+// The heads-up layer over every view: breadcrumbs (galaxy › system › planet), the alerts tray and the
 // keys overlay. Everything here only draws; clicks go through input.ts like every other button.
 import { planetOf, sysOf } from "../rules/galaxy.ts";
 import { alerts } from "./alerts.ts";
 import { toastLog } from "./fx.ts";
-import { renderOutliner } from "./command.ts";
 import { ui } from "./state.ts";
 import { $, setHtml } from "./util.ts";
 import { esc } from "./esc.ts";
@@ -40,9 +39,6 @@ export function renderTray() {
     + `<h3>Recent</h3>${log || `<div class="zero hint">Nothing yet.</div>`}`);
 }
 
-/** The outliner over the map, on every view: every fleet and army, and the picked one's panel (see command.ts). */
-export function renderFleetbar() { renderOutliner(); }
-
 const KEYS: [string, string][] = [
   ["Space", "pause / play"], ["Tab", "next colony, system, galaxy"], ["Esc", "back out: menu, fleet or army, view"],
   ["Q W E R Y", "side tabs: colony, yard, forces, freight, links (galaxy: Q W E R)"], ["T", "research tree"], ["N", "alerts and recent events"],
@@ -54,6 +50,6 @@ export function renderHelp() {
   el.hidden = !ui.help;
   if (!ui.help) return;
   setHtml("help", `<h3>Keys</h3><table class="keys">${KEYS.map(([k, v]) => `<tr><td><kbd>${k}</kbd></td><td>${v}</td></tr>`).join("")}</table>`
-    + `<h3>Mouse</h3><table class="keys"><tr><td>Click</td><td>a block or orbit slot: what can go there</td></tr><tr><td>Right-click</td><td>drop the tool; with a fleet or army picked (in the outliner): send it to a system, planet or orbit layer, or attack an enemy fleet</td></tr><tr><td>Click again</td><td>on a picked planet or system: open it</td></tr><tr><td>Wheel, pinch, + -</td><td>zoom; keep going past the limit to go a level in or out</td></tr><tr><td>Drag</td><td>pan</td></tr><tr><td>Faint things behind</td><td>the star, planet or neighbours there: click to go</td></tr></table>`
+    + `<h3>Mouse</h3><table class="keys"><tr><td>Click</td><td>a block or orbit slot: what can go there</td></tr><tr><td>Right-click</td><td>drop the tool; with a fleet, army or miner picked (Forces tab, E): send it to a system, planet or orbit layer, or attack an enemy fleet</td></tr><tr><td>Click again</td><td>on a picked planet or system: open it</td></tr><tr><td>Wheel, pinch, + -</td><td>zoom; keep going past the limit to go a level in or out</td></tr><tr><td>Drag</td><td>pan</td></tr><tr><td>Faint things behind</td><td>the star, planet or neighbours there: click to go</td></tr></table>`
     + `<button data-help class="big">Got it</button>`);
 }
