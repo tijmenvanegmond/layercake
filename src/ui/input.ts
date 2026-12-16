@@ -1,6 +1,6 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
 import { DEPOT, SHIP_CLASS_IDS, SHIP_CLASSES, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setShares, LIFTABLE, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { buildingsOn, actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setShares, LIFTABLE, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { BOMBARDS } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
 import { checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
@@ -20,7 +20,7 @@ import { closeMenu, menuAction, menuEl, openMenu } from "./menu.ts";
 import { ring, sfx, shake, toast, toggleMute } from "./fx.ts";
 import { HOTKEYS, render, renderNewGame, TOOL_TEXT, toolKey } from "./render.ts";
 import { actionFor, clockRuns, resetEmpire, SIDE_TABS, rewind, rewindPoint, sameTarget, save, saveArt, ui, viewable } from "./state.ts";
-import { checkMove, muster, musterSite, orderMove, setLevy, standDown } from "../rules/ground.ts";
+import { checkMove, mergeStacks, muster, musterSite, orderMove, setLevy, splitStack, standDown } from "../rules/ground.ts";
 import { moveHint, pickedStack } from "./ground.ts";
 import { withColony } from "../rules/empire.ts";
 import type { BlockTool, GalaxyTab, SideTab, Target, Tool } from "./state.ts";
@@ -63,7 +63,7 @@ export function tipHtml(): string {
   const b = ui.state.blocks[ui.hover.block];
   if (b.vision === 0) return `<b>Block ${ui.hover.block + 1}</b><div class="zero">unknown</div>`;
   const parts = [TERRAIN_BY_ID[b.terrain].name + (b.height ? ` h${b.height}` : ""), b.vision >= 2 && b.deposit !== "none" ? DEPOSIT_BY_ID[b.deposit].name : "",
-    b.district ? DISTRICT_BY_ID[b.district].name + (b.district === "city" ? ` L${b.level}` : "") : "", b.building ? BUILDING_BY_ID[b.building].name : "", b.building2 ? BUILDING_BY_ID[b.building2].name : ""].filter(Boolean);
+    b.district ? DISTRICT_BY_ID[b.district].name + (b.district === "city" ? ` L${b.level}` : "") : "", ...buildingsOn(b).map((id) => BUILDING_BY_ID[id].name)].filter(Boolean);
   const keep = b.owned && !b.district ? (TERRAIN_BY_ID[b.terrain].keep ?? []).filter((k) => !k.tech || ui.state.techs.includes(k.tech)).map((k) => k.desc).join(", ") : "";
   return `<b>Block ${ui.hover.block + 1}${b.owned ? "" : " · wild"}</b><div>${parts.join(" · ")}</div>${keep ? `<div class="pos">${keep}</div>` : ""}`;
 }
@@ -495,6 +495,8 @@ document.addEventListener("click", (e) => {
       if (el.dataset.muster) { const musterAt = musterSite(st); put(muster(st, Number(el.dataset.muster))); sfx.build(); const x = colonyOn(ui.empire, k)!.state.stacks?.find((y) => y.block === musterAt && y.to === undefined); if (x) { if (ui.colony !== k) viewColony(k); ui.stack = x.id; } toast("🪖 Troops formed up: right-click a block to send them", "good"); }
       else if (el.dataset.stackpick) { const id = Number(el.dataset.stackpick), pick = ui.stack === id ? null : id; if (pick !== null && ui.colony !== k) viewColony(k); ui.stack = pick; sfx.click(); }
       else if (el.dataset.stackstop) { const id = Number(el.dataset.stackstop), x = st.stacks?.find((y) => y.id === id); if (x) put(orderMove(st, id, x.block)); sfx.click(); }
+      else if (el.dataset.split) { const id = Number(el.dataset.sid), next = splitStack(st, id, el.dataset.split as "half" | "guns"); put(next); ui.stack = Math.max(...(next.stacks ?? []).map((y) => y.id)); sfx.click(); toast("🪖 Split: the new stack is picked, right-click a block to send it", "good"); }
+      else if (el.dataset.merge) { put(mergeStacks(st, Number(el.dataset.merge))); ui.stack = colonyOn(ui.empire, k)!.state.stacks?.find((y) => y.block === Number(el.dataset.merge))?.id ?? null; sfx.click(); }
       else if (el.dataset.standdown) { put(standDown(st, Number(el.dataset.standdown))); if (ui.stack === Number(el.dataset.standdown)) ui.stack = null; sfx.click(); }
     }
   }

@@ -342,9 +342,13 @@ export function economy(state: GameState): Economy {
   if (!eco) { eco = economyOf(state); economyMemo.set(state, eco); }
   return eco;
 }
+/** Hand a state the economy already worked out for an equal copy of it (the month's worker sends them along). */
+export function primeEconomy(state: GameState, eco: Economy) {
+  if (!economyMemo.has(state)) economyMemo.set(state, eco);
+}
 function economyOf(state: GameState): Economy {
   // blocks enemy troops hold produce nothing for you (and their cities house none of your workers)
-  const mine = state.blocks.some((b) => b.holder) ? state.blocks.map((b) => (b.holder ? { ...b, district: null, building: null, building2: null, focus: undefined } : b)) : state.blocks;
+  const mine = state.blocks.some((b) => b.holder) ? state.blocks.map((b) => (b.holder ? { ...b, district: null, building: null, building2: null, building3: null, focus: undefined } : b)) : state.blocks;
   const syn = activeSynergies(mine, state.techs);
   const raw = rawYields(mine, state.orbit, state.techs, syn, heatOf(state));
   const n = state.blocks.length;
@@ -628,7 +632,13 @@ export function popGrowth(state: GameState, eco: Economy = economy(state)): { ch
 }
 
 /** The orbit here is a depot: how many units it holds at most (all goods together). */
+const capacityMemo = new WeakMap<GameState, number>(); // asked for over and over while launches are worked out
 export function depotCapacity(s: GameState) {
+  let c = capacityMemo.get(s);
+  if (c === undefined) { c = depotCapacityOf(s); capacityMemo.set(s, c); }
+  return c;
+}
+function depotCapacityOf(s: GameState) {
   return Math.round((DEPOT.base + orbitals(s.orbit).reduce((t, o) => t + (ORBITAL_BY_ID[o.id]?.storage ?? 0), 0)) * (1 + techSum(s.techs, "depotMult")));
 }
 export const depotUsed = (s: GameState) => LIFTABLE.reduce((t, k) => t + Math.max(0, s.orbitStock[k]), 0);

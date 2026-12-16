@@ -6,7 +6,7 @@ import { buildFreighter, buildShip, shipyardsAt, checkBuildFreighter, colonyOn, 
 import { depotTarget, drainAsk, drainLevel, economy, feedReserve, launchCapacity, planOf, setPlan, setShare, setShares, shareOf } from "./engine.ts";
 import type { Empire } from "./empire.ts";
 import { pathBetween, pid, sysOf, travelTime } from "./galaxy.ts";
-import { addRoute, available, requestsOf, checkRoute, deliver, deliveriesTo, dispatch, freightRate, hullsAt, logisticsReport, nearbyFor, removeRoute, routeStatus, routeThroughput, setPriority, systemOrbit, withNearby } from "./logistics.ts";
+import { addRoute, available, requestsOf, checkRoute, deliver, deliveriesTo, dispatch, freightRate, hullsAt, colonyView, logisticsReport, nearbyFor, removeRoute, routeStatus, routeThroughput, setPriority, systemOrbit, withNearby } from "./logistics.ts";
 import { depotCapacity, depotUsed, order, tick } from "./engine.ts";
 import { DEPOT, ORBITALS } from "./data.ts";
 import { build, fly, landFirst, richColony, withShipyard } from "./testkit.ts";
@@ -82,6 +82,19 @@ test("a depot over capacity sends goods nobody asked for down, but keeps what bu
   const eco = economy(over);
   assert.equal(eco.launch.cleared.minerals ?? 0, 0, "minerals are waited for: they stay");
   assert.ok((eco.launch.cleared.food ?? 0) > 0, "food goes down");
+});
+
+test("colonyView: a colony's state with its system's spare as it is now, one object per empire, the state itself when up to date", () => {
+  let { e, a, b } = pair();
+  e = withNearby(e);
+  const c = colonyOn(e, b)!;
+  assert.equal(colonyView(e, c), c.state, "nearby already up to date: the state itself (its economy is shared)");
+  // a's depot changes: b's view has the new spare (a new object, once per empire)
+  const e2 = setOrbit(e, a, { alloys: orb(e, a).alloys + 50 });
+  const c2 = colonyOn(e2, b)!, v = colonyView(e2, c2);
+  assert.notEqual(v, c2.state);
+  assert.deepEqual(v.nearby, nearbyFor(e2, b));
+  assert.equal(colonyView(e2, c2), v);
 });
 
 test("the system's goods are one inventory: an orbital ordered where the goods aren't waits for freighters", () => {

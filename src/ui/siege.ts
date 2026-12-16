@@ -3,7 +3,8 @@
 // (flak bursts, rocket arcs, plasma lances), hits and explosions, and the shield domes. It draws what the rules say is
 // firing this month (siegeOf: the same picks bombardment and skyFire make) on a loop of its own, in pixel squares, on a
 // layer over the planet that the planet's re-renders never touch. Nothing here changes the game.
-import { colonyOn, siegeOf } from "../rules/empire.ts";
+import { colonyOn, shellingOf, siegeOf } from "../rules/empire.ts";
+import { buildingsOn } from "../rules/engine.ts";
 import { shieldOf } from "../rules/ground.ts";
 import type { Empire } from "../rules/empire.ts";
 import { sideOf, sides } from "../rules/factions.ts";
@@ -77,10 +78,11 @@ function blast(p: Pt, t: number, seed: number, big = 1, out: Pt = [0, -1]): stri
 const outward = (p: Pt): Pt => { const dx = p[0] - 500, dy = p[1] - 500, l = Math.hypot(dx, dy) || 1, k = geo.inv ? -1 : 1; return [(dx / l) * k, (dy / l) * k]; };
 
 /** What fires over the viewed planet, worked out once per month (the empire object) and kept. */
-let memo: { e: Empire; planet: number; siege: ReturnType<typeof siegeOf> } | null = null;
-function current(): ReturnType<typeof siegeOf> | null {
+type Firing = ReturnType<typeof siegeOf> & { shells: ReturnType<typeof shellingOf> };
+let memo: { e: Empire; planet: number; siege: Firing } | null = null;
+function current(): Firing | null {
   if (ui.view !== "planet" || ui.colony === null) return null;
-  if (!memo || memo.e !== ui.empire || memo.planet !== ui.colony) memo = { e: ui.empire, planet: ui.colony, siege: siegeOf(ui.empire, ui.colony) };
+  if (!memo || memo.e !== ui.empire || memo.planet !== ui.colony) memo = { e: ui.empire, planet: ui.colony, siege: { ...siegeOf(ui.empire, ui.colony), shells: shellingOf(ui.empire, ui.colony) } };
   return memo.siege;
 }
 const shipById = (e: Empire, side: string, id: number) => (side === "player" ? e.warships : e.rivals.find((r) => r.id === side)?.warships ?? []).find((w) => w.id === id);
@@ -124,7 +126,7 @@ export function drawSiege(now: number) {
   lastDraw = now;
   const g = host();
   const s = current();
-  if (!s || showing() || (!s.bombs.length && !s.guns.length)) { if (g.childElementCount) g.innerHTML = ""; return; }
+  if (!s || showing() || (!s.bombs.length && !s.guns.length && !s.shells.length)) { if (g.childElementCount) g.innerHTML = ""; return; }
   const e = ui.empire, st = ui.state, n = st.blocks.length, t = now / 1000;
   let out = "";
   // bombs: each bombing ship fires a salvo every couple of seconds, shells falling to the block under it
@@ -180,7 +182,40 @@ export function drawSiege(now: number) {
       } else out += blast(to, (p - 0.5) / 0.4, seed + cyc, 1.2, outward(to)).replaceAll(FIRE[2], PLASMA[2]).replaceAll(FIRE[3], PLASMA[3]);
     }
   }
+  out += shellsSvg(s.shells, st, t);
   g.innerHTML = out;
+}
+
+/** Artillery on the ground (Tijmen 2026-12-13): each battery lobs shells in a high arc onto the block it is shelling, a
+ *  flash and a puff of smoke at the guns, a burst of fire and dirt where they land. Only what you can see: a rival's
+ *  guns on ground you haven't scouted stay dark. */
+function shellsSvg(shells: Firing["shells"], st: GameState, t: number): string {
+  const n = st.blocks.length, seen = (i: number) => (st.blocks[i]?.vision ?? 0) >= 1;
+  let out = "";
+  for (const sh of shells) {
+    if (sh.by !== "player" && !(seen(sh.from) && seen(sh.block))) continue;
+    const from = blockPt(st, sh.from, 14), to = blockPt(st, sh.block, 8), up = outward(from), color = holderColor(sh.by);
+    const lift = 70 + 25 * Math.min(2, Math.round(Math.abs(((sh.block - sh.from + n + n / 2) % n) - n / 2)));
+    const mid: Pt = [(from[0] + to[0]) / 2 + up[0] * lift, (from[1] + to[1]) / 2 + up[1] * lift];
+    const arc = (f: number): Pt => lerp(lerp(from, mid, f), lerp(mid, to, f), f);
+    for (let k = 0; k < Math.min(3, sh.guns); k++) {
+      const period = 1.7, seed = sh.from * 17 + sh.block * 5 + k * 3, off = hash(seed) * period + k * 0.45;
+      const cyc = Math.floor((t - off) / period), p = (t - off) / period - cyc;
+      // the gun: a muzzle flash in the side's colour, then smoke drifting up
+      if (p < 0.08) out += sq(from[0], from[1], "#ffffff", 2) + sq(from[0] + up[0] * PX, from[1] + up[1] * PX, color, 2);
+      else if (p < 0.35) { const u = (p - 0.08) / 0.27; out += sq(from[0] + up[0] * (8 + u * 18), from[1] + up[1] * (8 + u * 18), SMOKE[Math.min(3, Math.floor(u * 4))], 1, 1 - u * 0.7); }
+      // the shell: a hot dot with a short trail, up and over
+      if (p < 0.55) {
+        const f = p / 0.55;
+        for (let j = 3; j >= 1; j--) { const q = arc(Math.max(0, f - j * 0.035)); out += sq(q[0], q[1], FIRE[Math.min(4, j + 1)], 1, 1 - j * 0.25); }
+        const at = arc(f); out += sq(at[0], at[1], FIRE[1], 1);
+      } else {
+        const jit = (hash(seed + cyc) - 0.5) * 18, land: Pt = [to[0] + jit * outward(to)[1], to[1] - jit * outward(to)[0]];
+        out += blast(land, (p - 0.55) / 0.4, seed + cyc, 0.8, outward(land));
+      }
+    }
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------ what fell this month
@@ -208,7 +243,7 @@ export function siegeFeedback(was: Empire, now: Empire) {
     if (!c || !o || c.state.blocks.length !== o.state.blocks.length) continue;
     c.state.blocks.forEach((b, i) => {
       const ob = o.state.blocks[i];
-      const lost = [ob.building, ob.building2].filter((x) => x && x !== b.building && x !== b.building2).length + (b.district === ob.district && b.level < ob.level ? 1 : 0);
+      const lost = buildingsOn(ob).filter((x) => !buildingsOn(b).includes(x)).length + (b.district === ob.district && b.level < ob.level ? 1 : 0);
       if (!lost || !hit.has(i)) return;
       const p = blockPt(st, i, 40);
       setTimeout(() => { burst(p[0], p[1], "#fff3c4", 12, 34); burst(p[0], p[1], "#ff7a3a", 20, 60); ring(p[0], p[1], "#ffb057", 60, 4); floatText(p[0], p[1] - 24, "destroyed", "#ff9b8b", { size: 15 }); }, booms * 200);

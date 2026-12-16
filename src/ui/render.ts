@@ -5,7 +5,7 @@ import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { othersOn } from "../rules/empire.ts";
 import { AUTO_LIFT, BASE_YIELD, HAPPY, POP, BUILD_TIME, BUILDERS, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, SCAN, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { bodyOfClass, popGrowth, actionName, depotCapacity, depotTarget, depotUsed, drainLevel, feedReserve, planOf, shareOf, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, buildEtas, builders, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
+import { buildingsOn, bodyOfClass, popGrowth, actionName, depotCapacity, depotTarget, depotUsed, drainLevel, feedReserve, planOf, shareOf, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, buildEtas, builders, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
 import type { Economy, Held } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { GameState, Resource } from "../rules/types.ts";
@@ -18,6 +18,7 @@ import { refreshTip } from "./tip.ts";
 import "./restip.ts"; // the bar's graphs
 import { renderMenu } from "./menu.ts";
 import { renderResearch } from "./research.ts";
+import { saveRows } from "./saveio.ts";
 import { deliveriesTo } from "../rules/logistics.ts";
 import { actionFor, clockRuns, ui } from "./state.ts";
 import type { BlockTool, SideTab, Tool } from "./state.ts";
@@ -137,7 +138,7 @@ export function renderBar(eco: Economy, st: GameState = ui.state) {
   setHtml("bar", `<span class="chips">${res}${w}${cr}</span><span class="spacer"></span>${goal}${time}${nav}${research}${opts}`);
 }
 
-/** The options popover: sound, ring style, a new galaxy. */
+/** The options popover: sound, ring style, save files, a new galaxy. */
 function renderOpts() {
   const el = $("opts");
   el.hidden = !ui.opts;
@@ -145,7 +146,7 @@ function renderOpts() {
   setHtml("opts-body", `<h3>Options</h3><div class="optrow">`
     + `<button data-mute class="${isMuted() ? "" : "on"}">${isMuted() ? "🔇 Sound off" : "🔊 Sound on"} <kbd>M</kbd></button>`
     + `<button data-art="pixel" class="${ui.art.pixel ? "on" : ""}" title="Pixel art, or the classic labelled bands">${ui.art.pixel ? "Pixel ring" : "Classic ring"}</button>`
-    + `<button data-art="night" class="${ui.art.night ? "on" : ""}" title="The sun moves round the planet">${ui.art.night ? "Day and night" : "Always day"}</button></div>`);
+    + `<button data-art="night" class="${ui.art.night ? "on" : ""}" title="The sun moves round the planet">${ui.art.night ? "Day and night" : "Always day"}</button></div>` + saveRows());
 }
 
 const TABS: [SideTab, string, string][] = [["colony", "⚒ Colony", "Colony (Q)"], ["yard", "🛠 Yard", "Shipyard (W)"], ["military", "⚔ Forces", "Warships and troops (E)"], ["logistics", "📦 Freight", "Freight (R)"], ["synergies", "✦", "Links (Y)"]];
@@ -388,7 +389,7 @@ export function renderInfo(eco: Economy) {
     if (stack.some(Boolean)) html += `<div class="zero">🛰 ${([1, 0] as const).filter((l) => stack[l]).map((l) => `${LAYERS[l].short} ${ORBITAL_BY_ID[stack[l]!].name}`).join(" · ")}</div>`;
     if (b.vision === 0) html += `<div class="zero">Unknown ground</div>`;
     else {
-      html += `<div>${TERRAIN_BY_ID[b.terrain].name} h${b.height} · ${b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "?"}${b.district ? ` · ${DISTRICT_BY_ID[b.district].name}${b.district === "city" ? ` L${b.level}` : ""}` : ""}${b.building ? ` · ${BUILDING_BY_ID[b.building].name}` : ""}${b.building2 ? ` · ${BUILDING_BY_ID[b.building2].name}` : ""}${b.focus && b.district === "city" ? ` · ${FOCUS_BY_ID[b.focus]?.name ?? ""}` : ""}</div>`;
+      html += `<div>${TERRAIN_BY_ID[b.terrain].name} h${b.height} · ${b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "?"}${b.district ? ` · ${DISTRICT_BY_ID[b.district].name}${b.district === "city" ? ` L${b.level}` : ""}` : ""}${buildingsOn(b).map((id) => ` · ${BUILDING_BY_ID[id].name}`).join("")}${b.focus && b.district === "city" ? ` · ${FOCUS_BY_ID[b.focus]?.name ?? ""}` : ""}</div>`;
       if (b.district === "city") html += `<div class="zero">Border ${Math.min(b.border, reachOf(b))}/${reachOf(b)}${b.border < reachOf(b) ? ` · grows in ${growthNeeded(b) - b.growth} mo` : ""}</div>`;
       if (b.district) {
         if (be.dark) html += `<div class="neg">🔌 ${(ui.state.off ?? []).includes(i) ? "Switched off" : "No power"}</div>`;

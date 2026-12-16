@@ -1,8 +1,8 @@
 // Ground stacks on the ring in view (Tijmen 2026-12-10: pods land on a tile and you move the troops from there).
 // Draws every side's stacks as chips over their blocks, your orders as paths along the ring, and the panel rows to
 // muster, pick, stop and stand down. The rules are ../rules/ground.ts (march, orderMove, muster, standDown).
-import { othersOn, colonyOn, RIVAL_BY_ID } from "../rules/empire.ts";
-import { armyStrength, checkMove, checkMuster, fightMods, musterSite, routeOf, stacksOf, stepCost, strength, walkCost } from "../rules/ground.ts";
+import { othersOn, colonyOn, RIVAL_BY_ID, shellingOf } from "../rules/empire.ts";
+import { armyStrength, checkMove, checkMuster, fightMods, musterSite, routeOf, splitPart, stackAt, stacksOf, stepCost, strength, walkCost } from "../rules/ground.ts";
 import type { GameState, Stack, Troops } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { landingBlock } from "./arcade.ts";
@@ -123,12 +123,21 @@ export function stacksPanel(k: number): string {
     const btn = (u: number, label: string) => { const why = checkMuster(s, u); return `<button data-muster="${u}" data-gp="${k}" ${why ? `disabled title="${why}"` : `title="Form ${u} infantry${u === g ? " and the specialists" : ""} from the garrison into a stack on block ${site + 1}: the garrison defends, stacks attack"`}>${label}</button>`; };
     html += `<div class="row">${btn(half, `Muster ${half}`)}${half !== g ? btn(g, `Muster all ${g}`) : ""}</div>`;
   }
+  // artillery: which block each stack's guns (and the garrison's) shell this month
+  const shells = shellingOf(ui.empire, k).filter((sh) => sh.by === "player");
+  const target = (x: Stack) => shells.find((sh) => sh.from === x.block && (x.troops.artillery ?? 0) > 0);
+  const home = shells.find((sh) => !mine.some((x) => (x.troops.artillery ?? 0) > 0 && x.block === sh.from));
+  if (home) html += `<div class="ghint">The garrison's guns shell the troops on block ${home.block + 1}</div>`;
   for (const x of mine) {
     const on = x.id === ui.stack, home = s.blocks[x.block].owned && !s.blocks[x.block].holder;
-    const what = x.to === undefined ? `holding block ${x.block + 1}` : `block ${x.block + 1} ➜ ${x.to + 1}`;
+    const fire = target(x);
+    const what = (x.to === undefined ? `holding block ${x.block + 1}` : `block ${x.block + 1} ➜ ${x.to + 1}`) + (fire ? ` · shelling ${fire.block + 1}` : "");
     html += `<div class="grow${on ? " on" : ""}"><button data-stackpick="${x.id}" data-gp="${k}" class="${on ? "on" : ""}" title="${on ? "Picked: right-click a block on the ring to send it" : "Pick it, then right-click a block on the ring"}">🪖 ${heads(x)} · ${what}</button>`
       + (x.to !== undefined ? `<button data-stackstop="${x.id}" data-gp="${k}" title="Stop where it stands">■</button>` : "")
-      + (home ? `<button data-standdown="${x.id}" data-gp="${k}" title="Back into the garrison (defends every block you hold, never attacks)">⌂</button>` : "") + `</div>`;
+      + (home ? `<button data-standdown="${x.id}" data-gp="${k}" title="Back into the garrison (defends every block you hold, never attacks)">⌂</button>` : "")
+      + (splitPart(x, "half") ? `<button data-split="half" data-sid="${x.id}" data-gp="${k}" title="Split in two: half of every kind of troop forms a stack of its own here">½</button>` : "")
+      + (splitPart(x, "guns") ? `<button data-split="guns" data-sid="${x.id}" data-gp="${k}" title="Detach the guns with a quarter of the infantry as escort">Guns</button>` : "")
+      + (stackAt(s, x.block).length > 1 && stackAt(s, x.block)[0].id === x.id ? `<button data-merge="${x.block}" data-gp="${k}" title="Merge your stacks on block ${x.block + 1} into one">Merge</button>` : "") + `</div>`;
   }
   if (mine.length && ui.stack === null) html += `<div class="ghint">Pick a stack, then right-click a block to move or attack.</div>`;
   return html + `</div>`;
