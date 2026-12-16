@@ -778,3 +778,17 @@ table.over-stats td:last-child { text-align: right; color: var(--gold); font-var
 /* buildable ground (Tijmen 2026-12-12): open plots you hold vs ground nothing can go on; the pixel ring hatches closed ground */
 .wedge.open path.hit.empty { fill: #1f3328; }
 .wedge.closed path.hit.empty { fill: #2a1a24; }
+/* mining ships and debris (mining.ts) */
+.orow.miner .on { color: #e0c48a; }
+.hold { display: inline-block; width: 34px; height: 6px; background: #2a2f3a; vertical-align: middle; margin-left: 3px; }
+.hold > span { display: block; height: 100%; background: #e0a050; }
+.minejobs { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 4px; }
+.minejobs button { text-align: left; font-size: 12px; }
+.minejobs button.on { border-image-source: var(--f-gold); }
+.minership { cursor: pointer; }
+.minership .msel { fill: none; stroke: var(--gold, #ffd36b); stroke-width: 1; }
+.debrisline { margin-top: 6px; padding: 4px 6px; border-left: 3px solid #b0643a; background: rgba(176, 100, 58, .08); font-size: 13px; }
+.debrisline button { margin-top: 4px; }
+.debris { pointer-events: none; }
+.debris .glint { animation: glint 1.6s steps(2) infinite; }
+@keyframes glint { 50% { opacity: .2; } }

@@ -269,3 +269,22 @@ test("a version 26 save loads with depot shares: importers drain, exporters feed
   assert.equal(got.targets, undefined);
 });
 
+
+test("a version 27 save loads: mining ships keep their belt as their job (rivals' on auto), and there is no debris yet", () => {
+  let e = newEmpire(6);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const belt = a + 50; // any id: the step only reshapes the ships
+  const old = JSON.parse(JSON.stringify({ version: 27, empire: e, colony: a }));
+  old.empire.miners = [{ id: 1, at: a }, { id: 2, at: a, belt, arrive: old.empire.month + 2 }, { id: 3, at: a, belt, arrive: 0 }];
+  old.empire.rivals[0].miners = [{ id: 9, at: belt, belt, arrive: 0 }];
+  const s = migrate(old)!;
+  assert.equal(s.version, SAVE_VERSION);
+  const [idle, flying, working] = s.empire.miners;
+  assert.deepEqual(idle, { id: 1, at: a, hold: {} });
+  assert.equal(flying.to, belt);
+  assert.deepEqual(flying.job, { kind: "belt", at: belt });
+  assert.equal(working.at, belt);
+  assert.equal(s.empire.rivals[0].miners[0].auto, true);
+  assert.deepEqual(s.empire.debris, []);
+});

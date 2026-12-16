@@ -773,17 +773,39 @@ export const HULLS = [
   { id: "bulk", name: "Bulk Hauler", hold: 60, cost: { alloys: 60, minerals: 40 } as Partial<Stock>, buildMonths: 3, tech: "bulk_haulers" },
 ];
 
-/** Asteroid belts are mined by mining ships: built at a Space Shipyard like a freighter, then assigned to a belt, where
- *  each ship ships `yield` (plus the belt's own `extra`, picked by its seed) to your depot in that system every month.
- *  A belt has room for `size` ships (BODIES.belt), shared by every faction. */
+/** Asteroid belts are mined by mining ships: built at a Space Shipyard like a freighter, then told to work a belt (or a
+ *  debris field, DEBRIS), where each ship digs `yield` a month (plus the belt's own `extra`, picked by its seed) into
+ *  its hold. Full (`hold`), it flies the load to its depot (the nearest colony, or the one you pick), unloads, and goes
+ *  back. A belt has room for `size` ships working it (BODIES.belt), shared by every faction. */
 export const BELT = {
   miner: { alloys: 50, minerals: 30 } as Partial<Stock>,
   minerMonths: 3,
-  yield: { minerals: 4 } as Partial<Stock>,
+  yield: { minerals: 6 } as Partial<Stock>,
   /** What else a belt gives per ship, one per belt by its seed: metal-rich, icy, crystal or plain rock. */
-  extras: [{ name: "metal-rich", give: { alloys: 2 } }, { name: "icy", give: { food: 3 } }, { name: "crystalline", give: { research: 2 } }, { name: "rocky", give: { minerals: 3 } }] as { name: string; give: Partial<Stock> }[],
+  extras: [{ name: "metal-rich", give: { alloys: 3 } }, { name: "icy", give: { food: 4 } }, { name: "crystalline", give: { research: 3 } }, { name: "rocky", give: { minerals: 4 } }] as { name: string; give: Partial<Stock> }[],
+  /** Goods a mining ship carries before it flies home to unload. */
+  hold: 60,
+  /** Months per AU a mining ship takes to cross a system (light tugs, quicker than TRAVEL); trips between systems take
+   *  the usual time. */
+  perAU: 0.3,
   /** Ships a rival keeps per belt in a system it holds, and how often it thinks about adding one (months). */
   aiMiners: 2, aiEvery: 6,
+};
+/** Debris fields: what is left of the warships and armed stations destroyed in a battle, drifting over the planet they
+ *  fell at. Mining ships salvage them (no berths: anyone can pick at a field). A field drifts apart slowly. */
+export const DEBRIS = {
+  /** Share of a wreck's build cost (its alloys and minerals) left in the field. */
+  share: 0.4,
+  /** Research per wreck, from picking through enemy (and your own) hulls. */
+  research: 6,
+  /** Goods one mining ship salvages a month: faster than digging rock. */
+  rate: 16,
+  /** Share of each good that drifts off a month, and below how many goods in all a field is gone. */
+  decay: 0.015, min: 4,
+  /** A mining ship caught by an enemy fleet leaves this share of its cost (and its hold). */
+  minerShare: 0.5,
+  /** An auto miner only bothers with a field holding at least this much. */
+  worth: 20,
 };
 /** Ring habitats: built at a Space Shipyard (needs Habitat Rings), then extended two segments at a time. */
 export const RING = {

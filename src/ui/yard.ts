@@ -79,7 +79,7 @@ function cards(k: number): Card[] {
 function shipsHere(k: number): string {
   const e = ui.empire, s = sysOf(k), ws = stationed(e.warships, s);
   const hs = hullsAt(e, k), home = hs.filter((h) => docked(e, h)).length;
-  const idle = e.miners.filter((m) => m.belt === undefined).length, army = landersOf(e).find((l) => l.planet === k), spare = shipsLeft(e);
+  const idle = e.miners.filter((m) => !m.job && !m.auto).length, army = landersOf(e).find((l) => l.planet === k), spare = shipsLeft(e);
   const bits = [
     ws.length ? `⚔ ${SHIP_CLASS_IDS.map((c) => [c, ws.filter((w) => (w.cls ?? "frigate") === c).length] as const).filter(([, n]) => n).map(([c, n]) => plural(n, c)).join(", ")} in ${e.galaxy.systems[s].name}` : "",
     hs.length ? `🚚 ${plural(hs.length, "freighter")} (${home} docked)` : "",

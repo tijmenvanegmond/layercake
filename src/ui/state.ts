@@ -21,7 +21,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 27;
+export const SAVE_VERSION = 28;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -221,7 +221,23 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
     return { ...s, version: 27, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
       rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
   },
+  // v27 -> v28: mining ships fill a hold and haul it home (bodies.ts). A ship on a belt keeps it as its job (rivals' go
+  // on auto); one still on its way keeps flying there. No debris fields yet.
+  27: (s) => ({ ...s, version: 28, empire: { ...minersV28(s.empire, false, s.empire.month ?? 0),
+    rivals: s.empire.rivals.map((r: any) => minersV28(r, true, s.empire.month ?? 0)), debris: [] } }),
 };
+function minersV28(f: any, auto: boolean, month: number): any {
+  return { ...f, miners: (f.miners ?? []).map((m: any) => {
+    const out: any = { id: m.id, at: m.at, hold: {} };
+    if (m.belt !== undefined) {
+      out.job = { kind: "belt", at: m.belt };
+      if ((m.arrive ?? 0) > month && m.at !== m.belt) Object.assign(out, { to: m.belt, depart: month, arrive: m.arrive, path: [Math.floor(m.belt / 100)] });
+      else out.at = m.belt;
+    }
+    if (auto) out.auto = true;
+    return out;
+  }) };
+}
 
 /** v22 -> v23: fill in every Faction field (and a rival's war and partners) the save left out. */
 export function allFields(empire: any): any {
@@ -384,6 +400,8 @@ export const ui = {
   gsel: null as number | null,
   /** The fleet picked in the outliner: right-clicks on the maps give it orders. */
   fleet: null as number | null,
+  /** The mining ship picked in the outliner or on the map: right-clicks give it jobs. */
+  miner: null as number | null,
   /** The army picked in the outliner (the planet it waits over): right-clicks send it there. */
   army: null as number | null,
   /** The army's escort: a fleet id, -1 for none, null to take the strongest fleet beside it. */
@@ -448,7 +466,7 @@ ui.over = gameOver(ui.empire);
 /** Start over in a fresh system. */
 export function resetEmpire(seed: number) {
   ui.empire = newEmpire(seed); spare = null;
-  Object.assign(ui, { menu: null, preview: null, colony: null, at: 0, selected: null, gsel: null, view: "system", won: false, pinned: null, tool: null, over: null, drop: null, fleet: null, stack: null });
+  Object.assign(ui, { menu: null, preview: null, colony: null, at: 0, selected: null, gsel: null, view: "system", won: false, pinned: null, tool: null, over: null, drop: null, fleet: null, miner: null, stack: null });
   try { localStorage.removeItem(CHECK_KEY); localStorage.removeItem(BACK_KEY); } catch { /* storage blocked */ }
 }
 
@@ -480,7 +498,7 @@ export function rewindPoint(): Save | null {
 export function rewind(s: Save) {
   ui.empire = s.empire; spare = null;
   const c = s.colony !== null && colonyOn(s.empire, s.colony) ? s.colony : s.empire.colonies[0]?.planet ?? null;
-  Object.assign(ui, { colony: c, menu: null, preview: null, pinned: null, tool: null, over: null, drop: null, fleet: null, stack: null, speed: 0,
+  Object.assign(ui, { colony: c, menu: null, preview: null, pinned: null, tool: null, over: null, drop: null, fleet: null, miner: null, stack: null, speed: 0,
     view: c === null ? "system" : "planet", at: c === null ? 0 : sysOf(c), selected: c === null ? null : idxOf(c) });
   try { localStorage.removeItem(CHECK_KEY); localStorage.setItem(CHECK_KEY, JSON.stringify(s)); localStorage.removeItem(BACK_KEY); } catch { /* storage blocked */ }
   save();

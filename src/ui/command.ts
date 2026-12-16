@@ -24,6 +24,7 @@ import { save, ui } from "./state.ts";
 import { sfx, toast } from "./fx.ts";
 import { CX, CY, RES_SHORT, setHtml } from "./util.ts";
 import { esc } from "./esc.ts";
+import { minerPanel, minerRows } from "./mining.ts";
 
 const sname = (s: number) => ui.empire.galaxy.systems[s]?.name ?? "?";
 const pname = (p: number) => planetOf(ui.empire.galaxy, p)?.name ?? "?";
@@ -70,14 +71,14 @@ const escortsAt = (planet: number) => navy().filter((f) => !f.army && (() => { c
 // ------------------------------------------------------------------ orders from the maps
 /** Pick a fleet (or nothing). */
 export function pickFleet(id: number | null) {
-  ui.fleet = id; ui.army = null;
+  ui.fleet = id; ui.army = null; ui.miner = null;
   if (id === null) return;
   const lead = leadOf(ws(), id);
   if (lead && ui.view === "galaxy") ui.gsel = lead.to ?? lead.at;
   if (lead && ui.view === "system" && !flying(lead) && lead.at !== ui.at) { ui.at = lead.at; ui.selected = null; }
 }
 export function pickArmy(planet: number | null) {
-  ui.army = planet; ui.fleet = null; ui.escort = null;
+  ui.army = planet; ui.fleet = null; ui.escort = null; ui.miner = null;
   if (planet !== null && ui.view === "galaxy") ui.gsel = sysOf(planet);
 }
 
@@ -109,6 +110,12 @@ export function commandTo(s: number, planet: number | undefined, layer: Layer | 
   return true;
 }
 /** Right-click on an enemy fleet with a fleet picked: hunt it. */
+/** Pick a mining ship (or nothing); on the system map, go to the system it is in. */
+export function pickMiner(id: number | null) {
+  ui.miner = id; ui.fleet = null; ui.army = null;
+  const m = ui.empire.miners.find((x) => x.id === id);
+  if (m && ui.view === "system") { const s = sysOf(m.to !== undefined && (m.arrive ?? 0) <= ui.empire.month ? m.to : m.at); if (s !== ui.at && ui.empire.known.includes(s)) { ui.at = s; ui.selected = null; } }
+}
 export function attackFleet(side: string, fleet: number): boolean {
   const f = fleetById(ui.fleet);
   if (!f) return false;
@@ -140,8 +147,8 @@ export function statusLine(f: Fleet) {
 
 export function renderOutliner() {
   const fleets = navy(), arms = armies();
-  if (!fleets.length && !arms.length) { setHtml("fleetbar", ""); return; }
-  let html = `<div class="outliner"><div class="ohead"><b>Outliner</b><span class="zero">⚔${fleets.length} 🪖${arms.length}</span><button class="ib" data-outliner title="${ui.outlinerShut ? "Show" : "Fold"} the outliner">${ui.outlinerShut ? "▸" : "▾"}</button></div>`;
+  if (!fleets.length && !arms.length && !ui.empire.miners.length) { setHtml("fleetbar", ""); return; }
+  let html = `<div class="outliner"><div class="ohead"><b>Outliner</b><span class="zero">⚔${fleets.length} 🪖${arms.length}${ui.empire.miners.length ? ` ⛏${ui.empire.miners.length}` : ""}</span><button class="ib" data-outliner title="${ui.outlinerShut ? "Show" : "Fold"} the outliner">${ui.outlinerShut ? "▸" : "▾"}</button></div>`;
   if (!ui.outlinerShut) {
     if (fleets.length) {
       html += `<div class="osec">Fleets</div>`;
@@ -175,10 +182,12 @@ export function renderOutliner() {
         }
       }
     }
+    html += minerRows();
   }
   html += `</div>`;
-  const f = fleetById(ui.fleet);
+  const f = fleetById(ui.fleet), mi = ui.empire.miners.find((m) => m.id === ui.miner);
   if (f) html += fleetPanel(f);
+  else if (mi) html += minerPanel(mi);
   else if (ui.army !== null) {
     const a = arms.find((x) => x.kind === "waiting" && x.planet === ui.army);
     if (a) html += armyPanel(a); else ui.army = null;

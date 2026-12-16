@@ -18,6 +18,7 @@
 //   (it repairs at home). A fleet blockading an enemy colony lives off the raid. Anything else loses hull to attrition.
 // - Wars are between you and one rival (rivals don't fight each other yet). Rivals arm when relations sour, declare
 //   when hostile and armed, defend their systems and strike your nearest one, and sue for peace when beaten.
+import { addDebris, wreckOf } from "./debris.ts";
 import { DEFENCE, DIPLOMACY, LAYERS, RIVALS, SHIP_CLASSES, WAR, WARSHIP } from "./data.ts";
 import type { ShipClass } from "./data.ts";
 import { LIFTABLE, ORBITAL_BY_ID, orbitals } from "./engine.ts";
@@ -364,6 +365,7 @@ export function warMonth(e: Empire, news: LogEntry[]): Empire {
   let myCols = e.colonies;
   const fought = new Set<number>();
   const battles: BattleRecord[] = [];
+  let debris = e.debris ?? [];
   // battles over each planet, then who holds which orbits
   const againstMe = new Set<number>(), mySiege = new Map<number, Layer>();
   const held = new Map<string, Set<number>>(), theirSiege = new Map<string, Map<number, Layer>>();
@@ -377,6 +379,7 @@ export function warMonth(e: Empire, news: LogEntry[]): Empire {
     myCols = settlePlatforms(myCols, myUnits, res.a, g, true, news, month);
     const theirs = res.b.filter(isShip).map(stripUnit);
     const cols = settlePlatforms(r.colonies, theirUnits, res.b, g, false, news, month);
+    for (const f of res.fights) for (const u of [...f.a, ...f.b]) if (u.dmg >= u.hp) debris = addDebris(debris, f.planet, wreckOf(u.what), month);
     for (const f of res.fights) battles.push({ planet: f.planet, foe: r.id, mine: f.a, theirs: f.b, mineHome: homeOf(myCols).has(f.planet), theirHome: homeOf(r.colonies).has(f.planet) });
     for (const f of res.fights) news.push({ tick: month, text: `Battle over ${planetOf(g, f.planet)?.name ?? nameOf(g, f.system)} with the ${name}: you lost ${f.lostA}, they lost ${f.lostB}`, kind: f.lostA > f.lostB ? "bad" : f.lostB > f.lostA ? "good" : "info" });
     for (const s of heldAgainst(mine, theirs)) againstMe.add(s);
@@ -396,7 +399,8 @@ export function warMonth(e: Empire, news: LogEntry[]): Empire {
   });
   // your fleets that were stopped pick up their trip where it was cut, once they get away
   const navy = resume.size ? me.navy.map((f) => (resume.has(f.id) ? { ...f, route: [resume.get(f.id)!, ...(f.route ?? [])] } : f)) : me.navy;
-  return { ...me, navy, rivals, battles: battles.length ? battles : undefined };
+  for (const d of debris) if (!(e.debris ?? []).some((x) => x.planet === d.planet)) news.push({ tick: month, text: `Wreckage drifts over ${planetOf(g, d.planet)?.name ?? "?"}: mining ships can salvage it`, kind: "info" });
+  return { ...me, navy, rivals, debris, battles: battles.length ? battles : undefined };
 }
 
 /** Flying warships inside a system in `held` (not where they left from or are going) stop there, in high orbit over
