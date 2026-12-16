@@ -182,6 +182,8 @@ function linkGain(blocks: Block[], k: number, as: Block, techs: readonly string[
  *  `sites` per kind (the first ones round the ring), only the kinds in `keys` if given. */
 /** Good orbit links less bad ones that an orbital in this slot would add. */
 function orbitLinkGain(orbit: (string | null)[][], block: number, layer: number, id: string): number {
+  const n = orbit.length, near = [-2, -1, 0, 1, 2].some((d) => orbit[(block + d + n) % n].some((x, l) => x && !(d === 0 && l === layer)));
+  if (!near) return 0; // nothing within two slots: no link to make (keeps the planner cheap)
   const { made, lost } = orbitLinkChange(orbit, block, layer, id), v = (l: typeof made) => l.reduce((t, x) => t + (x.synergy.bad ? -1 : 1), 0);
   return v(made) - v(lost);
 }

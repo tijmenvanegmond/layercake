@@ -119,17 +119,22 @@ export interface ActiveOrbitSynergy { synergy: OrbitSynergyDef; a: OrbitPos; b: 
  *  side by side in the same layer (over blocks i and i + 1), or stacked (low and high over the same block). A pair fires
  *  each way round that matches, so two Solar Arrays side by side both get their share. */
 export function orbitSynergies(orbit: (string | null)[][]): ActiveOrbitSynergy[] {
-  const out: ActiveOrbitSynergy[] = [];
+  const out: ActiveOrbitSynergy[] = [], n = orbit.length;
   const id = (p: OrbitPos) => orbit[p.block]?.[p.level] ?? null;
-  for (const [p, q] of orbitPairs(orbit.length)) {
+  // a chain link (OrbitSynergyDef.chain) needs side a to sit next to that kind too: elevator -> depot -> forge/yard
+  const fed = (p: OrbitPos, kind?: string) => !kind || orbitNeighbours(n, p).some((q) => isOrbital(id(q), kind));
+  for (const [p, q] of orbitPairs(n)) {
     if (!id(p) || !id(q)) continue;
     for (const s of ORBIT_SYNERGIES) {
-      if (isOrbital(id(p), s.a) && isOrbital(id(q), s.b)) out.push({ synergy: s, a: p, b: q });
-      if (isOrbital(id(q), s.a) && isOrbital(id(p), s.b)) out.push({ synergy: s, a: q, b: p });
+      if (isOrbital(id(p), s.a) && isOrbital(id(q), s.b) && fed(p, s.chain)) out.push({ synergy: s, a: p, b: q });
+      if (isOrbital(id(q), s.a) && isOrbital(id(p), s.b) && fed(q, s.chain)) out.push({ synergy: s, a: q, b: p });
     }
   }
   return out;
 }
+/** The three slots next to p: either side in its layer, and the one above or below it. */
+export const orbitNeighbours = (n: number, p: OrbitPos): OrbitPos[] =>
+  [{ block: (p.block + n - 1) % n, level: p.level }, { block: (p.block + 1) % n, level: p.level }, { block: p.block, level: 1 - p.level }];
 /** Every pair of neighbouring orbit slots once: along each layer (wrapping round), then low under high. */
 export function orbitPairs(n: number): [OrbitPos, OrbitPos][] {
   const out: [OrbitPos, OrbitPos][] = [];
@@ -143,7 +148,7 @@ export function skyLinks(blocks: Block[], orbit: (string | null)[][]): ActiveSky
   const out: ActiveSkyLink[] = [];
   orbit.forEach((stack, block) => stack.forEach((id, level) => {
     const d = blocks[block]?.district;
-    if (id && d) for (const link of SKY_LINKS) if (link.district === d && isOrbital(id, link.orbital)) out.push({ link, block, level });
+    if (id && d) for (const link of SKY_LINKS) if (link.district === d && isOrbital(id, link.orbital) && link.layers.includes(level)) out.push({ link, block, level });
   }));
   return out;
 }
@@ -153,19 +158,10 @@ export function onTether(orbit: (string | null)[][], block: number, layer: numbe
   return layer === 0 ? el(block - 1) || el(block + 1) : layer === 1 && el(block);
 }
 export const orbitLinkKey = (s: ActiveOrbitSynergy) => `${s.synergy.id}:${s.a.block}-${s.a.level}:${s.b.block}-${s.b.level}`;
-/** The orbit links an orbital in slot (block, level) would make and break (only its own neighbours, so it stays cheap). */
+/** The orbit links an orbital in slot (block, level) would make and break, anywhere it reaches (a chain link can be
+ *  two slots away), so the whole orbit is compared. */
 export function orbitLinkChange(orbit: (string | null)[][], block: number, level: number, id: string | null): { made: ActiveOrbitSynergy[]; lost: ActiveOrbitSynergy[] } {
-  const n = orbit.length, p = { block, level };
-  const near = [{ block: (block + n - 1) % n, level }, { block: (block + 1) % n, level }, { block, level: 1 - level }];
-  const at = (here: string | null) => near.flatMap((q) => {
-    const there = orbit[q.block]?.[q.level] ?? null, out: ActiveOrbitSynergy[] = [];
-    if (here && there) for (const s of ORBIT_SYNERGIES) {
-      if (isOrbital(here, s.a) && isOrbital(there, s.b)) out.push({ synergy: s, a: p, b: q });
-      if (isOrbital(there, s.a) && isOrbital(here, s.b)) out.push({ synergy: s, a: q, b: p });
-    }
-    return out;
-  });
-  const was = at(orbit[block]?.[level] ?? null), now = at(id);
+  const was = orbitSynergies(orbit), now = orbitSynergies(orbit.map((o, k) => (k === block ? o.map((x, l) => (l === level ? id : x)) : o)));
   const wk = new Set(was.map(orbitLinkKey)), nk = new Set(now.map(orbitLinkKey));
   return { made: now.filter((s) => !wk.has(orbitLinkKey(s))), lost: was.filter((s) => !nk.has(orbitLinkKey(s))) };
 }

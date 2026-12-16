@@ -283,10 +283,24 @@ test("orbit: the elevator is tethered to the block below, boosts it, and orbit l
   assert.equal(economy(two).orbitSynergies.filter((x) => x.synergy.id === "solar_field").length, 2, "a pair of the same kind links both ways round");
 });
 
-test("sky links: a Solar Array right over a Generator feeds it, over a farm it shades the fields", () => {
+test("supply chain: elevator -> depot -> forge and shipyard; the depot must be fed by the elevator", () => {
+  const s = planet(["mountain/mine", "plains/city", "plains/city", "plains/city", "plains/city", "plains/city", "plains/city", "plains/city"], { alloys: 3000, minerals: 3000 }, ["elevator_theory", "orbital_logistics"]);
+  let t = apply(s, { kind: "orbital", id: "depot", block: 1, layer: 0 });
+  t = apply(t, { kind: "orbital", id: "zero_g", block: 2, layer: 0 });
+  t = apply(t, { kind: "orbital", id: "shipyard", block: 1, layer: 1 });
+  assert.deepEqual(economy(t).orbitSynergies.map((x) => x.synergy.id), [], "no elevator: no chain");
+  const made = orbitLinkChange(t.orbit, 0, 0, "elevator").made.map((x) => x.synergy.id).sort();
+  assert.deepEqual(made, ["cargo_hub", "supply_forge", "supply_yard"], "the elevator lights the whole chain, two slots away too");
+  const u = apply(t, { kind: "orbital", id: "elevator", block: 0, layer: 0 });
+  assert.equal(economy(u).orbit[2][0]!.yield.alloys! - economy(t).orbit[2][0]!.yield.alloys!, 3);
+  assert.equal(economy(u).orbit[1][1]!.yield.alloys, 2);
+});
+
+test("sky links: a Solar Array in low orbit right over a Generator feeds it, over a farm it shades the fields", () => {
   const s = planet(["plains/energy", "fertile/farm", "plains/city", "plains/city", "plains/city", "plains/city"], { alloys: 2000, minerals: 1000 });
   const gen = economy(s).blocks[0].yield.energy!, food = economy(s).blocks[1].yield.food!;
-  let t = apply(s, { kind: "orbital", id: "solar", block: 0, layer: 1 });
+  assert.deepEqual(economy(apply(s, { kind: "orbital", id: "solar", block: 0, layer: 1 })).skyLinks, [], "only from low orbit");
+  let t = apply(s, { kind: "orbital", id: "solar", block: 0, layer: 0 });
   assert.deepEqual(economy(t).skyLinks.map((x) => x.link.id), ["power_feed"]);
   assert.equal(economy(t).blocks[0].yield.energy, gen + 2);
   assert.deepEqual(skyLinkChange(t, { kind: "orbital", id: "solar", block: 1, layer: 0 }).made.map((x) => x.link.id), ["sun_shade"]);

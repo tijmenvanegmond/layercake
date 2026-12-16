@@ -326,6 +326,8 @@ export interface SkyLinkDef {
   /** Orbital family (kind). */
   orbital: string;
   district: string;
+  /** The layers it works from (Tijmen 2026-12-16: solar over the ground only from low orbit). */
+  layers: number[];
   onBlock: Effect;
   desc: string;
   bad?: boolean;
@@ -342,6 +344,8 @@ export interface OrbitSynergyDef {
   desc: string;
   /** A bad link (drawn red). */
   bad?: boolean;
+  /** A chain link: side a must also sit next to an orbital of this kind (elevator -> depot -> forge). */
+  chain?: string;
 }
 
 /** Something that happens out of the blue. Picked by weight every EVENTS.every months (seeded, so replays match). */

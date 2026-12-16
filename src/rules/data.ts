@@ -1006,14 +1006,18 @@ export const ORBITALS: OrbitalDef[] = [
  *  "bit too many positives"). */
 export const ORBIT_SYNERGIES: OrbitSynergyDef[] = [
   { id: "freight", name: "Freight line", a: "elevator", b: "zero_g", onB: { add: { alloys: 2 } }, desc: "Zero-G Foundry next to a Space Elevator: +2 alloys" },
+  // the supply chain (Tijmen 2026-12-16): elevator -> depot -> forges and shipyards
+  { id: "cargo_hub", name: "Cargo hub", a: "elevator", b: "depot", desc: "Orbital Depot next to a Space Elevator: starts a supply chain, forges and shipyards next to the depot gain" },
+  { id: "supply_forge", name: "Supply chain", a: "depot", b: "zero_g", chain: "elevator", onB: { add: { alloys: 3 } }, desc: "Zero-G Foundry next to a depot fed by an elevator: +3 alloys" },
+  { id: "supply_yard", name: "Supply chain", a: "depot", b: "shipyard", chain: "elevator", onB: { add: { alloys: 2 } }, desc: "Shipyard next to a depot fed by an elevator: +2 alloys" },
   { id: "solar_field", name: "Solar field", a: "solar", b: "solar", onB: { add: { energy: 1 } }, desc: "Solar Arrays next to each other: +1 power each" },
   { id: "microgravity_lab", name: "Microgravity lab", a: "zero_g", b: "habitat", onB: { add: { research: 2 } }, desc: "Orbital Habitat next to a Zero-G Foundry: +2 research" },
   { id: "exhaust", name: "Yard exhaust", a: "shipyard", b: "solar", onB: { add: { energy: -2 } }, bad: true, desc: "Solar Array next to a Space Shipyard: -2 power (exhaust fouls the panels)" },
 ];
-/** Sky links (economy.ts skyLinks): an orbital right over a block (either layer) changes the district below. */
+/** Sky links (economy.ts skyLinks): an orbital right over a block, in one of its layers, changes the district below. */
 export const SKY_LINKS: SkyLinkDef[] = [
-  { id: "power_feed", name: "Power feed", orbital: "solar", district: "energy", onBlock: { add: { energy: 2 } }, desc: "Solar Array right over a Generator district: +2 power, beamed down" },
-  { id: "sun_shade", name: "Sun shade", orbital: "solar", district: "farm", onBlock: { mult: { food: -0.25 } }, bad: true, desc: "Solar Array right over a farm: -25% food, it shades the fields" },
+  { id: "power_feed", name: "Power feed", orbital: "solar", district: "energy", layers: [0], onBlock: { add: { energy: 2 } }, desc: "Solar Array in low orbit right over a Generator district: +2 power, beamed down" },
+  { id: "sun_shade", name: "Sun shade", orbital: "solar", district: "farm", layers: [0], onBlock: { mult: { food: -0.25 } }, bad: true, desc: "Solar Array in low orbit right over a farm: -25% food, it shades the fields" },
 ];
 /** Building off the end of a Space Elevator (Tijmen 2026-12-16): an orbital beside the elevator in low orbit, or right
  *  above it in high orbit, costs this much less (its goods come up the tether). */
