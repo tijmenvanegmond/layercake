@@ -129,7 +129,7 @@ export function renderBar(eco: Economy, st: GameState = ui.state) {
   const nav = alertButton() + `<button data-help class="ib" title="Keys (?)">?</button>`;
   if (ui.colony === null) {
     const f = ui.empire.fleet.find((x) => x.kind === "colony");
-    const msg = f ? `🚀 To ${planetOf(ui.empire.galaxy, f.to)!.name}: ${Math.max(0, f.arrive - ui.empire.month)} mo` : `☀ ${ui.sys.name}: pick a world to settle`;
+    const msg = f ? `🚀 To ${planetOf(ui.empire.galaxy, f.to)!.name}: ${Math.max(0, f.arrive - ui.empire.month)} mo` : ui.empire.colonies.some((c) => c.state.phase === "colony") ? `☀ ${ui.sys.name}` : `☀ ${ui.sys.name}: pick a world to settle`;
     setHtml("bar", `<span class="logo">LAYERCAKE</span><span class="goal">${msg}</span><span class="spacer"></span>${clockRuns() ? `<span class="speed">${sp}</span>` : ""}${nav}${research}${opts}`);
     return;
   }

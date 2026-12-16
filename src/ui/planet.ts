@@ -11,6 +11,7 @@ import { sysOf } from "../rules/galaxy.ts";
 import { LIGHT, pixelRing } from "./pixel.ts";
 import type { Sites } from "./pixel.ts";
 import { planetR } from "./system.ts";
+import { lightStep, orbUrl } from "./orbs.ts";
 import { baseOf } from "./camera.ts";
 import { cityPops } from "../rules/pops.ts";
 import { STARS } from "../rules/data.ts";
@@ -225,10 +226,9 @@ function backdrop(body: string): string {
       const t = kin.length === 1 ? (a0 + a1) / 2 : a0 + ((a1 - a0) * m) / (kin.length - 1), [x, y] = at(t);
       const r = Math.max(10, Math.min(24, planetR(q) * 1.8)), id = pid(ui.at, j);
       const mine = !!colonyOn(ui.empire, id), theirs = rivalOn(ui.empire, id);
-      const col = q.kind === "gas" ? "#d9a066" : CLASS_BY_ID[q.planetClass]?.color ?? "#888";
       out += `<g class="backdrop ctx kin-body" data-ctx="body:${j}">`
         + (mine || theirs ? `<circle class="claim" cx="${f1(x)}" cy="${f1(y)}" r="${r + 5}" stroke="${mine ? "#ffd36b" : RIVAL_BY_ID[theirs!.id].color}"/>` : "")
-        + (q.kind === "ring" ? `<circle class="ring-body" cx="${f1(x)}" cy="${f1(y)}" r="${r}" stroke="${col}"/>` : `<circle cx="${f1(x)}" cy="${f1(y)}" r="${r}" fill="${col}"/>`)
+        + `<image class="orb" href="${orbUrl(q, planetR(q), lightStep(LIGHT), mine || !!theirs)}" x="${f1(x - r)}" y="${f1(y - r)}" width="${f1(2 * r)}" height="${f1(2 * r)}"/>` // the system map's pixel picture
         + `<text class="ctx-name" x="${f1(x)}" y="${f1(y + r + 22)}">${q.name}</text>`
         + `<title>${q.name}: ${q.kind === "ring" ? "ring habitat" : q.kind === "moon" ? "moon" : "world"}${mine ? ", your colony" : theirs ? ", held by a rival" : ""}: click to go there</title></g>`;
     });
