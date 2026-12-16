@@ -9,11 +9,13 @@ export type Ask = { id: number; empire: Empire };
 /** Your colonies' economies (as stored, and as their panels see them when that differs): the page would otherwise work
  *  them all out again the moment the month lands. */
 export type Ecos = ({ own: Economy; view?: Economy } | null)[];
-export type Answer = { id: number; next: Empire; ecos: Ecos } | { id: number; error: string };
+/** `ms`: the worker's own time on the month (the page times sending and taking it). */
+export type Answer = { id: number; next: Empire; ecos: Ecos; ms: number } | { id: number; error: string };
 
 onmessage = (ev: MessageEvent<Ask>) => {
   const { id, empire } = ev.data;
   let answer: Answer;
+  const t = performance.now();
   try {
     const next = tickEmpire(empire);
     const ecos: Ecos = next.colonies.map((c) => {
@@ -21,7 +23,7 @@ onmessage = (ev: MessageEvent<Ask>) => {
       const v = colonyView(next, c);
       return v === c.state ? { own: economy(c.state) } : { own: economy(c.state), view: economy(v) };
     });
-    answer = { id, next, ecos };
+    answer = { id, next, ecos, ms: performance.now() - t };
   } catch (err) { answer = { id, error: err instanceof Error ? err.message : String(err) }; }
   postMessage(answer);
 };
