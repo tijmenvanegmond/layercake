@@ -112,10 +112,11 @@ export const BUILDINGS: BuildingDef[] = [
   { id: "vertical_farm", name: "Vertical Farm", short: "VFm", districts: ["city"], cost: 150, tech: "vertical_farms",
     effect: { add: { food: 3, energy: -1 } }, desc: "+3 food in the city" },
   // planet tapping (core.ts): a bore down to the molten core. Big output, but it drains the planet's core for everyone on it
-  // (2026-12-12, Tijmen "core draining isn't worth it": a burst of alloys, twice the drain; see CORE)
-  { id: "core_tap", name: "Core Tap", short: "Tap", districts: ["mine", "energy"], cost: 250, tech: "core_tap",
+  // (2026-12-12, Tijmen "core draining isn't worth it": a burst of alloys, twice the drain; 2026-12-16 "too weak, no big
+  // impact": twice the output again, the best single building in the game while the core lasts, and it drains it faster)
+  { id: "core_tap", name: "Core Tap", short: "Tap", districts: ["mine", "energy"], cost: 300, tech: "core_tap",
     terrain: ["volcano"], anyTerrainTech: "mantle_bores", core: true,
-    effect: { add: { alloys: 4, minerals: 4, energy: 4 } }, desc: "+4 alloys, +4 minerals, +4 power smelted from the molten core. Drains the core 2 a month" },
+    effect: { add: { alloys: 8, minerals: 6, energy: 8 } }, desc: "+8 alloys, +6 minerals, +8 power smelted from the molten core, up to +50% while it is full, more on a volcanic world. Drains the core 3 a month" },
   // defences and barracks (ground war, ground.ts): military districts only
   { id: "flak_battery", name: "Flak Battery", short: "Flk", districts: ["military"], cost: 120, flak: 0.08, skyGuns: { attack: 6, arc: 2 },
     effect: { add: { energy: -1 } }, desc: "Shoots down 8% more of every landing on this planet, and hits enemy warships in low orbit up to 2 slots either side" },
@@ -1061,12 +1062,15 @@ export const BASE_YIELD = { minerals: 2, energy: 2, food: 2, research: 1 };
  *  fall off to nothing; below `quakeBelow` quakes shake buildings near taps; at zero the core is dead: volcanoes go extinct
  *  (mountains) and vents go quiet (plains). A tidal moon's giant kneads heat back in (`regen` a month). */
 export const CORE = {
-  perBlock: 10,
+  /** 2026-12-16 (Tijmen "it should last 10x as long"): 10 -> 150, with taps drawing 3 instead of 2. */
+  perBlock: 150,
   classMult: { volcanic: 1.6, lava_moon: 1.2, barren: 0.6, arctic: 0.9 } as Record<string, number>,
   bodyMult: { planet: 1, moon: 0.5, belt: 0, ring: 0 } as Record<string, number>,
-  regen: { lava_moon: 0.6 } as Record<string, number>,
+  regen: { lava_moon: 0.9 } as Record<string, number>,
   /** Heat a lit tap draws a month. */
-  tapDrain: 2,
+  tapDrain: 3,
+  /** A full core: taps run at this times their output, easing to x1 where they start to fade. */
+  surge: 1.5,
   fadeBelow: 0.5,
   /** Heat Exchangers: taps keep full output down to this instead (quakes still start at quakeBelow). */
   exchangers: { tech: "heat_exchangers", fadeBelow: 0.25 },

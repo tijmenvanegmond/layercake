@@ -1,7 +1,7 @@
 // A colony's economy: synergies, yields, staffing, power, launches and food. economy() is memoised per state.
 import { AUTO_LIFT, CITY, DEPOT, HAPPY, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SKY_LINKS, SYNERGIES, TERRAIN_BONUSES, LEVELS } from "./data.ts";
 import { actionName, baseYield, bodyOf, BUILDING_BY_ID, buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, hasBuilding, isCliff, isOrbital, matches, ORBITAL_BY_ID, orbitals, techSum, TERRAIN_BY_ID, waitingFor, focusMult, isHub, levelOf } from "./ring.ts";
-import { heatOf, tapFactor } from "./core.ts";
+import { coreRichness, fadeOf, heatOf, tapFactor } from "./core.ts";
 import { OUTPUTS, RESOURCES } from "./types.ts";
 import type { Block, Effect, TerrainBonusDef, GameState, Layer, Lift, Mult, Plan, OrbitSynergyDef, Resource, SkyLinkDef, Stock, SynergyDef, Yield } from "./types.ts";
 
@@ -188,7 +188,7 @@ function orbitIndex(orbit: (string | null)[][]): (p: OrbitPos) => number {
 
 /** Raw yield of each block (district + building + terrain bonus + synergies), then each orbit slot
  *  (end 0 levels, then end 1 levels), before staffing and shortages. */
-export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], techs: string[] = [], syn = activeSynergies(blocks, techs), heat = 1): { add: Yield; mult: Mult; sources: string[] }[] {
+export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], techs: string[] = [], syn = activeSynergies(blocks, techs), heat = 1, rich = 1): { add: Yield; mult: Mult; sources: string[] }[] {
   const out = [...blocks, ...orbit.flat()].map(() => ({ add: {} as Yield, mult: {} as Mult, sources: [] as string[] }));
   const apply = (i: number, e: Effect | undefined, why: string) => {
     if (!e) return;
@@ -203,9 +203,9 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], tech
     if (b.district === "city" || L <= 1) apply(i, { add: d.yield }, `${d.name} district`);
     else apply(i, { add: scaleYield(d.yield, LEVELS.output[L]) }, `${d.name} district L${L}`);
     for (const id of buildingsOn(b)) {
-      const bd = BUILDING_BY_ID[id], k = bd.core ? tapFactor(heat, techs) : 1;
-      // a Core Tap gives what the core has left to give (core.ts)
-      if (k < 1) apply(i, { add: scaleYield(bd.effect.add ?? {}, k) }, `${bd.name} at ${Math.round(k * 100)}%: the core is ${k > 0 ? "cooling" : "cold"}`);
+      const bd = BUILDING_BY_ID[id], k = bd.core ? tapFactor(heat, techs, rich) : 1;
+      // a Core Tap goes with the core (core.ts): more from a hot, rich one, less as it cools, nothing from a dead one
+      if (k !== 1) apply(i, { add: scaleYield(bd.effect.add ?? {}, k) }, `${bd.name} at ${Math.round(k * 100)}%: the core is ${heat <= 0 ? "cold" : heat < fadeOf(techs) ? "cooling" : "hot"}`);
       else apply(i, bd.effect, `${bd.name}: ${bd.desc}`);
     }
     if (b.district === "city" && b.focus && FOCUS_BY_ID[b.focus]) {
@@ -402,7 +402,7 @@ function economyOf(state: GameState): Economy {
   // blocks enemy troops hold produce nothing for you (and their cities house none of your workers)
   const mine = state.blocks.some((b) => b.holder) ? state.blocks.map((b) => (b.holder ? { ...b, district: null, building: null, building2: null, building3: null, focus: undefined } : b)) : state.blocks;
   const syn = activeSynergies(mine, state.techs);
-  const raw = rawYields(mine, state.orbit, state.techs, syn, heatOf(state));
+  const raw = rawYields(mine, state.orbit, state.techs, syn, heatOf(state), coreRichness(state));
   const n = state.blocks.length;
   const orbitStock = state.orbitStock ?? zero();
   /** Housing (positive workers) and jobs; a dark block offers no jobs and houses half. */
