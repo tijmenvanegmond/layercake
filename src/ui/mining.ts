@@ -10,7 +10,7 @@ import { checkMinerJob, landed, playerSide, RIVAL_BY_ID } from "../rules/empire.
 import { laneNeighbours, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import type { Resource, Stock } from "../rules/types.ts";
 import { esc } from "./esc.ts";
-import { openRow, osec, ZOOM_BTN } from "./command.ts";
+import { openRow, ZOOM_BTN } from "./command.ts";
 import { ui } from "./state.ts";
 import { RES_SHORT } from "./util.ts";
 
@@ -34,21 +34,17 @@ export function minerStatus(m: Miner): { label: string; cls: string; where: stri
   return { label: m.auto ? "… Looking for work" : "Idle", cls: "dim", where: pname(m.at) };
 }
 
-/** The outliner's Mining rows: one per ship. */
-export function minerRows(): string {
-  const ms = ui.empire.miners;
-  if (!ms.length) return "";
+/** The Mining section's count: ships, and how many haul or sit idle. */
+export function minerCount(ms: Miner[]): string {
   const hauling = ms.filter((m) => minerStatus(m).label.includes("Hauling")).length, idle = ms.filter((m) => !m.job && !m.auto).length;
-  let html = osec("mining", "Mining", `${ms.length}${hauling ? ` · ${hauling} hauling` : ""}${idle ? ` · ${idle} idle` : ""}`);
-  if (ui.folded.has("mining")) return html;
-  for (const m of ms) {
-    const st = minerStatus(m), fill = goodsIn(m.hold) / BELT.hold;
-    const open = ui.miner === m.id;
-    html += openRow(`<button class="orow miner ${open ? "on" : ""}" data-minercard="${m.id}" title="${open ? "Close" : `Pick ${minerName(m)}: give it a job, or right-click a belt, a debris field or your colony on the system map`}">`
-      + `<span class="on">${minerName(m)}${m.auto ? ' <small class="zero">auto</small>' : ""}</span><span class="os">${holdPips(fill)}</span>`
-      + `<span class="ol"><span class="st ${st.cls}">${st.label}</span> <span class="where">${esc(st.where)}</span></span></button>`, open ? minerBody(m) : "");
-  }
-  return html;
+  return `${ms.length}${hauling ? ` · ${hauling} hauling` : ""}${idle ? ` · ${idle} idle` : ""}`;
+}
+/** One mining ship's row in the Forces tab, open with its orders when picked. */
+export function minerRow(m: Miner): string {
+  const st = minerStatus(m), fill = goodsIn(m.hold) / BELT.hold, open = ui.miner === m.id;
+  return openRow(`<button class="orow miner ${open ? "on" : ""}" data-minercard="${m.id}" title="${open ? "Close" : `Pick ${minerName(m)}: give it a job, or right-click a belt, a debris field or your colony on the system map`}">`
+    + `<span class="on">${minerName(m)}${m.auto ? ' <small class="zero">auto</small>' : ""}</span><span class="os">${holdPips(fill)}</span>`
+    + `<span class="ol"><span class="st ${st.cls}">${st.label}</span> <span class="where">${esc(st.where)}</span></span></button>`, open ? minerBody(m) : "");
 }
 /** A little bar of how full the hold is. */
 const holdPips = (f: number) => `<span class="hold" title="Hold ${Math.round(f * 100)}% full"><span style="width:${Math.round(Math.min(1, f) * 100)}%"></span></span>`;

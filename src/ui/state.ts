@@ -412,8 +412,8 @@ export const ui = {
   scrapArm: null as number | null,
   /** The army's escort: a fleet id, -1 for none, null to take the strongest fleet beside it. */
   escort: null as number | null,
-  /** Forces tab sections folded shut (Mining and Ships in flight start folded: they can hold many ships). */
-  folded: new Set<string>(["mining", "ships"]),
+  /** Forces tab sections folded shut (Ships in flight and Elsewhere start folded: they can hold many ships). */
+  folded: new Set<string>(["ships", "elsewhere"]),
   /** The system under the mouse on the galaxy map (for the move preview), and whether Shift is down (queue). */
   hoverSys: null as number | null,
   shift: false,
