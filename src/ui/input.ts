@@ -23,7 +23,7 @@ import { OUTPUTS } from "../rules/types.ts";
 import type { Action, Layer, Resource } from "../rules/types.ts";
 import { checkWin, feedback, orderFeedback, reject } from "./feedback.ts";
 import { closeMenu, menuAction, menuEl, openMenu } from "./menu.ts";
-import { ring, sfx, shake, toast, toggleMute } from "./fx.ts";
+import { copyLog, ring, sfx, shake, toast, toastLog, toggleMute } from "./fx.ts";
 import { HOTKEYS, render, renderNewGame, TOOL_TEXT, toolKey } from "./render.ts";
 import { actionFor, clockRuns, resetEmpire, SIDE_TABS, rewind, rewindPoint, sameTarget, save, saveArt, ui, viewable } from "./state.ts";
 import { checkMove, mergeStacks, muster, musterSite, orderMove, setLevy, splitStack, standDown } from "../rules/ground.ts";
@@ -337,6 +337,7 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.goyard !== undefined) { ui.tab = "yard"; sfx.click(); }
   else if (el.dataset.gtab) { ui.gtab = el.dataset.gtab as GalaxyTab; sfx.click(); }
   else if (el.dataset.tray !== undefined) { ui.tray = !ui.tray; ui.opts = false; sfx.click(); }
+  else if (el.dataset.copylog) { const k = el.dataset.copylog; void copyLog(k === "all" ? toastLog.slice() : [toastLog[Number(k)]].filter(Boolean)); return; }
   else if (el.dataset.help !== undefined) { ui.help = !ui.help; sfx.click(); }
   else if (el.dataset.alert) { goAlert(Number(el.dataset.alert)); sfx.click(); }
   // picking a fleet or army only picks it: the camera stays (Tijmen 2026-12-16); its menu has Zoom to

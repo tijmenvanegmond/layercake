@@ -8,16 +8,20 @@ import TickWorker from "./tickworker.ts?worker&inline";
 import type { Answer, Ecos } from "./tickworker.ts";
 import { primeEconomy } from "../rules/economy.ts";
 import { colonyView } from "../rules/logistics.ts";
+import { workerMonth } from "./perf.ts";
 
 let worker: Worker | null = null;
 /** The empire last sent and the answer for it, if back. */
-let asked: Empire | null = null, id = 0, askedAt = 0;
+let asked: Empire | null = null, id = 0, askedAt = 0, sendMs = 0;
 let answer: { from: Empire; next: Empire; ecos: Ecos } | { from: Empire; error: string } | null = null;
 try {
   worker = new TickWorker();
   worker.onmessage = (ev: MessageEvent<Answer>) => {
-    if (ev.data.id !== id || !asked) return; // an answer for an empire that has changed since
-    answer = "next" in ev.data ? { from: asked, next: ev.data.next, ecos: ev.data.ecos } : { from: asked, error: ev.data.error };
+    const t = performance.now();
+    const d = ev.data; // (reading it is when the page unpacks the month: that time is the page's)
+    if (d.id !== id || !asked) return; // an answer for an empire that has changed since
+    answer = "next" in d ? { from: asked, next: d.next, ecos: d.ecos } : { from: asked, error: d.error };
+    if ("next" in d) workerMonth(d.ms, sendMs, performance.now() - t, t - askedAt);
   };
   worker.onerror = (ev) => { ev.preventDefault(); worker = null; }; // it can't start (or died): months run here
 } catch { worker = null; }
@@ -26,7 +30,8 @@ try {
 export function ahead(e: Empire) {
   if (!worker || asked === e) return;
   asked = e; answer = null; askedAt = performance.now();
-  worker.postMessage({ id: ++id, empire: e });
+  worker.postMessage({ id: ++id, empire: e }); // (copying the empire over is the page's time too)
+  sendMs = performance.now() - askedAt;
 }
 
 /** The month after `e`: ready, or null while the worker is still on it. A month the worker failed on is run here, so

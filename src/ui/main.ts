@@ -15,6 +15,7 @@ import { placeBodies } from "./system.ts";
 import { loadHistory, recordHistory } from "./history.ts";
 import { $, fresh } from "./util.ts";
 import { ahead, nextMonth } from "./ahead.ts";
+import { frameEnd, frameStart, timed } from "./perf.ts";
 
 import "./input.ts"; // registers mouse, keyboard and button handlers
 import "./saveio.ts"; // export and import saves (the options popover)
@@ -57,8 +58,14 @@ function frame(now: number) {
   // whatever goes wrong in one frame, the next one still comes: an error thrown here used to end the loop for good, so
   // the months (resources, building) stopped while the page itself kept answering clicks
   requestAnimationFrame(frame);
+  frameStart(now);
+  const t = performance.now();
+  clockFrame = { due: 0, came: 0, waited: false };
   try { step(now); } catch (err) { report(err); }
+  try { frameEnd(now, performance.now() - t, clockFrame.due, clockFrame.came, clockFrame.waited); } catch { /* a report never breaks the loop */ }
 }
+/** What the clock did this frame, for perf.ts: months due at this speed, months that came, and whether it waited. */
+let clockFrame = { due: 0, came: 0, waited: false };
 /** Errors seen so far: each distinct message is shown once (console + a toast that stays), not every frame. */
 const reported = new Set<string>();
 function report(err: unknown, pause = true) {
@@ -68,7 +75,9 @@ function report(err: unknown, pause = true) {
   if (pause) { ui.speed = 0; acc = 0; }
   if (reported.has(msg) && !pause) return;
   reported.add(msg);
-  toast(`⚠ Something broke (${msg}). The game is paused; your save is the month before. Please report this.`, "bad", 20000);
+  const stack = err instanceof Error && err.stack ? err.stack : "(no stack)";
+  const where = `view ${ui.view}, colony ${ui.colony ?? "-"}, speed ${ui.speed}, ${navigator.userAgent}`;
+  toast(`⚠ Something broke (${msg}). The game is ${pause ? "paused; your save is the month before" : "still running"}. Click to copy it for a report.`, "bad", 20000, `${stack}\n${where}`);
   try { render(); } catch { /* the toast is what counts */ }
 }
 // errors outside the loop (a click handler, a show's own animation) are shown too, without pausing
@@ -82,28 +91,34 @@ function step(now: number) {
     showSince ??= now;
     if (now - showSince > SHOW_LIMIT * 1000) { showSince = null; skipShows(); report(new Error("a battle or landing show got stuck and was skipped"), false); }
   } else showSince = null;
-  acc += ui.speed && clockRuns() && !showing() && !ui.over ? Math.min(MAX_STEP, (now - last) / 1000) * ui.speed : 0;
+  const runs = !!ui.speed && clockRuns() && !showing() && !ui.over;
+  acc += runs ? Math.min(MAX_STEP, (now - last) / 1000) * ui.speed : 0;
+  // for perf.ts the months due count the whole frame (a slow frame is exactly the slowness), but not a hidden tab's gap
+  clockFrame.due = runs ? Math.min(2, (now - last) / 1000) * ui.speed : 0;
   last = now;
   clock.phase = Math.min(0.999, acc);
-  placeBodies(); // the system map's bodies glide every frame
-  if (now - lastMovers > 90) { lastMovers = now; renderMovers(); }
-  drawSiege(now);
+  timed("bodies", placeBodies); // the system map's bodies glide every frame
+  if (now - lastMovers > 90) { lastMovers = now; timed("movers", renderMovers); }
+  timed("siege", () => drawSiege(now));
   const running = !!ui.speed && clockRuns() && !ui.over;
-  if (running) ahead(ui.empire); // the next month is worked out in a worker while this one plays
+  if (running) timed("send month", () => ahead(ui.empire)); // the next month is worked out in a worker while this one plays
   if (acc >= 1) {
     const before = ui.state, was = ui.empire;
     // a month that throws leaves the empire as it was (report() drops acc and pauses the clock)
-    const next = nextMonth(was);
+    const next = timed("month", () => nextMonth(was));
     // not worked out yet (you changed something, or the worker is slower than the clock): the clock waits, the page doesn't
-    if (!next) { acc = 1; return; }
+    if (!next) { acc = 1; clockFrame.waited = true; return; }
     acc = Math.min(acc - 1, 0.999);
-    ui.empire = next; recordHistory(next);
-    if (running) ahead(next);
-    if (ui.view === "planet") tickFeedback(before, ui.state);
-    newsFromElsewhere(was);
-    warFeedback(was, ui.empire);
-    siegeFeedback(was, ui.empire);
-    afterShow(() => render()); // troops hidden while their pods come down appear once they land
+    clockFrame.came = 1;
+    ui.empire = next; timed("history", () => recordHistory(next));
+    if (running) timed("send month", () => ahead(next));
+    timed("feedback", () => {
+      if (ui.view === "planet") tickFeedback(before, ui.state);
+      newsFromElsewhere(was);
+      warFeedback(was, ui.empire);
+      siegeFeedback(was, ui.empire);
+    });
+    timed("render", () => afterShow(() => render())); // troops hidden while their pods come down appear once they land
     // your first colony ship arriving anywhere: go straight to it
     const settled = ui.empire.colonies.find((c) => !colonyOn(was, c.planet));
     if (settled && (ui.colony === null || (!colonyOn(ui.empire, ui.colony) && ui.foreign !== "wild") || settled.planet === ui.colony)) {
@@ -112,12 +127,12 @@ function step(now: number) {
     }
     // news made by your own clicks was toasted already
     for (const n of fresh(was.news, ui.empire.news)) afterShow(() => { toast(n.text.startsWith("Researched") ? `🔬 ${n.text}` : n.text, n.kind, 6000); if (n.kind === "bad") sfx.bad(); else if (n.text.startsWith("Researched")) sfx.research(); else sfx.good(); });
-    checkWin();
-    checkpoint(was.month ?? 0);
+    timed("checks", checkWin);
+    timed("checkpoint", () => checkpoint(was.month ?? 0));
     const end = gameOver(ui.empire);
     if (end && !ui.over) { ui.over = end; ui.menu = null; ui.drop = null; if (end.kind === "won") sfx.win(); else sfx.bad(); }
-    autosave();
-    render();
+    timed("autosave", autosave);
+    timed("render", render);
   }
 }
 starfield();
