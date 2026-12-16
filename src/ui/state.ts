@@ -2,7 +2,7 @@
 // The rules in ../rules stay pure; everything here is what the browser remembers between clicks.
 import { colonyOn, gameOver, newEmpire, newFaction, rivalOn, spawnRivals, withColony } from "../rules/empire.ts";
 import type { Outcome } from "../rules/empire.ts";
-import { nearbyFor } from "../rules/logistics.ts";
+import { colonyView } from "../rules/logistics.ts";
 import { musterSite } from "../rules/ground.ts";
 import { groupLoose } from "../rules/navy.ts";
 import type { Empire } from "../rules/empire.ts";
@@ -371,7 +371,7 @@ export const ui = {
     }
     // the viewed colony sees the spare goods in the rest of its system's depots (orbital builds can count on them)
     if (!c && this.colony !== null) return wildView(this.empire, this.colony);
-    return c ? (c.state.phase === "colony" ? { ...c.state, nearby: nearbyFor(this.empire, c.planet) } : c.state) : (spare ??= placeholder(this.empire.galaxy.systems[0]));
+    return c ? colonyView(this.empire, c) : (spare ??= placeholder(this.empire.galaxy.systems[0]));
   },
   set state(s: GameState) {
     if (this.colony !== null && colonyOn(this.empire, this.colony)) this.empire = withColony(this.empire, this.colony, s);

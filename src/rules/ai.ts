@@ -246,13 +246,15 @@ export function aiRank(s: GameState, e: Economy = economy(s), armed = false) {
   const more = score(options(s, armed, 4, top).filter((x) => !had.has(JSON.stringify(x.a))));
   return [...first, ...more].sort((x, y) => y.score - x.score);
 }
+/** Longest a colony saving up for something goes without weighing its options again (months). */
+const AI_REST = 6;
 /** Every third month, while its builders aren't all busy: of everything it could build, the best worth for its price (up
  *  to one order more than it has builders, on different blocks). If the best is out of reach today but within three years at its income, it saves up for it
  *  instead of buying something worse. */
 export function aiBuild(s: GameState, e: Economy = economy(s), armed = false): GameState {
   // nothing on the list costs less than this: don't weigh options it couldn't pay for anyway
   const enough = builders(s) + 1;
-  if (s.queue.length >= enough || (s.tick + s.seed) % 3 || (freeSurface(s, "minerals") < 100 && freeSurface(s, "alloys") + s.orbitStock.alloys < 30)) return s;
+  if (s.queue.length >= enough || (s.tick + s.seed) % 3 || (s.tick < (s.aiRest ?? 0) && !pinched(e)) || (freeSurface(s, "minerals") < 100 && freeSurface(s, "alloys") + s.orbitStock.alloys < 30)) return s;
   const busy = new Set<number>();
   for (const { a } of aiRank(s, e, armed)) {
     const at = "block" in a ? a.block : -1;
@@ -260,10 +262,17 @@ export function aiBuild(s: GameState, e: Economy = economy(s), armed = false): G
     if (!check(s, a)) {
       s = order(s, a); busy.add(at);
       if (s.queue.length >= enough) return s;
-    } else if (wait(s, e, a) <= 36) return s; // save up for it
+    } else if (wait(s, e, a) <= 36) {
+      return busy.size ? s : rest(s, wait(s, e, a)); // save up for it
+    }
   }
-  return s;
+  return busy.size ? s : rest(s, AI_REST); // nothing worth building (a grown colony, mostly)
 }
+/** Short of power or a good: a resting colony looks again at once. */
+const pinched = (e: Economy) => e.power.load < e.power.demand - 0.01 || (e.power.charge <= 0 && e.power.net < 0) || e.shortages.length > 0;
+/** Weighing every option is most of a late game's month, and a colony that found nothing to buy (or is saving up for its
+ *  best) finds the same next time: it rests until it could pay, half a year at most. Its orders and the rest of aiMonth go on. */
+const rest = (s: GameState, months: number): GameState => ({ ...s, aiRest: s.tick + Math.min(AI_REST, Math.floor(months)) });
 /** No shipyard yet (built or queued): order one in low orbit (else high) over the first block that takes it. Goods missing in
  *  orbit are waited for, so this also tells the lifts what to bring up. */
 export function aiShipyard(s: GameState): GameState {

@@ -4,7 +4,7 @@ import { RIVAL_BY_ID } from "../rules/empire.ts";
 import type { Empire } from "../rules/empire.ts";
 import { economy } from "../rules/engine.ts";
 import { planetOf, sysOf } from "../rules/galaxy.ts";
-import { deliveriesTo, nearbyFor } from "../rules/logistics.ts";
+import { colonyView, deliveriesTo } from "../rules/logistics.ts";
 import { shipsOf } from "../rules/navy.ts";
 import type { Resource } from "../rules/types.ts";
 import type { SideTab } from "./state.ts";
@@ -24,7 +24,7 @@ export function alerts(e: Empire): Alert[] {
   const name = (p: number) => planetOf(e.galaxy, p)?.name ?? "?";
   for (const c of e.colonies) {
     if (c.state.phase !== "colony") continue;
-    const s = { ...c.state, nearby: nearbyFor(e, c.planet) }, eco = economy(s), at = name(c.planet);
+    const s = colonyView(e, c), eco = economy(s), at = name(c.planet);
     if (s.blockaded) list.push({ kind: "bad", text: `${at} is blockaded`, go: { colony: c.planet, tab: "colony" } });
     if (eco.shortages.includes("food")) list.push({ kind: "bad", text: `${at} is starving`, go: { colony: c.planet, tab: "colony" } });
     else if (eco.net.food < 0 && s.stock.food / -eco.net.food < 12)
