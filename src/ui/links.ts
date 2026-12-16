@@ -1,9 +1,10 @@
 // Neighbour links (synergies) on the ring: a glow that rises from the edge two linked blocks share, the words for what a
-// link gives, and the links an order would make or break. The rules (which links fire) are in economy.ts.
-import { linkChange } from "../rules/engine.ts";
-import type { ActiveSynergy } from "../rules/engine.ts";
+// link gives, and the links an order would make or break; and the same for orbit links (between neighbouring orbitals),
+// drawn as beams along the orbit. The rules (which links fire) are in economy.ts.
+import { check, linkChange, orbitLinkChange } from "../rules/engine.ts";
+import type { ActiveOrbitSynergy, ActiveSynergy, OrbitPos } from "../rules/engine.ts";
 import type { Action, Block, Effect, GameState } from "../rules/types.ts";
-import { ang, bands, pt, rad, RES_SHORT, signed } from "./util.ts";
+import { ang, bands, orbitRadius, pt, rad, RES_SHORT, signed } from "./util.ts";
 
 /** What one side of a link gets, in a few chips' worth of text: "+2⚙", "-25%🌾", "+1👥". */
 export function effectShort(e: Effect | undefined): string {
@@ -32,17 +33,25 @@ export function blockLinkLines(links: ActiveSynergy[], i: number): string[] {
   });
 }
 
+/** The orbit links an orbital order makes and breaks. */
+const orbitChange = (s: GameState, a: Action & { kind: "orbital" }) => (check(s, a) ? { made: [], lost: [] } : orbitLinkChange(s.orbit, a.block, a.layer, a.id));
 /** The links an order makes (✦ green, ⚠ red when bad) and breaks (struck out), one line each, for tooltips. */
 export function linkChangeHtml(s: GameState, a: Action): string {
+  if (a.kind === "orbital") {
+    const { made, lost } = orbitChange(s, a);
+    return [...made.map((x) => `<div class="${x.synergy.bad ? "neg" : "pos"}">${orbitLinkLine(x)}</div>`),
+      ...lost.map((x) => `<div class="${x.synergy.bad ? "pos" : "neg"}">✕ loses ${x.synergy.name}</div>`)].join("");
+  }
   const { made, lost } = linkChange(s, a);
   return [...made.map((x) => `<div class="${x.synergy.bad ? "neg" : "pos"}">${linkLine(x)}</div>`),
     ...lost.map((x) => `<div class="${x.synergy.bad ? "pos" : "neg"}">✕ loses ${x.synergy.name}${x.synergy.bad ? "" : `: ${linkLine(x).split(": ").slice(1).join(": ")}`}</div>`)].join("");
 }
 /** The same as short chips for a build menu row: a name per link made or lost. */
 export function linkChips(s: GameState, a: Action): string {
-  const { made, lost } = linkChange(s, a);
-  return [...made.map((x) => `<span class="ch ${x.synergy.bad ? "neg" : "lk"}">${x.synergy.bad ? "⚠" : "✦"} ${x.synergy.name}</span>`),
-    ...lost.map((x) => `<span class="ch ${x.synergy.bad ? "lk" : "neg"} lost">✕ ${x.synergy.name}</span>`)].join("");
+  const { made, lost }: { made: { synergy: { name: string; bad?: boolean } }[]; lost: { synergy: { name: string; bad?: boolean } }[] } = a.kind === "orbital" ? orbitChange(s, a) : linkChange(s, a);
+  // one chip a link name (a same-kind orbit pair links both ways round)
+  return [...new Set([...made.map((x) => `<span class="ch ${x.synergy.bad ? "neg" : "lk"}">${x.synergy.bad ? "⚠" : "✦"} ${x.synergy.name}</span>`),
+    ...lost.map((x) => `<span class="ch ${x.synergy.bad ? "lk" : "neg"} lost">✕ ${x.synergy.name}</span>`)])].join("");
 }
 
 // ------------------------------------------------------------------ the glow
@@ -100,6 +109,56 @@ export function glowSvg(n: number, blocks: Block[], glows: Glow[], pixel: boolea
     // the hover area: the top of the column, where it rises clear of the buildings
     const hw = 6, p = (r: number, d: number) => pt(r, a + d / rad(r));
     out += `<path class="glow-hit" d="M${p(hi - 34, -hw)} L${p(hi + 6, -hw)} L${p(hi + 6, hw)} L${p(hi - 34, hw)} Z"><title>${tip}</title></path>`;
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ orbit links
+const slotName = (p: OrbitPos) => `${p.level ? "high" : "low"} ${p.block + 1}`;
+/** An orbit link in one line: its name and what lands where. */
+export function orbitLinkLine(s: ActiveOrbitSynergy): string {
+  const g = [effectShort(s.synergy.onA) && `${effectShort(s.synergy.onA)} ${slotName(s.a)}`, effectShort(s.synergy.onB) && `${effectShort(s.synergy.onB)} ${slotName(s.b)}`].filter(Boolean).join(", ");
+  return `${s.synergy.bad ? "⚠" : "✦"} ${s.synergy.name}: ${g}`;
+}
+/** The orbit links touching slot p, for its tooltip: name and what it gets here. */
+export function slotLinkLines(links: ActiveOrbitSynergy[], p: OrbitPos): string[] {
+  const at = (q: OrbitPos) => q.block === p.block && q.level === p.level;
+  const here = links.filter((s) => at(s.a) || at(s.b)), gets = (s: ActiveOrbitSynergy) => [at(s.a) ? effectShort(s.synergy.onA) : "", at(s.b) ? effectShort(s.synergy.onB) : ""].filter(Boolean).join(" ");
+  const other = (s: ActiveOrbitSynergy) => (at(s.a) ? s.b : s.a);
+  // a same-kind pair fires both ways round: say what it gives here once, not also that it feeds the other side
+  return here.filter((s) => gets(s) || !here.some((x) => x !== s && x.synergy.id === s.synergy.id && gets(x) && other(x).block === other(s).block && other(x).level === other(s).level)).map((s) => {
+    const mine = gets(s);
+    return `<div class="${s.synergy.bad ? "neg" : "pos"}">${s.synergy.bad ? "⚠" : "✦"} ${s.synergy.name}${mine ? ` ${mine}` : ` (feeds ${slotName(other(s))})`}</div>`;
+  });
+}
+/** Orbit links drawn on the orbits: a beam along the orbit between two slots side by side, or straight up between
+ *  low and high over one block. `now` are today's links, `after` once the hovered order is done (made ones dashed,
+ *  lost ones grey). Each beam carries its tooltip. */
+export function orbitGlowSvg(n: number, now: ActiveOrbitSynergy[], after: ActiveOrbitSynergy[]): string {
+  const pair = (s: ActiveOrbitSynergy) => [s.a, s.b].map((p) => `${p.block}-${p.level}`).sort().join("|");
+  const nowK = new Set(now.map(pair)), afterK = new Set(after.map(pair));
+  const by = new Map<string, { p: OrbitPos; q: OrbitPos; links: ActiveOrbitSynergy[]; mode: GlowMode }>();
+  const put = (s: ActiveOrbitSynergy, mode: GlowMode) => {
+    const k = pair(s), g = by.get(k) ?? { p: s.a, q: s.b, links: [], mode };
+    if (!g.links.some((x) => x.synergy.id === s.synergy.id && x.a === s.a)) g.links.push(s);
+    by.set(k, g);
+  };
+  for (const s of after) put(s, nowK.has(pair(s)) ? "on" : "new");
+  for (const s of now) if (!afterK.has(pair(s))) put(s, "lost");
+  let out = "";
+  for (const g of by.values()) {
+    const bad = g.links.every((s) => s.synergy.bad), mixed = !bad && g.links.some((s) => s.synergy.bad);
+    let d: string;
+    if (g.p.block === g.q.block) d = `M${pt(orbitRadius(0), ang(n, g.p.block))} L${pt(orbitRadius(1), ang(n, g.p.block))}`;
+    else {
+      // from the slot before the seam to the one after it, clockwise
+      const p = (g.p.block + 1) % n === g.q.block ? g.p : g.q, R = orbitRadius(p.level), a0 = ang(n, p.block);
+      d = `M${pt(R, a0)} A${rad(R).toFixed(1)},${rad(R).toFixed(1)} 0 0 1 ${pt(R, a0 + (2 * Math.PI) / n)}`;
+    }
+    const tip = [`${bad ? "⚠ Bad orbit link" : "✦ Orbit link"}${g.links.length > 1 ? "s" : ""} between ${slotName(g.p)} and ${slotName(g.q)}${g.mode === "new" ? " (this order makes it)" : g.mode === "lost" ? " (this order breaks it)" : ""}`,
+      ...g.links.map(orbitLinkLine)].join("\n");
+    const cls = `olink ${g.mode} ${bad ? "bad" : mixed ? "mixed" : "good"}`;
+    out += `<g class="${cls}"><path class="olink-glow" d="${d}"/><path class="olink-core" d="${d}"/><path class="olink-hit" d="${d}"><title>${tip}</title></path></g>`;
   }
   return out;
 }

@@ -992,10 +992,18 @@ export const ORBITALS: OrbitalDef[] = [
     effect: { add: { energy: -3 } }, layers: [0], onDistrict: "military", guns: { hp: 150, attack: 30 },
     desc: "150 hull, hits harder than a cruiser" },
 ];
+/** Orbit links (economy.ts orbitSynergies): two structures next to each other in orbit, side by side in a layer or one
+ *  right above the other. A pair of the same kind fires both ways round (each gets onB). */
 export const ORBIT_SYNERGIES: OrbitSynergyDef[] = [
-  { id: "freight", name: "Freight line", a: "elevator", b: "zero_g", onB: { add: { alloys: 2 } }, desc: "Zero-G Foundry in the same lane as an Elevator: +2 alloys" },
-  { id: "dock", name: "Docking ring", a: "habitat", b: "solar", onA: { add: { workers: 1 } }, desc: "Habitat in the same lane as a Solar Array: +1 worker" },
-  { id: "power_beam", name: "Power beam", a: "solar", b: "zero_g", onB: { add: { energy: 1 } }, desc: "Solar Array in the same lane as a Zero-G Foundry: foundry +1 power" },
+  { id: "freight", name: "Freight line", a: "elevator", b: "zero_g", onB: { add: { alloys: 2 } }, desc: "Zero-G Foundry next to a Space Elevator: +2 alloys" },
+  { id: "dock", name: "Docking ring", a: "habitat", b: "solar", onA: { add: { workers: 1 } }, desc: "Orbital Habitat next to a Solar Array: +1 worker" },
+  { id: "power_beam", name: "Power beam", a: "solar", b: "zero_g", onB: { add: { energy: 1 } }, desc: "Solar Array next to a Zero-G Foundry: foundry +1 power" },
+  { id: "solar_field", name: "Solar field", a: "solar", b: "solar", onB: { add: { energy: 1 } }, desc: "Solar Arrays next to each other: +1 power each" },
+  { id: "microgravity_lab", name: "Microgravity lab", a: "zero_g", b: "habitat", onB: { add: { research: 2 } }, desc: "Orbital Habitat next to a Zero-G Foundry: +2 research" },
+  { id: "cargo_spine", name: "Cargo spine", a: "depot", b: "zero_g", onB: { add: { alloys: 1 } }, desc: "Zero-G Foundry next to an Orbital Depot: +1 alloys" },
+  { id: "crew_quarters", name: "Crew quarters", a: "shipyard", b: "habitat", onB: { add: { workers: 2 } }, desc: "Orbital Habitat next to a Space Shipyard: +2 workers (crews live aboard)" },
+  { id: "shared_farms", name: "Shared hydroponics", a: "habitat", b: "habitat", onB: { add: { food: 1 } }, desc: "Orbital Habitats next to each other: +1 food each" },
+  { id: "exhaust", name: "Yard exhaust", a: "shipyard", b: "solar", onB: { add: { energy: -2 } }, bad: true, desc: "Solar Array next to a Space Shipyard: -2 power (exhaust fouls the panels)" },
 ];
 /** Defence platforms repair this much a month out of battle. */
 export const DEFENCE = { repair: 10 };

@@ -29,7 +29,7 @@ import { toggleNav } from "./nav.ts";
 import { alerts } from "./alerts.ts";
 import { tipProvider } from "./tip.ts";
 import { tileArt } from "./pixel.ts";
-import { blockLinkLines, linkChangeHtml } from "./links.ts";
+import { blockLinkLines, linkChangeHtml, slotLinkLines } from "./links.ts";
 import { holderName } from "./war.ts";
 import { jobName, slipNote } from "./slipways.ts";
 import { economy } from "../rules/engine.ts";
@@ -86,7 +86,7 @@ tipProvider({
     if (h && h.level === undefined && !ui.tool && pickedStack()) return `<b>Block ${h.block + 1}</b>${moveHint(h.block).html}`;
     if (!html || !h || ui.tool || ui.state.phase !== "colony") return html;
     const eco = ecoOf(ui.state);
-    if (h.level !== undefined) { const y = yieldLine(eco.orbit[h.block]?.[h.level]?.yield); return html + (y ? `<div>${y}</div>` : ""); }
+    if (h.level !== undefined) { const y = yieldLine(eco.orbit[h.block]?.[h.level]?.yield); return html + (y ? `<div>${y}</div>` : "") + slotLinkLines(eco.orbitSynergies, { block: h.block, level: h.level }).join(""); }
     const b = ui.state.blocks[h.block], t = TERRAIN_BY_ID[b.terrain], y = b.vision ? yieldLine(eco.blocks[h.block]?.yield) : "";
     if (y) html += `<div>${y}</div>`;
     html += blockLinkLines(eco.synergies, h.block).join("");

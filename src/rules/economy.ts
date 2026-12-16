@@ -1,6 +1,6 @@
 // A colony's economy: synergies, yields, staffing, power, launches and food. economy() is memoised per state.
 import { AUTO_LIFT, CITY, DEPOT, HAPPY, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SYNERGIES, TERRAIN_BONUSES, LEVELS } from "./data.ts";
-import { actionName, baseYield, bodyOf, BUILDING_BY_ID, buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, hasBuilding, isCliff, isOrbital, matches, mateOf, ORBITAL_BY_ID, orbitals, techSum, TERRAIN_BY_ID, waitingFor, focusMult, isHub, levelOf } from "./ring.ts";
+import { actionName, baseYield, bodyOf, BUILDING_BY_ID, buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, hasBuilding, isCliff, isOrbital, matches, ORBITAL_BY_ID, orbitals, techSum, TERRAIN_BY_ID, waitingFor, focusMult, isHub, levelOf } from "./ring.ts";
 import { heatOf, tapFactor } from "./core.ts";
 import { OUTPUTS, RESOURCES } from "./types.ts";
 import type { Block, Effect, GameState, Layer, Lift, Mult, Plan, OrbitSynergyDef, Resource, Stock, SynergyDef, Yield } from "./types.ts";
@@ -113,19 +113,44 @@ function multInto(t: Mult, m: Mult | undefined) {
 export interface OrbitPos { block: number; level: number }
 export interface ActiveOrbitSynergy { synergy: OrbitSynergyDef; a: OrbitPos; b: OrbitPos }
 
-/** Orbit synergies: every pair of structures in the same lane (over a block or over its opposite). */
+/** Orbit links: every pair of neighbouring structures in orbit (Tijmen 2026-12-16: "orbits should have adjacencies"):
+ *  side by side in the same layer (over blocks i and i + 1), or stacked (low and high over the same block). A pair fires
+ *  each way round that matches, so two Solar Arrays side by side both get their share. */
 export function orbitSynergies(orbit: (string | null)[][]): ActiveOrbitSynergy[] {
   const out: ActiveOrbitSynergy[] = [];
-  const n = orbit.length;
-  for (let lane = 0; lane < n / 2; lane++) {
-    const all: OrbitPos[] = [lane, mateOf(n, lane)].flatMap((block) => orbit[block].flatMap((id, level) => (id ? [{ block, level }] : [])));
-    const id = (p: OrbitPos) => orbit[p.block][p.level];
-    for (const a of all) for (const b of all) {
-      if (a === b) continue;
-      for (const s of ORBIT_SYNERGIES) if (isOrbital(id(a), s.a) && isOrbital(id(b), s.b)) out.push({ synergy: s, a, b });
+  const id = (p: OrbitPos) => orbit[p.block]?.[p.level] ?? null;
+  for (const [p, q] of orbitPairs(orbit.length)) {
+    if (!id(p) || !id(q)) continue;
+    for (const s of ORBIT_SYNERGIES) {
+      if (isOrbital(id(p), s.a) && isOrbital(id(q), s.b)) out.push({ synergy: s, a: p, b: q });
+      if (isOrbital(id(q), s.a) && isOrbital(id(p), s.b)) out.push({ synergy: s, a: q, b: p });
     }
   }
   return out;
+}
+/** Every pair of neighbouring orbit slots once: along each layer (wrapping round), then low under high. */
+export function orbitPairs(n: number): [OrbitPos, OrbitPos][] {
+  const out: [OrbitPos, OrbitPos][] = [];
+  for (let level = 0; level < 2; level++) for (let block = 0; block < n; block++) out.push([{ block, level }, { block: (block + 1) % n, level }]);
+  for (let block = 0; block < n; block++) out.push([{ block, level: 0 }, { block, level: 1 }]);
+  return out;
+}
+export const orbitLinkKey = (s: ActiveOrbitSynergy) => `${s.synergy.id}:${s.a.block}-${s.a.level}:${s.b.block}-${s.b.level}`;
+/** The orbit links an orbital in slot (block, level) would make and break (only its own neighbours, so it stays cheap). */
+export function orbitLinkChange(orbit: (string | null)[][], block: number, level: number, id: string | null): { made: ActiveOrbitSynergy[]; lost: ActiveOrbitSynergy[] } {
+  const n = orbit.length, p = { block, level };
+  const near = [{ block: (block + n - 1) % n, level }, { block: (block + 1) % n, level }, { block, level: 1 - level }];
+  const at = (here: string | null) => near.flatMap((q) => {
+    const there = orbit[q.block]?.[q.level] ?? null, out: ActiveOrbitSynergy[] = [];
+    if (here && there) for (const s of ORBIT_SYNERGIES) {
+      if (isOrbital(here, s.a) && isOrbital(there, s.b)) out.push({ synergy: s, a: p, b: q });
+      if (isOrbital(there, s.a) && isOrbital(here, s.b)) out.push({ synergy: s, a: q, b: p });
+    }
+    return out;
+  });
+  const was = at(orbit[block]?.[level] ?? null), now = at(id);
+  const wk = new Set(was.map(orbitLinkKey)), nk = new Set(now.map(orbitLinkKey));
+  return { made: now.filter((s) => !wk.has(orbitLinkKey(s))), lost: was.filter((s) => !nk.has(orbitLinkKey(s))) };
 }
 /** Index of each orbit structure in the flat list rawYields returns after the blocks. */
 function orbitIndex(orbit: (string | null)[][]): (p: OrbitPos) => number {

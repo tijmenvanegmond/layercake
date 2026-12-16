@@ -310,7 +310,6 @@ export interface OrbitalDef {
   tech?: string;
 }
 
-/** Fires for every pair of orbital structures in the same lane (a block and its opposite share one lane). */
 /** Orbit layers around a planet: 0 low, 1 high. Each layer has one slot over every block. */
 export type Layer = 0 | 1;
 
@@ -322,6 +321,8 @@ export interface OrbitSynergyDef {
   onA?: Effect;
   onB?: Effect;
   desc: string;
+  /** A bad link (drawn red). */
+  bad?: boolean;
 }
 
 /** Something that happens out of the blue. Picked by weight every EVENTS.every months (seeded, so replays match). */
