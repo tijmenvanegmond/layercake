@@ -3,7 +3,7 @@ import { aiLand, aiMonth } from "./ai.ts";
 import { flakShare, garrisonCap, stepCost } from "./ground.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activeSynergies, linkChange, builders, buildEtas, moveOrder, popNews, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, siteOf, ruinFind, scanOf, scansOf, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, orbitLinkChange, preview, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
+import { buildingsOn, activeSynergies, linkChange, builders, buildEtas, moveOrder, popNews, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, siteOf, ruinFind, scanOf, scansOf, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, orbitLinkChange, preview, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
 import { BASE_YIELD, POP, POWER, EVENTS, AUTO_LIFT, BUILD_TIME, BUILDERS, CITY_FOCI, LEVELS, LAUNCH, REFUND, BUILDINGS, CITY, DEPOSITS, ORBIT_COST_STEP, ORBIT_SYNERGIES, ORBITALS, SCAN, DIG, DISTRICTS, MAX_BLOCKS, MAX_HEIGHT, MIN_BLOCKS, PLANET_CLASSES, RUIN_FINDS, SPRAWL, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
 import type { Block, GameState } from "./types.ts";
 
@@ -646,7 +646,7 @@ test("district levels: output grows, level 3 opens a second slot and makes a hub
   s = { ...s, pops: 30 };
   const ind = DISTRICTS.find((d) => d.id === "industry")!;
   assert.equal(costOf(s, { kind: "upgrade", block: 1 }).surface.minerals, Math.round(ind.cost * LEVELS.mult[2]));
-  assert.match(check(s, { kind: "building", id: "recycler", block: 1 })!, /level 3 opens/);
+  assert.match(check(s, { kind: "building", id: "recycler", block: 1 })!, /upgrade the district for more/);
   // level 2: the district's own yield (jobs too) x1.5
   const before = economy(s).blocks[1].yield, raw = rawYields(s.blocks)[1].add;
   s = apply(s, { kind: "upgrade", block: 1 });
@@ -662,7 +662,7 @@ test("district levels: output grows, level 3 opens a second slot and makes a hub
   s = apply(s, { kind: "building", id: "recycler", block: 1 });
   assert.equal(s.blocks[1].building, "foundry"); assert.equal(s.blocks[1].building2, "recycler");
   assert.ok(economy(s).net.minerals > was, "the second building yields");
-  assert.match(check(s, { kind: "building", id: "foundry", block: 1 })!, /Both/);
+  assert.match(check(s, { kind: "building", id: "foundry", block: 1 })!, /All 2 building slots are taken/);
   // level 3 is a hub: a month longer to take; and the top for districts
   assert.equal(defenceOf(s.blocks[1]).fort, defenceOf(s.blocks[2]).fort + LEVELS.hubFort);
   assert.equal(rawYields(s.blocks)[1].sources[0], "Industrial district L3");
@@ -674,6 +674,28 @@ test("district levels: output grows, level 3 opens a second slot and makes a hub
   assert.equal(s.blocks[1].district, null); assert.equal(s.blocks[1].level, 0);
   // a new district starts at level 1
   assert.equal(apply(s, { kind: "district", id: "farm", block: 1 }).blocks[1].level, 1);
+});
+
+test("a military district gets a building slot per level (Tijmen 2026-12-13): 1, 2, 3", () => {
+  let s = planet(["plains/city", "plains/military/bunker", "plains/farm", "plains"], { minerals: 5000, alloys: 500 });
+  s = { ...s, pops: 30 };
+  assert.equal(slotsOf(s.blocks[1]), 1);
+  assert.match(check(s, { kind: "building", id: "barracks", block: 1 })!, /upgrade the district for more/);
+  s = apply(s, { kind: "upgrade", block: 1 });
+  assert.equal(slotsOf(s.blocks[1]), 2);
+  s = apply(s, { kind: "building", id: "barracks", block: 1 });
+  assert.equal(s.blocks[1].building2, "barracks");
+  s = apply(s, { kind: "upgrade", block: 1 });
+  assert.equal(slotsOf(s.blocks[1]), 3);
+  s = apply(s, { kind: "building", id: "artillery_park", block: 1 });
+  assert.deepEqual(buildingsOn(s.blocks[1]), ["bunker", "barracks", "artillery_park"]);
+  assert.match(check(s, { kind: "building", id: "flak_battery", block: 1 })!, /All 3 building slots are taken/);
+  assert.equal(defenceOf(s.blocks[1]).garrison, 3, "the barracks in the second slot counts");
+  // demolish takes the last first
+  s = apply(s, { kind: "demolish", block: 1 });
+  assert.deepEqual(buildingsOn(s.blocks[1]), ["bunker", "barracks"]);
+  // other districts keep 1 slot, 2 from level 3
+  assert.equal(slotsOf({ ...s.blocks[1], district: "industry", level: 2 }), 1);
 });
 
 test("a hub (district level 3) takes half again from the synergies that land on it", () => {

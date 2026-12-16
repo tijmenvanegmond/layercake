@@ -3,7 +3,7 @@
 // pixel becomes a crisp curved tile. The canvas sits under the SVG ring, which keeps the hit areas, outlines,
 // synergy arcs and orbit. Animation frames tick 6 times a second of unpaused play; each block animates in its own short
 // bursts (blockFrame), so the ring never moves all at once.
-import { DISTRICT_BY_ID, FOCUS_BY_ID, isTap, levelOf, maxLevelOf, slotsOf, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, isTap, levelOf, maxLevelOf, slotsOf, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { Block } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { $, svg } from "./util.ts";
@@ -131,6 +131,7 @@ const BUILDING: Record<string, Sprite> = {
   barracks: { rows: ["....r", "...rr", "rrrrr", "wWwWw", "wwiww"] },
   war_factory: { rows: ["B..B.", "B..B.", "BBBBB", "bkkkb", "bkkkb", "bbbbb"], smoke: [[0, 6, "smoke"]] },
   commando_school: { rows: ["..E..", "..s..", "kkkkk", "kWkWk", "kkikk"] },
+  artillery_park: { rows: ["....s", "...s.", "..s..", ".SkS.", "SkLkS", "SSSSS"] },
 };
 
 /** Troops on the ring (armyOnRing): c is the side's colour, y a hard hat, k dark kit, s a gun barrel. */
@@ -138,10 +139,17 @@ const SOLDIER: Record<Soldier["kind"], string[][]> = {
   infantry: [[".c.", "ccc", ".c.", "c.c"], [".c.", "ccc", ".c.", ".c."]],
   engineer: [[".y.", "ccc", ".c.", "c.c"], [".y.", "ccc", ".c.", ".c."]],
   commando: [[".k.", "kck", ".k.", "k.k"], [".k.", "kck", ".k.", ".k."]],
-  armor: [["..cc..", "ccccss", "kkkkk."], ["..cc..", "ccccss", ".kkkkk"]],
+  // a tank, facing out along the ring: a lit turret with its gun, a hull in the side's colour shaded light on top and dark
+  // below, and tracks with road wheels that roll between the two frames (h light, c side colour, d dark, w wheel)
+  armor: [["....hh.....", "...hccsssss", ".hhhhhhhh..", "dcccccccccd", "kkkkkkkkkkk", ".kwkwkwkwk."],
+    ["....hh.....", "...hccsssss", ".hhhhhhhh..", "dcccccccccd", "kkkkkkkkkkk", ".wkwkwkwkw."]],
+  // a field gun: barrel cocked up, its crew's colour on the shield, recoiling on the second frame
+  artillery: [["....s", "...s.", ".cs..", "ccc..", "k.k.."], ["...s.", "..s..", ".cs..", "ccc..", "k.k.."]],
 };
 
 // ------------------------------------------------------------------ strip drawing (into an RGBA buffer)
+/** `c` made lighter (k > 1, toward white) or darker (k < 1). */
+const tint = (c: string, k: number) => "#" + rgb(c).map((v) => Math.round(k >= 1 ? v + (255 - v) * (k - 1) : v * k).toString(16).padStart(2, "0")).join("");
 const rgbCache = new Map<string, [number, number, number]>();
 const rgb = (c: string) => { let v = rgbCache.get(c); if (!v) { v = [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16)) as [number, number, number]; rgbCache.set(c, v); } return v; };
 const NIGHT = [16, 20, 44];
@@ -343,7 +351,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       for (let x = 8; x < 12; x++) px(x, s, P.steel2); // ground link to the anchor house
     }
     // ---- district (cols 3-10, or centred without a building), building (cols 11-15)
-    const d = b.district, two = slotsOf(b) > 1, dx = b.building || b.building2 || two || tethers.includes(i) ? 3 : 5;
+    const d = b.district, two = slotsOf(b) > 1, dx = buildingsOn(b).length || two || tethers.includes(i) ? 3 : 5;
     if (d === "city") city(b.level ?? 1, dx);
     else if (d && DISTRICT[d]) {
       if (d === "farm") for (let x = 0; x < TILE; x++) px(x, s, (x + bf) % 3 ? P.crop : P.crop2);
@@ -352,7 +360,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     // the district's level: a 2-pixel gold pip per level above 1 up its left edge (a red cap at the top level)
     if (d) for (let k = 0, L = levelOf(b); k < L - 1; k++) for (const c of [dx - 3, dx - 2]) glow(c, s + 1 + k * 2, k === maxLevelOf(b) - 2 ? P.red : P.lit);
     // an upgraded district stacks its second building on the first (on a steel deck), or on the arcology's roof
-    const both = [b.building, b.building2].filter((x): x is string => !!x && (x === "arcology" || !!BUILDING[x]));
+    const both = buildingsOn(b).filter((x) => x === "arcology" || !!BUILDING[x]);
     let stack = tethers.includes(i) ? s + 5 : s; // the elevator's foot holds the first slot
     if (stack > s && both.length) { for (let c = 11; c < 16; c++) px(c, stack, P.steel2); stack += 1; }
     both.sort((x, y) => +(y === "arcology") - +(x === "arcology")).forEach((id, k) => {
@@ -360,7 +368,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       if (id === "arcology") { arcology(); stack = s + 20; } else { sprite(BUILDING[id], 11, stack); stack += BUILDING[id].rows.length; }
     });
     // an upgraded district with its second slot still free: an empty steel deck waits for it
-    if (two && both.length < 2 && d) for (let c = 11; c < 16; c++) px(c, stack, c % 2 ? P.steel : P.steel2);
+    if (two && both.length < slotsOf(b) && d) for (let c = 11; c < 16; c++) px(c, stack, c % 2 ? P.steel : P.steel2);
     if (tethers.includes(i)) anchor();
 
     /** The elevator's foot: an anchor house in the building slot (its cable is drawn behind the district). */
@@ -413,17 +421,27 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
   });
   // neighbour links: a light rising from the shared edge, in front of the land and behind the troops
   for (const g of glows) linkGlow(buf, W, blocks, g, frame);
-  // troops stand on the ground in front of everything, a few per block, marching on the spot
+  // troops stand on the ground in front of everything, a few per block, marching on the spot; a block with a tank
+  // keeps it in the middle and its soldiers at the edge, so it reads
+  const tanked = new Set(army.filter((u) => u.kind === "armor").map((u) => u.block));
   for (const u of army) {
     const b = blocks[u.block];
     if (!b) continue;
     x0 = u.block * TILE; f = 1; dim = 1; out = false;
     const rows = SOLDIER[u.kind][(Math.floor((frame + u.slot * 3 + u.block * 5) / 4) + u.slot) % 2], w = rows[0].length;
-    const at = (u.kind === "armor" ? 1 : 2) + ((u.slot * 5 + (u.kind === "armor" ? 7 : u.kind === "engineer" ? 4 : u.kind === "commando" ? 10 : 0)) % (TILE - w - 1));
+    const at = u.kind === "armor" ? 2 : tanked.has(u.block) ? TILE - w - (u.slot % 2 ? 0 : 1)
+      : 2 + ((u.slot * 5 + (u.kind === "engineer" ? 4 : u.kind === "commando" ? 10 : 0)) % (TILE - w - 1));
     const s0 = surfaceRow(b.vision >= 1 ? b.height : 1);
+    // the sprites face up the ring (+x); a figure facing the other way is drawn mirrored
+    const mx = (c: number) => (u.face < 0 ? w - 1 - c : c);
+    // a tank gets a dark outline, so it stands out from the ground and the soldiers
+    if (u.kind === "armor") rows.forEach((line, r) => { for (let c = 0; c < w; c++) if (line[c] !== ".")
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1]]) if (r + dr >= rows.length || c + dc < 0 || c + dc >= w || rows[r + dr][c + dc] === ".")
+        put(at + mx(c + dc), s0 + rows.length - 1 - r - dr, "#14161e", true); });
+    const col: Record<string, string> = { c: u.color, h: tint(u.color, 1.35), d: tint(u.color, 0.6), y: P.lit, s: P.steel, w: "#8a90a0" };
     rows.forEach((line, r) => { for (let c = 0; c < w; c++) {
       const ch = line[c]; if (ch === ".") continue;
-      put(at + c, s0 + rows.length - 1 - r, ch === "c" ? u.color : ch === "y" ? P.lit : ch === "s" ? P.steel : "#1a1c26", true);
+      put(at + mx(c), s0 + rows.length - 1 - r, col[ch] ?? "#1a1c26", true);
     } });
   }
   return buf;

@@ -1,7 +1,7 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
 import { CITY_FOCI, CORE, DISTRICTS, FREIGHTER, HAPPY, LEVELS, MARKET, ORBITALS, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
-import { apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, launchCapacity, levelOf, LIFTABLE, linksAt, maxLevelOf, orbitLinkChange, order, setLift, setPower, slotsOf } from "./engine.ts";
+import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, launchCapacity, levelOf, LIFTABLE, linksAt, maxLevelOf, orbitLinkChange, order, setLift, setPower, slotsOf } from "./engine.ts";
 import type { Economy } from "./engine.ts";
 import type { Action, Block, GameState, Mult, Output, Resource, Yield } from "./types.ts";
 import { demobilise } from "./ground.ts";
@@ -30,7 +30,7 @@ export function aiLand(s: GameState): GameState {
 /** Military districts a rival lays down for them at most. */
 const MILITARY_MAX = 3;
 /** Defences and barracks a colony at war (or arming for one) puts up, in this order, one at a time. */
-const DEFENCES = ["bunker", "flak_battery", "war_factory", "barracks", "rocket_battery", "shield_dome", "plasma_battery", "commando_school"];
+const DEFENCES = ["bunker", "artillery_park", "flak_battery", "war_factory", "barracks", "rocket_battery", "shield_dome", "plasma_battery", "commando_school"];
 
 /** One month of decisions (no tick): place what the economy lacks, research, and expand when out of room. With
  *  `armed` (at war or arming), it first fortifies: a defence or barracks building on a free slot, one at a time. */
@@ -41,18 +41,23 @@ export function aiMonth(s: GameState, armed = false): GameState {
   if (armed && !s.levy && s.pops !== undefined && unrest < HAPPY.ai.levyOff / 2) s = { ...s, levy: true };
   else if (s.levy && (!armed || (unrest >= HAPPY.ai.levyOff && !s.scars))) s = demobilise(s); // never while fighting at home
   if (armed && !s.queue.some((o) => (o.action.kind === "building" && DEFENCES.includes(o.action.id)) || (o.action.kind === "district" && o.action.id === "military"))) {
-    const have = new Set(s.blocks.filter((b) => b.owned && !b.holder).map((b) => b.building));
+    const have = new Set(s.blocks.filter((b) => b.owned && !b.holder).flatMap(buildingsOn));
     const todo = DEFENCES.filter((x) => !have.has(x));
     let placed = false;
     for (const id of todo) {
       const k = s.blocks.findIndex((_, block) => !check(s, { kind: "building", id, block }));
       if (k >= 0) { s = order(s, { kind: "building", id, block: k }); placed = true; break; }
     }
-    // defences only go on military districts: lay one down when every one has its building (a few at most)
-    const bare = s.blocks.some((b) => b.owned && !b.holder && b.district === "military" && !b.building);
-    if (!placed && todo.length && !bare && s.blocks.filter((b) => b.district === "military").length < MILITARY_MAX) {
-      const k = s.blocks.findIndex((_, block) => !check(s, { kind: "district", id: "military", block }));
-      if (k >= 0) s = order(s, { kind: "district", id: "military", block: k });
+    // defences only go on military districts: when every slot is full, level one up (a slot per level), else lay a
+    // new one down (a few at most)
+    const bare = s.blocks.some((b) => b.owned && !b.holder && b.district === "military" && freeSlot(b) >= 0);
+    if (!placed && todo.length && !bare && !s.queue.some((o) => o.action.kind === "upgrade")) {
+      const up = s.blocks.findIndex((b, block) => b.district === "military" && !check(s, { kind: "upgrade", block }));
+      if (up >= 0) s = order(s, { kind: "upgrade", block: up });
+      else if (s.blocks.filter((b) => b.district === "military").length < MILITARY_MAX) {
+        const k = s.blocks.findIndex((_, block) => !check(s, { kind: "district", id: "military", block }));
+        if (k >= 0) s = order(s, { kind: "district", id: "military", block: k });
+      }
     }
   }
   // an orbital cannon over a military district, once it knows how
@@ -194,10 +199,10 @@ function options(s: GameState, armed: boolean, sites = 1, keys?: Set<string>, on
     if (!b.owned || b.holder || (only !== undefined && k !== only)) return;
     if (!b.district) { for (const id of ["farm", "energy", "mine", "industry", "city"]) site({ kind: "district", id, block: k }, id, k, { ...b, district: id, level: 1 }); return; }
     if (only === undefined && b.district !== "military" && levelOf(b) < maxLevelOf(b)) ground.push({ a: { kind: "upgrade", block: k }, key: `up ${b.district}`, v: 0 });
-    const used = buildingsOn(b).length + (b.building === null && b.building2 ? 1 : 0);
+    const free = freeSlot(b);
     // no new Core Taps once the core has cooled this far (the ones standing keep drawing it down)
-    if (used < slotsOf(b)) for (const id of ECONOMY_BUILDINGS) if (BUILDING_BY_ID[id].districts.includes(b.district) && (id !== "core_tap" || heatOf(s) >= CORE.aiStop))
-      site({ kind: "building", id, block: k }, id, k, b.building ? { ...b, building2: id } : { ...b, building: id });
+    if (free >= 0) for (const id of ECONOMY_BUILDINGS) if (BUILDING_BY_ID[id].districts.includes(b.district) && (id !== "core_tap" || heatOf(s) >= CORE.aiStop))
+      site({ kind: "building", id, block: k }, id, k, { ...b, [SLOTS[free]]: id });
     if (b.district === "city" && slotsOf(b) > 1 && !b.focus) for (const f of CITY_FOCI) if (f.id !== "citadel" || armed) site({ kind: "focus", id: f.id, block: k }, f.id, k, { ...b, focus: f.id });
   });
   for (const g of ground.sort((x, y) => y.v - x.v)) add(g.a, g.key);
@@ -250,13 +255,15 @@ export function aiRank(s: GameState, e: Economy = economy(s), armed = false) {
   const more = score(options(s, armed, 4, top).filter((x) => !had.has(JSON.stringify(x.a))));
   return [...first, ...more].sort((x, y) => y.score - x.score);
 }
+/** Longest a colony saving up for something goes without weighing its options again (months). */
+const AI_REST = 6;
 /** Every third month, while its builders aren't all busy: of everything it could build, the best worth for its price (up
  *  to one order more than it has builders, on different blocks). If the best is out of reach today but within three years at its income, it saves up for it
  *  instead of buying something worse. */
 export function aiBuild(s: GameState, e: Economy = economy(s), armed = false): GameState {
   // nothing on the list costs less than this: don't weigh options it couldn't pay for anyway
   const enough = builders(s) + 1;
-  if (s.queue.length >= enough || (s.tick + s.seed) % 3 || (freeSurface(s, "minerals") < 100 && freeSurface(s, "alloys") + s.orbitStock.alloys < 30)) return s;
+  if (s.queue.length >= enough || (s.tick + s.seed) % 3 || (s.tick < (s.aiRest ?? 0) && !pinched(e)) || (freeSurface(s, "minerals") < 100 && freeSurface(s, "alloys") + s.orbitStock.alloys < 30)) return s;
   const busy = new Set<number>();
   for (const { a } of aiRank(s, e, armed)) {
     const at = "block" in a ? a.block : -1;
@@ -264,10 +271,17 @@ export function aiBuild(s: GameState, e: Economy = economy(s), armed = false): G
     if (!check(s, a)) {
       s = order(s, a); busy.add(at);
       if (s.queue.length >= enough) return s;
-    } else if (wait(s, e, a) <= 36) return s; // save up for it
+    } else if (wait(s, e, a) <= 36) {
+      return busy.size ? s : rest(s, wait(s, e, a)); // save up for it
+    }
   }
-  return s;
+  return busy.size ? s : rest(s, AI_REST); // nothing worth building (a grown colony, mostly)
 }
+/** Short of power or a good: a resting colony looks again at once. */
+const pinched = (e: Economy) => e.power.load < e.power.demand - 0.01 || (e.power.charge <= 0 && e.power.net < 0) || e.shortages.length > 0;
+/** Weighing every option is most of a late game's month, and a colony that found nothing to buy (or is saving up for its
+ *  best) finds the same next time: it rests until it could pay, half a year at most. Its orders and the rest of aiMonth go on. */
+const rest = (s: GameState, months: number): GameState => ({ ...s, aiRest: s.tick + Math.min(AI_REST, Math.floor(months)) });
 /** No shipyard yet (built or queued): order one in low orbit (else high) over the first block that takes it. Goods missing in
  *  orbit are waited for, so this also tells the lifts what to bring up. */
 export function aiShipyard(s: GameState): GameState {
