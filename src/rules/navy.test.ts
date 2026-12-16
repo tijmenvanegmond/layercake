@@ -4,7 +4,7 @@ import { FLEET, WARSHIP } from "./data.ts";
 import { buildWarship, checkDisband, checkMoveArmy, checkRaiseArmy, colonyOn, disbandArmy, landersOf, moveArmy, raiseArmy, tickEmpire } from "./empire.ts";
 import type { Empire, Rival } from "./empire.ts";
 import { laneNeighbours, pathBetween, sysOf } from "./galaxy.ts";
-import { checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, fleetPower, fleetStatus, fleetUpkeep, groupLoose, members, mergeFleets, mergeHere, orderFleet, plannedLegs, queueFleet, renameFleet, returnToBase, sendFleet, setStance, splitFleet, stanceOf } from "./navy.ts";
+import { checkDetach, checkMerge, checkOrder, checkScrap, checkTransfer, detachShip, fleetsForShip, scrapShip, shipName, transferShip, checkReturn, checkSendFleet, checkSplit, fleetPower, fleetStatus, fleetUpkeep, groupLoose, members, mergeFleets, mergeHere, orderFleet, plannedLegs, queueFleet, renameFleet, returnToBase, sendFleet, setStance, splitFleet, stanceOf } from "./navy.ts";
 import type { Fleet } from "./navy.ts";
 import { pid } from "./galaxy.ts";
 import { fleetTime, newWarship } from "./war.ts";
@@ -60,6 +60,36 @@ test("rename, split and merge", () => {
   e = mergeFleets(e, id, nid);
   assert.deepEqual(ids(e), [id]);
   assert.equal(members(e.warships, id).length, 4);
+});
+
+test("one ship: detach into a fleet of its own, move into a fleet beside, scrap", () => {
+  let { e, a } = richColony();
+  e = fleetAt(e, 3, a);
+  const id = e.navy[0].id, [s1, s2, s3] = members(e.warships, id).map((w) => w.id);
+  assert.equal(shipName(e.warships[0]), `Frigate ${s1}`);
+  e = detachShip(e, s1);
+  assert.equal(e.navy.length, 2);
+  const nid = e.navy[1].id;
+  assert.deepEqual(members(e.warships, nid).map((w) => w.id), [s1], "it is a fleet of one");
+  assert.equal(e.navy[1].stance, e.navy[0].stance);
+  assert.match(checkDetach(e, s1)!, /on its own/);
+  // back into the first fleet: the emptied fleet is struck off
+  assert.deepEqual(fleetsForShip(e, s1).map((f) => f.id), [id]);
+  assert.match(checkTransfer(e, s2, id)!, /already/);
+  e = transferShip(e, s1, id);
+  assert.deepEqual(ids(e), [id]);
+  assert.equal(members(e.warships, id).length, 3);
+  // a ship under way can't leave its fleet
+  const flyingShip = { ...e, warships: e.warships.map((w) => (w.id === s2 ? { ...w, to: w.at, depart: 0, arrive: 5 } : w)) };
+  assert.match(checkDetach(flyingShip, s2)!, /under way/);
+  // scrapping: the ship and its upkeep are gone; the last ship carrying an army stays
+  e = scrapShip(e, s3);
+  assert.equal(members(e.warships, id).length, 2);
+  e = scrapShip(e, s2);
+  const armed = { ...e, navy: e.navy.map((f) => ({ ...f, army: { units: 5, troops: {}, to: a } })) };
+  assert.match(checkScrap(armed, s1)!, /army/);
+  e = scrapShip(e, s1);
+  assert.equal(e.navy.length, 0, "the empty fleet is struck off");
 });
 
 test("a fleet flies on its own; ships merged from afar fly over to join", () => {

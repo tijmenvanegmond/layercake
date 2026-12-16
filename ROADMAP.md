@@ -302,7 +302,7 @@ Tijmen: build up an invasion force in high orbit (outside defence range), send i
 - No save bump: landers are optional fields; troop ships already in flight join a force when they arrive.
 
 ## Fleet and army command, Stellaris-style (2026-12-08, Tijmen: "make fleets & armies movement/management a little bit more like stellaris"; all reversible)
-- The feel, not the content: pick in an outliner, right-click to order. The outliner (top right on every view, foldable) lists every fleet (ships, power, hull, status: idle, moving with ETA, in combat, repairing, merging, patrol, guard, blockade, hunting) and every army (waiting, flying, aboard a fleet). Click picks; a second click goes there on the galaxy map.
+- The feel, not the content: pick in an outliner, right-click to order. The outliner (top right on every view, foldable) lists every fleet (ships, power, hull, status: idle, moving with ETA, in combat, repairing, merging, patrol, guard, blockade, hunting) and every army (waiting, flying, aboard a fleet). Click picks (the camera stays; ⌖ Zoom to in its menu, since 2026-12-16).
 - Right-click a system (galaxy map), a planet (system map) or an orbit layer (planet view: the ring under the mouse) to move; Shift queues it as a waypoint (Fleet.route). A move given to a fleet under way waits for its current leg (no mid-lane turns). The picked fleet's path is drawn with an ETA at each stop, and the mouse previews where a move would go and how long it takes (red with the reason when it can't).
 - Right-click an enemy fleet glyph: an attack order. The fleet follows it (to where it sits, or to where it is flying) until it is gone, then holds.
 - Stances: aggressive (was "fight on": fights to the last, and goes for enemy fleets anywhere in its system), evasive (was "withdraw", the default), passive (pulls back from any armed enemy). Save v19 renames the old values.
@@ -470,3 +470,7 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Stacks shell enemy troops first, else the enemy garrison next door (softening it before an assault); the garrison's guns only shell troops, so two colonies side by side don't grind each other down forever.
 - Cliffs halve shells fired up them, downhill adds 25%, Shield Domes stop them.
 
+## Zoom to, ship menus (2026-12-16)
+- Tijmen: "When you select an army or fleet, there should be a zoom to button not the auto zoom out we have now. Fleets show a fleet option menu when selected, same should be for any ship."
+- Picking a fleet or army (outliner, F, a marker) no longer changes the view. Its menu has ⌖ Zoom to (Z): a fleet parked in a known system → that system's map, centred and zoomed on its planet; under way between systems → the galaxy map, zoomed on where it is; an army → its planet on the system map; one warship → the planet view it is drawn on.
+- Ship menu: click your warship in orbit on the planet view (again: the next one in that stack), a ship chip in the fleet menu, or one of your civilian ships on the maps. A warship's menu: class, hull, guns, upkeep, where, its fleet, ⇱ Detach (a fleet of one), ⇢ Move to a fleet parked beside, ✖ Scrap (click twice, no refund). A civilian ship's menu: what it carries, from where to where, ETA. Mining ships get theirs with the mining overhaul.

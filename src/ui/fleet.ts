@@ -20,6 +20,10 @@ export function flights(): Seen[] {
   return [...mine, ...theirs];
 }
 
+/** A stable name for one of your flights (flights have no id): what it is, from, to and when it left. */
+export const civKey = (f: Flight) => `${f.kind}:${f.from}:${f.to}:${f.depart}:${f.hull ?? ""}`;
+export const civByKey = (key: string | null) => (key === null ? undefined : ui.empire.fleet.find((f) => civKey(f) === key));
+
 const pname = (id: number) => planetOf(ui.empire.galaxy, id)?.name ?? "?";
 export function flightText(f: Flight) {
   const where = f.kind === "survey" ? ui.empire.galaxy.systems[sysOf(f.to)].name : pname(f.to);
