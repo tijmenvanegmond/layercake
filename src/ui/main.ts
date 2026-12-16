@@ -17,6 +17,7 @@ import { $, fresh } from "./util.ts";
 import { ahead, nextMonth } from "./ahead.ts";
 
 import "./input.ts"; // registers mouse, keyboard and button handlers
+import "./saveio.ts"; // export and import saves (the options popover)
 import "./zoom.ts"; // wheel, pinch and drag: zoom, pan and the zoom between levels
 import { initIcons } from "./icons.ts";
 

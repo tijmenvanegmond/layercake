@@ -15,7 +15,7 @@ import { lightStep, orbUrl } from "./orbs.ts";
 import { baseOf } from "./camera.ts";
 import { cityPops } from "../rules/pops.ts";
 import { STARS } from "../rules/data.ts";
-import { activeSynergies, linkKey, siteOf, heatOf, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
+import { buildingsOn, activeSynergies, linkKey, siteOf, heatOf, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
 import type { Scan } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { glowsOf, glowSvg } from "./links.ts";
@@ -89,12 +89,12 @@ export function renderPlanet(eco: Economy) {
     const isGhost = ghost && i === hb && JSON.stringify(b) !== JSON.stringify(real);
     out += `<g class="${classes}" data-i="${i}" ${isGhost ? 'opacity=".8"' : ""}>`;
     const d = b.district ? DISTRICT_BY_ID[b.district] : null;
-    const bd = b.building ? BUILDING_BY_ID[b.building] : null, bd2 = b.building2 ? BUILDING_BY_ID[b.building2] : null;
+    const bds = buildingsOn(b).map((id) => BUILDING_BY_ID[id]).filter(Boolean);
     const fo = b.district === "city" && b.focus ? FOCUS_BY_ID[b.focus] : null;
     const t = TERRAIN_BY_ID[b.terrain];
     const ruin = b.terrain === "ruins" && b.vision >= 2 ? ` · excavating finds ${ruinFind(ui.state.seed, i).text}` : "";
     const terrTip = seen ? `${t.name}, height ${b.height}${t.blocker ? `. ${t.blocker}` : ""}${ruin}` : "Unknown: a city, colony ship or satellite scanning here shows it";
-    const what = [d ? `${fo ? fo.name : d.name} (level ${levelOf(b)})` : "", bd?.name ?? "", bd2?.name ?? ""].filter(Boolean).join(" · ");
+    const what = [d ? `${fo ? fo.name : d.name} (level ${levelOf(b)})` : "", ...bds.map((x) => x.name)].filter(Boolean).join(" · ");
     if (pixel) {
       // the pixel canvas draws the block; this is just its hit area and outline
       const dep = b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "Deposit not surveyed";
@@ -114,8 +114,8 @@ export function renderPlanet(eco: Economy) {
       const dl = d ? `${d.id === "city" && fo ? fo.short : d.short}${levelOf(b)}` : "";
       out += d ? `<path class="hit" d="${wedge(n, i, bb.district)}" fill="${fo ? fo.color : d.color}"><title>${what}</title></path>` + lbl(...bb.district, dl, fo ? fo.color : d.color)
         : `<path class="hit empty" d="${wedge(n, i, bb.district)}"/>`;
-      const bl = [bd?.short, bd2?.short].filter(Boolean).join("/") + (slotsOf(b) > 1 && (!bd || !bd2) ? "/·" : "");
-      out += bd || bd2 ? `<path class="hit" d="${wedge(n, i, bb.building)}" fill="#8fb0ff"/>` + lbl(...bb.building, bl, "#8fb0ff")
+      const bl = bds.map((x) => x.short).join("/") + (slotsOf(b) > 1 && bds.length < slotsOf(b) ? "/·" : "");
+      out += bds.length ? `<path class="hit" d="${wedge(n, i, bb.building)}" fill="#8fb0ff"/>` + lbl(...bb.building, bl, "#8fb0ff")
         : `<path class="hit empty" d="${wedge(n, i, bb.building)}"/>`;
     }
     // ground war: a block another faction's troops hold is hatched in its colour

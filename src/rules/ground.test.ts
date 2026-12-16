@@ -2,10 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GROUND, SHARED } from "./data.ts";
 import { check, economy, newGame, settle, TERRAIN_BY_ID } from "./engine.ts";
-import { bombarding, breaching, checkDrop, checkInvade, checkSend, colonyOn, dropOdds, dropTargets, exposedAt, invade, landersOf, orderDrop, othersOn, sendShip, tickEmpire, withColony } from "./empire.ts";
+import { bombarding, breaching, checkDrop, checkInvade, checkSend, colonyOn, dropOdds, dropTargets, exposedAt, invade, landersOf, orderDrop, othersOn, sendShip, shellingOf, tickEmpire, withColony } from "./empire.ts";
 import type { Drop, Empire } from "./empire.ts";
 import { sysOf } from "./galaxy.ts";
-import { armyStrength, beaten, checkMove, fightMods, flakLosses, freeSites, garrisonCap, groundOrders, march, muster, musterSite, nextTarget, orderMove, raise, routeOf, shieldOf, standDown, stepCost, strength, takeLosses, walkCost } from "./ground.ts";
+import { armyStrength, beaten, checkMove, fightMods, flakLosses, freeSites, garrisonCap, groundOrders, march, muster, musterSite, nextTarget, orderMove, raise, mergeStacks, routeOf, shell, shellsOf, splitStack, shieldOf, standDown, stepCost, strength, takeLosses, walkCost } from "./ground.ts";
 import type { GroundEvent } from "./ground.ts";
 import { borders, freeLand, holders, syncRing } from "./shared.ts";
 import type { GameState } from "./types.ts";
@@ -105,6 +105,70 @@ test("ground stacks: a weaker stack is held off by the garrison; enemy stacks me
   assert.deepEqual(routeOf(sea.blocks, 0, 4), [9, 8, 7, 6, 5, 4], "three blocks of sea: round the other way");
   assert.equal(checkMove(sea, sea.stacks![0].id, 2), null, "troops may wade out onto the sea");
   assert.equal(walkCost(wet.blocks, 0, 9), 1);
+});
+
+test("artillery shells enemy troops next door: stacks first, else the garrison; range, cliffs, domes, peace", () => {
+  const [you0, them0] = pair(); // you hold 8..2, the Veyl 3..7
+  const views = (you: GameState, them: GameState) => [{ by: "player", state: you }, { by: "veyl", state: them }];
+  const guns = { ...you0, stacks: [{ id: 1, block: 2, units: 4, troops: { artillery: 2 } }] };
+  // their stack on block 3, next door: the guns hit it (2 guns x shell), not the garrison
+  let them: GameState = { ...them0, units: 10, stacks: [{ id: 7, block: 3, units: 6, troops: {} }] };
+  let sh = shellsOf(views(guns, them), war);
+  assert.deepEqual(sh, [{ by: "player", foe: "veyl", from: 2, block: 3, guns: 2, power: 2 * GROUND.artillery.shell, stack: 7 }]);
+  let r = shell(views(guns, them), war);
+  assert.equal(r.views[1].state.stacks![0].units, 6 - 2 * GROUND.artillery.shell);
+  assert.equal(r.views[1].state.units, 10, "the garrison is spared while troops stand in reach");
+  // no troops in reach: the garrison holding block 3 takes the shells (softened before an assault)
+  them = { ...them0, units: 10 };
+  r = shell(views(guns, them), war);
+  assert.equal(r.views[1].state.units, 10 - 2 * GROUND.artillery.shell);
+  // range: two blocks off is out of reach, until Ground Forces
+  const back = { ...guns, stacks: [{ id: 1, block: 1, units: 4, troops: { artillery: 2 } }] };
+  assert.equal(shellsOf(views(back, them), war).length, 0);
+  assert.equal(shellsOf(views({ ...back, techs: [...back.techs, GROUND.artillery.rangeTech] }, them), war)[0]?.block, 3);
+  // up a cliff: half as hard; from above: harder
+  const up = (h: number) => (x: GameState) => ({ ...x, blocks: x.blocks.map((b, i) => (i === 3 ? { ...b, height: h } : b)) });
+  assert.equal(shellsOf(views(up(1 + 2)(guns), up(3)(them)), war)[0].power, 2 * GROUND.artillery.shell * GROUND.artillery.cliff);
+  assert.equal(shellsOf(views(up(0)(guns), up(0)(them)), war)[0].power, 2 * GROUND.artillery.shell * (1 + GROUND.artillery.high));
+  // nothing lands under their Shield Dome
+  const domed = { ...them, blocks: them.blocks.map((b, i) => (i === 4 ? { ...b, district: "military", building: "shield_dome", level: 1 } : b)) };
+  assert.equal(shellsOf(views(guns, domed), war).length, 0);
+  // the garrison's guns fire from its own land at enemy troops in reach, never at the other garrison
+  const home = { ...you0, troops: { artillery: 1 } };
+  assert.equal(shellsOf(views(home, { ...them0, units: 10 }), war).length, 0);
+  sh = shellsOf(views(home, { ...them0, stacks: [{ id: 3, block: 3, units: 5, troops: {} }] }), war);
+  assert.deepEqual(sh.map((x) => [x.from, x.block, x.stack]), [[2, 3, 3]]);
+  // at peace: silence
+  assert.equal(shellsOf(views(guns, them), () => false).length, 0);
+  // the guns are a soft target: lost right after the infantry
+  assert.deepEqual(takeLosses({ units: 0, troops: { artillery: 2, armor: 1 } }, GROUND.artillery.shell * 2 / 2).troops, { artillery: 1, armor: 1 });
+});
+
+test("split a stack (half, or the guns with an escort); the parts stay apart until merged", () => {
+  let [you, them] = pair();
+  you = { ...you, stacks: [{ id: 1, block: 1, units: 9, troops: { artillery: 2, armor: 1 } }] };
+  const half = splitStack(you, 1, "half");
+  assert.deepEqual(half.stacks!.map((x) => [x.units, x.troops]), [[5, { artillery: 1, armor: 1 }], [4, { artillery: 1 }]]);
+  const guns = splitStack(you, 1, "guns");
+  assert.deepEqual(guns.stacks!.map((x) => [x.block, x.units, x.troops]), [[1, 7, { armor: 1 }], [1, 2, { artillery: 2 }]]);
+  // a month standing on the same block: still two stacks
+  [you, them] = month(guns, them);
+  assert.equal(you.stacks!.length, 2, "not merged back");
+  // the guns stay back while the rest marches off
+  you = orderMove(you, 1, 2);
+  [you, them] = month(you, them);
+  assert.deepEqual(you.stacks!.map((x) => x.block).sort(), [1, 2]);
+  assert.equal(you.stacks!.find((x) => x.block === 2)!.face, 1, "it faces the way it stepped");
+  // walked back together and merged: one stack, everything in it
+  you = orderMove(you, 1, 1);
+  for (let m = 0; m < 2; m++) [you, them] = month(you, them);
+  assert.equal(you.stacks!.find((x) => x.id === 1)!.face, -1, "and turned round on the way back");
+  const one = mergeStacks(you, 1);
+  assert.equal(one.stacks!.length, 1);
+  assert.deepEqual([one.stacks![0].units, one.stacks![0].troops], [9, { armor: 1, artillery: 2 }]);
+  // nothing to split off: a lone gun
+  const lone = { ...you, stacks: [{ id: 1, block: 1, units: 0, troops: { artillery: 1 } }] };
+  assert.equal(splitStack(lone, 1, "half"), lone);
 });
 
 test("regression: a stack worn below one whole soldier is gone, not left as a 0 on the ring", () => {
@@ -275,6 +339,18 @@ test("a rival holding your orbit sends troops by the same rules", () => {
   let landed = false;
   for (let m = 0; m < 40 && !landed; m++) { e = tickEmpire(e); landed = (e.drops ?? []).some((d) => d.by === e.rivals[0].id && d.planet === a); }
   assert.ok(landed, "the rival dropped its troops");
+});
+
+test("a rival's landing brings its guns: they shell your land, and your garrison's guns shell back", () => {
+  let { e, a } = richColony();
+  const lots = { minerals: 2000, food: 2000, alloys: 2000, research: 0 };
+  e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, met: true, relation: -90, war: { since: 0 }, warships: [0, 1, 2].map((k) => newWarship(500 + k, sysOf(a), a, 0)),
+    colonies: r.colonies.map((c) => ({ ...c, state: withShipyard({ ...c.state, orbitStock: lots, pops: 10, troops: { artillery: 2 } }) })) } : r)) };
+  e = withColony(e, a, { ...colonyOn(e, a)!.state, units: 30, troops: { artillery: 2 } });
+  const by = e.rivals[0].id, fired = new Set<string>();
+  for (let m = 0; m < 80 && fired.size < 2; m++) { e = tickEmpire(e); for (const sh of shellingOf(e, a)) fired.add(sh.by); }
+  assert.ok(fired.has(by), "their guns came down with the troops and fire");
+  assert.ok(fired.has("player"), "your garrison's guns fire back at their stack");
 });
 
 test("city defences shoot down landing troops: more with bigger cities and flak batteries, commandos never", () => {

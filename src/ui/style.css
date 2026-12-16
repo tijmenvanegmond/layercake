@@ -133,6 +133,8 @@ img.sprite { image-rendering: pixelated; display: block; }
 #opts .optrow { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
 #opts .optrow button { text-align: left; }
 #opts label { font-size: 13px; }
+#opts #save-code { font: inherit; font-size: 13px; padding: 2px 4px; margin-top: 2px; }
+#opts small.dim { display: block; margin: -4px 0 8px; color: var(--dim); font-size: 12px; }
 
 .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 2px; }
 .grid button { font-size: 14px; text-align: left; padding: 2px 6px; }

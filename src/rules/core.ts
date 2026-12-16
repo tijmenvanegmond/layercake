@@ -3,7 +3,7 @@
 // volcanoes go extinct and vents go quiet. Several factions on one ring draw on the same core (shared.ts syncs it).
 // Pure: quakes are seeded from the planet's seed and the month.
 import { CORE } from "./data.ts";
-import { BUILDING_BY_ID, buildingsOn, CLASS_BY_ID, logged, ringDist, rng } from "./ring.ts";
+import { BUILDING_BY_ID, buildingsOn, CLASS_BY_ID, logged, ringDist, rng, withoutBuilding } from "./ring.ts";
 import type { Block, GameState, LogEntry } from "./types.ts";
 
 /** Heat a full core holds: blocks x CORE.perBlock x the class's factor (or its body's). Ring habitats and belts have none. */
@@ -56,8 +56,8 @@ export function coreMonth(s: GameState, dark: ReadonlySet<number> = new Set()): 
       });
       if (near.length) {
         const i = near[Math.floor(r() * near.length)], b = blocks[i];
-        const lost = b.building2 && !BUILDING_BY_ID[b.building2]?.core ? b.building2 : b.building!;
-        const next: Block = lost === b.building2 ? { ...b, building2: null } : { ...b, building: b.building2 ?? null, building2: null };
+        const lost = [...buildingsOn(b)].reverse().find((id) => !BUILDING_BY_ID[id]?.core)!;
+        const next: Block = withoutBuilding(b, lost);
         blocks = blocks.map((x, k) => (k === i ? next : x));
         log.push({ tick: t, text: `Quake! The cooling core shifted under block ${i + 1}: its ${BUILDING_BY_ID[lost].name} collapsed`, kind: "bad" });
       }
