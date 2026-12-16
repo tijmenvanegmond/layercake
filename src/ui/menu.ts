@@ -4,7 +4,7 @@
 // hovering a choice shows its full stats in the one pixel tooltip (what it makes and uses, what the colony gains, the
 // level track for a level-up).
 import { BUILDINGS, CITY_FOCI, DISTRICTS, LAYERS, LEVELS, ORBITALS, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, levelOf, levelPerk, maxLevelOf, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, buildEtas, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { buildingsOn, SLOTS, fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, levelOf, levelPerk, maxLevelOf, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, buildEtas, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { Action, Block, Effect, GameState, Layer, Resource, Stock, Yield } from "../rules/types.ts";
 import { ui } from "./state.ts";
@@ -102,14 +102,16 @@ function blockCard(s: GameState, i: number, power: string): string {
   const eco = economy(s), be = eco.blocks[i];
   const name = f ? f.name : b.district === "city" ? "City" : `${d.name} district`;
   // slots: what stands in each, a free deck, or the level that opens it
-  const slot = (id: string | null | undefined, k: number) => k >= slotsOf(b) ? `<span class="sl lock">🔒 L${LEVELS.slot2}</span>`
+  const opens = (k: number) => { for (let l = L + 1; l <= maxOf(b); l++) if (slotsOf({ ...b, level: l }) > k) return l; return 0; };
+  const most = slotsOf({ ...b, level: maxOf(b) });
+  const slot = (id: string | null | undefined, k: number) => k >= slotsOf(b) ? `<span class="sl lock">🔒 L${opens(k)}</span>`
     : id ? `<span class="sl">${BUILDING_BY_ID[id]?.name ?? id}</span>` : `<span class="sl free">free slot</span>`;
   const syn = eco.synergies.filter((x) => x.a === i || x.b === i).map((x) => `${x.synergy.bad ? "⚠" : "✦"} ${x.synergy.name}${gainAt(x, i) ? ` ${gainAt(x, i)}` : ""}`);
   const credits = f?.credits ? f.credits * focusMult(b) : 0;
   const def = defenceText(defenceOf(b), d.fort ?? 0, Math.round((d.garrison ?? 0) * (b.district === "city" ? 1 : LEVELS.output[L] ?? 1)));
   return `<div class="card" style="--dc:${f?.color ?? d.color}">`
     + `<div class="ct"><span class="sw"></span><b>${name}</b><span title="Level ${L} of ${maxOf(b)}">${pips(L, maxOf(b))}</span>${power}</div>`
-    + `<div class="cs">${slot(b.building, 0)}${slot(b.building2, 1)}</div>`
+    + `<div class="cs">${SLOTS.slice(0, Math.max(1, most)).map((k, i) => slot(b[k], i)).join("")}</div>`
     + `<div class="cy">${be?.dark ? `<span class="ch neg">${(s.off ?? []).includes(i) ? "switched off" : "dark: no power"}</span>` : yieldChips(be?.yield, credits, be?.efficiency ?? 1) || `<span class="zero">no yield</span>`}</div>`
     + (f ? `<div class="cf">✦ ${f.desc}${focusMult(b) > 1 ? ` <b>×${focusMult(b)}</b>` : ""}</div>` : "")
     + (syn.length ? `<div class="cf">${syn.join(" · ")}</div>` : "")
@@ -131,7 +133,7 @@ function title(s: GameState, a: Action): string {
   switch (a.kind) {
     case "deorbit": return `Scrap ${ORBITAL_BY_ID[s.orbit[a.block][a.layer]!].name} (half back)`;
     case "upgrade": return b.district === "city" ? `Grow city to L${levelOf(b) + 1}` : `Level up to L${levelOf(b) + 1}`;
-    case "demolish": return b.building2 ? `Demolish ${BUILDING_BY_ID[b.building2].name}` : b.building ? `Demolish ${BUILDING_BY_ID[b.building].name}` : "Demolish district";
+    case "demolish": { const top = buildingsOn(b).at(-1); return top ? `Demolish ${BUILDING_BY_ID[top].name}` : "Demolish district"; }
     case "focus": return b.focus ? `Refocus: ${FOCUS_BY_ID[a.id].name}` : FOCUS_BY_ID[a.id].name;
     case "district": return a.id === "city" && !b.owned ? "Found a new city" : actionName(a);
     case "orbital": return ORBITAL_BY_ID[a.id].from ? `Upgrade to ${ORBITAL_BY_ID[a.id].name} <small>L${ORBITAL_BY_ID[a.id].level}</small>` : actionName(a);
