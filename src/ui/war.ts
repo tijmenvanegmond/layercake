@@ -12,7 +12,7 @@ import type { Warship } from "../rules/war.ts";
 import type { Resource } from "../rules/types.ts";
 import { systemXY } from "./galaxy.ts";
 import { planetPos } from "./system.ts";
-import { ang, bands, CX, CY, T0, xy } from "./util.ts";
+import { ang, bands, CX, CY, layerDesc, layerName, T0, xy } from "./util.ts";
 import { groundStrength, musterRow, stacksSvg } from "./ground.ts";
 import { landingBlock } from "./arcade.ts";
 import type { GameState } from "../rules/types.ts";
@@ -188,7 +188,7 @@ export function blockadeLine(k: number) {
   const what = d === 0 ? "launches stop, freighters can't reach this depot, the shipyards wait, and raiders take a tenth of the depot every month"
     : "freighters can't reach this depot; launches and shipyards still run";
   const rally = rallyOrders(k);
-  return `<div class="blockade">⛔ Blockaded from ${LAYERS[d].name.toLowerCase()}${who ? ` by the ${who}` : ""}: the surface still works, but ${what}. Fight back: send warships, or put an Orbital Cannon on a military district (paid from the ground).${rally ? `<div class="row" style="margin-top:6px">${rally}</div>` : ""}</div>`;
+  return `<div class="blockade">⛔ Blockaded from ${layerName(d).toLowerCase()}${who ? ` by the ${who}` : ""}: the surface still works, but ${what}. Fight back: send warships, or put an Orbital Cannon on a military district (paid from the ground).${rally ? `<div class="row" style="margin-top:6px">${rally}</div>` : ""}</div>`;
 }
 
 /** The orbit over this colony's planet: who has warships in which layer, and buttons to move yours in the system here. */
@@ -198,7 +198,7 @@ export function orbitFleetLine(k: number) {
     const yours = over(mine, k, l).length;
     const theirs = ui.empire.rivals.map((r) => [r, over(r.warships, k, l).length] as const).filter(([, x]) => x);
     const bits = [yours ? `<span style="color:${YOU}">⚔${yours} yours</span>` : "", ...theirs.map(([r, x]) => `<span style="color:${RIVAL_BY_ID[r.id].color}">⚔${x} ${RIVAL_BY_ID[r.id].name}</span>`)].filter(Boolean);
-    return `<div class="orbit-row" title="${LAYERS[l].desc}"><b>${LAYERS[l].short}</b> ${bits.join(" · ") || `<span class="zero">no warships</span>`}</div>`;
+    return `<div class="orbit-row" title="${layerDesc(l)}"><b>${layerName(l, true)}</b> ${bits.join(" · ") || `<span class="zero">no warships</span>`}</div>`;
   }).join("");
   return `<div class="orbit-fleets">${rows}${layerOrders(k)}</div>`;
 }

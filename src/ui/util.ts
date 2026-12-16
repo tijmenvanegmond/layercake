@@ -1,5 +1,5 @@
 // Shared UI helpers: DOM access, number formatting, resource labels and the ring geometry.
-import { HAPPY } from "../rules/data.ts";
+import { HAPPY, LAYERS, RING_LAYERS } from "../rules/data.ts";
 import type { LogEntry, Output } from "../rules/types.ts";
 import { px } from "./icons.ts";
 import { warpGeo } from "./warp.ts";
@@ -80,16 +80,22 @@ export const rad = (r: number) => (warpGeo.inv ? warpGeo.inv - r : r);
 /** Degrees to turn a sprite at ring angle `a` so its top faces away from the ground. */
 export const upright = (a: number) => ((a * 180) / Math.PI + (warpGeo.inv ? -90 : 90)).toFixed(1);
 export const ORBIT_R0 = 402;
-/** A ring habitat's two orbits: out past its rim (its ground faces in), with a gap. Before rad(), low orbit is at
- *  r 122 and high at 66 whatever the ring's size (on screen: 28 and 84 past the rim). */
-export const RING_ORBIT = 122, RING_ORBIT_STEP = 56;
-/** An orbit layer's radius before rad(): round a planet, or out past a ring habitat's rim. */
-export const orbitRadius = (layer: number) => (warpGeo.inv ? RING_ORBIT - layer * RING_ORBIT_STEP : ORBIT_R0 + layer * ORBIT_STEP);
-/** The orbit layer at this distance from the centre on screen (inside the low orbit: high, where fleets park by default). */
+/** A ring habitat's two orbits (Tijmen 2026-12-16, readying rings for stellar constructs): low orbit is the INNER
+ *  orbit, in the hollow over the ground that faces in (before rad(), r 356: 22 inside the tops of its buildings), and
+ *  high orbit the OUTER one, past the rim (r 100: 50 past the hull). Troop ships wait further out still (layer 2). */
+export const RING_INNER = 356, RING_OUTER = 100, RING_STEP = 50;
+/** An orbit layer's radius before rad(): round a planet, or for a ring habitat in its hollow (0) or past its rim (1+). */
+export const orbitRadius = (layer: number) => (warpGeo.inv ? (layer === 0 ? RING_INNER : RING_OUTER - (layer - 1) * RING_STEP) : ORBIT_R0 + layer * ORBIT_STEP);
+/** The orbit layer at this distance from the centre on screen (inside the low orbit: high, where fleets park by
+ *  default). On a ring habitat: anywhere in the hollow is the inner orbit, anywhere else the outer. */
 export function layerAt(r: number): 0 | 1 {
-  const [r0, step] = warpGeo.inv ? [warpGeo.inv - RING_ORBIT, RING_ORBIT_STEP] : [ORBIT_R0, ORBIT_STEP];
-  return r >= r0 - step / 2 ? (Math.max(0, Math.min(1, Math.round((r - r0) / step))) as 0 | 1) : 1;
+  if (warpGeo.inv) return r <= ringFace() ? 0 : 1;
+  return r >= ORBIT_R0 - ORBIT_STEP / 2 ? (Math.max(0, Math.min(1, Math.round((r - ORBIT_R0) / ORBIT_STEP))) as 0 | 1) : 1;
 }
+/** An orbit layer's name where you are: a ring habitat's are inner and outer, a planet's low and high. */
+export const layerName = (layer: number, short = false) =>
+  warpGeo.inv ? (short ? RING_LAYERS[layer].short : RING_LAYERS[layer].name) : short ? LAYERS[layer].short : LAYERS[layer].name;
+export const layerDesc = (layer: number) => (warpGeo.inv ? RING_LAYERS[layer].desc : LAYERS[layer].desc);
 export const ORBIT_STEP = 60;
 export type Layer = "terrain" | "district" | "building";
 export function bands(height: number): Record<Layer, [number, number]> {

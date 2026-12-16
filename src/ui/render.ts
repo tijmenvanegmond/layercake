@@ -4,7 +4,7 @@ import { planetOf, sysOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { othersOn } from "../rules/empire.ts";
-import { AUTO_LIFT, BASE_YIELD, HAPPY, POP, BUILD_TIME, BUILDERS, CITY, DIG, GOAL, LAUNCH, LAYERS, ORBIT_SYNERGIES, RING, SCAN, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { AUTO_LIFT, BASE_YIELD, HAPPY, POP, BUILD_TIME, BUILDERS, CITY, DIG, GOAL, LAUNCH, ORBIT_SYNERGIES, RING, SCAN, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
 import { buildingsOn, bodyOfClass, popGrowth, actionName, depotCapacity, depotTarget, depotUsed, drainLevel, feedReserve, planOf, shareOf, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, buildEtas, builders, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
 import type { Economy, Held } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
@@ -25,7 +25,7 @@ import { actionFor, clockRuns, ui } from "./state.ts";
 import type { BlockTool, SideTab, Tool } from "./state.ts";
 import { deliveryLines, hullLine, renderSystem, renderSystemSide, systemOrbitLine } from "./system.ts";
 import { yardPanel } from "./yard.ts";
-import { $, fmt, geo, tabStrip, moodFace, RES_SHORT, galaxySvg, ringInv, setHtml, signed, svg, sysSvg } from "./util.ts";
+import { $, fmt, geo, layerName, tabStrip, moodFace, RES_SHORT, galaxySvg, ringInv, setHtml, signed, svg, sysSvg } from "./util.ts";
 import { happiness, unrestLine } from "../rules/pops.ts";
 import { ringLine } from "./bodies.ts";
 import { syncCamera } from "./camera.ts";
@@ -225,7 +225,7 @@ export function queuePanel(s: GameState = ui.state, colony: number | null = ui.c
   const q = s.queue, etas = buildEtas(s).done, crews = builders(s);
   let free = crews;
   const rows = q.map((o, k) => {
-    const where = "block" in o.action ? (o.action.kind === "orbital" ? ` · ${LAYERS[o.action.layer].short.toLowerCase()} orbit ${o.action.block + 1}` : ` · block ${o.action.block + 1}`) : "";
+    const where = "block" in o.action ? (o.action.kind === "orbital" ? ` · ${layerName(o.action.layer, true).toLowerCase()} orbit ${o.action.block + 1}` : ` · block ${o.action.block + 1}`) : "";
     const wait = Object.entries(o.waiting ?? {}).filter(([, v]) => (v ?? 0) > 0);
     const active = !wait.length && free > 0;
     if (active) free--;
@@ -382,7 +382,7 @@ export function renderInfo(eco: Economy) {
     if (t.kind === "district") { name = DISTRICT_BY_ID[t.id].name + " district"; }
     else if (t.kind === "building") { name = BUILDING_BY_ID[t.id].name; desc = BUILDING_BY_ID[t.id].desc; }
     else if (t.kind === "terrain") { const ta = TERRAIN_ACTIONS.find((x) => x.id === t.id)!; name = ta.name; desc = ta.desc; }
-    else if (t.kind === "orbital") { const o = ORBITAL_BY_ID[t.id]; name = o.name; desc = `${o.desc} (${o.layers.map((l) => LAYERS[l].short).join("/")})`; }
+    else if (t.kind === "orbital") { const o = ORBITAL_BY_ID[t.id]; name = o.name; desc = `${o.desc} (${o.layers.map((l) => layerName(l, true)).join("/")})`; }
     else [name, desc] = TOOL_TEXT[t.kind];
     html += `<h3>${name}</h3>${desc ? `<div class="zero">${desc}</div>` : ""}`;
   }
@@ -390,14 +390,14 @@ export function renderInfo(eco: Economy) {
     const { block, level } = target, id = ui.state.orbit[block][level];
     if (id) {
       const oe = eco.orbit[block][level]!;
-      html += `<h3>${ORBITAL_BY_ID[id].name} <span class="sub">${LAYERS[level].short} · block ${block + 1}</span></h3>`;
+      html += `<h3>${ORBITAL_BY_ID[id].name} <span class="sub">${layerName(level, true)} · block ${block + 1}</span></h3>`;
       html += `<div>${oe.dark ? `<span class="neg">🔌 No power</span>` : yieldList(oe.yield)}</div><ul>${oe.sources.map((s) => `<li>${s}</li>`).join("")}</ul>`;
-    } else html += `<h3>${LAYERS[level].name} · block ${block + 1}</h3><div class="zero">free</div>`;
+    } else html += `<h3>${layerName(level)} · block ${block + 1}</h3><div class="zero">free</div>`;
   } else if (target) {
     const i = target.block, b = ui.state.blocks[i], be = eco.blocks[i];
     const n = ui.state.blocks.length, stack = ui.state.orbit[i];
     html += `<h3>Block ${i + 1} <span class="sub">${b.owned ? "" : "wild · "}lane ${mateOf(n, i) + 1}</span></h3>`;
-    if (stack.some(Boolean)) html += `<div class="zero">🛰 ${([1, 0] as const).filter((l) => stack[l]).map((l) => `${LAYERS[l].short} ${ORBITAL_BY_ID[stack[l]!].name}`).join(" · ")}</div>`;
+    if (stack.some(Boolean)) html += `<div class="zero">🛰 ${([1, 0] as const).filter((l) => stack[l]).map((l) => `${layerName(l, true)} ${ORBITAL_BY_ID[stack[l]!].name}`).join(" · ")}</div>`;
     if (b.vision === 0) html += `<div class="zero">Unknown ground</div>`;
     else {
       html += `<div>${TERRAIN_BY_ID[b.terrain].name} h${b.height} · ${b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "?"}${b.district ? ` · ${DISTRICT_BY_ID[b.district].name}${b.district === "city" ? ` L${b.level}` : ""}` : ""}${buildingsOn(b).map((id) => ` · ${BUILDING_BY_ID[id].name}`).join("")}${b.focus && b.district === "city" ? ` · ${FOCUS_BY_ID[b.focus]?.name ?? ""}` : ""}</div>`;

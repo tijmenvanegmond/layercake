@@ -393,7 +393,8 @@ export interface BodyDef {
   noMining?: boolean;
   /** Made ground is level: every block at height 1, so no cliffs. */
   flat?: boolean;
-  /** A ring habitat: its orbits circle outside the rim, and it takes no elevators (launches are free). */
+  /** A ring habitat: low orbit is its inner orbit (in the hollow), high its outer one (past the rim), and it takes no
+   *  elevators (launches are free). */
   hull?: boolean;
   desc: string;
 }

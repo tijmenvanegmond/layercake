@@ -3,13 +3,13 @@
 // A block with a district opens on its card (level, slots, this month's yield, jobs, power, focus, synergies, defence);
 // hovering a choice shows its full stats in the one pixel tooltip (what it makes and uses, what the colony gains, the
 // level track for a level-up).
-import { BUILDINGS, CITY_FOCI, DISTRICTS, LAYERS, LEVELS, ORBITALS, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { BUILDINGS, CITY_FOCI, DISTRICTS, LEVELS, ORBITALS, TERRAIN_ACTIONS } from "../rules/data.ts";
 import { buildingsOn, SLOTS, fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, heightBonus, levelOf, levelPerk, maxLevelOf, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, buildEtas, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { Action, Block, Effect, GameState, Layer, Resource, Stock, Yield } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import type { Target } from "./state.ts";
-import { $, fmt, RES_SHORT } from "./util.ts";
+import { $, fmt, layerDesc, layerName, RES_SHORT } from "./util.ts";
 import { tileArt } from "./pixel.ts";
 import { px } from "./icons.ts";
 import { tipProvider } from "./tip.ts";
@@ -38,7 +38,7 @@ function candidates(s: GameState, t: Target): [string, Action[]][] {
   if (t.level !== undefined) {
     // only the clicked slot: what fits there, or its upgrade and scrapping
     const layer = t.level as Layer, here = s.orbit[block][layer];
-    return [[LAYERS[layer].name, here ? upgradeAndScrap(here, block, layer)
+    return [[layerName(layer), here ? upgradeAndScrap(here, block, layer)
       : ORBITALS.filter((o) => !o.from && fitsLayer(s, o, layer)).map((o) => ({ kind: "orbital", id: o.id, block, layer }) as Action)]];
   }
   const b = s.blocks[block];
@@ -214,10 +214,10 @@ function headerHtml(s: GameState, t: Target) {
   const n = s.blocks.length, b = s.blocks[t.block];
   if (t.level !== undefined) {
     const o = s.orbit[t.block], cap = launchCapacity(s);
-    const slots = ([1, 0] as const).map((l) => `${l === t.level ? "<b>" : ""}${LAYERS[l].short}: ${o[l] ? `${ORBITAL_BY_ID[o[l]!].name}${ORBITAL_BY_ID[o[l]!].level > 1 ? ` L${ORBITAL_BY_ID[o[l]!].level}` : ""}` : "free"}${l === t.level ? "</b>" : ""}`).join(" · ");
+    const slots = ([1, 0] as const).map((l) => `${l === t.level ? "<b>" : ""}${layerName(l, true)}: ${o[l] ? `${ORBITAL_BY_ID[o[l]!].name}${ORBITAL_BY_ID[o[l]!].level > 1 ? ` L${ORBITAL_BY_ID[o[l]!].level}` : ""}` : "free"}${l === t.level ? "</b>" : ""}`).join(" · ");
     const here = o[t.level] ? economy(s).orbit[t.block]?.[t.level] : null;
-    return `<h4>${LAYERS[t.level].name} over block ${t.block + 1} <small>lane with block ${mateOf(n, t.block) + 1}</small></h4>`
-      + `<div class="mz">${slots}</div>${here ? `<div class="cy">${yieldChips(here.yield)}</div>` : ""}<div class="mz">Paid from orbit 🛰 (launch ⬆${cap.up}/mo) · ${LAYERS[t.level].desc}</div>`;
+    return `<h4>${layerName(t.level)} over block ${t.block + 1} <small>lane with block ${mateOf(n, t.block) + 1}</small></h4>`
+      + `<div class="mz">${slots}</div>${here ? `<div class="cy">${yieldChips(here.yield)}</div>` : ""}<div class="mz">Paid from orbit 🛰 (launch ⬆${cap.up}/mo) · ${layerDesc(t.level)}</div>`;
   }
   const bits = b.vision === 0 ? ["unknown ground: survey it from high orbit (your cities also see 1 block past their reach)"] : [TERRAIN_BY_ID[b.terrain].name + (b.height ? ` h${b.height}` : ""),
     b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "underground unknown"];

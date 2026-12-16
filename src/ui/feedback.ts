@@ -5,7 +5,7 @@ import type { Action, GameState } from "../rules/types.ts";
 import { burst, flashPath, floatText, pulse, ring, sfx, shake, toast } from "./fx.ts";
 import { ui } from "./state.ts";
 import type { Target } from "./state.ts";
-import { ang, bands, DEPOSIT_BAND, fmt, fresh, ORBIT_R0, ORBIT_STEP, RES_COLOR, RES_SHORT, wedge, xy } from "./util.ts";
+import { ang, bands, DEPOSIT_BAND, fmt, fresh, orbitRadius, RES_COLOR, RES_SHORT, wedge, xy } from "./util.ts";
 import type { Layer } from "./util.ts";
 
 // ------------------------------------------------------------------ feedback (juice)
@@ -14,7 +14,7 @@ export function centerOf(i: number, layer: Layer | "deposit" = "district"): [num
   const [r0, r1] = layer === "deposit" ? DEPOSIT_BAND : bands(b.vision >= 1 ? b.height : 1)[layer];
   return xy((r0 + r1) / 2, ang(n, i));
 }
-export const pipAt = (i: number, level: number) => xy(ORBIT_R0 + level * ORBIT_STEP, ang(ui.state.blocks.length, i));
+export const pipAt = (i: number, level: number) => xy(orbitRadius(level), ang(ui.state.blocks.length, i));
 export const bandPath = (i: number, layer: Layer) => wedge(ui.state.blocks.length, i, bands(ui.state.blocks[i].height)[layer]);
 export const wholePath = (i: number) => wedge(ui.state.blocks.length, i, [DEPOSIT_BAND[0], bands(ui.state.blocks[i].height).building[1]]);
 
