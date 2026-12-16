@@ -121,8 +121,9 @@ export interface ActiveOrbitSynergy { synergy: OrbitSynergyDef; a: OrbitPos; b: 
 export function orbitSynergies(orbit: (string | null)[][]): ActiveOrbitSynergy[] {
   const out: ActiveOrbitSynergy[] = [], n = orbit.length;
   const id = (p: OrbitPos) => orbit[p.block]?.[p.level] ?? null;
-  // a chain link (OrbitSynergyDef.chain) needs side a to sit next to that kind too: elevator -> depot -> forge/yard
-  const fed = (p: OrbitPos, kind?: string) => !kind || orbitNeighbours(n, p).some((q) => isOrbital(id(q), kind));
+  // a chain link (OrbitSynergyDef.chain) needs side a to be a cargo hub: a depot next to an elevator, or next to another
+  // hub (Tijmen 2026-12-16), so a line of depots carries the chain on to forges and yards
+  const hubs = cargoHubs(orbit), fed = (p: OrbitPos, chain?: boolean) => !chain || hubs.has(`${p.block}-${p.level}`);
   for (const [p, q] of orbitPairs(n)) {
     if (!id(p) || !id(q)) continue;
     for (const s of ORBIT_SYNERGIES) {
@@ -130,6 +131,18 @@ export function orbitSynergies(orbit: (string | null)[][]): ActiveOrbitSynergy[]
       if (isOrbital(id(q), s.a) && isOrbital(id(p), s.b) && fed(q, s.chain)) out.push({ synergy: s, a: q, b: p });
     }
   }
+  return out;
+}
+/** Cargo hubs: depots next to a Space Elevator, and depots next to a hub, as "block-level" keys. */
+export function cargoHubs(orbit: (string | null)[][]): Set<string> {
+  const n = orbit.length, out = new Set<string>(), id = (p: OrbitPos) => orbit[p.block]?.[p.level] ?? null;
+  const todo: OrbitPos[] = [];
+  orbit.forEach((stack, block) => stack.forEach((x, level) => {
+    const p = { block, level };
+    if (isOrbital(x, "depot") && orbitNeighbours(n, p).some((q) => isOrbital(id(q), "elevator"))) { out.add(`${block}-${level}`); todo.push(p); }
+  }));
+  for (let p = todo.pop(); p; p = todo.pop()) for (const q of orbitNeighbours(n, p))
+    if (isOrbital(id(q), "depot") && !out.has(`${q.block}-${q.level}`)) { out.add(`${q.block}-${q.level}`); todo.push(q); }
   return out;
 }
 /** The three slots next to p: either side in its layer, and the one above or below it. */

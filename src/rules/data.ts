@@ -1007,9 +1007,10 @@ export const ORBITALS: OrbitalDef[] = [
 export const ORBIT_SYNERGIES: OrbitSynergyDef[] = [
   { id: "freight", name: "Freight line", a: "elevator", b: "zero_g", onB: { add: { alloys: 2 } }, desc: "Zero-G Foundry next to a Space Elevator: +2 alloys" },
   // the supply chain (Tijmen 2026-12-16): elevator -> depot -> forges and shipyards
-  { id: "cargo_hub", name: "Cargo hub", a: "elevator", b: "depot", desc: "Orbital Depot next to a Space Elevator: starts a supply chain, forges and shipyards next to the depot gain" },
-  { id: "supply_forge", name: "Supply chain", a: "depot", b: "zero_g", chain: "elevator", onB: { add: { alloys: 3 } }, desc: "Zero-G Foundry next to a depot fed by an elevator: +3 alloys" },
-  { id: "supply_yard", name: "Supply chain", a: "depot", b: "shipyard", chain: "elevator", onB: { add: { alloys: 2 } }, desc: "Shipyard next to a depot fed by an elevator: +2 alloys" },
+  { id: "cargo_hub", name: "Cargo hub", a: "elevator", b: "depot", desc: "Orbital Depot next to a Space Elevator: a cargo hub, forges and shipyards next to it gain" },
+  { id: "cargo_relay", name: "Cargo hub", a: "depot", b: "depot", chain: true, desc: "Orbital Depot next to a cargo hub: becomes a hub too, carrying the chain on" },
+  { id: "supply_forge", name: "Supply chain", a: "depot", b: "zero_g", chain: true, onB: { add: { alloys: 3 } }, desc: "Zero-G Foundry next to a cargo hub: +3 alloys" },
+  { id: "supply_yard", name: "Supply chain", a: "depot", b: "shipyard", chain: true, onB: { add: { alloys: 2 } }, desc: "Shipyard next to a cargo hub: +2 alloys" },
   { id: "solar_field", name: "Solar field", a: "solar", b: "solar", onB: { add: { energy: 1 } }, desc: "Solar Arrays next to each other: +1 power each" },
   { id: "microgravity_lab", name: "Microgravity lab", a: "zero_g", b: "habitat", onB: { add: { research: 2 } }, desc: "Orbital Habitat next to a Zero-G Foundry: +2 research" },
   { id: "exhaust", name: "Yard exhaust", a: "shipyard", b: "solar", onB: { add: { energy: -2 } }, bad: true, desc: "Solar Array next to a Space Shipyard: -2 power (exhaust fouls the panels)" },

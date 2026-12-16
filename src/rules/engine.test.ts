@@ -294,6 +294,12 @@ test("supply chain: elevator -> depot -> forge and shipyard; the depot must be f
   const u = apply(t, { kind: "orbital", id: "elevator", block: 0, layer: 0 });
   assert.equal(economy(u).orbit[2][0]!.yield.alloys! - economy(t).orbit[2][0]!.yield.alloys!, 3);
   assert.equal(economy(u).orbit[1][1]!.yield.alloys, 2);
+  // a depot next to a hub is a hub too: the chain runs on down a line of depots
+  let v = s;
+  for (const k of [1, 2, 3]) v = apply(v, { kind: "orbital", id: "depot", block: k, layer: 0 });
+  v = apply(v, { kind: "orbital", id: "zero_g", block: 4, layer: 0 });
+  const w = apply(v, { kind: "orbital", id: "elevator", block: 0, layer: 0 });
+  assert.equal(economy(w).orbit[4][0]!.yield.alloys! - economy(v).orbit[4][0]!.yield.alloys!, 3, "fed through two relay depots");
 });
 
 test("sky links: a Solar Array in low orbit right over a Generator feeds it, over a farm it shades the fields", () => {

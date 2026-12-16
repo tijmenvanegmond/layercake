@@ -344,8 +344,8 @@ export interface OrbitSynergyDef {
   desc: string;
   /** A bad link (drawn red). */
   bad?: boolean;
-  /** A chain link: side a must also sit next to an orbital of this kind (elevator -> depot -> forge). */
-  chain?: string;
+  /** A chain link: side a must be a cargo hub (a depot next to an elevator or to another hub; economy.ts cargoHubs). */
+  chain?: boolean;
 }
 
 /** Something that happens out of the blue. Picked by weight every EVENTS.every months (seeded, so replays match). */
