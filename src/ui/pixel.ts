@@ -287,7 +287,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     }
     if (!seen) return;
     // ---- a Core Tap's bore: a lined shaft from under its building down through the crust to the mantle, lava rising up it
-    // (all the way through the mantle: drawCore carries it on down to the core's heart)
+    // (all the way through the mantle: drawCore carries it a little way into the core)
     if (isTap(b)) for (let r = 0; r < s; r++) {
       px(12, r, P.steel2); px(14, r, P.steel2);
       if (heat <= 0 || out) px(13, r, P.dark);
@@ -507,9 +507,12 @@ const CORE_HOT = ["#ffe7a0", "#ffd070", "#ff8a32", "#d8482a", "#a83228", "#8a243
  *  slowly swirling currents with dark crust drifting through, brightening again at the edge to meet the mantle. A
  *  cooling core runs a shade darker with more crust; a dead core (or a small moon's) is cold rock. */
 /** Where a Core Tap's bore meets the core: the angle of block i's shaft column (x 13 of the tile), as the warp lays it. */
+/** How far in (as a share of the core's radius from its middle) a bore reaches. */
+const BORE_END = 0.72;
 const tapAngle = (n: number, i: number) => (2 * Math.PI * ((i * TILE + 13.5) / TILE - 0.5 - n / 2)) / n;
 
-/** Core Taps' bores run on through the core to its heart: lined shafts, lava pulsing up them, and a heart that flares
+/** Core Taps' bores break a little way into the core (Tijmen: not to its heart): lined shafts, lava pulsing up them, a
+ *  bright pool where each one drinks, and a heart that flares
  *  with every lit tap drawing on it. `taps`: each bore's block and whether it is lit (powered). */
 export function drawCore(frame: number, heat: number, body: string, taps: { i: number; lit: boolean }[] = [], n = 1): Uint8ClampedArray<ArrayBuffer> {
   const S = CORE_PX, c = (S - 1) / 2, buf = new Uint8ClampedArray(S * S * 4);
@@ -540,7 +543,9 @@ export function drawCore(frame: number, heat: number, body: string, taps: { i: n
     // a bore: pixels within a pixel and a half of its line, from the rim in to the heart
     for (const t of bores) {
       const along = (dx * Math.cos(t.a) + dy * Math.sin(t.a)) / (S / 2), off = Math.abs(-dx * Math.sin(t.a) + dy * Math.cos(t.a));
-      if (along < 0.12 || off > 1.3) continue;
+      const tip = Math.hypot(along - BORE_END, off / (S / 2)) * (S / 2);
+      if (t.lit && tip < 2.2) { col = tip < 1.2 ? CORE_HOT[0] : CORE_HOT[1]; break; }
+      if (along < BORE_END || off > 1.3) continue;
       if (off > 0.55) { col = P.steel2; break; }
       // lava climbing the shaft: bright knots moving outward
       col = !t.lit ? P.dark : (Math.round(along * (S / 2)) - frame) % 4 === 0 ? P.lava2 : P.lava;
