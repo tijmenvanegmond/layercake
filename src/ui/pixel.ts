@@ -57,12 +57,12 @@ const ALT: Record<string, [string, string]> = {
 };
 
 /** `frames`: other row sets the sprite cycles through on the ambient clock (rows = the first). */
-/** `spin`: the frames turn faster the higher the block stands (a windmill in the wind). */
+/** `spin`: the frames turn faster the higher the block stands (a wind turbine in the wind). */
 type Sprite = { rows: string[]; smoke?: [number, number, string][]; frames?: string[][]; spin?: boolean };
-/** A windmill's sails, + then ×, on a red cap over a wooden tower with a lit window. */
-const MILL = [
-  ["..e..", "..e..", "eeRee", "..e..", ".rer.", ".iii.", ".iWi.", ".iii.", "iimii"],
-  ["e...e", ".e.e.", "..R..", ".e.e.", "errre", ".iii.", ".iWi.", ".iii.", "iimii"],
+/** A wind turbine: three white blades round the nacelle (one up, then one down: a third of a turn each), on a tall mast. */
+const TURBINE = [
+  ["..e..", "..e..", "..S..", ".e.e.", "e.h.e", "..h..", "..h..", "..h..", "..h..", ".hhh."],
+  ["e...e", ".e.e.", "..S..", "..e..", "..e..", "..h..", "..h..", "..h..", "..h..", ".hhh."],
 ];
 const COMPOUND = ["kkkskkkk", "kShYhShk", "SSSkkSSS"];
 const RADAR = [
@@ -124,7 +124,7 @@ const BUILDING: Record<string, Sprite> = {
   battery: { rows: ["E.E.E", "t.t.t", "t.t.t", "t.t.t", "sssss"] },
   hydroponics: { rows: [".ccc.", "cclcc", "cldlc", "sssss"] },
   refinery: { rows: ["....A", "....F", "....s", ".oo.s", "oooos", "oooos", "sSsSs"] },
-  windmill: { rows: MILL[0], frames: MILL, spin: true },
+  wind_turbine: { rows: TURBINE[0], frames: TURBINE, spin: true },
   power_plant: { rows: ["..e..", ".eee.", "vvvvv", "vYvYv", "vvvvv"], smoke: [[2, 5, "steam"]] },
   vertical_farm: { rows: [".vvv.", ".lgl.", ".vvv.", ".gla.", ".vvv.", ".lgl.", ".vvv.", ".viv."] },
   // a drill derrick over the bore, lava pumping up its middle, a hot beacon on top

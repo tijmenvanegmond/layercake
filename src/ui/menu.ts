@@ -172,7 +172,7 @@ function itemTip(s: GameState, a: Action): string {
     case "building": {
       const x = BUILDING_BY_ID[a.id], hb = b.district ? heightBonus(b, a.id, s.techs) : null;
       desc = x.desc; own = effectRows(x.effect);
-      // what the height of this very block adds (a Windmill's wind)
+      // what the height of this very block adds (a Wind Turbine's wind)
       if (hb) own += row(`⛰ Height ${b.height}`, yieldChips(hb) || `<span class="ch">nothing at sea level</span>`);
       break;
     }

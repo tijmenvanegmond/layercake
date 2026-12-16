@@ -570,17 +570,14 @@ test("observatory gains research with height", () => {
   assert.equal(e.blocks[0].yield.research, 1 + 3);
 });
 
-test("a windmill makes more power the higher it stands, on generators and farms alike", () => {
-  const at = (h: number, d = "energy") => economy(planet(["plains/city", `plains/${d}/windmill/${h}`, "plains", "plains", "plains", "plains"])).blocks[1].yield.energy ?? 0;
+test("a wind turbine makes more power the higher it stands, on generators and farms alike", () => {
+  const at = (h: number, d = "energy") => economy(planet(["plains/city", `plains/${d}/wind_turbine/${h}`, "plains", "plains", "plains", "plains"])).blocks[1].yield.energy ?? 0;
   const bare = (h: number, d = "energy") => economy(planet(["plains/city", `plains/${d}/-/${h}`, "plains", "plains", "plains", "plains"])).blocks[1].yield.energy ?? 0;
   assert.deepEqual([0, 1, 2, 3].map((h) => at(h) - bare(h)), [1, 2, 3, 4], "+1, +1 per height level");
   assert.deepEqual([1, 3].map((h) => at(h, "farm") - bare(h, "farm")), [2, 4]);
   // on a peak it beats a Power Plant; low down it doesn't
   const plant = (h: number) => economy(planet(["plains/city", `plains/energy/power_plant/${h}`, "plains", "plains", "plains", "plains"])).blocks[1].yield.energy ?? 0;
   assert.ok(at(3) > plant(3) && at(0) < plant(0));
-  // grain mill: a farm next to a windmill mills its grain
-  const s = planet(["plains/city", "plains/energy/windmill", "plains/farm", "plains", "plains", "plains"]);
-  assert.ok(activeSynergies(s.blocks, s.techs).some((x) => x.synergy.id === "grain_mill"));
 });
 
 test("random events are seeded, spaced out, and logged", () => {

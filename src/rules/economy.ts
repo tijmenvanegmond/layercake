@@ -195,7 +195,7 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], tech
 
 /** How many times a terrain bonus counts at this height (0 below its minHeight; once per level from there if perLevel). */
 const bonusLevels = (tb: TerrainBonusDef, height: number) => (tb.minHeight === undefined ? 1 : height < tb.minHeight ? 0 : tb.perLevel ? height - tb.minHeight + 1 : 1);
-/** What a building's height bonuses add on this block as it stands (a Windmill's wind, an Observatory's thin air).
+/** What a building's height bonuses add on this block as it stands (a Wind Turbine's wind, an Observatory's thin air).
  *  Null if its yield doesn't depend on height. */
 export function heightBonus(b: Block, building: string, techs: readonly string[]): Yield | null {
   const bonuses = TERRAIN_BONUSES.filter((tb) => tb.building === building && tb.district === b.district && tb.minHeight !== undefined && (!tb.tech || techs.includes(tb.tech)));

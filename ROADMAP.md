@@ -470,8 +470,7 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Stacks shell enemy troops first, else the enemy garrison next door (softening it before an assault); the garrison's guns only shell troops, so two colonies side by side don't grind each other down forever.
 - Cliffs halve shells fired up them, downhill adds 25%, Shield Domes stop them.
 
-## Design calls made (2026-12-16, windmills; all reversible)
-- Tijmen: "windmills (higher up the more energy)". A Windmill is a building (80 minerals, no tech) on a Generator or a farm: +1 power, +1 per height level (0 to 3, so 1 to 4). No workers or upkeep of its own. On a peak it beats a Power Plant, low down it doesn't, and Power Plants keep vents, volcanoes and cooling water.
-- Grain mill: a windmill next to a farm gives that farm +1 food.
-- The sails turn faster the higher the block stands; the build menu tooltip has a ⛰ Height row with what the height adds there.
+## Design calls made (2026-12-16, wind turbines; all reversible)
+- Tijmen: "windmills (higher up the more energy)", then "it should've been a wind turbine, and remove grain mill". A Wind Turbine is a building (80 minerals, no tech) on a Generator or a farm: +1 power, +1 per height level (0 to 3, so 1 to 4). No workers or upkeep of its own. On a peak it beats a Power Plant, low down it doesn't, and Power Plants keep vents, volcanoes and cooling water.
+- The blades turn faster the higher the block stands; the build menu tooltip has a ⛰ Height row with what the height adds there.
 - Rivals weigh it like any building and try the highest generator or farm first.
