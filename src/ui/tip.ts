@@ -4,6 +4,7 @@
 // Hold Shift to keep a tip where it is.
 import { px, pxText } from "./icons.ts";
 import { $ } from "./util.ts";
+import { elementOf } from "./target.ts";
 
 /** Returns the tip's HTML for an element under the cursor, or null to let the next provider (or the plain title) try. */
 export type Provider = { match: (el: Element) => Element | null; html: (anchor: Element) => string; delay?: number };
@@ -31,7 +32,8 @@ new MutationObserver((list) => {
 adopt(document);
 
 // ------------------------------------------------------------------ what is under the cursor
-function find(el: Element | null): [Element, Provider | null] | null {
+function find(at: unknown): [Element, Provider | null] | null {
+  const el = elementOf(at);
   if (!el || el === tip || tip.contains(el)) return null;
   for (const p of providers) { const a = p.match(el); if (a) return [a, p]; }
   const a = el.closest("[data-tip]");
@@ -74,10 +76,10 @@ function aim(el: Element | null) {
 }
 
 // a re-render may have swapped the element under the cursor out already: look again at the point
-const under = (e: MouseEvent) => { const t = e.target as Element; return t.isConnected ? t : document.elementFromPoint(e.clientX, e.clientY); };
+const under = (e: MouseEvent) => { const t = elementOf(e.target); return t?.isConnected ? t : document.elementFromPoint(e.clientX, e.clientY); };
 document.addEventListener("mousemove", (e) => { mx = e.clientX; my = e.clientY; aim(under(e)); });
 document.addEventListener("mouseleave", () => { if (!held) { anchor = null; hide(); } });
-document.addEventListener("mousedown", (e) => { if (!held && !prov?.match(e.target as Element)) { anchor = null; hide(); } }, true);
+document.addEventListener("mousedown", (e) => { const t = elementOf(e.target); if (!held && !(t && prov?.match(t))) { anchor = null; hide(); } }, true);
 document.addEventListener("wheel", () => { if (!held && !prov) { anchor = null; hide(); } }, { passive: true });
 document.addEventListener("keydown", (e) => { if (e.key === "Shift" && shown && !held) { held = true; tip.classList.add("held"); } });
 document.addEventListener("keyup", (e) => { if (e.key === "Shift" && held) { held = false; tip.classList.remove("held"); anchor = null; aim(document.elementFromPoint(mx, my)); } });

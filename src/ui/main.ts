@@ -11,6 +11,7 @@ import { initFx, setClock, sfx, toast } from "./fx.ts";
 import { render, renderNewGame } from "./render.ts";
 import { autosave, checkpoint, clock, clockRuns, SAVE_KEY, ui } from "./state.ts";
 import { renderMovers } from "./movers.ts";
+import { placeBodies } from "./system.ts";
 import { loadHistory, recordHistory } from "./history.ts";
 import { $, fresh } from "./util.ts";
 import { ahead, nextMonth } from "./ahead.ts";
@@ -84,6 +85,7 @@ function step(now: number) {
   acc += ui.speed && clockRuns() && !showing() && !ui.over ? Math.min(MAX_STEP, (now - last) / 1000) * ui.speed : 0;
   last = now;
   clock.phase = Math.min(0.999, acc);
+  placeBodies(); // the system map's bodies glide every frame
   if (now - lastMovers > 90) { lastMovers = now; renderMovers(); }
   drawSiege(now);
   const running = !!ui.speed && clockRuns() && !ui.over;
@@ -123,6 +125,6 @@ loadHistory(SAVE_KEY);
 recordHistory(ui.empire);
 renderNewGame();
 render();
-if (ui.colony === null && !ui.empire.fleet.length) toast(`${ui.sys.name}: pick a world to settle.`);
+if (ui.colony === null && !ui.empire.fleet.length && !ui.empire.colonies.length) toast(`${ui.sys.name}: pick a world to settle.`);
 else if (ui.state.phase === "orbit" && ui.state.scansLeft > 0) toast("In orbit: survey with your satellites, then land.");
 requestAnimationFrame(frame);
