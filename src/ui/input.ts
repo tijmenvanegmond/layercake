@@ -359,6 +359,7 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.view === "planet" && ui.colony !== null) { viewColony(ui.colony); sfx.click(); }
   else if (el.dataset.sys) { ui.gsel = Number(el.dataset.sys); sfx.click(); }
   else if (el.dataset.navToggle !== undefined) toggleNav();
+  else if (el.dataset.pickBody) { ui.selected = Number(el.dataset.pickBody); sfx.click(); } // a world in the system panel's roster
   else if (el.dataset.navPlanet) {
     const id = Number(el.dataset.navPlanet);
     if (colonyOn(ui.empire, id)) viewColony(id);

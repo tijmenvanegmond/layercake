@@ -1,6 +1,6 @@
 // The neighbours sidebar: what is next to where you are looking (planets in this system, systems one FTL lane away),
 // with owner colours and a key stat, one click to jump there.
-import { colonyOn, landed, RIVAL_BY_ID, rivalOn } from "../rules/empire.ts";
+import { colonyOn, landed, RIVAL_BY_ID } from "../rules/empire.ts";
 import { depotCapacity, depotUsed } from "../rules/engine.ts";
 import { laneNeighbours, pid, sysOf } from "../rules/galaxy.ts";
 import { ui } from "./state.ts";
@@ -19,9 +19,10 @@ function planetRows(s: number, skip: number | null) {
   return ui.empire.galaxy.systems[s].planets.map((p, k) => {
     const id = pid(s, k);
     if (id === skip) return "";
-    const mine = colonyOn(ui.empire, id), theirs = rivalOn(ui.empire, id);
-    const owner = mine ? `<span class="own you">${landed(mine) ? "🏠 yours" : "🚀 your ship"}</span>`
-      : theirs ? `<span class="own" style="color:${RIVAL_BY_ID[theirs.id].color}">⚑ ${theirs.met ? RIVAL_BY_ID[theirs.id].name.split(" ")[0] : "someone"}</span>` : "";
+    const mine = colonyOn(ui.empire, id), theirs = ui.empire.rivals.filter((r) => r.colonies.some((c) => c.planet === id));
+    // everyone on it (a shared planet has several): yours by name, rivals by flag, named when they are alone there
+    const owner = (mine ? `<span class="own you">${landed(mine) ? "🏠 yours" : "🚀 your ship"}</span>` : "")
+      + theirs.map((r) => `<span class="own" style="color:${RIVAL_BY_ID[r.id].color}">⚑${mine || theirs.length > 1 ? "" : ` ${r.met ? RIVAL_BY_ID[r.id].name.split(" ")[0] : "someone"}`}</span>`).join("");
     const stat = mine && landed(mine) ? `${mine.state.blocks.filter((b) => b.owned).length}/${mine.state.blocks.length} held · 🛰 depot ${Math.floor(depotUsed(mine.state))}/${depotCapacity(mine.state)}${mine.state.queue.length ? ` · ⚒${mine.state.queue.length}` : ""}`
       : `${className(p)}${sizeText(p, " · ")}`;
     const on = ui.view === "system" && ui.at === s && ui.selected === k;
