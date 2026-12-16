@@ -432,14 +432,16 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     const at = u.kind === "armor" ? 2 : tanked.has(u.block) ? TILE - w - (u.slot % 2 ? 0 : 1)
       : 2 + ((u.slot * 5 + (u.kind === "engineer" ? 4 : u.kind === "commando" ? 10 : 0)) % (TILE - w - 1));
     const s0 = surfaceRow(b.vision >= 1 ? b.height : 1);
+    // the sprites face up the ring (+x); a figure facing the other way is drawn mirrored
+    const mx = (c: number) => (u.face < 0 ? w - 1 - c : c);
     // a tank gets a dark outline, so it stands out from the ground and the soldiers
     if (u.kind === "armor") rows.forEach((line, r) => { for (let c = 0; c < w; c++) if (line[c] !== ".")
       for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1]]) if (r + dr >= rows.length || c + dc < 0 || c + dc >= w || rows[r + dr][c + dc] === ".")
-        put(at + c + dc, s0 + rows.length - 1 - r - dr, "#14161e", true); });
+        put(at + mx(c + dc), s0 + rows.length - 1 - r - dr, "#14161e", true); });
     const col: Record<string, string> = { c: u.color, h: tint(u.color, 1.35), d: tint(u.color, 0.6), y: P.lit, s: P.steel, w: "#8a90a0" };
     rows.forEach((line, r) => { for (let c = 0; c < w; c++) {
       const ch = line[c]; if (ch === ".") continue;
-      put(at + c, s0 + rows.length - 1 - r, col[ch] ?? "#1a1c26", true);
+      put(at + mx(c), s0 + rows.length - 1 - r, col[ch] ?? "#1a1c26", true);
     } });
   }
   return buf;

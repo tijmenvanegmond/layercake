@@ -103,7 +103,9 @@ export type Troops = Partial<Record<TroopId, number>>;
  *  open water); `push` counts months toward the next block (walking, or winning a fight for it). */
 export interface Stack { id: number; block: number; units: number; troops: Troops; to?: number; push?: number;
   /** Split off by hand (Tijmen 2026-12-13): never merged with another stack on its block until you merge them. */
-  apart?: boolean }
+  apart?: boolean;
+  /** The way it last stepped round the ring (1: up the block numbers, -1: down), for which way it faces on screen. */
+  face?: 1 | -1 }
 export interface TroopDef {
   id: TroopId | "infantry";
   name: string;

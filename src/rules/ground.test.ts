@@ -158,9 +158,11 @@ test("split a stack (half, or the guns with an escort); the parts stay apart unt
   you = orderMove(you, 1, 2);
   [you, them] = month(you, them);
   assert.deepEqual(you.stacks!.map((x) => x.block).sort(), [1, 2]);
+  assert.equal(you.stacks!.find((x) => x.block === 2)!.face, 1, "it faces the way it stepped");
   // walked back together and merged: one stack, everything in it
   you = orderMove(you, 1, 1);
   for (let m = 0; m < 2; m++) [you, them] = month(you, them);
+  assert.equal(you.stacks!.find((x) => x.id === 1)!.face, -1, "and turned round on the way back");
   const one = mergeStacks(you, 1);
   assert.equal(one.stacks!.length, 1);
   assert.deepEqual([one.stacks![0].units, one.stacks![0].troops], [9, { armor: 1, artillery: 2 }]);

@@ -251,6 +251,8 @@ export function addStack(s: GameState, block: number, units: number, troops: Tro
     : [...stacksOf(s), { id: nextId(s), block, units: r2(units), troops: { ...troops } }];
   return { ...s, stacks };
 }
+/** Which way round the ring from block i to j is shorter (1: up the block numbers, -1: down). */
+export const dirOf = (n: number, i: number, j: number): 1 | -1 => ((j - i + n) % n <= n / 2 ? 1 : -1);
 /** Can troops form up or come down on block i (not open water, unless a district is built on it)? */
 export const passable = (b: Block) => b.terrain !== "water" || !!b.district;
 /** Months to walk from block i onto j next door (open sea is slow going for everyone). */
@@ -419,7 +421,7 @@ export function march(views: GroundView[], atWar: (a: string, b: string) => bool
         set(X, update(sx, (y) => {
           const p = (y.push ?? 0) + 1;
           if (p < walkCost(sx.blocks, y.block, k, (y.troops.engineer ?? 0) > 0)) return { ...y, push: p };
-          return { ...y, block: k, push: undefined, to: y.to === k ? undefined : y.to };
+          return { ...y, block: k, face: dirOf(sx.blocks.length, y.block, k), push: undefined, to: y.to === k ? undefined : y.to };
         }));
         continue;
       }
@@ -452,7 +454,7 @@ export function march(views: GroundView[], atWar: (a: string, b: string) => bool
             ev.city = sy.blocks[k].district === "city";
             [sx, sy] = flip(sx, sy, X, k);
           }
-          sx = update(sx, (y) => ({ ...y, block: k, push: undefined, to: y.to === k ? undefined : y.to }));
+          sx = update(sx, (y) => ({ ...y, block: k, face: dirOf(sx.blocks.length, y.block, k), push: undefined, to: y.to === k ? undefined : y.to }));
           ev.took = true;
         } else sx = update(sx, (y) => ({ ...y, push: p }));
       } else sx = update(sx, (y) => ({ ...y, push: undefined }));

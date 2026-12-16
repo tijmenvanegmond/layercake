@@ -1,13 +1,13 @@
 // War in the UI: warship lines on colony panels, fleets on the galaxy map, and the fleet orders on the galaxy panel.
 // The rules live in ../rules/war.ts; this only draws them and offers the buttons (handled in input.ts).
 import { BUILDINGS, GROUND, LAYERS, POP, SHARED, SHIP_CLASS_IDS, SHIP_CLASSES } from "../rules/data.ts";
-import { armyStrength, draftable, fronts, garrisonCap } from "../rules/ground.ts";
+import { armyStrength, dirOf, draftable, fronts, garrisonCap, routeOf } from "../rules/ground.ts";
 import type { Troops } from "../rules/types.ts";
-import { bombarding, dropOdds, exposedAt, landersOf, checkInvade, checkTribute, colonyOn, landed, othersOn, over, RIVAL_BY_ID, rivalOn, stationed, travelTime } from "../rules/empire.ts";
+import { atWarWith, bombarding, dropOdds, exposedAt, landersOf, checkInvade, checkTribute, colonyOn, landed, othersOn, over, RIVAL_BY_ID, rivalOn, stationed, travelTime } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { classOf, layerOf, maxHp, overPlanet } from "../rules/war.ts";
-import { buildingsOn, CLASS_BY_ID, hasBuilding } from "../rules/engine.ts";
+import { buildingsOn, CLASS_BY_ID, hasBuilding, ringDist } from "../rules/engine.ts";
 import type { Warship } from "../rules/war.ts";
 import type { Resource } from "../rules/types.ts";
 import { systemXY } from "./galaxy.ts";
@@ -47,16 +47,32 @@ const mix = (t: Troops | undefined) => Object.entries(t ?? {}).filter(([, v]) =>
 
 /** Troops standing on the ring for the pixel art: each stack on its block (a few figures per type, so the mix reads at
  *  a glance), and a guard or two from each side's garrison by its cities. */
-export interface Soldier { block: number; kind: "infantry" | "armor" | "engineer" | "commando" | "artillery"; color: string; slot: number }
+export interface Soldier { block: number; kind: "infantry" | "armor" | "engineer" | "commando" | "artillery"; color: string; slot: number; face: 1 | -1 }
+/** Within this many blocks, troops standing still turn to face the nearest enemy. */
+const FACE_ENEMY = 4;
 export function armyOnRing(planet: number, s: GameState): Soldier[] {
   if (s.phase !== "colony") return [];
   const out: Soldier[] = [], used = new Map<number, number>();
-  const add = (block: number, kind: Soldier["kind"], color: string) => { const k = used.get(block) ?? 0; if (k >= 6) return; used.set(block, k + 1); out.push({ block, kind, color, slot: k }); };
+  let face: 1 | -1 = 1;
+  const add = (block: number, kind: Soldier["kind"], color: string) => { const k = used.get(block) ?? 0; if (k >= 6) return; used.set(block, k + 1); out.push({ block, kind, color, slot: k, face }); };
   const sides = [{ by: "player", st: s }, ...othersOn(ui.empire, planet).map((o) => ({ by: o.by, st: o.state }))];
+  const n = s.blocks.length;
+  // which way troops face (Tijmen 2026-12-16): where they march, else the nearest enemy close by, else their last step
+  const foeBlocks = (by: string) => {
+    const war = sides.filter((o) => o.by !== by && atWarWith(ui.empire, by, o.by));
+    const held = s.blocks.map((b, i) => { const h = b.owned && !b.holder ? "player" : b.holder; return h && war.some((o) => o.by === h) ? i : -1; }).filter((i) => i >= 0);
+    return [...held, ...war.flatMap((o) => (o.st.stacks ?? []).map((y) => y.block))];
+  };
+  const toward = (from: number, foes: number[], last: 1 | -1 | undefined): 1 | -1 => {
+    const near = [...foes].sort((a, b) => ringDist(n, from, a) - ringDist(n, from, b))[0];
+    return near !== undefined && near !== from && ringDist(n, from, near) <= FACE_ENEMY ? dirOf(n, from, near) : last ?? 1;
+  };
   for (const { by, st } of sides) {
-    const color = holderColor(by);
+    const color = holderColor(by), foes = foeBlocks(by);
     for (const x of st.stacks ?? []) {
       if ((by !== "player" && !(s.blocks[x.block]?.vision >= 1)) || x.block === landingBlock()) continue;
+      const next = x.to !== undefined ? routeOf(s.blocks, x.block, x.to)?.[0] : undefined;
+      face = next !== undefined ? dirOf(n, x.block, next) : toward(x.block, foes, x.face);
       const t = x.troops;
       const want: [Soldier["kind"], number][] = [["armor", Math.min(1, t.armor ?? 0)], ["engineer", Math.min(1, t.engineer ?? 0)], ["commando", Math.min(1, t.commando ?? 0)], ["artillery", Math.min(1, t.artillery ?? 0)], ["infantry", Math.min((t.armor ?? 0) ? 1 : 4, Math.ceil(x.units / 4))]]; // one tank and one soldier beside it, so it reads
       for (const [kind, count] of want) for (let c = 0; c < count; c++) add(x.block, kind, color);
@@ -66,15 +82,15 @@ export function armyOnRing(planet: number, s: GameState): Soldier[] {
     const theirs = (i: number) => (by === "player" ? s.blocks[i].owned && !s.blocks[i].holder : s.blocks[i].holder === by);
     // where the garrison's tanks and guns park: by the building that trains them, else on open ground of theirs nearest a
     // city (not in front of the city's own towers)
-    const n = s.blocks.length, cityAt = s.blocks.map((b, i) => (theirs(i) && b.district === "city" ? i : -1)).filter((i) => i >= 0);
+    const cityAt = s.blocks.map((b, i) => (theirs(i) && b.district === "city" ? i : -1)).filter((i) => i >= 0);
     const near = (i: number) => Math.min(n, ...cityAt.map((c) => Math.min((i - c + n) % n, (c - i + n) % n)));
     const open = s.blocks.map((b, i) => (theirs(i) && b.district !== "city" && !buildingsOn(b).length && b.terrain !== "water" ? i : -1)).filter((i) => i >= 0).sort((a, b) => near(a) - near(b) || a - b);
     const homes = (id: string) => { const at = s.blocks.map((b, i) => (theirs(i) && hasBuilding(b, id) ? i : -1)).filter((i) => i >= 0); return [...at, ...open]; };
-    if ((st.units ?? 0) >= 1) s.blocks.forEach((b, i) => { if (b.district === "city" && theirs(i)) add(i, "infantry", color); });
+    if ((st.units ?? 0) >= 1) s.blocks.forEach((b, i) => { if (b.district === "city" && theirs(i)) { face = toward(i, foes, 1); add(i, "infantry", color); } });
     // one each per block, so they don't pile up
     for (const [kind, id] of [["armor", "war_factory"], ["artillery", "artillery_park"]] as const) {
       const at = homes(id).filter((i) => !out.some((u) => u.block === i && u.kind === kind));
-      for (let k = 0; k < Math.min(at.length, st.troops?.[kind] ?? 0); k++) add(at[k], kind, color);
+      for (let k = 0; k < Math.min(at.length, st.troops?.[kind] ?? 0); k++) { face = toward(at[k], foes, 1); add(at[k], kind, color); }
     }
   }
   // tanks last: drawn over the soldiers round them
