@@ -314,6 +314,68 @@ export function splitFleet(e: Empire, id: number): Empire {
 }
 const clean = (w: Warship): Warship => { if (w.joining) return w; const { joining: _j, ...rest } = w; return rest; };
 
+// ------------------------------------------------------------------ one ship (the ship menu)
+const shipIn = (e: Empire, id: number) => e.warships.find((w) => w.id === id);
+/** A ship's name in menus: its class and hull number ("Cruiser 14"). */
+export const shipName = (w: Warship) => `${classOf(w).name} ${w.id}`;
+/** Why a ship can't leave its fleet to form one of its own, or null. */
+export function checkDetach(e: Empire, ship: number): string | null {
+  const w = shipIn(e, ship);
+  if (!w) return "No such ship";
+  if (flying(w)) return "It is under way: wait until it arrives";
+  if (w.fleet === undefined || shipsOf(e.warships, w.fleet).length < 2) return "It is a fleet on its own already";
+  return null;
+}
+/** One ship leaves its fleet and forms a new fleet of one, holding where it is (same stance as the old fleet). */
+export function detachShip(e: Empire, ship: number): Empire {
+  const why = checkDetach(e, ship);
+  if (why) throw new Error(why);
+  const w = shipIn(e, ship)!, f = fleetIn(e, w.fleet!), nid = nextFleetId(e.navy);
+  return { ...e, navy: [...e.navy, { id: nid, name: fleetName(e.navy), order: { kind: "hold" }, stance: f ? stanceOf(f) : "evasive" }],
+    warships: e.warships.map((x) => (x.id === ship ? clean({ ...x, fleet: nid, joining: undefined }) : x)) };
+}
+/** Fleets a parked ship can move into: your other fleets parked in its system (none carrying an army). */
+export function fleetsForShip(e: Empire, ship: number): Fleet[] {
+  const w = shipIn(e, ship);
+  if (!w || flying(w)) return [];
+  return e.navy.filter((f) => f.id !== w.fleet && !f.army && (() => { const o = members(e.warships, f.id); return isParked(o) && o[0].at === w.at; })());
+}
+/** Why a ship can't move into fleet `into`, or null. */
+export function checkTransfer(e: Empire, ship: number, into: number): string | null {
+  const w = shipIn(e, ship);
+  if (!w) return "No such ship";
+  if (w.fleet === into) return "It is in that fleet already";
+  if (!fleetsForShip(e, ship).some((f) => f.id === into)) return "That fleet isn't parked in this system";
+  const from = w.fleet === undefined ? undefined : fleetIn(e, w.fleet);
+  if (from?.army && members(e.warships, from.id).length < 2) return "It is the last ship carrying an army";
+  return null;
+}
+/** A parked ship moves into another fleet parked in the same system: it takes that fleet's orbit spot. */
+export function transferShip(e: Empire, ship: number, into: number): Empire {
+  const why = checkTransfer(e, ship, into);
+  if (why) throw new Error(why);
+  const lead = leadOf(e.warships, into)!, from = shipIn(e, ship)!.fleet;
+  const warships = e.warships.map((x) => (x.id === ship ? clean({ ...x, fleet: into, joining: undefined, planet: overPlanet(lead), layer: layerOf(lead), slot: layerOf(lead) === 1 ? lead.slot : undefined }) : x));
+  return { ...e, warships, navy: dropIfEmpty(e.navy, warships, from) };
+}
+/** Why a ship can't be scrapped, or null. */
+export function checkScrap(e: Empire, ship: number): string | null {
+  const w = shipIn(e, ship);
+  if (!w) return "No such ship";
+  const f = w.fleet === undefined ? undefined : fleetIn(e, w.fleet);
+  if (f?.army && members(e.warships, f.id).length < 2) return "It is the last ship carrying an army";
+  return null;
+}
+/** Scrap a ship: it is gone, and so is its upkeep (no refund). A fleet left with no ships is struck off. */
+export function scrapShip(e: Empire, ship: number): Empire {
+  const why = checkScrap(e, ship);
+  if (why) throw new Error(why);
+  const warships = e.warships.filter((x) => x.id !== ship);
+  return { ...e, warships, navy: dropIfEmpty(e.navy, warships, shipIn(e, ship)!.fleet) };
+}
+/** Strike fleet `id` off when no ship is left in it. */
+const dropIfEmpty = (navy: Fleet[], ws: readonly Warship[], id: number | undefined) => (id === undefined || ws.some((w) => w.fleet === id) ? navy : navy.filter((f) => f.id !== id));
+
 // ------------------------------------------------------------------ the month
 const enemyColonies = (e: Empire) => e.rivals.filter((r) => r.war).flatMap((r) => r.colonies);
 const enemyShips = (e: Empire) => e.rivals.filter((r) => r.war).flatMap((r) => r.warships);

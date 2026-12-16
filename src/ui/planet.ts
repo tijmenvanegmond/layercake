@@ -364,17 +364,20 @@ function orbitFleets(n: number, shown: GameState): string {
         // a ship may share its slot with an orbital (Tijmen 2026-12-12): it parks in front, a little further out so the station still shows
         const a = ang(n, slot), out2 = shown.orbit[slot]?.[layer] ? 12 : 0, top = [...stack].sort((x, y) => classOf(y).hp - classOf(x).hp).slice(0, 3);
         const tip = `${side.who} ${stack.length === 1 ? classOf(stack[0]).name.toLowerCase() : `fleet of ${stack.length}`} in ${LAYERS[layer].name.toLowerCase()} over block ${slot + 1}${out2 ? `, in front of the ${ORBITAL_BY_ID[shown.orbit[slot][layer]!]?.name ?? "orbital"}` : ""}, hull ${stack.reduce((t, w) => t + w.hp, 0)}/${stack.reduce((t, w) => t + classOf(w).hp, 0)}`;
-        out += `<g class="oship">`;
+        const mine = side.who === "Your", picked = mine && stack.some((w) => w.id === ui.ship);
+        out += `<g class="oship${mine ? " mine" : ""}"${mine ? ` data-ship="${stack.map((w) => w.id).join(",")}"` : ""}>`;
+        if (mine) { const [x, y] = xy(layerR(layer) + out2, a); out += `<circle class="${picked ? "oship-sel" : "oship-hit"}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="16"/>`; }
         top.forEach((w, j) => {
           const [x, y] = xy(layerR(layer) + out2 + (j - (top.length - 1) / 2) * 9, a + (j - (top.length - 1) / 2) * 0.012);
           out += shipSprite(classOf(w).id, side.color, x, y, 2.5, spriteA(a), side.who !== "Your");
         });
         if (stack.length > 1) { const [x, y] = xy(layerR(layer) + out2 + 22, a); out += `<text class="ostack" x="${x.toFixed(1)}" y="${y.toFixed(1)}" fill="${side.color}">${stack.length}</text>`; }
-        out += `<title>${tip}</title></g>`;
+        out += `<title>${tip}${mine ? " · click for its menu (again: the next ship)" : ""}</title></g>`;
       }
       for (const w of ws.filter((w) => w.slot === undefined || w.slot >= n)) {
         const p = shipSpot(n, layer, k++), c = classOf(w);
-        out += `<g class="oship">${shipSprite(c.id, side.color, p.x, p.y, 2.5, spriteA(p.a), side.who !== "Your")}<title>${side.who} ${c.name.toLowerCase()} in ${LAYERS[layer].name.toLowerCase()}, hull ${w.hp}/${c.hp}</title></g>`;
+        const mine = side.who === "Your";
+        out += `<g class="oship${mine ? ` mine" data-ship="${w.id}` : ""}">${mine ? `<circle class="${ui.ship === w.id ? "oship-sel" : "oship-hit"}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="14"/>` : ""}${shipSprite(c.id, side.color, p.x, p.y, 2.5, spriteA(p.a), side.who !== "Your")}<title>${side.who} ${c.name.toLowerCase()} in ${LAYERS[layer].name.toLowerCase()}, hull ${w.hp}/${c.hp}${mine ? " · click for its menu" : ""}</title></g>`;
       }
     }
     if (layer !== 1) continue;

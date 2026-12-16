@@ -386,6 +386,12 @@ export const ui = {
   fleet: null as number | null,
   /** The army picked in the outliner (the planet it waits over): right-clicks send it there. */
   army: null as number | null,
+  /** One warship picked (its id): the ship menu shows it. */
+  ship: null as number | null,
+  /** One of your civilian ships picked on the maps (key from civKey in fleet.ts): the ship menu shows it. */
+  civ: null as string | null,
+  /** The ship menu's Scrap was clicked once: a second click scraps that ship. */
+  scrapArm: null as number | null,
   /** The army's escort: a fleet id, -1 for none, null to take the strongest fleet beside it. */
   escort: null as number | null,
   /** The outliner is folded away. */

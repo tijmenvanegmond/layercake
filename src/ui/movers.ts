@@ -11,7 +11,7 @@ import { TRAVEL } from "../rules/data.ts";
 import { layerOf, maxHp, overPlanet, tripOf } from "../rules/war.ts";
 import { fleetPower } from "../rules/navy.ts";
 import type { Warship } from "../rules/war.ts";
-import { flightText, flights } from "./fleet.ts";
+import { civKey, flightText, flights } from "./fleet.ts";
 import { systemXY } from "./galaxy.ts";
 import { clock, ui } from "./state.ts";
 import { planetPos } from "./system.ts";
@@ -87,7 +87,9 @@ function civilians(items: Item[]) {
     const at = place(plan, f.depart, f.arrive);
     if (!at) return;
     lines += trail(path, at.seg, color, at.a, "");
-    items.push({ key: `c${i}`, xy: at.xy, inner: shipMark([0, 0], at.heading, color, `${flightText(f as Flight)} · ${Math.max(0, f.arrive - ui.empire.month)} months${owner === "you" ? "" : ` · ${owner}`}`) });
+    const mine = owner === "you", key = mine ? civKey(f) : "", on = mine && ui.civ === key;
+    const mark = shipMark([0, 0], at.heading, color, `${flightText(f as Flight)} · ${Math.max(0, f.arrive - ui.empire.month)} months${mine ? " · click for its menu" : ` · ${owner}`}`);
+    items.push({ key: `c${i}`, xy: at.xy, inner: mine ? `<g data-civ="${key}" class="civ ${on ? "on" : ""}">${on ? `<circle class="civ-sel" r="13"/>` : ""}<circle class="civ-hit" r="12"/>${mark}</g>` : mark });
   });
   return lines;
 }

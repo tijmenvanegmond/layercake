@@ -421,8 +421,8 @@ table.stocks td:first-child { text-align: left; }
 .flight { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; padding: 3px 0; border-bottom: 1px solid #ffffff0d; }
 .flight .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
 .flight .eta { margin-left: auto; color: #ffd36b; }
-.flight .bar { flex-basis: 100%; height: 2px; background: #ffffff14; border-radius: 1px; }
-.flight .bar span { display: block; height: 100%; background: #ffd36b99; }
+.opanel .bar, .flight .bar { display: block; flex-basis: 100%; height: 2px; background: #ffffff14; border-radius: 1px; }
+.opanel .bar span, .flight .bar span { display: block; height: 100%; background: #ffd36b99; }
 
 /* ---- logistics foundation */
 .route { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: 12px; padding: 4px 0; border-bottom: 1px solid #ffffff0d; }
@@ -778,3 +778,18 @@ table.over-stats td:last-child { text-align: right; color: var(--gold); font-var
 /* buildable ground (Tijmen 2026-12-12): open plots you hold vs ground nothing can go on; the pixel ring hatches closed ground */
 .wedge.open path.hit.empty { fill: #1f3328; }
 .wedge.closed path.hit.empty { fill: #2a1a24; }
+
+/* one ship picked (src/ui/command.ts shipPanel): civilian ships on the maps and warships in orbit can be clicked */
+.civ { pointer-events: auto; cursor: pointer; }
+.civ .civ-hit { fill: transparent; }
+.civ .civ-sel { fill: #ffd36b1c; stroke: var(--gold); stroke-width: 2; stroke-dasharray: 4 3; animation: march 2s steps(7) infinite; }
+#planet .oship.mine { cursor: pointer; }
+#planet .oship .oship-hit { fill: transparent; }
+#planet .oship .oship-sel { fill: #ffd36b14; stroke: var(--gold); stroke-width: 2; stroke-dasharray: 4 3; animation: march 2s steps(7) infinite; }
+.opanel .zoomto { margin-left: auto; }
+.opanel .ships { display: flex; flex-wrap: wrap; gap: 2px; margin: 3px 0; }
+.opanel .ships button { padding: 0 4px; font-size: 12px; min-width: 0; }
+.opanel .ships button.hurt { color: #ffb070; }
+.opanel .ships button.on { border-color: var(--gold); color: var(--gold); }
+.opanel .shipdesc { font-size: 12px; color: var(--dim); }
+@media (prefers-reduced-motion: reduce) { .civ .civ-sel, #planet .oship .oship-sel { animation: none; } }
