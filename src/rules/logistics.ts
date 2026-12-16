@@ -16,7 +16,7 @@ import { FREIGHT, FREIGHTER, HULLS, INTERSTELLAR_FREIGHT_MULT, SHIP_CLASSES } fr
 import { depotCapacity, depotTarget, depotUsed, drainAsk, economy, freeSurface, launchesBlocked, LIFTABLE, planOf, waitingFor } from "./engine.ts";
 import { pathBetween, planetOf, sysOf, travelTime } from "./galaxy.ts";
 import { RESOURCES } from "./types.ts";
-import type { Resource, Stock } from "./types.ts";
+import type { GameState, Resource, Stock } from "./types.ts";
 import type { Colony, Empire, Flight } from "./empire.ts";
 import { checkTrade, quote, tradeBlock } from "./trade.ts";
 
@@ -159,6 +159,22 @@ export function nearbyFor(e: Empire, planet: number, asks?: Map<number, Partial<
     for (const k of LIFTABLE) out[k] += Math.max(0, c.state.orbitStock[k] - (own[k] ?? 0));
   }
   return out;
+}
+/** A colony as its panels see it: with the spare in the rest of its system as it is now. The same object for the same
+ *  empire, and the colony's own state when that is already up to date, so its economy is worked out once, not on every
+ *  panel and alert that asks (economy() is kept per state object). */
+const views = new WeakMap<Empire, Map<number, GameState>>();
+export function colonyView(e: Empire, c: Colony): GameState {
+  if (c.state.phase !== "colony") return c.state;
+  let m = views.get(e);
+  if (!m) views.set(e, (m = new Map()));
+  let v = m.get(c.planet);
+  if (!v) {
+    const nearby = nearbyFor(e, c.planet), had = c.state.nearby;
+    v = had && RESOURCES.every((k) => had[k] === nearby[k]) ? c.state : { ...c.state, nearby };
+    m.set(c.planet, v);
+  }
+  return v;
 }
 /** Refresh every colony's view of the other depots in its system (engine checks count on them). */
 export function withNearby(e: Empire): Empire {

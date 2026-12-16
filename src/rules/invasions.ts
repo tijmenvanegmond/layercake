@@ -4,7 +4,7 @@ import { neighbours, newGame, settle as settleRing, structure } from "./engine.t
 import { addColony, addTroops, atWarWith, dropColony, factionOf, landersOf, patchFaction, r2, setColony, setLanders, sharedViews, shareTechs, shipsOf, sideName, sideOf, sides, syncPlanets, techsOf } from "./factions.ts";
 import type { Colony, Drop, Empire, Flight, GroundFight, Lander } from "./factions.ts";
 import { planetOf } from "./galaxy.ts";
-import { addStack, armyStrength, beachhead, beaten, coverOf, dropShare, dropSites, flakLosses, flakShare, freeSites, groundOrders, hitArmy, landingSite, march, raise, strength, strongEnough } from "./ground.ts";
+import { addStack, armyStrength, beachhead, beaten, coverOf, dropShare, dropSites, flakLosses, flakShare, freeSites, groundOrders, hitArmy, landingSite, march, raise, shell, shellsOf, strength, strongEnough } from "./ground.ts";
 import type { Layer, LogEntry, TroopId, Troops } from "./types.ts";
 import { besieging, classOf, flying, layerOf, over, overPlanet, platformsOf } from "./war.ts";
 import type { Unit } from "./war.ts";
@@ -221,6 +221,12 @@ export function siegeOf(e: Empire, planet: number) {
   return { bombs, guns };
 }
 
+/** Artillery firing on `planet` this month (shellsOf over the sides on it), for the planet view to draw. */
+export function shellingOf(e: Empire, planet: number) {
+  const views = sharedViews(e, planet).get(planet);
+  return views ? shellsOf(views, (a, b) => atWarWith(e, a, b)) : [];
+}
+
 export function bombardment(e: Empire, news: LogEntry[] = []): Empire {
   let next = e;
   for (const by of sides(e)) {
@@ -255,7 +261,10 @@ export function groundWar(e: Empire, news: LogEntry[]): Empire {
   for (const planet of new Set([...sharedViews(next).keys(), ...marching])) {
     const name = planetOf(e.galaxy, planet)!.name;
     const views = () => sharedViews(next, planet).get(planet) ?? sides(next).flatMap((id) => sideOf(next, id).filter((c) => c.planet === planet).map((c) => ({ by: id, state: c.state })));
-    // rivals give their stacks orders (you give yours by hand), then every stack takes its step
+    // the guns fire first (every side's artillery at once), then rivals give their stacks orders (you give yours by
+    // hand), then every stack takes its step
+    const sh = shell(views(), war);
+    if (sh.shells.length) { for (const v of sh.views) next = setColony(next, v.by, planet, v.state); next = syncPlanets(next, planet); }
     for (const v of views()) if (v.by !== "player") { const st = groundOrders(views(), v.by, marchOn); if (st !== v.state) next = setColony(next, v.by, planet, st); }
     const r = march(views(), war);
     for (const v of r.views) next = setColony(next, v.by, planet, v.state);

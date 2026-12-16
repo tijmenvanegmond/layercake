@@ -75,7 +75,7 @@ export const DISTRICTS: DistrictDef[] = [
   // A bare one comes with a base garrison of 4 infantry (Tijmen 2026-12-11: drafted at once when it is built), holds
   // that many more, raises infantry like a city of its level, and takes the enemy a month longer.
   { id: "military", name: "Military", short: "Mil", color: "#8a6a5a", terrain: ["plains", "fertile", "mountain", "ore", "crater"], cost: 100,
-    yield: { workers: -1, energy: -1 }, garrison: 4, fort: 1 },
+    yield: { workers: -1, energy: -1 }, garrison: 4, fort: 1, slots: [0, 1, 2, 3] }, // a slot per level (Tijmen 2026-12-13)
 ];
 
 export const BUILDINGS: BuildingDef[] = [
@@ -129,6 +129,8 @@ export const BUILDINGS: BuildingDef[] = [
     effect: { add: { alloys: -1 } }, desc: "Builds a tank every 4 months (up to 2)" },
   { id: "commando_school", name: "Commando School", short: "Cmd", districts: ["military"], cost: 180, tech: "war_ground_forces", trains: { troop: "commando", every: 4, max: 2 },
     effect: { add: { energy: -1 } }, desc: "Trains a commando every 4 months (up to 2)" },
+  { id: "artillery_park", name: "Artillery Park", short: "Art", districts: ["military"], cost: 130, trains: { troop: "artillery", every: 4, max: 2 },
+    effect: { add: { minerals: -1 } }, desc: "Rolls out an artillery battery every 4 months (up to 2): guns that shell enemy troops a block away" },
 ];
 
 /** City focus (Tijmen 2026-12-10, "maybe city specialisations"): a city of level LEVELS.slot2 picks one. The
@@ -170,9 +172,9 @@ export const LEVELS = {
   focusCost: 200,
 };
 /** What each district level adds, for the menu (the numbers are in LEVELS and CITY). */
-export const LEVEL_PERKS: { level: number; text?: string; city: string }[] = [
-  { level: 2, text: "+50% output (and jobs)", city: "+2 housing, +1 reach" },
-  { level: 3, text: "Second building slot; hub: synergies here +50%, a month longer to take", city: "+2 housing, +1 reach, second building slot, picks a focus" },
+export const LEVEL_PERKS: { level: number; text?: string; military?: string; city: string }[] = [
+  { level: 2, text: "+50% output (and jobs)", military: "Second building slot, +50% garrison", city: "+2 housing, +1 reach" },
+  { level: 3, text: "Second building slot; hub: synergies here +50%, a month longer to take", military: "Third building slot; hub: synergies here +50%, a month longer to take", city: "+2 housing, +1 reach, second building slot, picks a focus" },
   { level: 4, city: "+2 housing, +1 reach, hub: synergies here +50%, a month longer to take" },
   { level: 5, city: "+2 housing, +1 reach, its focus counts double" },
 ];
@@ -386,7 +388,7 @@ export const TECHS: TechDef[] = [
   { id: "war_siege", name: "Siege Doctrine", branch: "military", cost: 200, requires: ["war_orbital_defence"], mods: { warshipMonths: 1 },
     desc: "Warships come off the slipway a month sooner (3 months instead of 4), the Siege Cannon, and the Fleet Yard (battleships)." },
   { id: "war_ground_forces", name: "Ground Forces", branch: "military", cost: 200, requires: ["war_orbital_defence"], mods: { troopUnits: 5 },
-    desc: "Troop ships carry 15 infantry instead of 10, and unlocks the Commando School." },
+    desc: "Troop ships carry 15 infantry instead of 10, artillery reaches 2 blocks, and unlocks the Commando School." },
   // PLACEHOLDER(trade): filled in by the rival-trade feature. Change desc, cost and requires freely; keep the ids stable.
   { id: "trade_charters", name: "Trade Charters", branch: "trade", cost: 100, requires: ["stellar_cartography"], soon: "trade",
     desc: "Placeholder: lane routes to a rival's depot under a pact." },
@@ -616,6 +618,7 @@ export const TROOPS: TroopDef[] = [
   { id: "armor", name: "Armor", power: 3, desc: "Tanks: strong, and a side with armor gains 2 months of progress for every month it wins" },
   { id: "engineer", name: "Engineers", power: 1, desc: "Cross cliffs and break bunkers: no extra months for cliffs or forts" },
   { id: "commando", name: "Commandos", power: 2, desc: "Their pods come down dark: flak can't hit them" },
+  { id: "artillery", name: "Artillery", power: 0.5, desc: "Shells enemy troops a block away every month (two with Ground Forces); weak up close, so keep infantry with it" },
 ];
 
 /** Population (pops.ts and the engine). Pops are one number per colony: cities (and anything else that gives
@@ -760,6 +763,12 @@ export const GROUND = {
   aiMuster: 4,
   aiShare: 0.6,
   aiEdge: 1.2,
+  /** Artillery (Tijmen 2026-12-13, "artillery, bombing enemy forces in tiles next to it"): each gun in a stack hits the
+   *  strongest enemy stack within `range` blocks for `shell` strength a month, or, with no stack in reach, the garrison of
+   *  an enemy block in reach (softening it before an assault). The garrison's guns fire from its own land at enemy
+   *  stacks in reach (never at the other garrison). Ground Forces (rangeTech) adds a block of range. Shells fired up a
+   *  cliff do `cliff` as much; fired downhill, `high` more. Nothing lands under the target's Shield Dome. */
+  artillery: { shell: 0.5, range: 1, rangeTech: "war_ground_forces", cliff: 0.5, high: 0.25 },
 };
 
 /** Shared planets (shared.ts): a ring several factions settle. Per border edge (two neighbouring blocks held by two

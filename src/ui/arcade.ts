@@ -35,8 +35,9 @@ const PODS: Record<PodKind, string[]> = {
   engineer: ["..h..", ".hhh.", "hwhwh", "yyyyy", "d.d.d", ".f.f."],
   commando: ["..k..", ".kkk.", "khkhk", "kkkkk", "k.k.k", ".f.f."],
   armor: ["..hhh..", ".hhhhh.", "hhwhwhh", "hhhhhhh", "hdhdhdh", "d.d.d.d", ".f.f.f."],
+  artillery: ["..h..", ".hhh.", "hwhwh", "hkhkh", "d.d.d", ".f.f."],
 };
-export type PodKind = "infantry" | "armor" | "engineer" | "commando";
+export type PodKind = "infantry" | "armor" | "engineer" | "commando" | "artillery";
 
 /** x0: where it leaves orbit; xt: where it turns inside a ring (unused on a planet); x1: where it lands. */
 type Pod = { k: number; kind: PodKind; t0: number; x0: number; xt: number; x1: number; dieAt: number | null; dead: boolean; down: boolean };
@@ -150,7 +151,7 @@ export function playDrop(opts: { target: number; pods: { kind: PodKind; hit: boo
   }
   show = s; last = performance.now();
   const count = (k: PodKind) => opts.pods.filter((p) => p.kind === k).length;
-  const what = [`${count("infantry")} infantry`, count("armor") ? `${count("armor")} armor` : "", count("engineer") ? `${count("engineer")} engineer${count("engineer") > 1 ? "s" : ""}` : "", count("commando") ? `${count("commando")} commando${count("commando") > 1 ? "s" : ""}` : ""].filter(Boolean).join(", ");
+  const what = [`${count("infantry")} infantry`, count("armor") ? `${count("armor")} armor` : "", count("engineer") ? `${count("engineer")} engineer${count("engineer") > 1 ? "s" : ""}` : "", count("commando") ? `${count("commando")} commando${count("commando") > 1 ? "s" : ""}` : "", count("artillery") ? `${count("artillery")} artillery` : ""].filter(Boolean).join(", ");
   const def = [opts.guns.length ? `${opts.guns.length} cit${opts.guns.length === 1 ? "y" : "ies"}` : "", opts.batteries.length ? `${opts.batteries.length} flak batter${opts.batteries.length === 1 ? "y" : "ies"}` : ""].filter(Boolean).join(" and ");
   hud!.innerHTML = `<b>${opts.mine ? "Your drop pods are going in" : "Enemy drop pods incoming"}${ring ? " over the rim" : ""}</b>: ${what}${def ? `. ${def} firing` : ". No defences"} <button>Skip ⏭</button>`;
   hud!.style.display = "";

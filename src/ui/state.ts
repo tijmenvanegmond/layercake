@@ -2,7 +2,7 @@
 // The rules in ../rules stay pure; everything here is what the browser remembers between clicks.
 import { colonyOn, gameOver, newEmpire, newFaction, rivalOn, spawnRivals, withColony } from "../rules/empire.ts";
 import type { Outcome } from "../rules/empire.ts";
-import { nearbyFor } from "../rules/logistics.ts";
+import { colonyView } from "../rules/logistics.ts";
 import { musterSite } from "../rules/ground.ts";
 import { groupLoose } from "../rules/navy.ts";
 import type { Empire } from "../rules/empire.ts";
@@ -371,7 +371,7 @@ export const ui = {
     }
     // the viewed colony sees the spare goods in the rest of its system's depots (orbital builds can count on them)
     if (!c && this.colony !== null) return wildView(this.empire, this.colony);
-    return c ? (c.state.phase === "colony" ? { ...c.state, nearby: nearbyFor(this.empire, c.planet) } : c.state) : (spare ??= placeholder(this.empire.galaxy.systems[0]));
+    return c ? colonyView(this.empire, c) : (spare ??= placeholder(this.empire.galaxy.systems[0]));
   },
   set state(s: GameState) {
     if (this.colony !== null && colonyOn(this.empire, this.colony)) this.empire = withColony(this.empire, this.colony, s);
@@ -484,12 +484,22 @@ export function rewindPoint(): Save | null {
 }
 /** Go back to a checkpoint (it becomes the save; the checkpoint after it is dropped). */
 export function rewind(s: Save) {
-  ui.empire = s.empire; spare = null;
-  const c = s.colony !== null && colonyOn(s.empire, s.colony) ? s.colony : s.empire.colonies[0]?.planet ?? null;
-  Object.assign(ui, { colony: c, menu: null, preview: null, pinned: null, tool: null, over: null, drop: null, fleet: null, stack: null, speed: 0,
-    view: c === null ? "system" : "planet", at: c === null ? 0 : sysOf(c), selected: c === null ? null : idxOf(c) });
+  play(s);
   try { localStorage.removeItem(CHECK_KEY); localStorage.setItem(CHECK_KEY, JSON.stringify(s)); localStorage.removeItem(BACK_KEY); } catch { /* storage blocked */ }
   save();
+}
+/** Play an imported save (a file or a pasted code): it becomes the save, paused, and the old game's checkpoints go. */
+export function importSave(s: Save) {
+  play(s);
+  try { localStorage.removeItem(CHECK_KEY); localStorage.removeItem(BACK_KEY); } catch { /* storage blocked */ }
+  save();
+}
+/** Swap in a whole saved game, paused, looking at its colony (or its first one). */
+function play(s: Save) {
+  ui.empire = s.empire; spare = null; wild.clear();
+  const c = s.colony !== null && colonyOn(s.empire, s.colony) ? s.colony : s.empire.colonies[0]?.planet ?? null;
+  Object.assign(ui, { colony: c, menu: null, preview: null, pinned: null, tool: null, over: gameOver(s.empire), drop: null, fleet: null, stack: null, speed: 0,
+    won: false, gsel: null, army: null, view: c === null ? "system" : "planet", at: c === null ? 0 : sysOf(c), selected: c === null ? null : idxOf(c) });
 }
 
 /** The galaxy clock runs once anything is happening: a landed colony, a ship in flight, a ship on the slipway. */

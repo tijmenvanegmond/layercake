@@ -41,6 +41,8 @@ export interface TerrainDef {
 export interface RuinFindDef { id: string; weight: number; gain: Partial<Stock>; text: string }
 
 export interface DistrictDef {
+  /** Building slots at each level (index = level), if not the usual 1, and 2 from LEVELS.slot2. */
+  slots?: number[];
   /** Ground war: more infantry the colony keeps, and months more the enemy needs to take this block. */
   garrison?: number;
   fort?: number;
@@ -94,12 +96,16 @@ export interface BuildingDef {
 }
 
 /** Ground troop types besides infantry (which cities raise, counted in GameState.units). */
-export type TroopId = "armor" | "engineer" | "commando";
+export type TroopId = "armor" | "engineer" | "commando" | "artillery";
 export type Troops = Partial<Record<TroopId, number>>;
 /** A ground stack (Tijmen 2026-12-10): troops standing on one block of a ring, moved block by block by orders instead
  *  of the old automatic front. `to` is where it is headed (along the ring, the short way round that isn't blocked by
  *  open water); `push` counts months toward the next block (walking, or winning a fight for it). */
-export interface Stack { id: number; block: number; units: number; troops: Troops; to?: number; push?: number }
+export interface Stack { id: number; block: number; units: number; troops: Troops; to?: number; push?: number;
+  /** Split off by hand (Tijmen 2026-12-13): never merged with another stack on its block until you merge them. */
+  apart?: boolean;
+  /** The way it last stepped round the ring (1: up the block numbers, -1: down), for which way it faces on screen. */
+  face?: 1 | -1 }
 export interface TroopDef {
   id: TroopId | "infantry";
   name: string;
@@ -415,6 +421,8 @@ export interface Block {
   building: string | null;
   /** The second building, on a district of level LEVELS.slot2 or more. */
   building2?: string | null;
+  /** The third building, on a district whose `slots` give it three (a Military district at level 3). */
+  building3?: string | null;
   /** A city's specialisation (CITY_FOCI id), from level LEVELS.slot2. */
   focus?: string;
   /** District level (1..LEVELS.max; 0 without a district; levelOf reads it). A city claims blocks within `level` steps. */
@@ -483,7 +491,7 @@ export interface GameState {
   /** A colony that began as a troop landing (ground.ts), not a colony ship: if it falls, the invasion failed (the news
    *  says the landing force was wiped out, never that a colony fell), even if it took cities on the way. */
   beachhead?: boolean;
-  /** Specialist troops (armor, engineers, commandos), trained by buildings. */
+  /** Specialist troops (armor, engineers, commandos, artillery), trained by buildings. */
   troops?: Troops;
   /** Population: one number for the colony (fractions grow into whole pops). Housing comes from blocks that give workers
    *  (cities), jobs from blocks that take them. Undefined (hand-built test states) means "exactly as many as housing". */
@@ -495,6 +503,8 @@ export interface GameState {
   charge?: number;
   /** Blocks switched off by hand: they draw no power and do nothing (housing halved), so the rest stays lit. */
   off?: number[];
+  /** A rival colony saving up for its best build: it doesn't weigh its options again before this month (ai.ts aiBuild). */
+  aiRest?: number;
   /** Months left of a solar flare: generators at half. */
   flare?: number;
   /** Last month ended with blocks shed for want of power (so the log says so once, not every month). */

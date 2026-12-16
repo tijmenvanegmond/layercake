@@ -463,6 +463,13 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Relations: settling in a rival's system costs 20 (was 30) and says so in the news; with no shared border a sour relation mends 0.1 a month; news when a rival starts building up its navy.
 - Measure with `node scripts/rivals-pace.ts` (KNOW=1 charts the map, H=month forces hostility).
 
+## Design calls made (2026-12-13, artillery; all reversible)
+- Tijmen: "how about artillery, bombing enemy forces in tiles next to it". Artillery is a specialist troop (like armor and engineers), not a building, so it can go with a stack to the front, ride troop ships, and also sit in the garrison and shell troops next to your land: both the mobile unit and the defensive gun in one.
+- Artillery Park: military district, 130 minerals, -1 minerals a month, a gun every 4 months (up to 2). No tech (like the War Factory); Ground Forces adds a block of range.
+- A gun deals 0.5 strength a month (two guns are about a 10-man stack's worth of fire per month, at no risk while nobody walks in). 0.5 power up close, lost right after the infantry.
+- Stacks shell enemy troops first, else the enemy garrison next door (softening it before an assault); the garrison's guns only shell troops, so two colonies side by side don't grind each other down forever.
+- Cliffs halve shells fired up them, downhill adds 25%, Shield Domes stop them.
+
 ## Zoom to, ship menus (2026-12-16)
 - Tijmen: "When you select an army or fleet, there should be a zoom to button not the auto zoom out we have now. Fleets show a fleet option menu when selected, same should be for any ship."
 - Picking a fleet or army (outliner, F, a marker) no longer changes the view. Its menu has ⌖ Zoom to (Z): a fleet parked in a known system → that system's map, centred and zoomed on its planet; under way between systems → the galaxy map, zoomed on where it is; an army → its planet on the system map; one warship → the planet view it is drawn on.
