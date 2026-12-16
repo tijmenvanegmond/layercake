@@ -287,10 +287,11 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     }
     if (!seen) return;
     // ---- a Core Tap's bore: a lined shaft from under its building down through the crust to the mantle, lava rising up it
-    if (isTap(b)) for (let r = 3; r < s; r++) {
+    // (all the way through the mantle: drawCore carries it a little way into the core)
+    if (isTap(b)) for (let r = 0; r < s; r++) {
       px(12, r, P.steel2); px(14, r, P.steel2);
-      if (heat <= 0) px(13, r, P.dark);
-      else glow(13, r, (r + bf) % 4 === 0 ? P.lava2 : r < 7 ? MANTLE[1] : P.lava);
+      if (heat <= 0 || out) px(13, r, P.dark);
+      else glow(13, r, (r - frame) % 4 === 0 ? P.lava2 : r < 7 ? MANTLE[1] : P.lava);
     }
     // ---- terrain features
     const t = b.terrain, built = !!b.district;
@@ -505,9 +506,21 @@ const CORE_HOT = ["#ffe7a0", "#ffd070", "#ff8a32", "#d8482a", "#a83228", "#8a243
 /** The planet's core as pixel art, the same molten stuff as the mantle in the strip: a small bright heart, then bands of
  *  slowly swirling currents with dark crust drifting through, brightening again at the edge to meet the mantle. A
  *  cooling core runs a shade darker with more crust; a dead core (or a small moon's) is cold rock. */
-export function drawCore(frame: number, heat: number, body: string): Uint8ClampedArray<ArrayBuffer> {
+/** Where a Core Tap's bore meets the core: the angle of block i's shaft column (x 13 of the tile), as the warp lays it. */
+/** How far in (as a share of the core's radius from its middle) a bore reaches. */
+const BORE_END = 0.72;
+const tapAngle = (n: number, i: number) => (2 * Math.PI * ((i * TILE + 13.5) / TILE - 0.5 - n / 2)) / n;
+
+/** Core Taps' bores break a little way into the core (Tijmen: not to its heart): lined shafts, lava pulsing up them, a
+ *  bright pool where each one drinks, and a heart that flares
+ *  with every lit tap drawing on it. `taps`: each bore's block and whether it is lit (powered). */
+export function drawCore(frame: number, heat: number, body: string, taps: { i: number; lit: boolean }[] = [], n = 1): Uint8ClampedArray<ArrayBuffer> {
   const S = CORE_PX, c = (S - 1) / 2, buf = new Uint8ClampedArray(S * S * 4);
   const cold = body === "moon" || heat <= 0, cool = heat < 0.5 ? 1 : 0;
+  const bores = taps.map((t) => ({ a: tapAngle(n, t.i), lit: t.lit && !cold }));
+  const drawing = bores.filter((t) => t.lit).length;
+  // the heart swells and throbs while taps draw on it
+  const heart = 0.14 + (drawing ? 0.05 + 0.03 * Math.sin(frame * 0.5) : 0);
   // a cooling core also dims as a whole
   const dim = cold ? 1 : 0.7 + 0.25 * Math.min(1, heat * 1.6);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
@@ -522,10 +535,21 @@ export function drawCore(frame: number, heat: number, body: string): Uint8Clampe
     } else {
       // currents swirl round the heart (slower further in); plates of crust drift through the middle bands
       const flow = Math.sin(a * 4 + d * 8 - frame * 0.08) + Math.sin(a * 2 - d * 5 + frame * 0.05);
-      const band = d < 0.14 ? 0 : d < 0.3 ? 1 : d < 0.5 ? 2 : d < 0.68 ? 3 : d < 0.86 ? 4 : 2;
+      const band = d < heart ? 0 : d < 0.3 ? 1 : d < 0.5 ? 2 : d < 0.68 ? 3 : d < 0.86 ? 4 : 2;
       const idx = Math.max(0, Math.min(5, band + cool + (flow > 1.3 ? -1 : flow < -1.2 ? 1 : 0)));
       const plate = d > 0.32 && d < 0.84 && hash(Math.floor((a + frame * 0.004) * 12) * 13 + Math.floor(d * 10) * 7) < 0.08 + 0.15 * cool;
       col = plate ? (k < 0.3 ? P.crust : P.crack) : CORE_HOT[idx];
+    }
+    // a bore: pixels within a pixel and a half of its line, from the rim in to the heart
+    for (const t of bores) {
+      const along = (dx * Math.cos(t.a) + dy * Math.sin(t.a)) / (S / 2), off = Math.abs(-dx * Math.sin(t.a) + dy * Math.cos(t.a));
+      const tip = Math.hypot(along - BORE_END, off / (S / 2)) * (S / 2);
+      if (t.lit && tip < 2.2) { col = tip < 1.2 ? CORE_HOT[0] : CORE_HOT[1]; break; }
+      if (along < BORE_END || off > 1.3) continue;
+      if (off > 0.55) { col = P.steel2; break; }
+      // lava climbing the shaft: bright knots moving outward
+      col = !t.lit ? P.dark : (Math.round(along * (S / 2)) - frame) % 4 === 0 ? P.lava2 : P.lava;
+      break;
     }
     const [r, g, b] = rgb(col), o = (y * S + x) * 4;
     buf[o] = NIGHT[0] + (r - NIGHT[0]) * dim; buf[o + 1] = NIGHT[1] + (g - NIGHT[1]) * dim; buf[o + 2] = NIGHT[2] + (b - NIGHT[2]) * dim; buf[o + 3] = 255;
@@ -535,7 +559,7 @@ export function drawCore(frame: number, heat: number, body: string): Uint8Clampe
 
 // ------------------------------------------------------------------ canvas
 let canvas: HTMLCanvasElement | null = null, warp: Warp | null = null, coreCv: HTMLCanvasElement | null = null;
-let current: { blocks: Block[]; colony: boolean; army: Soldier[]; dark: number[]; tethers: number[]; body: string; heat: number; glows: Glow[]; sites: Sites; key: string; ver: number } | null = null;
+let current: { taps: { i: number; lit: boolean }[]; blocks: Block[]; colony: boolean; army: Soldier[]; dark: number[]; tethers: number[]; body: string; heat: number; glows: Glow[]; sites: Sites; key: string; ver: number } | null = null;
 let ver = 0;
 let shown = "";
 /** Seconds of unpaused play: animations hold still while paused and never restart on a re-render. */
@@ -560,7 +584,8 @@ const active = () => ui.view === "planet" && ui.art.pixel;
 export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet", heat = 1, glows: Glow[] = [], sites: Sites = NO_SITES) {
   const key = JSON.stringify(blocks) + colony + JSON.stringify(army) + dark.join(",") + "|" + tethers.join(",") + body + warpGeo.inv + "|" + heat
     + "|" + glows.map((g) => `${g.seam}${g.mode}${g.good}${g.bad}`).join(",") + "|" + sites.closed.join(",");
-  if (current?.key !== key) current = { blocks, colony, army, dark, tethers, body, heat, glows, sites, key, ver: ++ver };
+  const taps = blocks.flatMap((b, i) => (b.vision >= 1 && isTap(b) ? [{ i, lit: !dark.includes(i) }] : []));
+  if (current?.key !== key) current = { taps, blocks, colony, army, dark, tethers, body, heat, glows, sites, key, ver: ++ver };
   draw();
 }
 
@@ -592,7 +617,7 @@ function draw() {
   if (coreOn) {
     const k = (2 * R0) / 1000, cs = side * k;
     Object.assign(coreCv!.style, { width: `${cs}px`, height: `${cs}px`, left: `${(box.w - cs) / 2}px`, top: `${(box.h - cs) / 2}px` });
-    coreCv!.getContext("2d")!.putImageData(new ImageData(drawCore(frame, current.heat, current.body), CORE_PX, CORE_PX), 0, 0);
+    coreCv!.getContext("2d")!.putImageData(new ImageData(drawCore(frame, current.heat, current.body, current.taps, current.blocks.length), CORE_PX, CORE_PX), 0, 0);
   }
   warp!.resize(size);
   warp!.draw(drawStrip(current.blocks, frame, light, current.colony, current.army, current.dark, current.tethers, current.body, current.heat, current.glows, current.sites), current.blocks.length, H);

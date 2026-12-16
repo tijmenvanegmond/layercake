@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { aiRank } from "./ai.ts";
-import { apply, check, coreLeft, coreMax, coreMonth, economy, heatOf, newGame, quakeChance, sharedCore, tapFactor, tick } from "./engine.ts";
+import { apply, check, coreLeft, coreMax, coreRichness, coreMonth, economy, heatOf, newGame, quakeChance, sharedCore, tapFactor, tick } from "./engine.ts";
 import { BUILDING_BY_ID } from "./ring.ts";
 import { syncRing } from "./shared.ts";
 import { CORE, TECHS } from "./data.ts";
@@ -47,36 +47,43 @@ test("Core Taps go on a volcano's mine or generator until Mantle Bores, and need
   assert.match(check({ ...t, core: 0 }, { kind: "building", id: "core_tap", block: 1 })!, /core is cold/);
 });
 
-test("the core: its size by class and body, and how hard a tap runs as it cools", () => {
+test("the core: its size by class and body, and how hard a tap runs: it goes with the core", () => {
   const n = (cls: string) => coreMax({ planetClass: cls, blocks: newGame(1, 20, cls).blocks });
   assert.equal(n("continental"), 20 * CORE.perBlock);
   assert.ok(n("volcanic") > n("continental") && n("continental") > n("barren"));
   assert.ok(n("rock_moon") > 0 && n("rock_moon") < n("continental") / 2 + 1);
   assert.equal(n("ring_habitat"), 0);
-  assert.equal(tapFactor(1), 1);
+  // a full core surges, easing to x1 where the fade starts, then falling to nothing; a richer core gives more throughout
+  assert.equal(tapFactor(1), CORE.surge);
+  assert.ok(tapFactor(0.75) > 1 && tapFactor(0.75) < CORE.surge);
   assert.equal(tapFactor(CORE.fadeBelow), 1);
   assert.equal(tapFactor(CORE.fadeBelow / 2), 0.5);
   assert.equal(tapFactor(0), 0);
+  assert.equal(tapFactor(CORE.fadeBelow, [], 1.6), 1.6);
+  assert.ok(n("continental") / CORE.tapDrain >= 500, "one tap takes years and years to drain a planet's core");
   assert.equal(quakeChance(2, 0.9), 0, "no quakes while the core is hot");
   assert.ok(quakeChance(2, 0.1) > quakeChance(1, 0.1) && quakeChance(1, 0.1) > quakeChance(1, 0.4));
 });
 
-test("a Core Tap drains the core: full output while hot, less as it cools, and a dead core kills volcanoes and vents", () => {
+test("a Core Tap drains the core: a surge while full, x1 at half, less as it cools, and a dead core kills volcanoes and vents", () => {
   let s = planet(["plains/city", "volcano/energy/core_tap/2", "geothermal/energy", "volcano/-/-/2", "plains/farm", "plains/city"], ALL);
-  const max = coreMax(s), tap = BUILDING_BY_ID.core_tap.effect.add!;
+  const max = coreMax(s), rich = coreRichness(s), tap = BUILDING_BY_ID.core_tap.effect.add!;
+  const m = (k: number) => Math.round(tap.minerals! * k * 100) / 100;
   assert.equal(heatOf(s), 1);
   const out = (x: GameState) => economy(x).blocks[1].yield;
-  assert.equal(out(s).minerals, tap.minerals);
+  assert.equal(out(s).minerals, m(rich * CORE.surge), "a full core surges, times its richness (a barren world's is thin)");
+  assert.equal(out({ ...s, planetClass: "volcanic", core: undefined }).minerals, m(1.6 * CORE.surge), "a volcanic world's taps hit hardest");
   s = tick(s);
   assert.equal(coreLeft(s), max - CORE.tapDrain, "one lit tap draws CORE.tapDrain heat a month");
-  // half way down: the tap is at full output still; a quarter left: half output, said in its sources
-  const q = { ...s, core: max / 4, techs: ALL.filter((t) => t !== "heat_exchangers") };
-  assert.equal(out({ ...s, core: max / 2 }).minerals, tap.minerals);
-  assert.equal(out(q).minerals, tap.minerals! / 2);
-  assert.ok(economy(q).blocks[1].sources.some((x) => /Core Tap at 50%: the core is cooling/.test(x)));
-  // Heat Exchangers keep it at full down to a quarter, then it falls the same way
-  assert.equal(out({ ...q, techs: ALL }).minerals, tap.minerals);
-  assert.equal(out({ ...q, techs: ALL, core: max / 8 }).minerals, tap.minerals! / 2);
+  // half way down: x1; a quarter left: half that, said in its sources
+  const noX = ALL.filter((t) => t !== "heat_exchangers");
+  const q = { ...s, core: max / 4, techs: noX };
+  assert.equal(out({ ...s, core: max / 2, techs: noX }).minerals, m(rich));
+  assert.equal(out(q).minerals, m(rich / 2));
+  assert.ok(economy(q).blocks[1].sources.some((x) => /Core Tap at 30%: the core is cooling/.test(x)));
+  // Heat Exchangers keep x1 down to a quarter, then it falls the same way
+  assert.equal(out({ ...q, techs: ALL }).minerals, m(rich));
+  assert.equal(out({ ...q, techs: ALL, core: max / 8 }).minerals, m(rich / 2));
   // run it dry: the tap gives nothing, volcanoes turn to mountains, vents to plains, and the log says so once
   let d: GameState = { ...s, core: 1 };
   d = tick(d);

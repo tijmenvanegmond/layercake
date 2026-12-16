@@ -6,11 +6,14 @@ import { CORE } from "./data.ts";
 import { BUILDING_BY_ID, buildingsOn, CLASS_BY_ID, logged, ringDist, rng, withoutBuilding } from "./ring.ts";
 import type { Block, GameState, LogEntry } from "./types.ts";
 
-/** Heat a full core holds: blocks x CORE.perBlock x the class's factor (or its body's). Ring habitats and belts have none. */
+/** How rich the core is: the class's factor (a volcanic world 1.6, a barren one 0.6), else its body's (a moon 0.5, rings and
+ *  belts none). A richer core holds more heat a block and its taps give more. */
+export function coreRichness(s: Pick<GameState, "planetClass">): number {
+  return CORE.classMult[s.planetClass] ?? CORE.bodyMult[CLASS_BY_ID[s.planetClass]?.body ?? "planet"] ?? 1;
+}
+/** Heat a full core holds: blocks x CORE.perBlock x its richness. Ring habitats and belts have none. */
 export function coreMax(s: Pick<GameState, "planetClass" | "blocks">): number {
-  const cls = CLASS_BY_ID[s.planetClass];
-  const k = CORE.classMult[s.planetClass] ?? CORE.bodyMult[cls?.body ?? "planet"] ?? 1;
-  return Math.round(s.blocks.length * CORE.perBlock * k);
+  return Math.round(s.blocks.length * CORE.perBlock * coreRichness(s));
 }
 /** Heat left (an untouched core is full). */
 export const coreLeft = (s: Pick<GameState, "planetClass" | "blocks" | "core">) => {
@@ -21,8 +24,12 @@ export const coreLeft = (s: Pick<GameState, "planetClass" | "blocks" | "core">) 
 export const heatOf = (s: Pick<GameState, "planetClass" | "blocks" | "core">) => { const max = coreMax(s); return max ? coreLeft(s) / max : 0; };
 /** Heat a tap runs at full output down to (lower with Heat Exchangers). */
 export const fadeOf = (techs: readonly string[] = []) => (techs.includes(CORE.exchangers.tech) ? CORE.exchangers.fadeBelow : CORE.fadeBelow);
-/** How hard a tap runs at this heat: full down to fadeOf(techs), then falling to nothing. */
-export const tapFactor = (heat: number, techs: readonly string[] = []) => { const f = fadeOf(techs); return heat >= f ? 1 : Math.max(0, heat / f); };
+/** How hard a tap runs: it goes with the core. A full core surges (x CORE.surge), easing to x1 at fadeOf(techs), then
+ *  falling to nothing; all of it times the core's richness. */
+export const tapFactor = (heat: number, techs: readonly string[] = [], rich = 1) => {
+  const f = fadeOf(techs), h = Math.max(0, Math.min(1, heat));
+  return Math.round(rich * (h >= f ? 1 + (CORE.surge - 1) * ((h - f) / (1 - f)) : h / f) * 100) / 100;
+};
 /** Does this block have a Core Tap on it? */
 export const isTap = (b: Block) => buildingsOn(b).some((id) => BUILDING_BY_ID[id]?.core);
 /** Heat a month kneaded back in (a tidal moon). */
