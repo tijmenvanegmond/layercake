@@ -474,3 +474,8 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Tijmen: "When you select an army or fleet, there should be a zoom to button not the auto zoom out we have now. Fleets show a fleet option menu when selected, same should be for any ship."
 - Picking a fleet or army (outliner, F, a marker) no longer changes the view. Its menu has ⌖ Zoom to (Z): a fleet parked in a known system → that system's map, centred and zoomed on its planet; under way between systems → the galaxy map, zoomed on where it is; an army → its planet on the system map; one warship → the planet view it is drawn on.
 - Ship menu: click your warship in orbit on the planet view (again: the next one in that stack), a ship chip in the fleet menu, or one of your civilian ships on the maps. A warship's menu: class, hull, guns, upkeep, where, its fleet, ⇱ Detach (a fleet of one), ⇢ Move to a fleet parked beside, ✖ Scrap (click twice, no refund). A civilian ship's menu: what it carries, from where to where, ETA. Mining ships get theirs with the mining overhaul.
+
+## Design calls made (2026-12-16, wind turbines; all reversible)
+- Tijmen: "windmills (higher up the more energy)", then "it should've been a wind turbine, and remove grain mill". A Wind Turbine is a building (80 minerals, no tech) on a Generator or a farm: +1 power, +1 per height level (0 to 3, so 1 to 4). No workers or upkeep of its own. On a peak it beats a Power Plant, low down it doesn't, and Power Plants keep vents, volcanoes and cooling water.
+- The blades turn faster the higher the block stands; the build menu tooltip has a ⛰ Height row with what the height adds there.
+- Rivals weigh it like any building and try the highest generator or farm first.

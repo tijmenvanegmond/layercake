@@ -97,6 +97,15 @@ test("aiBuild: a colony that finds nothing to buy rests (doesn't weigh its optio
   assert.ok(aiBuild(hungry).queue.length > 0);
 });
 
+test("rivals put wind turbines on their highest generators", () => {
+  const s = flatRing([0]);
+  const short = { ...s, blocks: s.blocks.map((b, i) => (i >= 1 && i <= 3 ? { ...b, district: "energy", level: 1, owned: true, height: i === 2 ? 3 : 1 }
+    : i >= 4 && i <= 6 ? { ...b, district: "industry", level: 1, owned: true } : b)) };
+  const mills = aiRank(short).filter((x) => x.a.kind === "building" && x.a.id === "wind_turbine");
+  assert.ok(mills.length > 0, "a wind turbine is on its list");
+  assert.equal("block" in mills[0].a && mills[0].a.block, 2, "the peak first");
+});
+
 test("needs: what piles up is worth little, what runs short a lot", () => {
   const s = colony(), e = economy(s);
   const full = needs({ ...s, stock: { ...s.stock, food: 5000 } }, e), empty = needs({ ...s, stock: { ...s.stock, food: 0 } }, { ...e, net: { ...e.net, food: -2 } });

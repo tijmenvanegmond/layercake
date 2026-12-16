@@ -122,7 +122,7 @@ export function aiSwitch(s: GameState): GameState {
 }
 
 /** Buildings the AI puts on free slots for its economy (defences go up in aiMonth's armed step). */
-const ECONOMY_BUILDINGS = ["foundry", "smelter", "refinery", "recycler", "hydroponics", "purifier", "power_plant", "battery", "lab", "observatory", "arcology", "park", "vertical_farm", "core_tap", "spaceport"];
+const ECONOMY_BUILDINGS = ["foundry", "smelter", "refinery", "recycler", "hydroponics", "purifier", "power_plant", "wind_turbine", "battery", "lab", "observatory", "arcology", "park", "vertical_farm", "core_tap", "spaceport"];
 /** Orbital structures it builds for its economy, in either layer (shipyards, depots and guns have their own rules). */
 const ECONOMY_ORBITALS = ORBITALS.filter((o) => ["solar", "habitat", "zero_g", "elevator"].includes(o.kind));
 const GOODS: Output[] = ["minerals", "food", "alloys", "research", "energy"];
@@ -189,7 +189,10 @@ function options(s: GameState, armed: boolean, sites = 1, keys?: Set<string>, on
   // the sites a kind is tried on: the ones where it would make the most neighbour links (good ones less bad ones) first,
   // then round the ring
   const ground: { a: Action; key: string; v: number }[] = [];
-  const site = (a: Action, key: string, k: number, as: Block) => { if (!keys || keys.has(key)) ground.push({ a, key, v: linkGain(s.blocks, k, as, s.techs) }); };
+  // (a wind turbine also leans to the highest ground: up to +0.9, so a link still wins)
+  const site = (a: Action, key: string, k: number, as: Block) => {
+    if (!keys || keys.has(key)) ground.push({ a, key, v: linkGain(s.blocks, k, as, s.techs) + (key === "wind_turbine" ? 0.3 * as.height : 0) });
+  };
   s.blocks.forEach((b, k) => {
     if (!b.owned || b.holder || (only !== undefined && k !== only)) return;
     if (!b.district) { for (const id of ["farm", "energy", "mine", "industry", "city"]) site({ kind: "district", id, block: k }, id, k, { ...b, district: id, level: 1 }); return; }
