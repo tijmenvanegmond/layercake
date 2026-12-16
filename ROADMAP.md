@@ -462,3 +462,9 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Siege first: a war a rival started is blockade only for 6 months: no troop ships, no marches on shared rings.
 - Relations: settling in a rival's system costs 20 (was 30) and says so in the news; with no shared border a sour relation mends 0.1 a month; news when a rival starts building up its navy.
 - Measure with `node scripts/rivals-pace.ts` (KNOW=1 charts the map, H=month forces hostility).
+
+## Design calls made (2026-12-16, windmills; all reversible)
+- Tijmen: "windmills (higher up the more energy)". A Windmill is a building (80 minerals, no tech) on a Generator or a farm: +1 power, +1 per height level (0 to 3, so 1 to 4). No workers or upkeep of its own. On a peak it beats a Power Plant, low down it doesn't, and Power Plants keep vents, volcanoes and cooling water.
+- Grain mill: a windmill next to a farm gives that farm +1 food.
+- The sails turn faster the higher the block stands; the build menu tooltip has a ⛰ Height row with what the height adds there.
+- Rivals weigh it like any building and try the highest generator or farm first.

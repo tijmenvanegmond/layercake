@@ -4,7 +4,7 @@
 // hovering a choice shows its full stats in the one pixel tooltip (what it makes and uses, what the colony gains, the
 // level track for a level-up).
 import { BUILDINGS, CITY_FOCI, DISTRICTS, LAYERS, LEVELS, ORBITALS, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, levelOf, levelPerk, maxLevelOf, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, buildEtas, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, heightBonus, levelOf, levelPerk, maxLevelOf, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, buildEtas, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { Action, Block, Effect, GameState, Layer, Resource, Stock, Yield } from "../rules/types.ts";
 import { ui } from "./state.ts";
@@ -167,7 +167,13 @@ function itemTip(s: GameState, a: Action): string {
   let head = title(s, a), desc = "", own = "";
   switch (a.kind) {
     case "district": { const d = DISTRICT_BY_ID[a.id]; own = effectRows({ add: d.yield }); desc = d.garrison || d.fort ? `Holds ${d.garrison ?? 0} more infantry; ${d.fort ?? 0} month longer to take` : ""; break; }
-    case "building": { const x = BUILDING_BY_ID[a.id]; desc = x.desc; own = effectRows(x.effect); break; }
+    case "building": {
+      const x = BUILDING_BY_ID[a.id], hb = b.district ? heightBonus(b, a.id, s.techs) : null;
+      desc = x.desc; own = effectRows(x.effect);
+      // what the height of this very block adds (a Windmill's wind)
+      if (hb) own += row(`⛰ Height ${b.height}`, yieldChips(hb) || `<span class="ch">nothing at sea level</span>`);
+      break;
+    }
     case "focus": { const f = FOCUS_BY_ID[a.id], k = focusMult(b); desc = f.desc + (k > 1 ? ` (×${k} at L${LEVELS.perk})` : ""); own = effectRows(f.effect, (f.credits ?? 0)); break; }
     case "orbital": { const o = ORBITAL_BY_ID[a.id]; desc = o.desc ?? ""; own = effectRows(o.effect); break; }
     case "terrain": desc = TERRAIN_ACTIONS.find((x) => x.id === a.id)!.desc; break;

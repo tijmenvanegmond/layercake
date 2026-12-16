@@ -105,6 +105,10 @@ export const BUILDINGS: BuildingDef[] = [
     effect: { mult: { minerals: 0.5 } }, desc: "+50% minerals here" },
   { id: "power_plant", name: "Power Plant", short: "Pwr", districts: ["energy"], cost: 150,
     effect: { mult: { energy: 0.5 } }, desc: "+50% power here" },
+  // Tijmen 2026-12-16: "windmills (higher up the more energy)". Needs no fuel and no power of its own; on a peak it beats
+  // a Power Plant, at sea level it's barely worth the slot. Goes on farms too (the old mill in the fields).
+  { id: "windmill", name: "Windmill", short: "Wnd", districts: ["energy", "farm"], cost: 80,
+    effect: { add: { energy: 1 } }, desc: "+1 power, +1 more per height level: the higher, the windier" },
   { id: "vertical_farm", name: "Vertical Farm", short: "VFm", districts: ["city"], cost: 150, tech: "vertical_farms",
     effect: { add: { food: 3, energy: -1 } }, desc: "+3 food in the city" },
   // planet tapping (core.ts): a bore down to the molten core. Big output, but it drains the planet's core for everyone on it
@@ -200,6 +204,8 @@ export const TERRAIN_BONUSES: TerrainBonusDef[] = [
   { district: "city", terrain: "mountain", effect: { add: { workers: -1 } }, desc: "City in the mountains: -1 worker" },
   { district: "farm", terrain: "water", effect: { add: { food: 1 } }, desc: "Aquaculture: +1 food" },
   { district: "mine", deposit: "oil", effect: { add: { energy: 5 }, mult: { minerals: -0.75 } }, desc: "Oil well: +5 energy, little ore" },
+  { district: "energy", building: "windmill", minHeight: 1, perLevel: true, effect: { add: { energy: 1 } }, desc: "Windmill up high: +1 power per height level" },
+  { district: "farm", building: "windmill", minHeight: 1, perLevel: true, effect: { add: { energy: 1 } }, desc: "Windmill up high: +1 power per height level" },
   { district: "city", building: "observatory", minHeight: 1, perLevel: true, effect: { add: { research: 1 } }, desc: "Observatory up high: +1 research per height level" },
   // from research
   { district: "mine", deposit: "minerals", tech: "prospecting", effect: { add: { minerals: 1 } }, desc: "Prospecting: +1 mineral on a deposit" },
@@ -254,6 +260,8 @@ export const SYNERGIES: SynergyDef[] = [
   { id: "spire_sight", name: "Spire sight", a: { terrain: "crystal_spires" }, b: { building: "observatory" },
     onB: { add: { research: 1 } }, desc: "Crystal spires next to an Observatory: +1 research" },
   // terrain kept next door, and buildings that feed each other (2026-12-12: more links, terrain + building)
+  { id: "grain_mill", name: "Grain mill", a: { building: "windmill" }, b: { district: "farm" },
+    onB: { add: { food: 1 } }, desc: "Windmill next to a farm: the farm +1 food (it mills the grain)" },
   { id: "cooling", name: "Cooling water", a: { terrain: "water" }, b: { building: "power_plant" },
     onB: { add: { energy: 2 } }, desc: "Power Plant next to water: +2 power" },
   { id: "ice_cooling", name: "Ice cooling", a: { terrain: "ice" }, b: { building: "power_plant" },

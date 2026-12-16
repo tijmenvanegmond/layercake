@@ -57,7 +57,13 @@ const ALT: Record<string, [string, string]> = {
 };
 
 /** `frames`: other row sets the sprite cycles through on the ambient clock (rows = the first). */
-type Sprite = { rows: string[]; smoke?: [number, number, string][]; frames?: string[][] };
+/** `spin`: the frames turn faster the higher the block stands (a windmill in the wind). */
+type Sprite = { rows: string[]; smoke?: [number, number, string][]; frames?: string[][]; spin?: boolean };
+/** A windmill's sails, + then ×, on a red cap over a wooden tower with a lit window. */
+const MILL = [
+  ["..e..", "..e..", "eeRee", "..e..", ".rer.", ".iii.", ".iWi.", ".iii.", "iimii"],
+  ["e...e", ".e.e.", "..R..", ".e.e.", "errre", ".iii.", ".iWi.", ".iii.", "iimii"],
+];
 const COMPOUND = ["kkkskkkk", "kShYhShk", "SSSkkSSS"];
 const RADAR = [
   ["h......L", "hh..e..s", ".hhs...s", "..hhh..s", "...s...s"],
@@ -118,6 +124,7 @@ const BUILDING: Record<string, Sprite> = {
   battery: { rows: ["E.E.E", "t.t.t", "t.t.t", "t.t.t", "sssss"] },
   hydroponics: { rows: [".ccc.", "cclcc", "cldlc", "sssss"] },
   refinery: { rows: ["....A", "....F", "....s", ".oo.s", "oooos", "oooos", "sSsSs"] },
+  windmill: { rows: MILL[0], frames: MILL, spin: true },
   power_plant: { rows: ["..e..", ".eee.", "vvvvv", "vYvYv", "vvvvv"], smoke: [[2, 5, "steam"]] },
   vertical_farm: { rows: [".vvv.", ".lgl.", ".vvv.", ".gla.", ".vvv.", ".lgl.", ".vvv.", ".viv."] },
   // a drill derrick over the bore, lava pumping up its middle, a hot beacon on top
@@ -174,7 +181,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
   let night = false, seed = 0;
   /** Each block's own animation clock. Blocks move in short bursts at their own pace (a few seconds apart, out of step
    *  with each other) and rest in between; wild land you don't hold only stirs if it is water or lava. */
-  let bf = frame, cf = frame;
+  let bf = frame, cf = frame, hgt = 1;
   /** Each block's ambient clock: smoke, beacons and blinkers never rest, but every block runs at its own pace and
    *  phase so nothing pulses in step. Dark blocks show none of it (puff and glow check `out`). */
   const ambient = (i: number) => Math.floor(frame * (0.7 + hash(i * 3.31 + 5) * 0.6)) + Math.floor(hash(i * 1.93 + 7) * 48);
@@ -192,7 +199,8 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     for (let k = 0; k < 3; k++) { const p = (cf + k * 2 + k0) % 6; px(x + (p >> 1) * (k0 % 2 ? -1 : 1) * (p > 3 ? 1 : 0) + (p > 3 ? 1 : 0), row + p, col); }
   };
   const sprite = (sp: Sprite, x: number, row: number) => {
-    const rows = sp.frames && !out ? sp.frames[Math.floor(cf / 2) % sp.frames.length] : sp.rows, h = rows.length;
+    const step = sp.spin ? Math.floor((cf * (1 + Math.max(0, hgt))) / 4) : Math.floor(cf / 2);
+    const rows = sp.frames && !out ? sp.frames[step % sp.frames.length] : sp.rows, h = rows.length;
     rows.forEach((line, r) => {
       const y = row + h - 1 - r;
       for (let c = 0; c < line.length; c++) {
@@ -209,7 +217,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
   };
 
   blocks.forEach((b, i) => {
-    x0 = i * TILE; seed = i; bf = blockFrame(i, b); cf = colony && !b.owned ? 0 : ambient(i);
+    x0 = i * TILE; seed = i; bf = blockFrame(i, b); cf = colony && !b.owned ? 0 : ambient(i); hgt = b.height;
     const a = Math.PI + (2 * Math.PI * i) / n;
     // a ring habitat has no sun of its own: lit evenly by its mirrors
     f = body === "ring" ? 0.9 : Math.max(0, Math.cos(a - light)) * 0.55 + 0.45;

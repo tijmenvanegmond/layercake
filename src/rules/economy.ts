@@ -3,7 +3,7 @@ import { AUTO_LIFT, CITY, DEPOT, HAPPY, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SYN
 import { actionName, baseYield, bodyOf, BUILDING_BY_ID, buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, hasBuilding, isCliff, isOrbital, matches, mateOf, ORBITAL_BY_ID, orbitals, techSum, TERRAIN_BY_ID, waitingFor, focusMult, isHub, levelOf } from "./ring.ts";
 import { heatOf, tapFactor } from "./core.ts";
 import { OUTPUTS, RESOURCES } from "./types.ts";
-import type { Block, Effect, GameState, Layer, Lift, Mult, Plan, OrbitSynergyDef, Resource, Stock, SynergyDef, Yield } from "./types.ts";
+import type { Block, Effect, TerrainBonusDef, GameState, Layer, Lift, Mult, Plan, OrbitSynergyDef, Resource, Stock, SynergyDef, Yield } from "./types.ts";
 
 export interface ActiveSynergy { synergy: SynergyDef; a: number; b: number }
 
@@ -170,8 +170,7 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], tech
       if (tb.tech && !techs.includes(tb.tech)) continue;
       if (tb.district !== b.district || (tb.terrain && tb.terrain !== b.terrain) || (tb.deposit && tb.deposit !== b.deposit)
         || (tb.building && !hasBuilding(b, tb.building))) continue;
-      const levels = tb.minHeight === undefined ? 1 : b.height < tb.minHeight ? 0 : tb.perLevel ? b.height - tb.minHeight + 1 : 1;
-      for (let k = 0; k < levels; k++) apply(i, tb.effect, tb.desc);
+      for (let k = 0, levels = bonusLevels(tb, b.height); k < levels; k++) apply(i, tb.effect, tb.desc);
     }
   });
   // a hub (isHub) takes more from the synergies that land on it (gains only)
@@ -192,6 +191,18 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], tech
     apply(at(s.b), s.synergy.onB, `${s.synergy.name}: ${s.synergy.desc}`);
   }
   return out;
+}
+
+/** How many times a terrain bonus counts at this height (0 below its minHeight; once per level from there if perLevel). */
+const bonusLevels = (tb: TerrainBonusDef, height: number) => (tb.minHeight === undefined ? 1 : height < tb.minHeight ? 0 : tb.perLevel ? height - tb.minHeight + 1 : 1);
+/** What a building's height bonuses add on this block as it stands (a Windmill's wind, an Observatory's thin air).
+ *  Null if its yield doesn't depend on height. */
+export function heightBonus(b: Block, building: string, techs: readonly string[]): Yield | null {
+  const bonuses = TERRAIN_BONUSES.filter((tb) => tb.building === building && tb.district === b.district && tb.minHeight !== undefined && (!tb.tech || techs.includes(tb.tech)));
+  if (!bonuses.length) return null;
+  const add: Yield = {};
+  for (const tb of bonuses) for (const [k, v] of Object.entries(tb.effect.add ?? {}) as [keyof Yield, number][]) add[k] = (add[k] ?? 0) + v * bonusLevels(tb, b.height);
+  return add;
 }
 
 /** Every number of a yield times k. */
