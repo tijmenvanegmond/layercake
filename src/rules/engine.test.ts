@@ -3,8 +3,8 @@ import { aiLand, aiMonth } from "./ai.ts";
 import { flakShare, garrisonCap, stepCost } from "./ground.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildingsOn, activeSynergies, linkChange, builders, buildEtas, moveOrder, popNews, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, siteOf, ruinFind, scanOf, scansOf, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, orbitLinkChange, preview, skyLinkChange, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
-import { BASE_YIELD, POP, POWER, EVENTS, AUTO_LIFT, BUILD_TIME, BUILDERS, CITY_FOCI, LEVELS, LAUNCH, REFUND, BUILDINGS, CITY, DEPOSITS, ORBIT_COST_STEP, TETHER, ORBIT_SYNERGIES, ORBITALS, SCAN, DIG, DISTRICTS, MAX_BLOCKS, MAX_HEIGHT, MIN_BLOCKS, PLANET_CLASSES, RUIN_FINDS, SPRAWL, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
+import { buildingsOn, districtName, isLandingSite, activeSynergies, linkChange, builders, buildEtas, moveOrder, popNews, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, siteOf, ruinFind, scanOf, scansOf, goalReached, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, orbitLinkChange, preview, skyLinkChange, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
+import { BASE_YIELD, LANDER, POP, POWER, EVENTS, AUTO_LIFT, BUILD_TIME, BUILDERS, CITY_FOCI, LEVELS, LAUNCH, REFUND, BUILDINGS, CITY, DEPOSITS, ORBIT_COST_STEP, TETHER, ORBIT_SYNERGIES, ORBITALS, SCAN, DIG, DISTRICTS, MAX_BLOCKS, MAX_HEIGHT, MIN_BLOCKS, PLANET_CLASSES, RUIN_FINDS, SPRAWL, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
 import type { Block, GameState } from "./types.ts";
 
 /** A hand-built planet: each entry is "terrain/district/building/height/deposit" with "-" for none.
@@ -128,6 +128,37 @@ test("landing: the colony ship's survey satellites reveal terrain, then land on 
   assert.deepEqual([s.blocks[site].owned, s.blocks[site].district, s.blocks[site].vision], [true, "city", 2]);
   assert.equal(s.blocks[site].level, 1);
   assert.ok(s.blocks.filter((b) => b.owned).length >= 1, "the landing city claims its neighbours unless a cliff is in the way");
+});
+
+test("a landed colony ship is a Landing Site: the ship's kit, then one upgrade unpacks it into a city of level 3", () => {
+  let o = newGame(3, 16, "continental");
+  o = apply(o, { kind: "scan", block: 5 });
+  const site = o.blocks.findIndex((_, i) => !check(o, { kind: "land", block: i }));
+  const landed = apply(o, { kind: "land", block: site });
+  assert.equal(landed.blocks[site].lander, true);
+  assert.equal(districtName(landed.blocks[site]), LANDER.name);
+  // its kit: reactor and hydroponics on the block, the hull a month on the fort
+  const spec = Array(12).fill("plains"); spec[0] = "plains/city";
+  const city = planet(spec, { minerals: 5000, alloys: 500 });
+  let s = { ...city, blocks: city.blocks.map((b, i) => (i ? b : { ...b, lander: true })) };
+  const y = (x: GameState) => rawYields(x.blocks)[0].add;
+  assert.equal((y(s).food ?? 0) - (y(city).food ?? 0), LANDER.effect.add.food);
+  assert.equal((y(s).energy ?? 0) - (y(city).energy ?? 0), LANDER.effect.add.energy);
+  assert.equal(defenceOf(s.blocks[0]).fort - defenceOf(city.blocks[0]).fort, LANDER.fort);
+  // one upgrade: straight to level 3 (level 2 skipped), cheaper and quicker than the two levels
+  assert.deepEqual(costOf(s, { kind: "upgrade", block: 0 }).surface, { minerals: LANDER.unpackCost });
+  assert.ok(LANDER.unpackCost < CITY.upgradeCost[2] + CITY.upgradeCost[3]);
+  assert.equal(buildTime(s, { kind: "upgrade", block: 0 }), LANDER.unpackMonths);
+  assert.match(check(s, { kind: "focus", id: CITY_FOCI[0].id, block: 0 })!, /level 3/);
+  s = apply(s, { kind: "upgrade", block: 0 });
+  assert.deepEqual([s.blocks[0].level, isLandingSite(s.blocks[0]), districtName(s.blocks[0]), slotsOf(s.blocks[0]), s.blocks[0].border], [LANDER.unpackTo, false, "City", 2, LANDER.unpackTo + CITY.baseReach]);
+  assert.equal(s.stock.minerals, 5000 - LANDER.unpackCost);
+  assert.equal(check(s, { kind: "focus", id: CITY_FOCI[0].id, block: 0 }), null);
+  // the city keeps the reactor and hydroponics; the hull (its fort) is cut up for it; the next level is an ordinary one
+  const grown = apply(apply(city, { kind: "upgrade", block: 0 }), { kind: "upgrade", block: 0 });
+  assert.equal((y(s).food ?? 0) - (y(grown).food ?? 0), LANDER.effect.add.food);
+  assert.equal(defenceOf(s.blocks[0]).fort, defenceOf(grown.blocks[0]).fort);
+  assert.deepEqual(costOf(s, { kind: "upgrade", block: 0 }).surface, costOf(grown, { kind: "upgrade", block: 0 }).surface);
 });
 
 test("cities claim land: reach = level + 2, a cliff costs two steps, upgrades widen it", () => {

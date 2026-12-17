@@ -1,5 +1,5 @@
 // A colony's economy: synergies, yields, staffing, power, launches and food. economy() is memoised per state.
-import { AUTO_LIFT, CITY, DEPOT, HAPPY, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SKY_LINKS, SYNERGIES, TERRAIN_BONUSES, LEVELS } from "./data.ts";
+import { AUTO_LIFT, CITY, DEPOT, HAPPY, LANDER, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SKY_LINKS, SYNERGIES, TERRAIN_BONUSES, LEVELS } from "./data.ts";
 import { actionName, baseYield, bodyOf, BUILDING_BY_ID, buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, hasBuilding, isCliff, isOrbital, matches, ORBITAL_BY_ID, orbitals, techSum, TERRAIN_BY_ID, waitingFor, focusMult, isHub, levelOf } from "./ring.ts";
 import { coreRichness, fadeOf, heatOf, tapFactor } from "./core.ts";
 import { OUTPUTS, RESOURCES } from "./types.ts";
@@ -212,6 +212,7 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], tech
       const f = FOCUS_BY_ID[b.focus], k = focusMult(b);
       apply(i, k === 1 ? f.effect : { add: scaleYield(f.effect.add ?? {}, k), mult: f.effect.mult }, `${f.name}${k > 1 ? ` ×${k}` : ""}: ${f.desc}`);
     }
+    if (b.lander && b.district === "city") apply(i, LANDER.effect, LANDER.desc);
     if (b.district === "city" && b.level > 1) {
       const per = CITY.perLevel as Yield, add: Yield = {};
       for (const [k, v] of Object.entries(per) as [keyof Yield, number][]) add[k] = v * (b.level - 1);

@@ -36,8 +36,10 @@ const PODS: Record<PodKind, string[]> = {
   commando: ["..k..", ".kkk.", "khkhk", "kkkkk", "k.k.k", ".f.f."],
   armor: ["..hhh..", ".hhhhh.", "hhwhwhh", "hhhhhhh", "hdhdhdh", "d.d.d.d", ".f.f.f."],
   artillery: ["..h..", ".hhh.", "hwhwh", "hkhkh", "d.d.d", ".f.f."],
+  // the colony ship itself coming down to stand as a Landing Site (Tijmen 2026-12-17): nose first, legs out, big burn
+  colony: ["...h...", "..hhh..", "..hwh..", "..hhh..", ".dhhhd.", "dhhhhhd", "d.hkh.d", "d.f.f.d", "..f.f.."],
 };
-export type PodKind = "infantry" | "armor" | "engineer" | "commando" | "artillery";
+export type PodKind = "infantry" | "armor" | "engineer" | "commando" | "artillery" | "colony";
 
 /** x0: where it leaves orbit; xt: where it turns inside a ring (unused on a planet); x1: where it lands. */
 type Pod = { k: number; kind: PodKind; t0: number; x0: number; xt: number; x1: number; dieAt: number | null; dead: boolean; down: boolean };
@@ -119,19 +121,23 @@ function podAt(s: Show, p: Pod, t: number): [number, number] {
 }
 const podEnd = (s: Show, p: Pod) => p.t0 + s.T;
 
+/** The colony ship touching down on `target` in the view (a ring in orbit phase), then `done` (which lands it in the rules). */
+export function playTouchdown(target: number, color: string, done: () => void) {
+  playDrop({ target, pods: [{ kind: "colony", hit: false }], color, guns: [], batteries: [], domes: [], mine: true, done, slow: 1.8, title: `Your colony ship is coming down on block ${target + 1}` });
+}
 /** Play a troop landing on the ring in view: one pod per entry of `pods` (those with `hit` get shot down). `guns` are
  *  the defender's city blocks, `batteries` its Flak Batteries (they fire more), `domes` its Shield Domes. */
-export function playDrop(opts: { target: number; pods: { kind: PodKind; hit: boolean }[]; color: string; guns: number[]; batteries: number[]; domes: number[]; mine: boolean; done: () => void }) {
+export function playDrop(opts: { target: number; pods: { kind: PodKind; hit: boolean }[]; color: string; guns: number[]; batteries: number[]; domes: number[]; mine: boolean; done: () => void; title?: string; slow?: number }) {
   ensure();
   if (show) finish();
   const blocks = ui.state.blocks, n = blocks.length, W = n * TILE;
   const heights = blocks.map((b) => (b.vision >= 1 ? b.height : 1));
   // one pod per unit, leaving orbit one after another (heavy landers first), each on its own line into the block
   const list = [...opts.pods].sort((a, b) => (a.kind === "armor" ? 0 : 1) - (b.kind === "armor" ? 0 : 1) || Math.random() - 0.5).slice(0, MAX_PODS);
-  const ring = warpGeo.inv > 0, T = ring ? T_RING : T_POD;
+  const ring = warpGeo.inv > 0, T = (ring ? T_RING : T_POD) * (opts.slow ?? 1);
   const side = Math.random() < 0.5 ? -1 : 1, gap = Math.min(0.22, T_SPREAD / Math.max(1, list.length)), pods: Pod[] = [];
   list.forEach((x, k) => {
-    const x1 = colOf(opts.target) + (((k * 7) % 13) - 6);
+    const x1 = colOf(opts.target) + (list.length > 1 ? ((k * 7) % 13) - 6 : 0);
     // on a ring they come over the rim off to one side, so the climb and the fall don't overlap
     const x0 = ring ? x1 + side * (70 + Math.random() * 40) / pxAt(n, warpGeo.inv - 150) : x1 + side * (18 + Math.random() * 26);
     pods.push({ k, kind: x.kind, t0: 0.3 + k * gap + Math.random() * gap * 0.6, x0, xt: x1 + side * (25 + Math.random() * 20) / pxAt(n, ringFace() * 0.8), x1, dieAt: null, dead: false, down: false });
@@ -153,7 +159,7 @@ export function playDrop(opts: { target: number; pods: { kind: PodKind; hit: boo
   const count = (k: PodKind) => opts.pods.filter((p) => p.kind === k).length;
   const what = [`${count("infantry")} infantry`, count("armor") ? `${count("armor")} armor` : "", count("engineer") ? `${count("engineer")} engineer${count("engineer") > 1 ? "s" : ""}` : "", count("commando") ? `${count("commando")} commando${count("commando") > 1 ? "s" : ""}` : "", count("artillery") ? `${count("artillery")} artillery` : ""].filter(Boolean).join(", ");
   const def = [opts.guns.length ? `${opts.guns.length} cit${opts.guns.length === 1 ? "y" : "ies"}` : "", opts.batteries.length ? `${opts.batteries.length} flak batter${opts.batteries.length === 1 ? "y" : "ies"}` : ""].filter(Boolean).join(" and ");
-  hud!.innerHTML = `<b>${opts.mine ? "Your drop pods are going in" : "Enemy drop pods incoming"}${ring ? " over the rim" : ""}</b>: ${what}${def ? `. ${def} firing` : ". No defences"} <button>Skip ⏭</button>`;
+  hud!.innerHTML = opts.title ? `<b>${opts.title}</b> <button>Skip ⏭</button>` : `<b>${opts.mine ? "Your drop pods are going in" : "Enemy drop pods incoming"}${ring ? " over the rim" : ""}</b>: ${what}${def ? `. ${def} firing` : ". No defences"} <button>Skip ⏭</button>`;
   hud!.style.display = "";
   canvas!.style.display = "";
   startLoop();
@@ -212,7 +218,7 @@ function play(now: number) {
   if (!s.skirmish) {
     for (const p of s.pods) if (!p.dead && p.dieAt !== null && s.t >= p.dieAt) { p.dead = true; const [x, y] = podAt(s, p, p.dieAt); burst(s, x, y, 16, 26); }
     // each pod that touches down kicks up dust
-    for (const p of s.pods) if (!p.dead && !p.down && s.t >= podEnd(s, p)) { p.down = true; burst(s, p.x1, surfaceRow(s.heights[s.target]) + 1, 8, 14, true); }
+    for (const p of s.pods) if (!p.dead && !p.down && s.t >= podEnd(s, p)) { p.down = true; const big = p.kind === "colony"; burst(s, p.x1, surfaceRow(s.heights[s.target]) + 1, big ? 40 : 8, big ? 24 : 14, true); }
   } else {
     for (const sh of s.shots) if (sh.hit && s.t >= sh.t1 && s.t - dt < sh.t1) burst(s, sh.x1, sh.y1, 6, 14);
   }

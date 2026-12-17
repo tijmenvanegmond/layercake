@@ -33,7 +33,8 @@ export function richColony(seed = 1) {
   const [a, b] = rockyPlanets(e);
   e = landFirst(fly(sendShip(e, a)), a);
   const s = colonyOn(e, a)!.state;
-  const blocks = s.blocks.map((x) => (x.district === "city" ? { ...x, level: COLONY_SHIP.minCityLevel } : x));
+  // a grown city: the Landing Site unpacked (its kit gone)
+  const blocks = s.blocks.map(({ lander: _ship, ...x }) => (x.district === "city" ? { ...x, level: COLONY_SHIP.minCityLevel } : x));
   const lots = { minerals: 1000, food: 200, alloys: 200, research: 500 };
   const grown = { ...s, blocks, stock: lots, orbitStock: { ...lots, research: 0 } };
   e = withColony(e, a, withShipyard({ ...grown, pops: economy(grown).housing })); // a full city: pops to spare for colonists and crews
@@ -49,7 +50,7 @@ export function withShipyard(s: GameState): GameState {
 export function flatRing(cities: number[], n = 10): GameState {
   const { e, a } = richColony();
   const s = colonyOn(e, a)!.state;
-  const blocks = s.blocks.slice(0, n).map((b, i) => ({ ...b, terrain: "plains", height: 1, vision: 2 as const, owned: false, holder: undefined, taken: undefined,
+  const blocks = s.blocks.slice(0, n).map(({ lander: _ship, ...b }, i) => ({ ...b, terrain: "plains", height: 1, vision: 2 as const, owned: false, holder: undefined, taken: undefined,
     district: cities.includes(i) ? "city" : null, building: null, level: cities.includes(i) ? 1 : 0, border: 2, growth: 0 }));
   return settle({ ...s, blocks, orbit: blocks.map(() => [null, null]), queue: [], units: 0 });
 }

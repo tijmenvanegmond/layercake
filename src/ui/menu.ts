@@ -3,8 +3,8 @@
 // A block with a district opens on its card (level, slots, this month's yield, jobs, power, focus, synergies, defence);
 // hovering a choice shows its full stats in the one pixel tooltip (what it makes and uses, what the colony gains, the
 // level track for a level-up).
-import { BUILDINGS, CITY_FOCI, DISTRICTS, LEVELS, ORBITALS, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { buildingsOn, SLOTS, fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, heightBonus, levelOf, levelPerk, maxLevelOf, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, buildEtas, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { BUILDINGS, CITY_FOCI, DISTRICTS, LANDER, LEVELS, ORBITALS, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { buildingsOn, districtName, isLandingSite, nextLevel, SLOTS, fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, heightBonus, levelOf, levelPerk, maxLevelOf, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, buildEtas, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { Action, Block, Effect, GameState, Layer, Resource, Stock, Yield } from "../rules/types.ts";
 import { ui } from "./state.ts";
@@ -100,7 +100,7 @@ function blockCard(s: GameState, i: number, power: string): string {
   if (!b.district || b.holder) return "";
   const d = DISTRICT_BY_ID[b.district], L = levelOf(b), f = b.district === "city" && b.focus ? FOCUS_BY_ID[b.focus] : undefined;
   const eco = economy(s), be = eco.blocks[i];
-  const name = f ? f.name : b.district === "city" ? "City" : `${d.name} district`;
+  const name = f ? f.name : isLandingSite(b) ? districtName(b) : b.district === "city" ? "City" : `${d.name} district`;
   // slots: what stands in each, a free deck, or the level that opens it
   const opens = (k: number) => { for (let l = L + 1; l <= maxOf(b); l++) if (slotsOf({ ...b, level: l }) > k) return l; return 0; };
   const most = slotsOf({ ...b, level: maxOf(b) });
@@ -132,7 +132,7 @@ function title(s: GameState, a: Action): string {
   const b = blockOf(s, a);
   switch (a.kind) {
     case "deorbit": return `Scrap ${ORBITAL_BY_ID[s.orbit[a.block][a.layer]!].name} (half back)`;
-    case "upgrade": return b.district === "city" ? `Grow city to L${levelOf(b) + 1}` : `Level up to L${levelOf(b) + 1}`;
+    case "upgrade": return isLandingSite(b) ? `Unpack into a city L${nextLevel(b)}` : b.district === "city" ? `Grow city to L${levelOf(b) + 1}` : `Level up to L${levelOf(b) + 1}`;
     case "demolish": { const top = buildingsOn(b).at(-1); return top ? `Demolish ${BUILDING_BY_ID[top].name}` : "Demolish district"; }
     case "focus": return b.focus ? `Refocus: ${FOCUS_BY_ID[a.id].name}` : FOCUS_BY_ID[a.id].name;
     case "district": return a.id === "city" && !b.owned ? "Found a new city" : actionName(a);
@@ -147,7 +147,7 @@ function itemHtml(s: GameState, a: Action, k: number, why: string | null) {
   const timeText = time ? `⏱${time}${wait ? `+${wait}` : ""}` : "";
   const b = blockOf(s, a);
   const links = s.phase === "colony" ? linkChips(why ? rich(s) : s, a) : "";
-  const perk = a.kind === "upgrade" && b.district ? `<small class="mp">${pips(levelOf(b), maxOf(b), true)} ${levelPerk(b.district, levelOf(b) + 1)}</small>` : "";
+  const perk = a.kind === "upgrade" && b.district ? `<small class="mp">${pips(levelOf(b), maxOf(b), true)} ${levelPerk(isLandingSite(b) ? "lander" : b.district, nextLevel(b))}</small>` : "";
   return `<button class="mi ${why ? "off" : ""}${a.kind === "upgrade" ? " lvup" : ""}" data-mi="${k}">`
     + `<span class="mh"><span class="mn">${title(s, a)}</span><span class="mc">${costChips(costOf(s, a))}${timeText ? `<span class="ch tm">${timeText}</span>` : ""}</span></span>`
     + perk + (chips ? `<small class="md">${chips}</small>` : "") + (links ? `<small class="md">${links}</small>` : "")
@@ -158,9 +158,11 @@ function itemHtml(s: GameState, a: Action, k: number, why: string | null) {
 function levelTrack(b: Block, s: GameState): string {
   const L = levelOf(b), max = maxOf(b);
   return Array.from({ length: max }, (_, k) => k + 1).map((lv) => {
-    const text = lv === 1 ? (b.district === "city" ? "A town: 4 housing" : "The district as built") : levelPerk(b.district!, lv);
+    // a Landing Site skips level 2: its unpacking goes straight to LANDER.unpackTo
+    const text = lv === 1 ? (isLandingSite(b) ? `${LANDER.name}: ${LANDER.desc}` : b.district === "city" ? "A town: 4 housing" : "The district as built")
+      : isLandingSite(b) && lv < nextLevel(b) ? "Skipped: the ship unpacks straight past it" : isLandingSite(b) && lv === nextLevel(b) ? LANDER.perk : levelPerk(b.district!, lv);
     const lock = b.district === "city" && lv > L && lv >= LEVELS.techLevel && !s.techs.includes(LEVELS.tech) ? " 🔒" : "";
-    return `<div class="tv ${lv <= L ? "done" : lv === L + 1 ? "nx" : ""}"><span class="tl">L${lv}</span><span>${text}${lock}</span></div>`;
+    return `<div class="tv ${lv <= L ? "done" : lv === nextLevel(b) ? "nx" : ""}"><span class="tl">L${lv}</span><span>${text}${lock}</span></div>`;
   }).join("");
 }
 function itemTip(s: GameState, a: Action): string {
