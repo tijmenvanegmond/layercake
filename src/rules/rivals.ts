@@ -1,12 +1,13 @@
 // Rival empires: each takes its turn through the player's rules (asEmpire), plus diplomacy and pacts.
 import { aiExport, aiMonth, aiShipyard, aiTrade } from "./ai.ts";
-import { CITY, COLONY_SHIP, DIPLOMACY, GROUND, MARKET, RING, SURVEY_SHIP, WAR, WARSHIP } from "./data.ts";
-import { check, economy, LIFTABLE, order, techSum, tick } from "./engine.ts";
+import { CITY, COLONY_SHIP, DIPLOMACY, GROUND, LANDER, MARKET, RING, SURVEY_SHIP, WAR, WARSHIP } from "./data.ts";
+import { check, economy, isLandingSite, LIFTABLE, order, techSum, tick } from "./engine.ts";
 import { addStock, addTroops, empireTechs, landed, newFaction, othersOn, r2, rivalName, shipsLeft, systemsOf } from "./factions.ts";
 import type { Colony, Empire, Rival } from "./factions.ts";
 import { laneNeighbours, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import { strongEnough } from "./ground.ts";
+import { breaching } from "./invasions.ts";
 import { available, dispatch, withNearby } from "./logistics.ts";
 import { newResearch } from "./research.ts";
 import { arrivals, buildRing, buildShip, lacks, buildWarship, checkBuildRing, checkBuildShip, checkBuildWarship, checkInvade, checkSend, checkSurvey, invade, sendShip, shipyards, shipyardsAt, survey, surveyable } from "./ships.ts";
@@ -69,12 +70,15 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
     // colony ships need a grown city: grow one as soon as it can pay for it (until then it saves for that first)
     const grown = s.blocks.some((b) => b.district === "city" && b.level >= COLONY_SHIP.minCityLevel)
       || s.queue.some((o) => o.action.kind === "upgrade" && s.blocks[o.action.block].district === "city");
-    const city = grown ? -1 : s.blocks.findIndex((x, b) => x.district === "city" && !x.holder && !check(s, { kind: "upgrade", block: b }));
+    // (the Landing Site first: unpacking it makes a city of level 3 at once)
+    const site = s.blocks.findIndex((x) => isLandingSite(x) && !x.holder);
+    const city = grown ? -1 : site >= 0 ? (check(s, { kind: "upgrade", block: site }) ? -1 : site)
+      : s.blocks.findIndex((x, b) => x.district === "city" && !x.holder && !check(s, { kind: "upgrade", block: b }));
     if (city >= 0) s = order(s, { kind: "upgrade", block: city });
     // grow the economy before saving: a colony living on its base yield would save forever and never build
     const net = economy(s).net.minerals;
     const keep = (net < AI_SAVE_FROM ? 0 : Math.max(0, (want.minerals ?? 0) - s.orbitStock.minerals))
-      + (grown || city >= 0 || net < 3 ? 0 : CITY.upgradeCost[COLONY_SHIP.minCityLevel]);
+      + (grown || city >= 0 || net < 3 ? 0 : s.blocks.some(isLandingSite) ? LANDER.unpackCost : CITY.upgradeCost[COLONY_SHIP.minCityLevel]);
     const held = Math.min(keep, s.stock.minerals);
     return addStock(aiMonth(addStock(s, "minerals", -held), armed), "minerals", held);
   };
@@ -93,7 +97,7 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
     // target until they are strong enough to go down (invasions.ts), so it sends one where a few would do (up to five
     // ships' worth); reinforcing a foothold is always worth it
     const ready = (r.invadeAfter ?? 0) <= month && !besieging(r, month) && !r.fleet.some((f) => f.kind === "troops");
-    const target = ready ? e.colonies.find((c) => c.state.blockaded && r.warships.some((w) => w.to === undefined && w.at === sysOf(c.planet))) : undefined;
+    const target = ready ? e.colonies.find((c) => (c.state.blockaded || breaching(e, c.planet, r.id)) && r.warships.some((w) => w.to === undefined && w.at === sysOf(c.planet))) : undefined;
     const yard = target && byFreeYard(x).find((c) => !checkInvade(x, c.planet, target.planet));
     const foothold = target && r.colonies.some((c) => c.planet === target.planet);
     const inf = GROUND.troopShip.units + techSum(empireTechs(x), "troopUnits");

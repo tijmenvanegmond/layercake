@@ -1,11 +1,12 @@
 // Warships in orbit slots (Tijmen 2026-12-11): a fleet in high orbit stacks on one slot; in low orbit every warship
 // takes a slot of its own (Warship.slot, the block it sits over) and spreads out round the planet. A ship in low
-// orbit reaches the blocks near its slot and near the slot's lane partner (mateOf): there it covers drops and meets the
+// orbit covers the blocks near its slot (formations.ts): there it covers drops and meets the
 // pods of an enemy. It bombs only the block right under its slot (Tijmen), what its fleet's bombing order allows ("off",
 // "military": troops and defence buildings, "all": every building and district level too). Ground guns shoot back up at the slots they reach (skyFire).
 import { addDebris, wreckOf } from "./debris.ts";
 import { BERTH } from "./data.ts";
-import { BUILDING_BY_ID, buildingsOn, economy, mateOf, ringDist, withoutBuilding } from "./engine.ts";
+import { BUILDING_BY_ID, buildingsOn, economy, ringDist, wound } from "./engine.ts";
+import { coverMask, coverRange, covers, highPosts, speedOf, stepToward } from "./formations.ts";
 import type { Empire } from "./factions.ts";
 import { atWarWith, factionOf, patchFaction, shipsOf, sideName, sideOf, sides } from "./factions.ts";
 import { planetOf } from "./galaxy.ts";
@@ -21,13 +22,11 @@ export function ringSize(e: Empire, planet: number): number {
   for (const id of sides(e)) { const c = sideOf(e, id).find((x) => x.planet === planet); if (c) return c.state.blocks.length; }
   return planetOf(e.galaxy, planet)?.size ?? 0;
 }
-/** Does a unit in low orbit over block `slot` reach block `i`? Near the slot, or near its lane partner. */
-export const reaches = (n: number, slot: number, i: number) => ringDist(n, slot, i) <= BERTH.reach || ringDist(n, mateOf(n, slot), i) <= BERTH.reach;
 /** The block a unit sits over in low orbit (ships: their slot; platforms: their block), or undefined. */
 export const slotOf = (u: Unit): number | undefined => (u.platform ? u.platform.block : u.slot);
-/** Units of `us` in low orbit over `planet` that reach block `i`. */
+/** Units of `us` in low orbit over `planet` whose cover reaches block `i` (formations.ts). */
 export const reaching = <U extends Unit>(us: readonly U[], planet: number, n: number, i: number) =>
-  us.filter((u) => !flying(u) && overPlanet(u) === planet && layerOf(u) === 0 && slotOf(u) !== undefined && reaches(n, slotOf(u)!, i));
+  us.filter((u) => !flying(u) && overPlanet(u) === planet && layerOf(u) === 0 && slotOf(u) !== undefined && covers(n, slotOf(u)!, coverRange(u), i));
 
 type Gun = NonNullable<BuildingDef["skyGuns"]> & { id: string; owner: string };
 /** Blocks of `planet` held by sides at war with `by`, and the ground guns on them. */
@@ -70,10 +69,11 @@ export function gunShots(e: Empire, by: string, planet: number): GunShot[] {
 /** Give every parked warship a slot, once a month and after every order. In low orbit each ship holds a slot of its
  *  own: it keeps the one it has while that is still free, else takes the free slot nearest the tile its fleet is aimed
  *  at (aimFleet), else a free slot over enemy land if there is one (what it can bomb), the one furthest from its side's other ships there (ties: the lowest block); a ship that finds no free
- *  slot goes up to high orbit. In high orbit a fleet stacks on one slot (no cap): the one it holds, else the first free
- *  one out of reach of enemy plasma. Orbitals don't take a slot from ships (Tijmen 2026-12-12): a ship parks
+ *  slot goes up to high orbit. In high orbit a fleet new there stacks on one slot (no cap): where it came in (war.ts
+ *  seats arrivals), else the first free one out of reach of enemy plasma; `monthly` (the month's tick), every ship in high
+ *  orbit then takes a step toward its post (formations.ts: pincer, intercept or spread out). Orbitals don't take a slot from ships (Tijmen 2026-12-12): a ship parks
  *  in front of an orbital in the same slot, so only other ships count. Ships under way hold no slot. */
-export function berth(e: Empire): Empire {
+export function berth(e: Empire, monthly = false): Empire {
   const all = sides(e).flatMap((id) => shipsOf(e, id).map((w) => ({ id, w })));
   const parked = all.filter(({ w }) => !flying(w));
   const planets = [...new Set(parked.map(({ w }) => overPlanet(w)))];
@@ -91,46 +91,104 @@ export function berth(e: Empire): Empire {
       if (s !== undefined && s >= 0 && s < n && !taken.has(s)) hold(x.id, s);
       else wait.push(x);
     }
+    // what each side's low-orbit ships already cover (enemy land still open is what a new ship should take)
+    const lowCover = new Map<string, boolean[]>();
+    const coverFor = (id: string) => lowCover.get(id) ?? coverMask(here.filter((x) => x.id === id && layerOf(x.w) === 0 && x.w.slot !== undefined && !wait.includes(x)).map((x) => x.w), n);
+    // ships not aimed at a tile seal enemy land first: walk round the ring from the best start, each ship over the
+    // first open block plus its cover (so its cover begins there), as long as there is open land
+    const plan = new Map<Warship, number>();
+    for (const id of new Set(wait.map((x) => x.id))) {
+      const ws = wait.filter((x) => x.id === id && !factionOf(e, id)?.navy.find((f) => f.id === x.w.fleet)?.aim).map((x) => x.w);
+      const { land } = enemyGround(e, id, planet);
+      if (!ws.length || !land.size) continue;
+      let best: Map<Warship, number> = new Map(), most = -1;
+      for (let start = 0; start < n; start++) {
+        const cov = [...coverFor(id)], used = new Set(taken), got = new Map<Warship, number>();
+        for (const w of ws) {
+          let b = -1;
+          for (let k = 0; k < n; k++) { const i = (start + k) % n; if (land.has(i) && !cov[i]) { b = i; break; } }
+          if (b < 0) break;
+          const r = coverRange(w);
+          // the slot r past it (its cover starts there), else the nearest one that still covers it; over their land if
+          // it can be (where it can bomb)
+          const fits = [...Array(n).keys()].map((d) => (b + r - (d % 2 ? -1 : 1) * Math.ceil(d / 2) + n) % n).filter((t) => !used.has(t) && covers(n, t, r, b));
+          const s = fits.find((t) => land.has(t)) ?? fits[0];
+          if (s === undefined) break;
+          used.add(s); got.set(w, s);
+          for (let k = 0; k < n; k++) if (covers(n, s, r, k)) cov[k] = true;
+        }
+        const sealed = [...land].filter((i) => cov[i]).length;
+        if (sealed > most) { most = sealed; best = got; }
+      }
+      for (const [w, sl] of best) plan.set(w, sl);
+    }
     for (const x of wait) {
       const own = mine.get(x.id) ?? [], { land } = enemyGround(e, x.id, planet);
       const aim = factionOf(e, x.id)?.navy.find((f) => f.id === x.w.fleet)?.aim;
       const at = aim && aim.planet === planet && aim.block < n ? aim.block : undefined;
-      let best = -1, score = -Infinity;
-      for (let i = 0; i < n; i++) {
+      const cov = coverFor(x.id), r = coverRange(x.w);
+      const planned = plan.get(x.w);
+      let best = planned !== undefined && !taken.has(planned) ? planned : -1, score = -Infinity;
+      if (best < 0) for (let i = 0; i < n; i++) {
         if (taken.has(i)) continue;
-        // aimed at a tile: the nearest free slot to it; else spread out, over enemy land first
-        const sc = at !== undefined ? -ringDist(n, at, i) : (own.length ? Math.min(...own.map((s) => ringDist(n, s, i))) : n) + (land.has(i) ? n : 0);
+        // aimed at a tile: the nearest free slot to it; else cover the most enemy land still open, then spread out,
+        // over enemy land first
+        let gain = 0;
+        if (at === undefined) for (const k of land) if (!cov[k] && covers(n, i, r, k)) gain++;
+        const sc = at !== undefined ? -ringDist(n, at, i) : gain * 4 * n + (own.length ? Math.min(...own.map((s) => ringDist(n, s, i))) : n) + (land.has(i) ? n : 0);
         if (sc > score) { best = i; score = sc; }
       }
       if (best < 0) { up.push({ id: x.id, w: { ...x.w, layer: 1 } }); continue; }
       hold(x.id, best);
+      for (let k = 0; k < n; k++) if (covers(n, best, r, k)) cov[k] = true;
+      lowCover.set(x.id, cov);
       if (x.w.slot !== best) put(x.id, { ...x.w, slot: best });
     }
-    // high orbit: one stack a fleet
+    // high orbit: a fleet new here (or a ship without a slot) takes one slot as a stack: the one it holds, else the
+    // first free one out of reach of enemy plasma; then every fleet moves toward its post (formations.ts)
     const high = [...here.filter(({ w }) => layerOf(w) === 1), ...up];
     const stacks = new Map<string, typeof here>();
-    for (const x of high) { const k = `${x.id}:${x.w.fleet ?? -1 - x.w.id}`; stacks.set(k, [...(stacks.get(k) ?? []), x]); }
-    const used = new Set<number>();
-    const pick = new Map<string, number>();
-    for (const [k, xs] of stacks) {
-      const s = xs.map(({ w }) => w.slot).find((t) => t !== undefined && t >= 0 && t < n && !used.has(t));
-      if (s !== undefined) { pick.set(k, s); used.add(s); }
-    }
-    for (const [k, xs] of stacks) {
-      if (pick.has(k)) continue;
+    const unseated = (x: (typeof here)[number]) => x.w.slot === undefined || x.w.slot < 0 || x.w.slot >= n || up.includes(x);
+    for (const x of high) if (unseated(x)) { const k = `${x.id}:${x.w.fleet ?? -1 - x.w.id}`; stacks.set(k, [...(stacks.get(k) ?? []), x]); }
+    const used = new Set(high.filter((x) => !unseated(x)).map(({ w }) => w.slot!));
+    const seated = new Map<string, Map<number, Warship>>();
+    for (const [, xs] of stacks) {
       const { guns } = enemyGround(e, xs[0].id, planet);
+      const mates = high.find((x) => x.id === xs[0].id && x.w.fleet !== undefined && x.w.fleet === xs[0].w.fleet && !unseated(x));
       const free = [...Array(n).keys()].filter((i) => !used.has(i));
-      const s = free.find((i) => ![...guns].some(([k, gs]) => gs.some((g) => g.high && ringDist(n, k, i) <= g.arc))) ?? free[0] ?? 0;
-      pick.set(k, s); used.add(s);
+      const s = mates?.w.slot ?? free.find((i) => ![...guns].some(([k, gs]) => gs.some((g) => g.high && ringDist(n, k, i) <= g.arc))) ?? free[0] ?? 0;
+      used.add(s);
+      for (const x of xs) { if (!seated.has(x.id)) seated.set(x.id, new Map()); seated.get(x.id)!.set(x.w.id, { ...x.w, layer: 1, slot: s }); }
     }
-    for (const [k, xs] of stacks) for (const x of xs) if (x.w.slot !== pick.get(k) || x.w.layer !== 1) put(x.id, { ...x.w, layer: 1, slot: pick.get(k)! });
+    for (const [id, m] of seated) for (const w of m.values()) put(id, w);
   }
   // ships under way let go of their slot
   for (const { id, w } of all) if (w.slot !== undefined && flying(w)) { const { slot: _s, ...rest } = w; put(id, rest); }
+  // then, once a month, each high-orbit ship takes a step toward its post (a ship that came in this month holds where it came in)
+  const mid = applyPlaced(e, placed);
+  if (!monthly) return mid;
+  const moved = new Map<string, Map<number, Warship>>();
+  for (const planet of planets) {
+    const n = ringSize(mid, planet);
+    for (const p of highPosts(mid, planet)) {
+      const w = shipsOf(mid, p.side).find((x) => x.id === p.id);
+      if (!w || w.came !== undefined || p.to === p.from) continue;
+      if (!moved.has(p.side)) moved.set(p.side, new Map());
+      // closing on an enemy stack that closes on it too: half the gap a month at most, so the two meet, not cross
+      const step = p.role === "engage" ? Math.min(speedOf(n), Math.max(1, Math.ceil(ringDist(n, p.from, p.to) / 2))) : speedOf(n);
+      moved.get(p.side)!.set(w.id, { ...w, slot: stepToward(n, p.from, p.to, step) });
+    }
+  }
+  let next = applyPlaced(mid, moved);
+  // ships that came in this month have been seated: forget where they came from
+  for (const id of sides(next)) if (shipsOf(next, id).some((w) => w.came !== undefined)) next = patchFaction(next, id, (f) => ({ warships: f.warships.map((w) => (w.came === undefined ? w : (({ came: _c, ...rest }) => rest)(w))) }));
+  return next;
+}
+const applyPlaced = (e: Empire, placed: Map<string, Map<number, Warship>>) => {
   let next = e;
   for (const [id, ws] of placed) next = patchFaction(next, id, (f) => ({ warships: f.warships.map((w) => ws.get(w.id) ?? w) }));
   return next;
-}
+};
 
 /** Ground guns shoot up (Tijmen 2026-12-11): every powered Flak, Rocket and Plasma Battery on a side's land fires at the
  *  warships of sides at war with it in the slots it reaches (each gun its arc of slots either side: flak 2, rockets 4,
@@ -172,31 +230,22 @@ export function bombTarget(b: Block, mode: Bombard): { kind: "building"; id: str
   if (bs.length) return { kind: "building", id: bs[0] };
   return b.district && b.level > 1 ? { kind: "level" } : null;
 }
-/** Knock down what `bombTarget` names on block i. */
-function knock(s: GameState, i: number, t: NonNullable<ReturnType<typeof bombTarget>>): GameState {
-  const blocks = s.blocks.map((b, k) => {
-    if (k !== i) return b;
-    if (t.kind === "level") return { ...b, level: b.level - 1 };
-    return withoutBuilding(b, t.id);
-  });
-  return { ...s, blocks };
-}
+/** Does a bomb under `mode` fall on this block at all: military mode only on a block with a military building, all on
+ *  any block of the colony's with a district or building (a level-1 district can't fall, but it can be ruined). */
+export const bombable = (b: Block | undefined, mode: Bombard) =>
+  !!b && mode !== "off" && b.owned && !b.holder && (mode === "all" ? !!b.district || buildingsOn(b).length > 0 : !!bombTarget(b, mode));
 
 /** One month of bombs on the structures of colony `s` (its owner's view) by `ships` in low orbit over it: each ship
- *  whose fleet allows it hits the block right under its slot, for its attack in wear; a block worn past BERTH.hp
- *  (BERTH.levelHp for a district level) loses that thing. Returns the new state and how many things fell. */
+ *  whose fleet allows it hits the block right under its slot for its attack x BERTH.wear in damage (damage.ts); damage
+ *  that tops out knocks down what `bombTarget` names. Returns the new state and how many things fell. */
 export function bombStructures(s: GameState, ships: readonly { slot: number; attack: number; mode: Bombard }[]): { s: GameState; fell: number } {
-  const wear: Record<number, number> = { ...(s.bombed ?? {}) };
   let out = s, fell = 0;
   for (const sh of ships) {
-    const i = sh.slot, b = out.blocks[i], t = b && bombTarget(b, sh.mode);
-    if (!t) continue;
-    wear[i] = (wear[i] ?? 0) + sh.attack * BERTH.wear;
-    const hp = t.kind === "level" ? BERTH.levelHp : BERTH.hp;
-    if (wear[i] >= hp) { out = knock(out, i, t); wear[i] -= hp; fell++; }
+    if (!bombable(out.blocks[sh.slot], sh.mode)) continue;
+    const r = wound(out, sh.slot, sh.attack * BERTH.wear, (b) => bombTarget(b, sh.mode));
+    out = r.s; fell += r.fell.length;
   }
-  for (const k of Object.keys(wear)) if (wear[+k] <= 0 || !bombTarget(out.blocks[+k], "all")) delete wear[+k];
-  return { s: { ...out, bombed: Object.keys(wear).length ? wear : undefined }, fell };
+  return { s: out, fell };
 }
 /** The fleet of a warship, for its bombing order. */
 export const fleetFor = (e: Empire, by: string, w: Warship) => factionOf(e, by)?.navy.find((f) => f.id === w.fleet);

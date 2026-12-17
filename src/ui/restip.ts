@@ -1,7 +1,7 @@
 // Tooltips for the top bar: each resource chip shows its last two years as a pixel graph and where this month's
 // change comes from; pops and credits get the same treatment. Numbers first, one line per source.
 
-import { baseYield, bodyOfClass, CLASS_BY_ID, coreLeft, coreMax, coreRegen, coreRichness, coreStage, DISTRICT_BY_ID, fadeOf, BUILDING_BY_ID, economy, heatOf, isTap, ORBITAL_BY_ID, popGrowth, quakeChance, tapFactor, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { baseYield, districtName, bodyOfClass, CLASS_BY_ID, coreLeft, coreMax, coreRegen, coreRichness, coreStage, fadeOf, BUILDING_BY_ID, economy, heatOf, isTap, ORBITAL_BY_ID, popGrowth, quakeChance, tapFactor, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { CORE } from "../rules/data.ts";
 import type { Economy } from "../rules/engine.ts";
 import type { GameState, Resource } from "../rules/types.ts";
@@ -58,7 +58,7 @@ function sources(k: Resource, eco: Economy, s: GameState): [Row[], Row[]] {
   const surf = new Map<string, Row>(), orb = new Map<string, Row>();
   s.blocks.forEach((b, i) => {
     const v = eco.blocks[i]?.yield[k] ?? 0;
-    const name = b.district ? DISTRICT_BY_ID[b.district].name : b.building ? BUILDING_BY_ID[b.building].name : TERRAIN_BY_ID[b.terrain].name;
+    const name = b.district ? districtName(b) : b.building ? BUILDING_BY_ID[b.building].name : TERRAIN_BY_ID[b.terrain].name;
     add(surf, name, v);
   });
   eco.orbit.forEach((stack, block) => stack.forEach((e, level) => {
@@ -127,7 +127,7 @@ function powerTip(): string {
   const list = new Map<string, Row>();
   s.blocks.forEach((b, i) => {
     const v = eco.blocks[i]?.yield.energy ?? 0;
-    add(list, b.district ? DISTRICT_BY_ID[b.district].name : b.building ? BUILDING_BY_ID[b.building].name : TERRAIN_BY_ID[b.terrain].name, v);
+    add(list, b.district ? districtName(b) : b.building ? BUILDING_BY_ID[b.building].name : TERRAIN_BY_ID[b.terrain].name, v);
   });
   eco.orbit.forEach((stack, block) => stack.forEach((e, level) => {
     const id = s.orbit[block][level];

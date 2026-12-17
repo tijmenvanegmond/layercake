@@ -16,7 +16,8 @@
 //   way a move replaces what comes after its current leg.
 // - Stance: "aggressive" fights to the last ship and goes for enemy fleets in its system; "evasive" pulls back to the
 //   nearest safe colony system of its side when the enemy over its planet outguns it (FLEET.withdrawOdds) or its hull
-//   runs low (FLEET.withdrawHull); "passive" pulls back from any armed enemy. A fleet that pulled back repairs there
+//   runs low (FLEET.withdrawHull); "passive" pulls back from any armed enemy; "blockade" (Tijmen 2026-12-17) spreads its ships evenly round high orbit
+//   instead of keeping one stack (formations.ts) and holds there, pulling back like evasive. A fleet that pulled back repairs there
 //   and goes back to its orders at FLEET.repairedAt. Rivals' fleets are evasive.
 // - A fleet can carry an army (Fleet.army): it unloads into high orbit over its target once the fleet is in that
 //   system, and is lost with the fleet.
@@ -30,8 +31,8 @@ import type { Unit, Warship } from "./war.ts";
 import { berth } from "./berths.ts";
 import type { Bombard } from "./berths.ts";
 
-export type Stance = "aggressive" | "evasive" | "passive";
-export const STANCES: Stance[] = ["aggressive", "evasive", "passive"];
+export type Stance = "aggressive" | "evasive" | "passive" | "blockade";
+export const STANCES: Stance[] = ["aggressive", "evasive", "passive", "blockade"];
 export type Order =
   | { kind: "hold" }
   | { kind: "patrol"; systems: number[]; leg: number; since?: number }

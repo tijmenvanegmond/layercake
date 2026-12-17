@@ -1,6 +1,6 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
 import { DEPOT, SHIP_CLASS_IDS, SHIP_CLASSES, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { buildingsOn, mateOf, actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setShares, LIFTABLE, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { buildingsOn, districtName, mateOf, actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setShares, LIFTABLE, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, TECH_BY_ID, TERRAIN_BY_ID, setRepair } from "../rules/engine.ts";
 import { BOMBARDS } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
 import { checkDetach, checkScrap, checkTransfer, detachShip, scrapShip, shipName, transferShip, checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
@@ -22,7 +22,7 @@ import type { Route } from "../rules/logistics.ts";
 import { OUTPUTS } from "../rules/types.ts";
 import type { Action, Layer, Resource } from "../rules/types.ts";
 import { checkWin, feedback, orderFeedback, reject } from "./feedback.ts";
-import { closeMenu, menuAction, menuEl, openMenu } from "./menu.ts";
+import { closeMenu, damageLine, menuAction, menuEl, openMenu } from "./menu.ts";
 import { copyLog, ring, sfx, shake, toast, toastLog, toggleMute } from "./fx.ts";
 import { HOTKEYS, render, renderNewGame, TOOL_TEXT, toolKey } from "./render.ts";
 import { actionFor, clockRuns, resetEmpire, SIDE_TABS, rewind, rewindPoint, sameTarget, save, saveArt, ui, viewable } from "./state.ts";
@@ -42,6 +42,7 @@ import { jobName, slipNote } from "./slipways.ts";
 import { economy } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { $, CX, CY, galaxySvg, layerAt, RES_SHORT, signed, svg, sysSvg } from "./util.ts";
+import { playTouchdown } from "./arcade.ts";
 
 // ------------------------------------------------------------------ tooltip
 export function toolName(t: NonNullable<Tool>) {
@@ -71,7 +72,7 @@ export function tipHtml(): string {
   const b = ui.state.blocks[ui.hover.block];
   if (b.vision === 0) return `<b>Block ${ui.hover.block + 1}</b><div class="zero">unknown</div>`;
   const parts = [TERRAIN_BY_ID[b.terrain].name + (b.height ? ` h${b.height}` : ""), b.vision >= 2 && b.deposit !== "none" ? DEPOSIT_BY_ID[b.deposit].name : "",
-    b.district ? DISTRICT_BY_ID[b.district].name + (b.district === "city" ? ` L${b.level}` : "") : "", ...buildingsOn(b).map((id) => BUILDING_BY_ID[id].name)].filter(Boolean);
+    b.district ? districtName(b) + (b.district === "city" ? ` L${b.level}` : "") : "", ...buildingsOn(b).map((id) => BUILDING_BY_ID[id].name)].filter(Boolean);
   const keep = b.owned && !b.district ? (TERRAIN_BY_ID[b.terrain].keep ?? []).filter((k) => !k.tech || ui.state.techs.includes(k.tech)).map((k) => k.desc).join(", ") : "";
   return `<b>Block ${ui.hover.block + 1}${b.owned ? "" : " · wild"}</b><div>${parts.join(" · ")}</div>${keep ? `<div class="pos">${keep}</div>` : ""}`;
 }
@@ -105,6 +106,7 @@ tipProvider({
     else if (b.vision && t.blocker && !b.district) html += `<div class="zero">${t.blocker}</div>`;
     if (b.vision && !b.owned && !b.holder) html += `<div class="zero">Outside your borders: only a new city can go here</div>`;
     if (b.holder) html += `<div class="neg">Held by ${holderName(b.holder)}</div>`;
+    html += damageLine(ui.state, h.block);
     return withArt(h.block, html);
   },
   delay: 0,
@@ -181,6 +183,17 @@ export function targetOf(e: Event): Target | null {
   return null;
 }
 export function doAction(a: Action) {
+  // the colony ship comes down on its block first (Tijmen 2026-12-17: "make colony ships actually land"), then lands
+  if (a.kind === "land" && !check(ui.state, a) && ui.view === "planet") {
+    const planet = ui.colony;
+    ui.tool = null;
+    playTouchdown(a.block, "#ffd36b", () => { if (ui.colony === planet && ui.state.phase === "orbit") { act(a); render(); } });
+    render();
+    return;
+  }
+  act(a);
+}
+function act(a: Action) {
   const before = ui.state;
   ui.state = order(ui.state, a); save();
   if (ui.state.queue.length > before.queue.length) orderFeedback(before, ui.state, a);
@@ -591,6 +604,9 @@ document.addEventListener("click", (e) => {
     const l = { resource: val("lf-res") as Resource, amount: Number(val("lf-amt")), up: val("lf-dir") === "up" };
     ui.state = setLift(ui.state, l); save(); sfx.orbit();
     toast(`${l.up ? "⬆ Launching" : "⬇ Landing"} ${l.amount} ${l.resource} a month`, "good");
+  }
+  else if (el.dataset.repair !== undefined) {
+    ui.state = setRepair(ui.state, el.dataset.repair === "1"); save(); sfx.click();
   }
   else if (el.dataset.power) {
     const block = Number(el.dataset.power), on = el.dataset.on === "1";

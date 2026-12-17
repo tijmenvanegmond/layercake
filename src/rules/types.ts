@@ -442,6 +442,9 @@ export interface Block {
   building2?: string | null;
   /** The third building, on a district whose `slots` give it three (a Military district at level 3). */
   building3?: string | null;
+  /** The colony ship landed here (LANDER): a Landing Site (a level 1 city with the ship's kit) until it is unpacked into
+   *  a city of level LANDER.unpackTo, which keeps the reactor and hydroponics (isLandingSite: not yet unpacked). */
+  lander?: boolean;
   /** A city's specialisation (CITY_FOCI id), from level LEVELS.slot2. */
   focus?: string;
   /** District level (1..LEVELS.max; 0 without a district; levelOf reads it). A city claims blocks within `level` steps. */
@@ -459,6 +462,10 @@ export interface Block {
   taken?: boolean;
   /** The colony's month (GameState.tick) when it was taken: the conquered malus fades from then (HAPPY.occupiedFade). */
   takenAt?: number;
+  /** Devastation (damage.ts): 0 (unset) .. DAMAGE.ruin. Its district and buildings give that share less. */
+  damage?: number;
+  /** The colony's month (GameState.tick) this block last took damage: repairs wait DAMAGE.calm months after it. */
+  hitAt?: number;
 }
 
 /** 0 = unknown, 1 = seen from orbit (terrain, height), 2 = surveyed (deposit too). */
@@ -476,8 +483,8 @@ export interface GameState {
   orbit: (string | null)[][];
   /** Damage taken by orbital structures that can be shot at (defence platforms), keyed "block-layer". */
   orbitDamage?: Record<string, number>;
-  /** Bomb wear on blocks from warships in low orbit (berths.ts), by block: past BERTH.hp a building falls. */
-  bombed?: Record<number, number>;
+  /** Auto repair of damaged blocks switched off (damage.ts): it is on unless this is set. */
+  noRepair?: boolean;
   /** Goods on the ground: districts, buildings and the city draw from here. */
   stock: Stock;
   /** Goods in orbit: orbital structures, ships and freight draw from here. Research is data and always lands on the surface. */

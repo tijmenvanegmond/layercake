@@ -34,6 +34,7 @@ export * from "./armies.ts";
 export * from "./rivals.ts";
 export * from "./invasions.ts";
 export * from "./berths.ts";
+export * from "./formations.ts";
 
 export function newEmpire(seed: number): Empire {
   const galaxy = generateGalaxy(seed);
@@ -83,7 +84,7 @@ export function tickEmpire(e: Empire): Empire {
   next = warMonth(next, news);
   next = unloadArmies(next, news);
   next = navyMonth(next, news);
-  next = berth(next);
+  next = berth(next, true);
   next = skyFire(next, news);
   next = bombardment(next, news);
   next = syncPlanets(next);

@@ -141,7 +141,7 @@ export function landings(e: Empire, news: LogEntry[]): Empire {
         if (strength(l) < 1) continue;
       }
       // a rival goes down once the orbit is held and it has gathered enough (or to reinforce a foothold)
-      if (!mine && l.drop === undefined && en.target.state.blockaded
+      if (!mine && l.drop === undefined && (en.target.state.blockaded || breaching(next, l.planet, by))
         && (sideOf(next, by).some((c) => c.planet === l.planet) || strongEnough(en.target.state, l))) l = { ...l, drop: -1 };
       if (l.drop === undefined) { keep.push(l); continue; }
       const r = dropDown(next, by, l, en, news, drops);

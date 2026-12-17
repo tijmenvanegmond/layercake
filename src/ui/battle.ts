@@ -49,7 +49,7 @@ export function playBattle(rec: BattleRecord, n: number, mineColor: string, thei
   ensure();
   if (show) finish();
   // the two fleets meet over the upper right of the planet (there is room there): yours above, theirs below
-  const top = -Math.PI / 4, units: Unit[] = [];
+  const top = -Math.PI / 4, units: Unit[] = [], atSlot = new Map<string, number>();
   const place = (list: Fighter[], mine: boolean) => {
     const keep = [...list].sort((a, b) => Number(b.dmg >= b.hp) - Number(a.dmg >= a.hp) || b.dmg - a.dmg).slice(0, MAX_SIDE);
     const perLayer = [0, 0];
@@ -59,6 +59,14 @@ export function playBattle(rec: BattleRecord, n: number, mineColor: string, thei
         const a = ang(n, f.block), r = layerR(f.layer);
         const art = ORBITAL_ART[f.what] ?? ORBITAL_ART.defence;
         units.push({ f, mine, x: CX + r * Math.cos(a), y: CY + r * Math.sin(a), flip: false, art, color, hp: f.hp, dieAt: null, dead: false, fx: 0, fy: 0 });
+        continue;
+      }
+      if (f.slot !== undefined && f.slot < n) { // a ship where it really sits (formations.ts): stacks pile outward, so edges read
+        const key = `${f.slot}-${f.layer}`, k = (atSlot.get(key) ?? 0) + (mine ? 0 : 0.5);
+        atSlot.set(key, (atSlot.get(key) ?? 0) + 1);
+        const a = ang(n, f.slot) + (mine ? -0.5 : 0.5) * (Math.PI / n), r = layerR(f.layer) + (k % 4) * 14 - 10;
+        const x = CX + r * Math.cos(a), y = CY + r * Math.sin(a);
+        units.push({ f, mine, x, y, flip: !mine, art: SHIP_ART[f.what] ?? SHIP_ART.frigate, color, hp: f.hp, dieAt: null, dead: false, fx: Math.cos(a) * 40, fy: Math.sin(a) * 40 });
         continue;
       }
       const k = perLayer[f.layer]++, r = layerR(f.layer);
@@ -75,7 +83,9 @@ export function playBattle(rec: BattleRecord, n: number, mineColor: string, thei
   // every unit's damage arrives as shots from the other side (each shot about one attacker's monthly hit, split up)
   for (const to of units) {
     if (to.f.dmg <= 0) continue;
-    const shooters = units.filter((u) => u.mine !== to.mine && u.f.attack > 0);
+    // the units that really fired at it (their contact edge), else any of the other side
+    const fired = units.filter((u) => u.mine !== to.mine && u.f.attack > 0 && u.f.foes?.includes(to.f.id));
+    const shooters = fired.length ? fired : units.filter((u) => u.mine !== to.mine && u.f.attack > 0);
     if (!shooters.length) continue;
     const pieces = Math.max(1, Math.min(10, Math.round(to.f.dmg / 6)));
     const times = Array.from({ length: pieces }, () => rand(T_IN + 0.1, T_IN + T_FIGHT - 0.3)).sort((a, b) => a - b);
@@ -87,10 +97,12 @@ export function playBattle(rec: BattleRecord, n: number, mineColor: string, thei
     });
     if (to.f.dmg >= to.f.hp) to.dieAt = Math.max(...shots.filter((s) => s.to === to).map((s) => s.t1));
   }
-  // and misses streaking past, so nobody stands idle
+  // and misses streaking past, so nobody in the fight stands idle
+  const positional = units.some((u) => u.f.foes);
   for (const from of units) {
     if (from.f.attack <= 0) continue;
-    const foes = units.filter((u) => u.mine !== from.mine);
+    // only across its own contact edge: ships out of reach of the enemy sit the month out
+    const foes = positional ? units.filter((u) => u.mine !== from.mine && !!from.f.foes?.includes(u.f.id)) : units.filter((u) => u.mine !== from.mine);
     if (!foes.length) continue;
     for (let k = 0; k < 2; k++) {
       const to = foes[Math.floor(Math.random() * foes.length)], t0 = rand(T_IN, T_IN + T_FIGHT - 0.4);

@@ -1,7 +1,8 @@
 // A colony's economy: synergies, yields, staffing, power, launches and food. economy() is memoised per state.
-import { AUTO_LIFT, CITY, DEPOT, HAPPY, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SKY_LINKS, SYNERGIES, TERRAIN_BONUSES, LEVELS } from "./data.ts";
+import { AUTO_LIFT, CITY, DEPOT, HAPPY, LANDER, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SKY_LINKS, SYNERGIES, TERRAIN_BONUSES, LEVELS } from "./data.ts";
 import { actionName, baseYield, bodyOf, BUILDING_BY_ID, buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, hasBuilding, isCliff, isOrbital, matches, ORBITAL_BY_ID, orbitals, techSum, TERRAIN_BY_ID, waitingFor, focusMult, isHub, levelOf } from "./ring.ts";
 import { coreRichness, fadeOf, heatOf, tapFactor } from "./core.ts";
+import { intactOf, repairPlan } from "./damage.ts";
 import { OUTPUTS, RESOURCES } from "./types.ts";
 import type { Block, Effect, TerrainBonusDef, GameState, Layer, Lift, Mult, Plan, OrbitSynergyDef, Resource, SkyLinkDef, Stock, SynergyDef, Yield } from "./types.ts";
 
@@ -99,6 +100,9 @@ export interface Economy {
   power: Power;
   /** Credits a month from Market Cities and their neighbours (lit blocks only); empire.ts adds them to the treasury. */
   credits: number;
+  /** Auto repair this month: points mended per block and the minerals it costs (already in net), and what it would
+   *  cost with minerals to spare. */
+  repair: { points: Record<number, number>; minerals: number; want: number };
 }
 
 function addInto(t: Yield, y: Yield | undefined, k = 1) {
@@ -212,6 +216,7 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], tech
       const f = FOCUS_BY_ID[b.focus], k = focusMult(b);
       apply(i, k === 1 ? f.effect : { add: scaleYield(f.effect.add ?? {}, k), mult: f.effect.mult }, `${f.name}${k > 1 ? ` ×${k}` : ""}: ${f.desc}`);
     }
+    if (b.lander && b.district === "city") apply(i, LANDER.effect, LANDER.desc);
     if (b.district === "city" && b.level > 1) {
       const per = CITY.perLevel as Yield, add: Yield = {};
       for (const [k, v] of Object.entries(per) as [keyof Yield, number][]) add[k] = v * (b.level - 1);
@@ -418,7 +423,9 @@ function economyOf(state: GameState): Economy {
   };
   // unrest (pops.ts) slows every job
   const calm = 1 - HAPPY.slow * Math.min(1, Math.max(0, state.unrest ?? 0));
-  const staffedBy = (staffing: number) => (i: number) => ((raw[i].add.workers ?? 0) < 0 ? staffing * calm : 1);
+  // a damaged block works that much less (damage.ts); its housing stands
+  const intact = mine.map(intactOf);
+  const staffedBy = (staffing: number) => (i: number) => ((raw[i].add.workers ?? 0) < 0 ? staffing * calm : 1) * (i < n ? intact[i] : 1);
   // the grid: a solar flare halves generators; a dark block's yield is gone but for half its housing
   const flare = (state.flare ?? 0) > 0;
   const lit = (ys: Yield[], dark: Set<number>) => ys.map((y, i) => {
@@ -475,6 +482,9 @@ function economyOf(state: GameState): Economy {
     return (effs[i] = dark.has(i) ? 0 : staffed(i) * (short.some((k) => (y[k] ?? 0) < 0) ? 0.5 : 1));
   }), dark);
   const [net, orbitNet] = split(ys);
+  // auto repair spends what minerals the month leaves (damage.ts); the tick mends what it paid for
+  const repair = repairPlan(state, state.stock.minerals + net.minerals);
+  net.minerals -= repair.minerals;
   let gridSupply = base, gridLoad = 0;
   for (const y of ys) { const e = y.energy ?? 0; if (e > 0) gridSupply += e; else gridLoad -= e; }
   const orbitDark: [number, Layer][] = [];
@@ -618,13 +628,14 @@ function economyOf(state: GameState): Economy {
     skyLinks: skyLinks(mine, state.orbit),
     net, orbitNet, orbitShortages, launch, workersSupply: r2(supply), workersDemand: demand, staffing, housing, pops, upkeep, surfaceUse, shortages, synergies: syn, power,
     credits: landed ? focusCredits(mine, syn, new Set(darkBlocks)) : 0,
+    repair,
   };
 }
 
 /** Credits a month from Market Cities (CityFocusDef.credits) and the synergies that pay credits, on lit blocks. */
 function focusCredits(blocks: Block[], syn: ActiveSynergy[], dark: Set<number>): number {
   let c = 0;
-  blocks.forEach((b, i) => { if (b.district === "city" && b.focus && !dark.has(i)) c += (FOCUS_BY_ID[b.focus]?.credits ?? 0) * focusMult(b); });
+  blocks.forEach((b, i) => { if (b.district === "city" && b.focus && !dark.has(i)) c += (FOCUS_BY_ID[b.focus]?.credits ?? 0) * focusMult(b) * intactOf(b); });
   for (const s of syn) if (s.synergy.credits && !dark.has(s.a)) c += s.synergy.credits;
   return r2(c);
 }

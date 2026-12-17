@@ -45,6 +45,7 @@ export const STANCE_TEXT: Record<Stance, { icon: string; name: string; tip: stri
   aggressive: { icon: "⚔", name: "Aggressive", tip: "Fights to the last ship, and goes for enemy fleets anywhere in its system" },
   evasive: { icon: "↩", name: "Evasive", tip: `Pulls back to repair when outgunned or below ${Math.round(FLEET.withdrawHull * 100)}% hull, then goes back to its orders` },
   passive: { icon: "☮", name: "Passive", tip: "Avoids battle: pulls back from any armed enemy over its planet" },
+  blockade: { icon: "◎", name: "Blockade", tip: "Spreads its ships evenly round high orbit and holds there, covering as many blocks as it can (a blockade holds only where ships cover). Pulls back like Evasive" },
 };
 
 // ------------------------------------------------------------------ armies

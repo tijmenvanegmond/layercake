@@ -6,7 +6,9 @@ import { ORBITAL_ART, SHIP_ART, spriteUrl } from "./sprites.ts";
 import { battleShowing } from "./battle.ts";
 import { domesSvg } from "./siege.ts";
 import { colonyOn, dropTargets, landersOf, over, RIVAL_BY_ID, rivalOn } from "../rules/empire.ts";
-import { classOf, layerOf } from "../rules/war.ts";
+import { classOf, flying, layerOf, overPlanet } from "../rules/war.ts";
+import { coverMask, highPosts, incoming } from "../rules/formations.ts";
+import type { Role } from "../rules/formations.ts";
 import { sysOf } from "../rules/galaxy.ts";
 import { LIGHT, pixelRing } from "./pixel.ts";
 import type { Sites } from "./pixel.ts";
@@ -15,7 +17,7 @@ import { lightStep, orbUrl } from "./orbs.ts";
 import { baseOf } from "./camera.ts";
 import { cityPops } from "../rules/pops.ts";
 import { STARS } from "../rules/data.ts";
-import { buildingsOn, activeSynergies, linkKey, orbitSynergies, siteOf, heatOf, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
+import { buildingsOn, districtName, activeSynergies, linkKey, orbitSynergies, siteOf, heatOf, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, TERRAIN_BY_ID, territory, economy } from "../rules/engine.ts";
 import type { Scan } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { glowsOf, glowSvg, orbitGlowSvg } from "./links.ts";
@@ -94,7 +96,7 @@ export function renderPlanet(eco: Economy) {
     const t = TERRAIN_BY_ID[b.terrain];
     const ruin = b.terrain === "ruins" && b.vision >= 2 ? ` · excavating finds ${ruinFind(ui.state.seed, i).text}` : "";
     const terrTip = seen ? `${t.name}, height ${b.height}${t.blocker ? `. ${t.blocker}` : ""}${ruin}` : "Unknown: a city, colony ship or satellite scanning here shows it";
-    const what = [d ? `${fo ? fo.name : d.name} (level ${levelOf(b)})` : "", ...bds.map((x) => x.name)].filter(Boolean).join(" · ");
+    const what = [d ? `${fo ? fo.name : districtName(b)} (level ${levelOf(b)})` : "", ...bds.map((x) => x.name)].filter(Boolean).join(" · ");
     if (pixel) {
       // the pixel canvas draws the block; this is just its hit area and outline
       const dep = b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "Deposit not surveyed";
@@ -178,11 +180,14 @@ export function renderPlanet(eco: Economy) {
   pixelRing(shown.blocks, ui.state.phase === "colony", ui.colony !== null ? armyOnRing(ui.colony, ui.state) : [], eco.power.dark,
     shown.orbit.map((o, i) => (isOrbital(o[0], "elevator") ? i : -1)).filter((i) => i >= 0), body, heatOf(ui.state), glows, sites);
 }
-/** Your empty land, open or closed (siteOf): a hatch on the pixel ring when closed, a class on the wedge. */
+/** Your empty land, open or closed (siteOf): a hatch on the pixel ring when closed, a class on the wedge; and the blocks
+ *  being repaired. */
 function sitesOf(s: GameState): Sites {
   const open: number[] = [], closed: number[] = [];
   s.blocks.forEach((_, i) => { const x = siteOf(s, i); if (x) (x.open.length ? open : closed).push(i); });
-  return { open, closed };
+  // blocks auto repair is mending this month: scaffolding on the pixel ring
+  const mending = s.phase === "colony" ? Object.keys(economy(s).repair.points).map(Number) : [];
+  return { open, closed, mending };
 }
 
 /** The star's colour in the viewed system (a belt circles it: it sits in the middle of the belt's view). */
@@ -414,7 +419,61 @@ function orbitFleets(n: number, shown: GameState): string {
       }
     }
   }
-  return out + dropMarks(n, planet);
+  return out + dropMarks(n, planet) + fleetMarks(n, planet);
+}
+
+/** An arc along radius R from block-angle a0 to a1, the short way round. */
+const arcBetween = (R: number, a0: number, a1: number) => {
+  let d = a1 - a0;
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d < -Math.PI) d += 2 * Math.PI;
+  return `M${pt(R, a0)} A${rad(R).toFixed(1)},${rad(R).toFixed(1)} 0 0 ${d > 0 ? 1 : 0} ${pt(R, a0 + d)}`;
+};
+const ROLE_TEXT: Record<Role, string> = { engage: "closing on the enemy stack", intercept: "going to meet an enemy fleet coming in", hold: "holding", blockade: "spreading out to blockade" };
+/** The fight in orbit, readable at a glance (formations.ts): with one of your fleets picked, the stretches of each orbit
+ *  your ships there cover light up on the orbit line itself (a blockade holds and drop pods meet your guns there; the
+ *  plain rest is open); every high-orbit stack's move (closing on the enemy, going to meet a fleet coming in); and enemy
+ *  fleets about to come in. */
+function fleetMarks(n: number, planet: number): string {
+  let out = "";
+  const picked = ui.fleet !== null && ui.empire.warships.some((w) => w.fleet === ui.fleet && !flying(w) && overPlanet(w) === planet);
+  if (picked) for (const layer of [0, 1] as const) {
+    const mine = over(ui.empire.warships, planet, layer);
+    if (!mine.length) continue;
+    const m = coverMask(mine, n), R = layerR(layer), h = Math.PI / n;
+    // runs of covered blocks, each one arc along the orbit line (walked from an open block so no run is split)
+    const open = m.indexOf(false), R2 = rad(R).toFixed(1);
+    if (open < 0) { out += `<circle class="fcover" cx="${CX}" cy="${CY}" r="${R2}" stroke="${holderColor("player")}"><title>${layerName(layer)}: your ships cover every block</title></circle>`; continue; }
+    for (let k = 1; k <= n; k++) {
+      const i = (open + k) % n;
+      if (!m[i] || m[(i - 1 + n) % n]) continue;
+      let len = 0;
+      while (m[(i + len) % n]) len++;
+      const a0 = ang(n, i) - h, a1 = ang(n, i + len - 1) + h;
+      out += `<path class="fcover" d="M${pt(R, a0)} A${R2},${R2} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${pt(R, a1)}" stroke="${holderColor("player")}"><title>${layerName(layer)}: your ships cover blocks ${i + 1}${len > 1 ? `-${((i + len - 1) % n) + 1}` : ""} (a blockade holds here, drop pods meet your guns); the rest of this orbit is open</title></path>`;
+    }
+  }
+  const posts = highPosts(ui.empire, planet).filter((p) => p.to !== p.from && (p.side === "player" || ui.empire.known.includes(sysOf(planet))));
+  // one arrow per group heading the same way
+  const seen = new Set<string>();
+  for (const p of posts) {
+    const k = `${p.side}:${p.from}:${p.to}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const R = layerR(1) + 30, a0 = ang(n, p.from), a1 = ang(n, p.to), color = holderColor(p.side);
+    const count = posts.filter((q) => `${q.side}:${q.from}:${q.to}` === k).length;
+    const [x, y] = xy(R, a1);
+    out += `<g class="fpost ${p.role}"><path d="${arcBetween(R, a0, a1)}" stroke="${color}"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="${color}"/>`
+      + `<title>${p.side === "player" ? "Your" : RIVAL_BY_ID[p.side]?.name ?? "Enemy"} ${count > 1 ? `stack of ${count}` : "ship"} ${ROLE_TEXT[p.role]}: block ${p.from + 1} → ${p.to + 1}</title></g>`;
+  }
+  // enemy fleets about to arrive: where they will come in
+  for (const g of incoming(ui.empire, "player", planet)) {
+    const a = ang(n, g.slot), [x, y] = xy(layerR(1) + 58, a), [x1, y1] = xy(layerR(1) + 78, a + 0.06), [x2, y2] = xy(layerR(1) + 78, a - 0.06);
+    const when = Math.max(0, g.arrive - ui.empire.month);
+    out += `<g class="fincoming"><path d="M${x.toFixed(1)},${y.toFixed(1)} L${x1.toFixed(1)},${y1.toFixed(1)} L${x2.toFixed(1)},${y2.toFixed(1)} Z" fill="${holderColor(g.side)}"/>`
+      + `<title>⚠ ${g.ships.length} ${RIVAL_BY_ID[g.side]?.name ?? "enemy"} warship${g.ships.length > 1 ? "s" : ""} coming in over block ${g.slot + 1} ${when ? `in ${when} month${when > 1 ? "s" : ""}` : "now"}</title></g>`;
+  }
+  return out;
 }
 const troopMix = (t: Partial<Record<string, number>>) => Object.entries(t).filter(([, v]) => (v ?? 0) > 0).map(([k, v]) => ` + ${v} ${k}`).join("");
 

@@ -5,7 +5,7 @@ import { apply, check, economy, setLift } from "./engine.ts";
 import { buildWarship, shipyardsAt, warshipMonths, checkBuildWarship, checkMove, checkPeace, checkStation, checkTribute, colonyOn, payTribute, declareWar, moveFleet, offerPeace, station, tickEmpire, withColony } from "./empire.ts";
 import type { Empire, Rival } from "./empire.ts";
 import { laneNeighbours, pathBetween, pid, sysOf } from "./galaxy.ts";
-import { battle, besieging, fleetTime, heldAgainst, newWarship } from "./war.ts";
+import { battle, besieging, fleetTime, heldAgainst, newWarship, warMonth } from "./war.ts";
 import type { Warship } from "./war.ts";
 import { build, richColony, withShipyard } from "./testkit.ts";
 
@@ -63,7 +63,8 @@ test("the blockade goes as deep as the enemy fleet sits: high cuts freight, low 
   const home = sysOf(a);
   e = withColony(e, a, setLift({ ...colonyOn(e, a)!.state, orbitStock: { minerals: 50, food: 0, alloys: 100, research: 0 } }, { resource: "minerals", amount: 10, up: true }));
   const at = (layer: 0 | 1) => {
-    const x = tickEmpire(withRival(e, { war: { since: 0 }, relation: -80, warships: [newWarship(500, home, a, layer)] }));
+    // the war's month alone: on its own turn a rival goes straight down from an undefended high orbit to lay a siege
+    const x = warMonth(withRival(e, { war: { since: 0 }, relation: -80, warships: [newWarship(500, home, a, layer)] }), []);
     return { x, s: colonyOn(x, a)!.state };
   };
   const hi = at(1), lo = at(0);

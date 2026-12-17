@@ -2,7 +2,8 @@
 // output and draw it down; as it cools their output falls, quakes shake the buildings around them, and once it is dead
 // volcanoes go extinct and vents go quiet. Several factions on one ring draw on the same core (shared.ts syncs it).
 // Pure: quakes are seeded from the planet's seed and the month.
-import { CORE } from "./data.ts";
+import { CORE, DAMAGE } from "./data.ts";
+import { wound } from "./damage.ts";
 import { BUILDING_BY_ID, buildingsOn, CLASS_BY_ID, logged, ringDist, rng, withoutBuilding } from "./ring.ts";
 import type { Block, GameState, LogEntry } from "./types.ts";
 
@@ -66,6 +67,10 @@ export function coreMonth(s: GameState, dark: ReadonlySet<number> = new Set()): 
         const lost = [...buildingsOn(b)].reverse().find((id) => !BUILDING_BY_ID[id]?.core)!;
         const next: Block = withoutBuilding(b, lost);
         blocks = blocks.map((x, k) => (k === i ? next : x));
+        // the ground shook: the block and the land beside it take damage (damage.ts)
+        let shook: GameState = { ...s, blocks };
+        for (const k of [i, (i + 1) % n, (i + n - 1) % n]) shook = wound(shook, k, k === i ? DAMAGE.quake : DAMAGE.quakeNear).s;
+        blocks = shook.blocks;
         log.push({ tick: t, text: `Quake! The cooling core shifted under block ${i + 1}: its ${BUILDING_BY_ID[lost].name} collapsed`, kind: "bad" });
       }
     }
