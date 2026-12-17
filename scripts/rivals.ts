@@ -1,6 +1,6 @@
 // Headless rival-only long games: what rivals make of each system. Run: node scripts/rivals.ts (M=months SEEDS=1,2,3)
 import { newEmpire, tickEmpire, landed } from "../src/rules/empire.ts";
-import { economy, levelOf, buildingsOn, isHub } from "../src/rules/engine.ts";
+import { economy, levelOf, buildingsOn, isHub, isLandingSite } from "../src/rules/engine.ts";
 import { planetOf } from "../src/rules/galaxy.ts";
 
 const MONTHS = Number(process.env.M ?? 600), SEEDS = (process.env.SEEDS ?? "1,2,3,4").split(",").map(Number);
@@ -31,6 +31,7 @@ for (const seed of SEEDS) {
     put("miners", r.miners.length); put("freighters", r.hulls.length); put("warships", r.warships.length); put("credits", Math.round(r.credits));
     put("districts", ds.length); put("dist L2", ds.filter((b) => levelOf(b) === 2).length); put("dist L3", ds.filter((b) => levelOf(b) === 3).length);
     put("dist 2nd bldg", ds.filter((b) => buildingsOn(b).length === 2).length); put("dist no bldg", ds.filter((b) => buildingsOn(b).length === 0).length);
+    put("landing sites", cities.filter(isLandingSite).length);
     put("cities", cities.length); put("city max lvl", Math.max(0, ...cities.map(levelOf))); put("city focus", cities.filter((b) => b.focus).length); put("hubs", blocks.filter(isHub).length);
     put("orbit low", orb.filter((_, i) => i % 2 === 0 && orb[i]).length); put("orbit high", orb.filter((_, i) => i % 2 === 1 && orb[i]).length);
     put("techs", (cs[0]?.state.techs ?? []).length);

@@ -1,9 +1,9 @@
 // Actions on a ring: what they cost and take, whether they're allowed (check), ordering them into the build queue, and applying them.
-import { BUILD_TIME, BUILDERS, CITY, DIG, DISTRICTS, LAYERS, TERRAIN_ACTIONS, ORBIT_COST_STEP, TETHER, POP, REFUND, RING, SPRAWL, LEVELS } from "./data.ts";
+import { BUILD_TIME, BUILDERS, CITY, DIG, LANDER, DISTRICTS, LAYERS, TERRAIN_ACTIONS, ORBIT_COST_STEP, TETHER, POP, REFUND, RING, SPRAWL, LEVELS } from "./data.ts";
 import { coreLeft, coreMax } from "./core.ts";
 import { economy, LIFTABLE, linkKey, linksAt, onTether, r2, skyLinks } from "./economy.ts";
 import type { ActiveSkyLink, ActiveSynergy } from "./economy.ts";
-import { freeSlot, SLOTS, actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ruinFind, scanBlocked, scanOf, scanWith, settle, slotsOf, TECH_BY_ID, techBlocked, techMult, techSum, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, waitingFor, levelOf, maxLevelOf, reachOf } from "./ring.ts";
+import { freeSlot, SLOTS, actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ruinFind, scanBlocked, scanOf, scanWith, settle, slotsOf, TECH_BY_ID, techBlocked, techMult, techSum, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, waitingFor, levelOf, maxLevelOf, isLandingSite, nextLevel, reachOf } from "./ring.ts";
 import { RESOURCES } from "./types.ts";
 import type { Action, Block, DistrictDef, GameState, OrbitalDef, Order, Output, Resource, Stock } from "./types.ts";
 
@@ -101,7 +101,8 @@ export function costOf(state: GameState, a: Action): { surface: Partial<Stock>; 
       return { surface: scale({ ...o.groundCost }, k), orbit: scale(orbitalCost(state, a.id, a.block, a.layer), k) };
     }
     case "upgrade": {
-      const b = state.blocks[a.block], L = levelOf(b) + 1, d = DISTRICT_BY_ID[b.district ?? ""];
+      const b = state.blocks[a.block], L = nextLevel(b), d = DISTRICT_BY_ID[b.district ?? ""];
+      if (isLandingSite(b)) return surface({ minerals: LANDER.unpackCost });
       const minerals = b.district === "city" ? CITY.upgradeCost[L] ?? 0 : Math.round((d?.cost ?? 0) * (LEVELS.mult[L] ?? 0));
       return surface({ minerals, ...(LEVELS.alloys[L] ? { alloys: LEVELS.alloys[L] } : {}) });
     }
@@ -124,7 +125,7 @@ export function buildTime(state: GameState, a: Action): number {
       return t.clear ? Math.max(1, Math.ceil(m * techMult(state.techs, "clearMult"))) : m;
     }
     case "dig": return BUILD_TIME.dig;
-    case "upgrade": return BUILD_TIME.upgrade + levelOf(state.blocks[a.block]) + 1;
+    case "upgrade": return state.blocks[a.block] && isLandingSite(state.blocks[a.block]) ? LANDER.unpackMonths : BUILD_TIME.upgrade + levelOf(state.blocks[a.block]) + 1;
     case "focus": return BUILD_TIME.focus;
     case "extend": return RING.extend.months;
     case "orbital": return BUILD_TIME.orbital + BUILD_TIME.orbitalPerLevel * a.layer;
@@ -303,7 +304,7 @@ export function check(state: GameState, a: Action): string | null {
   if (a.kind === "scan" || a.kind === "land") return "Already landed";
   if (a.kind === "upgrade") {
     if (!b.district || !b.owned || b.holder) return "Needs a district you hold";
-    const L = levelOf(b) + 1;
+    const L = nextLevel(b);
     if (L > maxLevelOf(b)) return b.district === "city" ? "Already the biggest city" : "Already the top level";
     if (b.district === "city" && L >= LEVELS.techLevel && !state.techs.includes(LEVELS.tech)) return `Needs ${TECH_BY_ID[LEVELS.tech].name}`;
     const pops = LEVELS.pops[L] ?? 0;
@@ -419,17 +420,21 @@ export function effect(state: GameState, a: Action): GameState {
       scanWith(blocks, scanOf(state, a)!);
       return { ...state, blocks, scansLeft: state.scansLeft - 1 };
     case "land":
-      b.district = "city"; b.level = 1; b.border = CITY.startBorder; b.growth = 0;
-      return logged(settle({ ...state, blocks, phase: "colony", pops: Math.max(state.pops ?? 0, POP.landing) }), { tick: state.tick, text: `The colony ship touched down on block ${a.block + 1}`, kind: "good" });
-    case "upgrade":
-      b.level = levelOf(b) + 1;
+      // the ship itself stays standing on the block: a Landing Site (LANDER)
+      b.district = "city"; b.level = 1; b.border = CITY.startBorder; b.growth = 0; b.lander = true;
+      return logged(settle({ ...state, blocks, phase: "colony", pops: Math.max(state.pops ?? 0, POP.landing) }), { tick: state.tick, text: `The colony ship touched down on block ${a.block + 1}: a Landing Site`, kind: "good" });
+    case "upgrade": {
+      const unpack = isLandingSite(b);
+      b.level = nextLevel(b);
       SLOTS.forEach((k, i) => { if (i && i < slotsOf(b)) b[k] ??= null; });
       // a city's new reach is claimed at once (Tijmen 2026-12-11): only a newly founded city grows out month by month
       if (b.district === "city") { b.border = reachOf(b); b.growth = 0; }
+      if (unpack) return logged(settle({ ...state, stock, blocks }), { tick: state.tick, text: `The Landing Site on block ${a.block + 1} was unpacked into a city of level ${b.level}`, kind: "good" });
       break;
+    }
     case "district":
       b.district = a.id; b.level = 1; b.border = a.id === "city" ? CITY.startBorder : 0; b.growth = 0;
-      delete b.building2; delete b.building3; delete b.focus;
+      delete b.building2; delete b.building3; delete b.focus; delete b.lander;
       // a military district comes with its base garrison, drafted from the pops above the reserve
       if (a.id === "military") state = muster(state, DISTRICT_BY_ID.military.garrison ?? 0);
       break;
@@ -465,7 +470,7 @@ export function effect(state: GameState, a: Action): GameState {
         if (last) { stock.minerals += Math.floor(BUILDING_BY_ID[b[last]!].cost * REFUND); b[last] = null; }
         else {
           stock.minerals += Math.floor(DISTRICT_BY_ID[b.district!].cost * REFUND); b.district = null; b.level = 0; b.border = 0; b.growth = 0;
-          delete b.building2; delete b.building3; delete b.focus;
+          delete b.building2; delete b.building3; delete b.focus; delete b.lander;
         }
       }
       break;

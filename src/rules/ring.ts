@@ -1,5 +1,5 @@
 // Lookups and small helpers for a ring: blocks, bodies, orbit slots, neighbours, research sums, borders and the seeded rng.
-import { BASE_YIELD, BODIES, BUILDINGS, CITY, CITY_FOCI, CLIFF, DEPOSITS, DISTRICTS, MAX_BLOCKS, MIN_BLOCKS, ORBITALS, PLANET_CLASSES, RUIN_FINDS, SCAN, TECHS, TERRAIN, TERRAIN_ACTIONS, LEVELS, LEVEL_PERKS } from "./data.ts";
+import { BASE_YIELD, BODIES, BUILDINGS, CITY, CITY_FOCI, CLIFF, DEPOSITS, DISTRICTS, MAX_BLOCKS, MIN_BLOCKS, LANDER, ORBITALS, PLANET_CLASSES, RUIN_FINDS, SCAN, TECHS, TERRAIN, TERRAIN_ACTIONS, LEVELS, LEVEL_PERKS } from "./data.ts";
 import type { Action, Block, Body, BodyDef, GameState, Layer, LogEntry, Match, OrbitalDef, Output, Resource, Stock, Vision } from "./types.ts";
 
 const byId = <T extends { id: string }>(xs: T[]) => Object.fromEntries(xs.map((x) => [x.id, x])) as Record<string, T>;
@@ -24,6 +24,12 @@ export const freeSlot = (b: Block, foot = false) => SLOTS.findIndex((k, i) => i 
 export const withoutBuilding = (b: Block, id: string): Block => { const k = SLOTS.find((x) => b[x] === id); return k ? { ...b, [k]: null } : b; };
 /** A district's level (1..LEVELS.max, cities 1..CITY.maxLevel; 0 without a district). Hand-built states may leave a non-city district at 0: that is 1. */
 export const levelOf = (b: Block) => (b.district ? Math.max(1, b.level) : 0);
+/** The colony ship standing on its block, not unpacked yet. */
+export const isLandingSite = (b: Block) => !!b.lander && b.district === "city" && levelOf(b) < LANDER.unpackTo;
+/** The level a district's next upgrade brings it to: a Landing Site unpacks straight to LANDER.unpackTo. */
+export const nextLevel = (b: Block) => (isLandingSite(b) ? LANDER.unpackTo : levelOf(b) + 1);
+/** What stands on a block, by name: a Landing Site, or its district's name. */
+export const districtName = (b: Block) => (isLandingSite(b) ? LANDER.name : b.district ? DISTRICT_BY_ID[b.district]?.name ?? b.district : "");
 /** The most a district can level to. */
 export const maxLevelOf = (b: Block) => (b.district === "city" ? CITY.maxLevel : LEVELS.max);
 /** True from the level that makes a block a hub (LEVELS.hub, cities LEVELS.cityHub). */
@@ -35,10 +41,11 @@ export const focusMult = (b: Block) => (b.district === "city" && levelOf(b) >= L
 /** What a district's next level (or level `to`) adds, in words. */
 export const levelPerk = (district: string, to: number) => {
   const p = LEVEL_PERKS.find((x) => x.level === to);
+  if (district === "lander") return LANDER.perk; // a Landing Site unpacking
   return p ? (district === "city" ? p.city : district === "military" ? p.military ?? p.text ?? "" : p.text ?? "") : "";
 };
 /** What stands on a block (district, buildings, level, focus): copied when a block changes hands or views. */
-export const structure = (b: Block) => ({ district: b.district, building: b.building, building2: b.building2 ?? null, building3: b.building3 ?? null, focus: b.focus, level: b.level });
+export const structure = (b: Block) => ({ district: b.district, building: b.building, building2: b.building2 ?? null, building3: b.building3 ?? null, focus: b.focus, level: b.level, lander: b.lander });
 /** Ground-war numbers a block's buildings and city focus add up to (fort, shield range, garrison, flak). */
 export function defenceOf(b: Block): { fort: number; shield: number; garrison: number; flak: number } {
   const out = { fort: 0, shield: -1, garrison: 0, flak: 0 };
@@ -51,6 +58,7 @@ export function defenceOf(b: Block): { fort: number; shield: number; garrison: n
   const f = b.district === "city" && b.focus ? FOCUS_BY_ID[b.focus] : undefined, k = focusMult(b);
   if (f) { out.fort += (f.fort ?? 0) * k; out.garrison += (f.garrison ?? 0) * k; out.flak += (f.flak ?? 0) * k; }
   if (isHub(b)) out.fort += LEVELS.hubFort;
+  if (isLandingSite(b)) out.fort += LANDER.fort;
   return out;
 }
 
@@ -179,7 +187,7 @@ export function scanOf(s: GameState, a: Action): Scan | null {
   const b = s.blocks[a.kind === "land" || a.kind === "district" || a.kind === "upgrade" ? a.block : -1];
   if (!b) return null;
   if (a.kind === "land" || (a.kind === "district" && a.id === "city")) return cityScan({ ...b, district: "city", level: 1 }, a.block);
-  if (a.kind === "upgrade" && b.district === "city") return cityScan({ ...b, level: levelOf(b) + 1 }, a.block);
+  if (a.kind === "upgrade" && b.district === "city") return cityScan({ ...b, level: nextLevel(b) }, a.block);
   return null;
 }
 

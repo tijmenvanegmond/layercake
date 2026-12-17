@@ -442,6 +442,9 @@ export interface Block {
   building2?: string | null;
   /** The third building, on a district whose `slots` give it three (a Military district at level 3). */
   building3?: string | null;
+  /** The colony ship landed here (LANDER): a Landing Site (a level 1 city with the ship's kit) until it is unpacked into
+   *  a city of level LANDER.unpackTo, which keeps the reactor and hydroponics (isLandingSite: not yet unpacked). */
+  lander?: boolean;
   /** A city's specialisation (CITY_FOCI id), from level LEVELS.slot2. */
   focus?: string;
   /** District level (1..LEVELS.max; 0 without a district; levelOf reads it). A city claims blocks within `level` steps. */

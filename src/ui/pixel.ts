@@ -3,7 +3,7 @@
 // pixel becomes a crisp curved tile. The canvas sits under the SVG ring, which keeps the hit areas, outlines,
 // synergy arcs and orbit. Animation frames tick 6 times a second of unpaused play; each block animates in its own short
 // bursts (blockFrame), so the ring never moves all at once.
-import { buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, isTap, levelOf, maxLevelOf, slotsOf, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, isLandingSite, isTap, levelOf, maxLevelOf, slotsOf, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { Block } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { $, svg } from "./util.ts";
@@ -361,7 +361,8 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     }
     // ---- district (cols 3-10, or centred without a building), building (cols 11-15)
     const d = b.district, two = slotsOf(b) > 1, dx = buildingsOn(b).length || two || tethers.includes(i) ? 3 : 5;
-    if (d === "city") city(b.level ?? 1, dx);
+    if (d === "city" && isLandingSite(b)) lander(dx);
+    else if (d === "city") city(b.level ?? 1, dx);
     else if (d && DISTRICT[d]) {
       if (d === "farm") for (let x = 0; x < TILE; x++) px(x, s, (x + bf) % 3 ? P.crop : P.crop2);
       sprite(DISTRICT[d], dx, s);
@@ -408,6 +409,34 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       }
       // a little shuttle hopping between the towers
       if (level >= 2 && !out) { const p = bf % 8; glow(x + p, s + 3 + level * 2 + (p % 2), P.lit, true); }
+    }
+    /** A Landing Site: the colony ship standing on its legs, nose up, its beacon blinking, a hydroponics bed and a
+     *  prefab hut beside it, and its reactor glowing in the engine bell. */
+    function lander(x: number) {
+      const ship = [
+        "...ee...",
+        "..eSSe..",
+        "..eccS..",
+        "..eSSS..",
+        "..eSsS..",
+        ".peSsSp.",
+        ".eeSsSS.",
+        "ee.kk.SS",
+        "e..kk..S",
+        "k..YY..k",
+      ];
+      ship.forEach((line, k) => { const r = ship.length - 1 - k; for (let c = 0; c < 8; c++) {
+        const ch = line[c];
+        if (ch === ".") continue;
+        if (ch === "c") glow(x + c, s + r, P.glass, night);
+        else if (ch === "Y") glow(x + c, s + r, (bf + c) % 3 ? P.lava : P.lit, true);
+        else if (ch === "p") px(x + c, s + r, tint(P.blue, 1.1));
+        else px(x + c, s + r, ch === "e" ? P.white : ch === "s" ? P.steel : ch === "S" ? P.steel2 : P.dark);
+      } });
+      glow(x + 3, s + ship.length, P.red, cf % 2 === 0); glow(x + 4, s + ship.length, P.red, cf % 2 === 0);
+      // scorched ground under the engines, and the hydroponics bed at its foot
+      for (let c = 2; c < 6; c++) px(x + c, s - 1, P.dark);
+      for (const c of [-2, -1]) { px(x + c, s, (bf + c) % 3 ? P.crop : P.crop2); px(x + c, s + 1, P.crop2); }
     }
     function arcology() {
       const h = 18;
