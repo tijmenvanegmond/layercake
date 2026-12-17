@@ -306,3 +306,17 @@ test("a version 28 save loads: a queued ring extension grows where it always did
   assert.ok(ring.blocks.every((b) => b.height === 1));
   assert.ok(s.empire.colonies.find((x) => x.planet === a + 1)!.state.blocks.some((b) => b.height !== 1), "planets keep their hills");
 });
+
+test("a version 29 save loads: bomb wear turns into block damage on the 0..100 scale", () => {
+  let e = newEmpire(6);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const old = JSON.parse(JSON.stringify({ version: 29, empire: e, colony: a }));
+  old.empire.colonies = old.empire.colonies.map((x: any) => (x.planet === a ? { ...x, state: { ...x.state, bombed: { 2: 30 } } } : x));
+  const s = migrate(old)!;
+  assert.equal(s.version, SAVE_VERSION);
+  const st = s.empire.colonies.find((x) => x.planet === a)!.state;
+  assert.equal(st.blocks[2].damage, 50);
+  assert.equal((st as any).bombed, undefined);
+  assert.equal(st.blocks[3].damage, undefined);
+});

@@ -17,7 +17,7 @@ import { lightStep, orbUrl } from "./orbs.ts";
 import { baseOf } from "./camera.ts";
 import { cityPops } from "../rules/pops.ts";
 import { STARS } from "../rules/data.ts";
-import { buildingsOn, districtName, activeSynergies, linkKey, orbitSynergies, siteOf, heatOf, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, TERRAIN_BY_ID, territory } from "../rules/engine.ts";
+import { buildingsOn, districtName, activeSynergies, linkKey, orbitSynergies, siteOf, heatOf, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, TERRAIN_BY_ID, territory, economy } from "../rules/engine.ts";
 import type { Scan } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { glowsOf, glowSvg, orbitGlowSvg } from "./links.ts";
@@ -180,11 +180,14 @@ export function renderPlanet(eco: Economy) {
   pixelRing(shown.blocks, ui.state.phase === "colony", ui.colony !== null ? armyOnRing(ui.colony, ui.state) : [], eco.power.dark,
     shown.orbit.map((o, i) => (isOrbital(o[0], "elevator") ? i : -1)).filter((i) => i >= 0), body, heatOf(ui.state), glows, sites);
 }
-/** Your empty land, open or closed (siteOf): a hatch on the pixel ring when closed, a class on the wedge. */
+/** Your empty land, open or closed (siteOf): a hatch on the pixel ring when closed, a class on the wedge; and the blocks
+ *  being repaired. */
 function sitesOf(s: GameState): Sites {
   const open: number[] = [], closed: number[] = [];
   s.blocks.forEach((_, i) => { const x = siteOf(s, i); if (x) (x.open.length ? open : closed).push(i); });
-  return { open, closed };
+  // blocks auto repair is mending this month: scaffolding on the pixel ring
+  const mending = s.phase === "colony" ? Object.keys(economy(s).repair.points).map(Number) : [];
+  return { open, closed, mending };
 }
 
 /** The star's colour in the viewed system (a belt circles it: it sits in the middle of the belt's view). */

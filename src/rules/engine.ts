@@ -3,6 +3,7 @@
 // economy.ts (yields, power, launches, food) and actions.ts (costs, check, order, apply, preview), all re-exported here.
 import { build } from "./actions.ts";
 import { coreMonth } from "./core.ts";
+import { mend } from "./damage.ts";
 import { BODIES, EVENTS, EVENTS_EVERY, POP, SCAN, START_ORBIT, START_STOCK } from "./data.ts";
 import { economy, popGrowth, r2, zero } from "./economy.ts";
 import { bodyOf, CLASS_BY_ID, emptyOrbit, evenSize, growthNeeded, logged, pickWeighted, popNews, reachOf, rng, scansPending, settle, TERRAIN_BY_ID } from "./ring.ts";
@@ -12,6 +13,7 @@ export * from "./ring.ts";
 export * from "./economy.ts";
 export * from "./actions.ts";
 export * from "./core.ts";
+export * from "./damage.ts";
 
 /** A fresh planet, still unseen: the colony ship is in orbit. Terrain is seeded by class but hidden by fog. */
 export function newGame(seed: number, size: number, planetClass: string): GameState {
@@ -74,6 +76,8 @@ export function tick(state: GameState): GameState {
     }
     return g;
   });
+  // auto repair mends what the economy paid for this month (damage.ts)
+  blocks = mend(blocks, eco.repair.points);
   // the grid: batteries keep what this month left over; a flare wears off
   let charge = eco.power.charge, flare = Math.max(0, (state.flare ?? 0) - 1);
   let nextEvent = state.nextEvent ?? EVENTS_EVERY.max;

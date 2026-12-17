@@ -41,7 +41,7 @@ const P = {
   crack: "#3a1420", crust: "#2a1c28", ember: "#ff6a2a", seam: "#3e3248", seam2: "#463a52", pebble: "#b0906c",
   ore2d: "#a85a30", oreHi: "#ffc880", cryHi: "#f0e0ff", sheen: "#4a4a6a",
   white: "#e0e4ec", grey: "#a8acb8", cell: "#5a6478", ore_pile: "#7a6e84",
-  hatch: "#7a2834",
+  hatch: "#7a2834", soot: "#3a3440", rubble: "#7e7468", rubble2: "#5a524c", scaff: "#e0b040",
 };
 
 /** Sprite letters. Upper-case-ish specials: W window (lit at night), Y warm light, c glass; ALT letters swap colour each frame. */
@@ -167,7 +167,7 @@ export const LIGHT = Math.atan2(-0.75, -0.66);
 const HULL = 9;
 
 /** Your empty, scanned land: blocks a district can go on, and blocks nothing can. */
-export interface Sites { open: number[]; closed: number[] }
+export interface Sites { open: number[]; closed: number[]; mending?: number[] }
 const NO_SITES: Sites = { open: [], closed: [] };
 /** Draw the strip for these blocks, lit by a sun at angle `light`; `colony` dims land you don't hold. Blocks in `dark`
  *  have no power: every light and window is out, nothing smokes or blinks, and the block sits a little darker.
@@ -176,7 +176,7 @@ const NO_SITES: Sites = { open: [], closed: [] };
  *  `sites`: closed ground (nothing can be built on it) is hatched and darker. */
 export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet", heat = 1, glows: Glow[] = [], sites: Sites = NO_SITES): Uint8ClampedArray {
   const n = blocks.length, W = n * TILE, buf = new Uint8ClampedArray(W * H * 4);
-  const unlit = new Set(dark), closed = new Set(sites.closed);
+  const unlit = new Set(dark), closed = new Set(sites.closed), mending = new Set(sites.mending ?? []);
   let f = 1, dim = 1, x0 = 0, out = false;
   const put = (x: number, row: number, col: string, raw: boolean) => {
     if (row < 0 || row >= H || x < 0 || x >= TILE) return;
@@ -203,7 +203,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
   /** A rising puff column: smoke, steam or ash drifting up from (x, row). */
   const puff = (x: number, row: number, kind: string, k0 = 0) => {
     if (out) return;
-    const col = kind === "steam" ? P.steam : kind === "ash" ? P.ash : P.smoke;
+    const col = kind === "steam" ? P.steam : kind === "ash" ? P.ash : kind === "soot" ? P.soot : P.smoke;
     for (let k = 0; k < 3; k++) { const p = (cf + k * 2 + k0) % 6; px(x + (p >> 1) * (k0 % 2 ? -1 : 1) * (p > 3 ? 1 : 0) + (p > 3 ? 1 : 0), row + p, col); }
   };
   const sprite = (sp: Sprite, x: number, row: number) => {
@@ -448,6 +448,37 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       }
       px(13, s + h, P.steel); glow(13, s + h + 1, P.glass, cf % 2 === 0);
     }
+    // ---- devastation (damage.ts): cracks and soot over what stands, the worse the more; badly hit blocks smoke and
+    // burn, a ruin is a heap of rubble; a block being repaired gets scaffolding and a blinking work light
+    const dmg = Math.min(100, b.damage ?? 0);
+    if (dmg > 0) {
+      const share = dmg / 100;
+      for (let x = 0; x < TILE; x++) for (let r = s; r < Math.min(H, s + 24); r++) {
+        const o = ((H - 1 - r) * W + x0 + x) * 4;
+        if (!buf[o + 3]) continue; // only what is drawn: buildings, towers, features
+        const k = hash(i * 131 + x * 17 + r * 29);
+        const m = k < share * 0.3 ? 0.3 : k < share * 0.65 ? 0.65 : 1;
+        if (m < 1) { buf[o] *= m; buf[o + 1] *= m * 0.95; buf[o + 2] *= m * 0.95; }
+      }
+      for (let x = 0; x < TILE; x++) if (hash(i * 53 + x) < share * 0.6) px(x, s - 1, P.crack);
+      if (dmg >= 100) {
+        for (let x = 1; x < TILE - 1; x++) {
+          const h = 1 + Math.round(hash(i * 71 + x) * 2 + (x > 3 && x < 12 ? 1 : 0));
+          for (let r = 0; r < h; r++) px(x, s + r, hash(i * 7 + x * 3 + r) < 0.5 ? P.rubble : P.rubble2);
+        }
+        if (!out && (cf + i) % 5 < 2) glow(5 + (i % 6), s + 1, P.ember, true);
+      }
+      if (dmg >= 33) {
+        puff(3 + (i % 4), s + (dmg >= 100 ? 4 : 7), "soot", 2);
+        if (dmg >= 60) puff(10 + (i % 3), s + 5, "soot", 5);
+        if (!out && dmg < 100 && (cf + i * 3) % 4 < 2) glow(8 + (i % 5), s + 2, (cf % 2) ? P.lava : P.ember, true);
+      }
+    }
+    if (mending.has(i)) {
+      for (let r = s; r < s + 9; r++) { px(0, r, P.scaff); if (r % 3 === 0) px(1, r, P.scaff); }
+      px(1, s + 9, P.scaff); px(2, s + 9, P.scaff); px(3, s + 9, P.scaff); px(3, s + 8, P.steel2);
+      glow(0, s + 10, P.lit, cf % 4 < 2);
+    }
     // your empty land that nothing can go on (Tijmen 2026-12-12, "make buildable ground more clear"; no stakes on
     // open ground, Tijmen: "dont like the survey stakes"): hatched across its topsoil, and drawn darker
     if (closed.has(i)) for (let x = 0; x < TILE; x++) for (let r = s - 4; r < s; r++) if ((x + r) % 3 === 0) px(x, r, P.hatch);
@@ -612,7 +643,7 @@ const active = () => ui.view === "planet" && ui.art.pixel;
 /** Called by renderPlanet with the blocks to show (the ghost preview included). Redraws only if they changed. */
 export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet", heat = 1, glows: Glow[] = [], sites: Sites = NO_SITES) {
   const key = JSON.stringify(blocks) + colony + JSON.stringify(army) + dark.join(",") + "|" + tethers.join(",") + body + warpGeo.inv + "|" + heat
-    + "|" + glows.map((g) => `${g.seam}${g.mode}${g.good}${g.bad}`).join(",") + "|" + sites.closed.join(",");
+    + "|" + glows.map((g) => `${g.seam}${g.mode}${g.good}${g.bad}`).join(",") + "|" + sites.closed.join(",") + "|" + (sites.mending ?? []).join(",");
   const taps = blocks.flatMap((b, i) => (b.vision >= 1 && isTap(b) ? [{ i, lit: !dark.includes(i) }] : []));
   if (current?.key !== key) current = { taps, blocks, colony, army, dark, tethers, body, heat, glows, sites, key, ver: ++ver };
   draw();

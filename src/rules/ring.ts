@@ -45,7 +45,7 @@ export const levelPerk = (district: string, to: number) => {
   return p ? (district === "city" ? p.city : district === "military" ? p.military ?? p.text ?? "" : p.text ?? "") : "";
 };
 /** What stands on a block (district, buildings, level, focus): copied when a block changes hands or views. */
-export const structure = (b: Block) => ({ district: b.district, building: b.building, building2: b.building2 ?? null, building3: b.building3 ?? null, focus: b.focus, level: b.level, lander: b.lander });
+export const structure = (b: Block) => ({ district: b.district, building: b.building, building2: b.building2 ?? null, building3: b.building3 ?? null, focus: b.focus, level: b.level, lander: b.lander, damage: b.damage });
 /** Ground-war numbers a block's buildings and city focus add up to (fort, shield range, garrison, flak). */
 export function defenceOf(b: Block): { fort: number; shield: number; garrison: number; flak: number } {
   const out = { fort: 0, shield: -1, garrison: 0, flak: 0 };

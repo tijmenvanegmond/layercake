@@ -5,7 +5,7 @@
 // "military": troops and defence buildings, "all": every building and district level too). Ground guns shoot back up at the slots they reach (skyFire).
 import { addDebris, wreckOf } from "./debris.ts";
 import { BERTH } from "./data.ts";
-import { BUILDING_BY_ID, buildingsOn, economy, ringDist, withoutBuilding } from "./engine.ts";
+import { BUILDING_BY_ID, buildingsOn, economy, ringDist, wound } from "./engine.ts";
 import { coverMask, coverRange, covers, highPosts, speedOf, stepToward } from "./formations.ts";
 import type { Empire } from "./factions.ts";
 import { atWarWith, factionOf, patchFaction, shipsOf, sideName, sideOf, sides } from "./factions.ts";
@@ -230,31 +230,22 @@ export function bombTarget(b: Block, mode: Bombard): { kind: "building"; id: str
   if (bs.length) return { kind: "building", id: bs[0] };
   return b.district && b.level > 1 ? { kind: "level" } : null;
 }
-/** Knock down what `bombTarget` names on block i. */
-function knock(s: GameState, i: number, t: NonNullable<ReturnType<typeof bombTarget>>): GameState {
-  const blocks = s.blocks.map((b, k) => {
-    if (k !== i) return b;
-    if (t.kind === "level") return { ...b, level: b.level - 1 };
-    return withoutBuilding(b, t.id);
-  });
-  return { ...s, blocks };
-}
+/** Does a bomb under `mode` fall on this block at all: military mode only on a block with a military building, all on
+ *  any block of the colony's with a district or building (a level-1 district can't fall, but it can be ruined). */
+export const bombable = (b: Block | undefined, mode: Bombard) =>
+  !!b && mode !== "off" && b.owned && !b.holder && (mode === "all" ? !!b.district || buildingsOn(b).length > 0 : !!bombTarget(b, mode));
 
 /** One month of bombs on the structures of colony `s` (its owner's view) by `ships` in low orbit over it: each ship
- *  whose fleet allows it hits the block right under its slot, for its attack in wear; a block worn past BERTH.hp
- *  (BERTH.levelHp for a district level) loses that thing. Returns the new state and how many things fell. */
+ *  whose fleet allows it hits the block right under its slot for its attack x BERTH.wear in damage (damage.ts); damage
+ *  that tops out knocks down what `bombTarget` names. Returns the new state and how many things fell. */
 export function bombStructures(s: GameState, ships: readonly { slot: number; attack: number; mode: Bombard }[]): { s: GameState; fell: number } {
-  const wear: Record<number, number> = { ...(s.bombed ?? {}) };
   let out = s, fell = 0;
   for (const sh of ships) {
-    const i = sh.slot, b = out.blocks[i], t = b && bombTarget(b, sh.mode);
-    if (!t) continue;
-    wear[i] = (wear[i] ?? 0) + sh.attack * BERTH.wear;
-    const hp = t.kind === "level" ? BERTH.levelHp : BERTH.hp;
-    if (wear[i] >= hp) { out = knock(out, i, t); wear[i] -= hp; fell++; }
+    if (!bombable(out.blocks[sh.slot], sh.mode)) continue;
+    const r = wound(out, sh.slot, sh.attack * BERTH.wear, (b) => bombTarget(b, sh.mode));
+    out = r.s; fell += r.fell.length;
   }
-  for (const k of Object.keys(wear)) if (wear[+k] <= 0 || !bombTarget(out.blocks[+k], "all")) delete wear[+k];
-  return { s: { ...out, bombed: Object.keys(wear).length ? wear : undefined }, fell };
+  return { s: out, fell };
 }
 /** The fleet of a warship, for its bombing order. */
 export const fleetFor = (e: Empire, by: string, w: Warship) => factionOf(e, by)?.navy.find((f) => f.id === w.fleet);
