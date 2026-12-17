@@ -559,20 +559,19 @@ export interface ShipClassDef {
 }
 export const SHIP_CLASSES: Record<ShipClass, ShipClassDef> = {
   frigate: { id: "frigate", name: "Frigate", cost: WARSHIP.cost, buildMonths: WARSHIP.buildMonths, hp: WARSHIP.hp, attack: WARSHIP.attack, perHop: 1.5,
-    upkeep: WARSHIP.upkeep, repair: WARSHIP.repair, desc: "Cheap and fast: raids, pickets and blockades", yard: 1, cover: [1, 2] },
+    upkeep: WARSHIP.upkeep, repair: WARSHIP.repair, desc: "Cheap and fast: raids, pickets and blockades", yard: 1, cover: [2, 3] },
   cruiser: { id: "cruiser", name: "Cruiser", cost: { alloys: 140, minerals: 80 }, buildMonths: 7, hp: 90, attack: 25, perHop: 3,
-    upkeep: { alloys: 2 }, repair: 8, desc: "Line ship: heavy hull and guns, slow. Needs a Drydock", yard: 2, cover: [1, 3] },
+    upkeep: { alloys: 2 }, repair: 8, desc: "Line ship: heavy hull and guns, slow. Needs a Drydock", yard: 2, cover: [2, 4] },
   battleship: { id: "battleship", name: "Battleship", cost: { alloys: 320, minerals: 160 }, buildMonths: 12, hp: 240, attack: 55, perHop: 4.5,
-    upkeep: { alloys: 4.5 }, repair: 12, desc: "Siege ship: a wall of hull and the heaviest bombs, very slow. Needs a Fleet Yard", yard: 3, cover: [2, 4] },
+    upkeep: { alloys: 4.5 }, repair: 12, desc: "Siege ship: a wall of hull and the heaviest bombs, very slow. Needs a Fleet Yard", yard: 3, cover: [3, 5] },
 };
 /** Warships in orbit slots (berths.ts, Tijmen 2026-12-11): in low orbit each ship holds a slot, covers a few blocks
  *  either side of it (ShipClassDef.cover: drop cover, pods), and bombs the block right under it: `wear` per point of
  *  attack a month; a building falls at `hp`, a district level at `levelHp`. */
 export const BERTH = { wear: 1, hp: 60, levelHp: 100 };
 /** Fleets in high orbit (formations.ts, 2026-12-17). `speed`: a ship moves one slot a month per this many blocks of
- *  the ring (at least `minSpeed`). `warn`: months ahead a fleet sees an enemy fleet coming and sends a group to meet it where it comes in; `odds`: that group's power over the
- *  incoming fleet's. `platformCover`: blocks a defence platform covers either side of its own. */
-export const FORM = { speed: 5, minSpeed: 2, warn: 2, odds: 1.2, platformCover: 2 };
+ *  the ring (at least `minSpeed`). `warn`: months ahead a fleet sees an enemy fleet coming and goes to meet it where it comes in. `platformCover`: blocks a defence platform covers either side of its own. */
+export const FORM = { speed: 5, minSpeed: 2, warn: 2, platformCover: 2 };
 /** Fleets: named groups of warships with standing orders (src/rules/navy.ts). */
 export const FLEET = {
   /** A fleet set to withdraw pulls back to repair when its hull falls below this share... */

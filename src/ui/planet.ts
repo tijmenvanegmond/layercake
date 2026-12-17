@@ -426,10 +426,10 @@ const arcBetween = (R: number, a0: number, a1: number) => {
   while (d < -Math.PI) d += 2 * Math.PI;
   return `M${pt(R, a0)} A${rad(R).toFixed(1)},${rad(R).toFixed(1)} 0 0 ${d > 0 ? 1 : 0} ${pt(R, a0 + d)}`;
 };
-const ROLE_TEXT: Record<Role, string> = { pincer: "flanking the enemy stack (pincer)", intercept: "going to meet an enemy fleet coming in", spread: "spreading out to blockade" };
+const ROLE_TEXT: Record<Role, string> = { engage: "closing on the enemy stack", intercept: "going to meet an enemy fleet coming in", hold: "holding", blockade: "spreading out to blockade" };
 /** The fight in orbit, readable at a glance (formations.ts): with one of your fleets picked, the stretches of each orbit
  *  your ships there cover light up on the orbit line itself (a blockade holds and drop pods meet your guns there; the
- *  plain rest is open); every high-orbit ship's move toward its post (pincers, intercepts, spreading out); and enemy
+ *  plain rest is open); every high-orbit stack's move (closing on the enemy, going to meet a fleet coming in); and enemy
  *  fleets about to come in. */
 function fleetMarks(n: number, planet: number): string {
   let out = "";
@@ -461,7 +461,7 @@ function fleetMarks(n: number, planet: number): string {
     const count = posts.filter((q) => `${q.side}:${q.from}:${q.to}` === k).length;
     const [x, y] = xy(R, a1);
     out += `<g class="fpost ${p.role}"><path d="${arcBetween(R, a0, a1)}" stroke="${color}"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="${color}"/>`
-      + `<title>${p.side === "player" ? "Your" : RIVAL_BY_ID[p.side]?.name ?? "Enemy"} ${count > 1 ? `${count} ships` : "ship"} ${ROLE_TEXT[p.role]}: block ${p.from + 1} → ${p.to + 1}</title></g>`;
+      + `<title>${p.side === "player" ? "Your" : RIVAL_BY_ID[p.side]?.name ?? "Enemy"} ${count > 1 ? `stack of ${count}` : "ship"} ${ROLE_TEXT[p.role]}: block ${p.from + 1} → ${p.to + 1}</title></g>`;
   }
   // enemy fleets about to arrive: where they will come in
   for (const g of incoming(ui.empire, "player", planet)) {

@@ -6,7 +6,7 @@
 import { addDebris, wreckOf } from "./debris.ts";
 import { BERTH } from "./data.ts";
 import { BUILDING_BY_ID, buildingsOn, economy, ringDist, withoutBuilding } from "./engine.ts";
-import { coverMask, coverRange, covers, highPosts, stepToward } from "./formations.ts";
+import { coverMask, coverRange, covers, highPosts, speedOf, stepToward } from "./formations.ts";
 import type { Empire } from "./factions.ts";
 import { atWarWith, factionOf, patchFaction, shipsOf, sideName, sideOf, sides } from "./factions.ts";
 import { planetOf } from "./galaxy.ts";
@@ -109,7 +109,10 @@ export function berth(e: Empire, monthly = false): Empire {
           for (let k = 0; k < n; k++) { const i = (start + k) % n; if (land.has(i) && !cov[i]) { b = i; break; } }
           if (b < 0) break;
           const r = coverRange(w);
-          const s = [...Array(n).keys()].map((d) => (b + r - (d % 2 ? -1 : 1) * Math.ceil(d / 2) + n) % n).find((t) => !used.has(t) && covers(n, t, r, b));
+          // the slot r past it (its cover starts there), else the nearest one that still covers it; over their land if
+          // it can be (where it can bomb)
+          const fits = [...Array(n).keys()].map((d) => (b + r - (d % 2 ? -1 : 1) * Math.ceil(d / 2) + n) % n).filter((t) => !used.has(t) && covers(n, t, r, b));
+          const s = fits.find((t) => land.has(t)) ?? fits[0];
           if (s === undefined) break;
           used.add(s); got.set(w, s);
           for (let k = 0; k < n; k++) if (covers(n, s, r, k)) cov[k] = true;
@@ -171,7 +174,9 @@ export function berth(e: Empire, monthly = false): Empire {
       const w = shipsOf(mid, p.side).find((x) => x.id === p.id);
       if (!w || w.came !== undefined || p.to === p.from) continue;
       if (!moved.has(p.side)) moved.set(p.side, new Map());
-      moved.get(p.side)!.set(w.id, { ...w, slot: stepToward(n, p.from, p.to) });
+      // closing on an enemy stack that closes on it too: half the gap a month at most, so the two meet, not cross
+      const step = p.role === "engage" ? Math.min(speedOf(n), Math.max(1, Math.ceil(ringDist(n, p.from, p.to) / 2))) : speedOf(n);
+      moved.get(p.side)!.set(w.id, { ...w, slot: stepToward(n, p.from, p.to, step) });
     }
   }
   let next = applyPlaced(mid, moved);

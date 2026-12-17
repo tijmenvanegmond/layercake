@@ -4,9 +4,9 @@ import { SHIP_CLASSES } from "./data.ts";
 import { berth, colonyOn, tickEmpire } from "./empire.ts";
 import { ringDist } from "./engine.ts";
 import type { Empire, Rival } from "./empire.ts";
-import { coverMask, entrySlot, highPosts, incoming, offset, speedOf, stepToward } from "./formations.ts";
+import { coverMask, entrySlot, highPosts, incoming, speedOf, stepToward } from "./formations.ts";
 import { pathBetween, sysOf } from "./galaxy.ts";
-import { groupLoose } from "./navy.ts";
+import { groupLoose, setStance } from "./navy.ts";
 import { battle, newWarship, sieges } from "./war.ts";
 import type { Warship } from "./war.ts";
 import { richColony } from "./testkit.ts";
@@ -64,42 +64,56 @@ test("battle at the edges: only ships within reach of an enemy fire and take hit
   assert.equal(battle([ship(1, p, 12, 1)], theirs, new Set(), new Set(), () => n).fights.length, 0);
 });
 
-test("Auto with nobody to fight: the fleet fans out evenly round the ring, a step at a time", () => {
+test("high orbit: a fleet is always one stack; with nobody to fight it holds", () => {
   let { e, a } = richColony();
   const n = n0(e, a);
   e = fleetAt(e, 4, a, 3);
-  e = berth(e, true);
-  assert.ok(new Set(slotsOf(e.warships)).size > 1, "fans out");
-  for (let k = 0; k < 4; k++) e = berth(e, true);
-  const done = slotsOf(e.warships).sort((x, y) => x - y), gaps = done.map((s, i) => ringDist(n, s, done[(i + 1) % 4]));
-  assert.ok(Math.max(...gaps) - Math.min(...gaps) <= 1, `evenly: ${done} on ${n}`);
-  assert.ok(done.includes(3), "the first ship holds where it was, so the spread doesn't drift");
-  assert.ok(highPosts(e, a).every((p) => p.role === "spread"));
+  for (let k = 0; k < 3; k++) e = berth(e, true);
+  assert.deepEqual(slotsOf(e.warships), [3, 3, 3, 3]);
+  assert.ok(highPosts(e, a).every((p) => p.role === "hold"));
+  // a fleet split over slots (an old save) closes up on its first ship
+  e = berth({ ...e, warships: e.warships.map((w, i) => ({ ...w, slot: (3 + i) % n })) }, true);
+  assert.equal(new Set(slotsOf(e.warships)).size, 1);
   // a step is at most speedOf(n) slots, the short way round
   assert.equal(stepToward(n, 0, Math.floor(n / 2) - 1), speedOf(n));
   assert.equal(stepToward(n, 0, n - 1), n - 1);
 });
 
-test("Auto: pincer the enemy stack from both flanks; ships that came in this month hold as a stack", () => {
+test("Blockade stance: the fleet spreads evenly round high orbit and holds there", () => {
+  let { e, a } = richColony();
+  const n = n0(e, a);
+  e = fleetAt(e, 4, a, 3);
+  e = setStance(e, e.navy[0].id, "blockade");
+  for (let k = 0; k < 5; k++) e = berth(e, true);
+  const done = slotsOf(e.warships).sort((x, y) => x - y), gaps = done.map((s, i) => ringDist(n, s, done[(i + 1) % 4]));
+  assert.ok(Math.max(...gaps) - Math.min(...gaps) <= 1, `evenly: ${done} on ${n}`);
+  assert.ok(done.includes(3), "the first ship holds where it was, so the spread doesn't drift");
+  assert.ok(highPosts(e, a).every((p) => p.role === "blockade" && p.to === p.from), "and holds");
+});
+
+test("Auto: the stack closes on the enemy stack until in reach (both sides); ships that came in this month hold", () => {
   let { e, a } = richColony();
   const n = n0(e, a), c = (Math.floor(n / 2) + 2) % n;
   e = atWar(fleetAt(e, 4, a, 0));
   e = withRival(e, { warships: [200, 201].map((id) => ship(id, a, c, 1)) });
-  const posts = highPosts(e, a).filter((p) => p.side === "player");
-  assert.ok(posts.every((p) => p.role === "pincer"));
-  const r = SHIP_CLASSES.frigate.cover[1];
-  assert.deepEqual([...new Set(posts.map((p) => offset(n, c, p.to)))].sort((x, y) => x - y), [-r, r], "half on each flank, just within reach");
-  // the rival flies Auto too: it pincers your stack
-  assert.ok(highPosts(e, a).filter((p) => p.side !== "player").every((p) => p.role === "pincer" && ringDist(n, p.to, 0) === r));
+  const posts = highPosts(e, a).filter((p) => p.side === "player"), r = SHIP_CLASSES.frigate.cover[1];
+  assert.ok(posts.every((p) => p.role === "engage"));
+  assert.equal(new Set(posts.map((p) => p.to)).size, 1, "as one stack");
+  assert.equal(ringDist(n, posts[0].to, c), r, "just within reach of theirs");
+  assert.ok(highPosts(e, a).filter((p) => p.side !== "player").every((p) => p.role === "engage" && ringDist(n, p.to, 0) === r), "they close on yours too");
   const moved = berth(e, true);
-  assert.ok(moved.warships.every((w) => ringDist(n, w.slot!, 0) <= speedOf(n)), "a step at a time");
+  assert.equal(new Set(slotsOf(moved.warships)).size, 1);
+  assert.ok(ringDist(n, moved.warships[0].slot!, 0) <= speedOf(n), "a step at a time");
+  // in reach already: it stays put
+  const near = withRival(e, { warships: [200, 201].map((id) => ship(id, a, r, 1)) });
+  assert.ok(highPosts(near, a).filter((p) => p.side === "player").every((p) => p.to === 0));
   // ships that just came in stay where they came in this month
   const fresh = berth({ ...e, warships: e.warships.map((w) => ({ ...w, came: 5 })) }, true);
   assert.deepEqual(slotsOf(fresh.warships), slotsOf(e.warships));
   assert.ok(fresh.warships.every((w) => w.came === undefined), "and forget where they came from");
 });
 
-test("Auto after winning: a group goes to meet an enemy fleet coming in, the rest stay spread", () => {
+test("Auto after winning: the stack goes to meet an enemy fleet where it comes in", () => {
   let { e, a } = richColony();
   e = atWar({ ...e, known: e.galaxy.systems.map((_, i) => i) });
   const n = n0(e, a), home = sysOf(a);
@@ -112,10 +126,7 @@ test("Auto after winning: a group goes to meet an enemy fleet coming in, the res
   assert.equal(inc.length, 1);
   assert.equal(inc[0].slot, entrySlot(e.galaxy, n, a, from));
   const posts = highPosts(e, a).filter((p) => p.side === "player");
-  const go = posts.filter((p) => p.role === "intercept");
-  assert.ok(go.length >= 1 && go.length < 6, "a group, not the whole fleet");
-  assert.ok(go.every((p) => p.to === inc[0].slot), "to where it comes in");
-  assert.ok(posts.filter((p) => p.role === "spread").length === 6 - go.length);
+  assert.ok(posts.every((p) => p.role === "intercept" && p.to === inc[0].slot), "the whole stack, to where it comes in");
   // it comes in where the lane points, and meets the group there
   let t = berth(berth(e, true), true), fight;
   for (let k = 0; k < 3 && !fight; k++) { t = tickEmpire(t); fight = t.battles?.find((b) => b.planet === a); }

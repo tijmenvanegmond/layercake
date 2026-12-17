@@ -7,13 +7,14 @@
 // - Fire: a unit only shoots enemies within its cover of its own slot, so spread-out
 //   fleets meet at their edges and only the ships there trade fire (war.ts battle).
 // - Low orbit is the siege (berths.ts): one ship a slot, over aimed or enemy blocks. High orbit has one behaviour,
-//   Auto (Tijmen 2026-12-17: the only mode), for you and every rival: arrive as a stack where the lane comes in, fan out
-//   to pincer the heaviest enemy stack from both flanks, and once nothing is left to fight spread out to blockade,
-//   sending groups to meet enemy fleets coming in. Ships move speedOf(n) slots a month toward their post.
+//   Auto, for you and every rival, and a fleet there is always one stack (Tijmen 2026-12-17): it comes in as a stack
+//   where the lane comes in, closes on the enemy's heaviest stack until it is in reach, and once nothing is left to
+//   fight goes to meet the strongest enemy fleet coming in. A fleet on the Blockade stance spreads evenly round the
+//   ring instead and holds there. Ships move speedOf(n) slots a month.
 import { FORM } from "./data.ts";
 import { ringDist } from "./engine.ts";
 import type { Empire } from "./factions.ts";
-import { atWarWith, shipsOf, sideOf, sides } from "./factions.ts";
+import { atWarWith, factionOf, shipsOf, sideOf, sides } from "./factions.ts";
 import { idxOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import { jumpAngle } from "./nav.ts";
@@ -99,17 +100,17 @@ function heaviest(foes: readonly Unit[], n: number, near: number): number {
   return best;
 }
 
-/** What a ship in high orbit is doing: pincering an enemy stack, meeting a fleet coming in, or spreading out to blockade. */
-export type Role = "pincer" | "intercept" | "spread";
+/** What a fleet in high orbit is doing: its stack closing on an enemy stack, meeting a fleet coming in, or holding; or
+ *  (Blockade stance) spread evenly round the ring. */
+export type Role = "engage" | "intercept" | "hold" | "blockade";
 /** A ship's post in high orbit this month: where it is, where it heads, and why. */
 export interface Post { side: string; id: number; fleet?: number; from: number; to: number; role: Role }
 
 /** Evenly round the ring from the slot a0 the first ship holds (it stays put, so the spread doesn't drift); the others
  *  take the posts in their order clockwise from it, and each goes the short way, so a stack fans out both ways. */
-function spread(n: number, ships: readonly Warship[], a0: number): Post[] {
+function spread(n: number, ships: readonly Warship[], a0: number): { w: Warship; to: number }[] {
   const k = ships.length, cw = (w: Warship) => (((w.slot! - a0) % n) + n) % n;
-  const order = [...ships].sort((a, b) => cw(a) - cw(b) || a.id - b.id);
-  return order.map((w, j) => ({ side: "", id: w.id, fleet: w.fleet, from: w.slot!, to: wrap(n, a0 + (j * n) / k), role: "spread" as const }));
+  return [...ships].sort((a, b) => cw(a) - cw(b) || a.id - b.id).map((w, j) => ({ w, to: wrap(n, a0 + (j * n) / k) }));
 }
 
 /** Where every ship in high orbit over `planet` heads this month (Auto; berths.ts moves them there
@@ -121,36 +122,37 @@ export function highPosts(e: Empire, planet: number): Post[] {
   for (const id of sides(e)) {
     const ws = shipsOf(e, id).filter((w) => !flying(w) && overPlanet(w) === planet && layerOf(w) === 1 && w.slot !== undefined && w.slot < n);
     if (!ws.length) continue;
+    const sideAt = new Map<number, string>();
     const foes: Unit[] = sides(e).filter((o) => o !== id && atWarWith(e, id, o))
-      .flatMap((o): Unit[] => [...shipsOf(e, o), ...platformsOf(sideOf(e, o))])
-      .filter((u) => !flying(u) && overPlanet(u) === planet && slotOf(u) !== undefined && slotOf(u)! < n);
+      .flatMap((o): Unit[] => [...shipsOf(e, o), ...platformsOf(sideOf(e, o))].filter((u) => !flying(u) && overPlanet(u) === planet && slotOf(u) !== undefined && slotOf(u)! < n)
+        .map((u) => { if (!sideAt.has(slotOf(u)!)) sideAt.set(slotOf(u)!, o); return u; }));
     const groups = new Map<number, Warship[]>();
     for (const w of ws) groups.set(w.fleet ?? -1, [...(groups.get(w.fleet ?? -1) ?? []), w]);
     let comers: ReturnType<typeof incoming> | null = null;
-    for (const [, gs] of [...groups].sort((a, b) => a[0] - b[0])) {
+    for (const [fid, gs] of [...groups].sort((a, b) => a[0] - b[0])) {
+      // a fleet in high orbit is always one stack (Tijmen 2026-12-17): it moves as one, on its first ship's slot
       const ships = [...gs].sort((a, b) => a.id - b.id), lead = ships[0].slot!;
-      const c = foes.length ? heaviest(foes, n, lead) : undefined;
-      const posts: Post[] = [];
-      const at = (w: Warship, to: number, role: Role) => posts.push({ side: id, id: w.id, fleet: w.fleet, from: w.slot!, to: wrap(n, to), role });
-      if (c !== undefined) {
-        // pincer: half the fleet to each flank of the enemy's heaviest stack, just within reach of it
-        const order = [...ships].sort((a, b) => offset(n, c, a.slot!) - offset(n, c, b.slot!) || a.id - b.id);
-        const left = order.length === 1 ? (offset(n, c, order[0].slot!) < 0 ? 1 : 0) : Math.floor(order.length / 2);
-        order.forEach((w, j) => at(w, c + (j < left ? -1 : 1) * Math.max(1, coverRange(w)), "pincer"));
-      } else {
-        // won (or nobody here): meet each fleet coming in with enough ships, spread the rest round the ring
-        comers ??= incoming(e, id, planet);
-        let free = ships;
-        for (const g of comers) {
-          if (!free.length) break;
-          const need = fleetPower(g.ships) * FORM.odds, near = [...free].sort((a, b) => ringDist(n, a.slot!, g.slot) - ringDist(n, b.slot!, g.slot) || a.id - b.id);
-          const pick: Warship[] = [];
-          for (const w of near) { if (fleetPower(pick) >= need) break; pick.push(w); }
-          for (const w of pick) at(w, g.slot, "intercept");
-          free = free.filter((w) => !pick.includes(w));
-        }
-        if (free.length) posts.push(...spread(n, free, free[0].slot!));
+      if (fid >= 0 && factionOf(e, id)?.navy.find((f) => f.id === fid)?.stance === "blockade") {
+        // Blockade stance: spread evenly round the ring and hold there, covering as much of it as the ships can
+        out.push(...spread(n, ships, lead).map(({ w, to }) => ({ side: id, id: w.id, fleet: w.fleet, from: w.slot!, to, role: "blockade" as const })));
+        continue;
       }
+      const reach = Math.max(1, Math.min(...ships.map(coverRange)));
+      const c = foes.length ? heaviest(foes, n, lead) : undefined;
+      let to = lead, role: Role = "hold";
+      if (c !== undefined) {
+        // close on the enemy's heaviest stack from the side it is on, until every ship reaches it
+        // (right across the ring, the two sides go opposite ways round, so they meet rather than chase)
+        let d = offset(n, c, lead);
+        if (d * 2 === n) d = id < (sideAt.get(c) ?? "") ? d : -d;
+        to = Math.abs(d) <= reach ? lead : c + (d < 0 ? -reach : reach);
+        role = "engage";
+      } else {
+        // won (or nobody here): go and meet the strongest fleet coming in, where it comes in
+        comers ??= incoming(e, id, planet);
+        if (comers.length) { to = comers[0].slot; role = "intercept"; }
+      }
+      const posts: Post[] = ships.map((w) => ({ side: id, id: w.id, fleet: w.fleet, from: w.slot!, to: wrap(n, to), role }));
       out.push(...posts.map((p) => ({ ...p, side: id })));
     }
   }
