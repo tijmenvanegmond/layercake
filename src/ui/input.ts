@@ -2,8 +2,10 @@
 import { DEPOT, SHIP_CLASS_IDS, SHIP_CLASSES, TERRAIN_ACTIONS } from "../rules/data.ts";
 import { buildingsOn, mateOf, actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setShares, LIFTABLE, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { BOMBARDS } from "../rules/berths.ts";
+import { FORMATIONS } from "../rules/formations.ts";
+import type { Formation } from "../rules/formations.ts";
 import type { Bombard } from "../rules/berths.ts";
-import { checkDetach, checkScrap, checkTransfer, detachShip, scrapShip, shipName, transferShip, checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
+import { checkDetach, checkScrap, checkTransfer, detachShip, scrapShip, shipName, transferShip, checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setFormation, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
 import type { Order, Stance } from "../rules/navy.ts";
 import { buildMiner, buildRing, cancelYard, moveYard, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, recallFromBelt, sendMiner, checkDisband, checkRaiseArmy, disbandArmy, raiseArmy } from "../rules/empire.ts";
 import { attackFleet, commandTo, pickArmy, pickCiv, pickFleet, pickGarrison, pickMiner, pickShip, refreshPlan, showForces } from "./command.ts";
@@ -496,6 +498,10 @@ document.addEventListener("click", (e) => {
     const id = Number(el.dataset.fleetstance), f = ui.empire.navy?.find((x) => x.id === id);
     const next = (el.dataset.stance as Stance | undefined) ?? (f ? STANCES[(STANCES.indexOf(stanceOf(f)) + 1) % STANCES.length] : undefined);
     if (f && next) { ui.empire = setStance(ui.empire, id, next); save(); sfx.click(); }
+  }
+  else if (el.dataset.fleetform) {
+    const id = Number(el.dataset.fleetform), form = el.dataset.form as Formation;
+    if (FORMATIONS.includes(form)) { ui.empire = setFormation(ui.empire, id, form); save(); sfx.click(); }
   }
   else if (el.dataset.fleetbomb) {
     const id = Number(el.dataset.fleetbomb), mode = el.dataset.bomb as Bombard;

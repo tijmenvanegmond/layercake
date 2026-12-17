@@ -6,7 +6,9 @@ import { ORBITAL_ART, SHIP_ART, spriteUrl } from "./sprites.ts";
 import { battleShowing } from "./battle.ts";
 import { domesSvg } from "./siege.ts";
 import { colonyOn, dropTargets, landersOf, over, RIVAL_BY_ID, rivalOn } from "../rules/empire.ts";
-import { classOf, layerOf } from "../rules/war.ts";
+import { classOf, flying, layerOf, overPlanet } from "../rules/war.ts";
+import { coverMask, highPosts, incoming } from "../rules/formations.ts";
+import type { Role } from "../rules/formations.ts";
 import { sysOf } from "../rules/galaxy.ts";
 import { LIGHT, pixelRing } from "./pixel.ts";
 import type { Sites } from "./pixel.ts";
@@ -414,7 +416,51 @@ function orbitFleets(n: number, shown: GameState): string {
       }
     }
   }
-  return out + dropMarks(n, planet);
+  return out + dropMarks(n, planet) + fleetMarks(n, planet);
+}
+
+/** An arc along radius R from block-angle a0 to a1, the short way round. */
+const arcBetween = (R: number, a0: number, a1: number) => {
+  let d = a1 - a0;
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d < -Math.PI) d += 2 * Math.PI;
+  return `M${pt(R, a0)} A${rad(R).toFixed(1)},${rad(R).toFixed(1)} 0 0 ${d > 0 ? 1 : 0} ${pt(R, a0 + d)}`;
+};
+const ROLE_TEXT: Record<Role, string> = { stack: "closing up into a stack", line: "forming a line", blockade: "spreading out to blockade", pincer: "flanking the enemy stack (pincer)", intercept: "going to meet an enemy fleet coming in", spread: "spreading out to blockade" };
+/** The fight in orbit, readable at a glance (formations.ts): with one of your fleets picked, what your ships cover (a band
+ *  under low orbit; red where there are gaps a blockade doesn't hold and pods and freighters get through); every
+ *  high-orbit ship's move toward its post (pincers, intercepts, spreading out); and enemy fleets about to come in. */
+function fleetMarks(n: number, planet: number): string {
+  let out = "";
+  const picked = ui.fleet !== null && ui.empire.warships.some((w) => w.fleet === ui.fleet && !flying(w) && overPlanet(w) === planet);
+  if (picked) {
+    const mine = over(ui.empire.warships, planet), m = coverMask(mine, n), R = layerR(0) - 16, h = Math.PI / n;
+    for (let i = 0; i < n; i++) {
+      const a = ang(n, i);
+      out += `<path class="fcover ${m[i] ? "on" : "gap"}" d="M${pt(R, a - h + 0.01)} A${rad(R).toFixed(1)},${rad(R).toFixed(1)} 0 0 1 ${pt(R, a + h - 0.01)}"><title>Block ${i + 1}: ${m[i] ? "covered by your ships: a blockade holds here, drop pods meet your guns" : "a gap: freighters and drop pods get through here"}</title></path>`;
+    }
+  }
+  const posts = highPosts(ui.empire, planet).filter((p) => p.to !== p.from && (p.side === "player" || ui.empire.known.includes(sysOf(planet))));
+  // one arrow per group heading the same way
+  const seen = new Set<string>();
+  for (const p of posts) {
+    const k = `${p.side}:${p.from}:${p.to}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const R = layerR(1) + 30, a0 = ang(n, p.from), a1 = ang(n, p.to), color = holderColor(p.side);
+    const count = posts.filter((q) => `${q.side}:${q.from}:${q.to}` === k).length;
+    const [x, y] = xy(R, a1);
+    out += `<g class="fpost ${p.role}"><path d="${arcBetween(R, a0, a1)}" stroke="${color}"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="${color}"/>`
+      + `<title>${p.side === "player" ? "Your" : RIVAL_BY_ID[p.side]?.name ?? "Enemy"} ${count > 1 ? `${count} ships` : "ship"} ${ROLE_TEXT[p.role]}: block ${p.from + 1} → ${p.to + 1}</title></g>`;
+  }
+  // enemy fleets about to arrive: where they will come in
+  for (const g of incoming(ui.empire, "player", planet)) {
+    const a = ang(n, g.slot), [x, y] = xy(layerR(1) + 58, a), [x1, y1] = xy(layerR(1) + 78, a + 0.06), [x2, y2] = xy(layerR(1) + 78, a - 0.06);
+    const when = Math.max(0, g.arrive - ui.empire.month);
+    out += `<g class="fincoming"><path d="M${x.toFixed(1)},${y.toFixed(1)} L${x1.toFixed(1)},${y1.toFixed(1)} L${x2.toFixed(1)},${y2.toFixed(1)} Z" fill="${holderColor(g.side)}"/>`
+      + `<title>⚠ ${g.ships.length} ${RIVAL_BY_ID[g.side]?.name ?? "enemy"} warship${g.ships.length > 1 ? "s" : ""} coming in over block ${g.slot + 1} ${when ? `in ${when} month${when > 1 ? "s" : ""}` : "now"}</title></g>`;
+  }
+  return out;
 }
 const troopMix = (t: Partial<Record<string, number>>) => Object.entries(t).filter(([, v]) => (v ?? 0) > 0).map(([k, v]) => ` + ${v} ${k}`).join("");
 

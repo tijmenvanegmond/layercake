@@ -7,6 +7,7 @@ import type { Colony, Empire, Rival } from "./factions.ts";
 import { laneNeighbours, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import { strongEnough } from "./ground.ts";
+import { breaching } from "./invasions.ts";
 import { available, dispatch, withNearby } from "./logistics.ts";
 import { newResearch } from "./research.ts";
 import { arrivals, buildRing, buildShip, lacks, buildWarship, checkBuildRing, checkBuildShip, checkBuildWarship, checkInvade, checkSend, checkSurvey, invade, sendShip, shipyards, shipyardsAt, survey, surveyable } from "./ships.ts";
@@ -93,7 +94,7 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
     // target until they are strong enough to go down (invasions.ts), so it sends one where a few would do (up to five
     // ships' worth); reinforcing a foothold is always worth it
     const ready = (r.invadeAfter ?? 0) <= month && !besieging(r, month) && !r.fleet.some((f) => f.kind === "troops");
-    const target = ready ? e.colonies.find((c) => c.state.blockaded && r.warships.some((w) => w.to === undefined && w.at === sysOf(c.planet))) : undefined;
+    const target = ready ? e.colonies.find((c) => (c.state.blockaded || breaching(e, c.planet, r.id)) && r.warships.some((w) => w.to === undefined && w.at === sysOf(c.planet))) : undefined;
     const yard = target && byFreeYard(x).find((c) => !checkInvade(x, c.planet, target.planet));
     const foothold = target && r.colonies.some((c) => c.planet === target.planet);
     const inf = GROUND.troopShip.units + techSum(empireTechs(x), "troopUnits");

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BERTH } from "./data.ts";
-import { berth, bombStructures, bombTarget, colonyOn, dropOdds, gunShots, reaches, siegeOf, skyFire, station, tickEmpire, withColony } from "./empire.ts";
+import { berth, bombStructures, bombTarget, colonyOn, dropOdds, gunShots, covers, coverRange, siegeOf, skyFire, station, tickEmpire, withColony } from "./empire.ts";
 import { aimFleet, sendFleet, setBombard } from "./navy.ts";
 import type { Empire } from "./empire.ts";
 import { ringDist } from "./engine.ts";
@@ -74,7 +74,7 @@ test("a fleet bombs per its order over enemy land; drop cover counts only ships 
   assert.ok(ship.slot !== undefined, "berthed");
   const theirs = e.rivals[0].colonies[0].state;
   assert.ok(theirs.blocks[ship.slot!].owned, "it took a slot over their land");
-  const far = [...Array(n).keys()].find((i) => !reaches(n, ship.slot!, i))!;
+  const far = [...Array(n).keys()].find((i) => !covers(n, ship.slot!, coverRange(ship), i))!;
   assert.ok(dropOdds(e, target, "player", ship.slot!).cover > 0);
   assert.equal(dropOdds(e, target, "player", far).cover, 0);
   // order it to hold fire: no wear builds up

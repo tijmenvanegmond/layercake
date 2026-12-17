@@ -715,6 +715,14 @@ table.keys kbd { float: none; font-size: 10px; margin: 0; }
 .dropmark { fill: #ffd36b; fill-opacity: 0.35; stroke: #161826; stroke-width: 1; pointer-events: none; }
 .dropmark.hover { fill-opacity: 0.9; }
 .dropmark.set { fill: #ff7a5a; fill-opacity: 1; }
+.fcover { fill: none; stroke-width: 5; pointer-events: stroke; }
+.fcover.on { stroke: #7dd3ff; stroke-opacity: 0.45; }
+.fcover.gap { stroke: #ff4a4a; stroke-opacity: 0.85; animation: gapblink 1.2s steps(2) infinite; }
+@keyframes gapblink { 50% { stroke-opacity: 0.4; } }
+.fpost path { fill: none; stroke-width: 2.5; stroke-dasharray: 5 4; opacity: 0.85; }
+.fpost.intercept path { stroke-width: 4; stroke-dasharray: 8 3; }
+.fpost.pincer path { stroke-width: 3.5; }
+.fincoming path { stroke: #161826; stroke-width: 1.5; animation: gapblink 0.8s steps(2) infinite; }
 .dropline { stroke: #ff7a5a; stroke-width: 2; stroke-dasharray: 4 5; fill: none; opacity: 0.7; pointer-events: none; }
 .inv-layers { font-size: 12px; margin: 4px 0; display: grid; gap: 1px; }
 .inv-layers b { display: inline-block; width: 36px; color: #9aa3c7; }
