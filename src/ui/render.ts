@@ -4,8 +4,8 @@ import { planetOf, sysOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { othersOn } from "../rules/empire.ts";
-import { AUTO_LIFT, BASE_YIELD, HAPPY, POP, BUILD_TIME, BUILDERS, CITY, DIG, GOAL, LAUNCH, ORBIT_SYNERGIES, RING, SCAN, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { buildingsOn, bodyOfClass, popGrowth, actionName, depotCapacity, depotTarget, depotUsed, drainLevel, feedReserve, planOf, shareOf, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, buildEtas, builders, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
+import { AUTO_LIFT, BASE_YIELD, HAPPY, POP, BUILD_TIME, BUILDERS, CITY, DAMAGE, DIG, GOAL, LAUNCH, ORBIT_SYNERGIES, RING, SCAN, SYNERGIES, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { buildingsOn, damageSummary, bodyOfClass, popGrowth, actionName, depotCapacity, depotTarget, depotUsed, drainLevel, feedReserve, planOf, shareOf, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, buildEtas, builders, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID  } from "../rules/engine.ts";
 import type { Economy, Held } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { GameState, Resource } from "../rules/types.ts";
@@ -199,7 +199,18 @@ export function renderTools() {
     return;
   }
   const armed = ui.tool ? `<div class="armed">⚒ <b>${toolLabel(ui.tool)}</b> <span class="zero">Esc to stop</span></div>` : "";
-  setHtml("tools", `${armed}${foodPanel(economy(ui.state))}${queuePanel()}`);
+  setHtml("tools", `${armed}${foodPanel(economy(ui.state))}${repairPanel(ui.state)}${queuePanel()}`);
+}
+
+/** Devastation (damage.ts): shown once the colony has damaged blocks, with the auto repair switch. */
+function repairPanel(s: GameState) {
+  const d = damageSummary(s);
+  if (!d.blocks && !s.noRepair) return "";
+  const cost = economy(s).repair.minerals, on = !s.noRepair;
+  const tip = `Damaged blocks give less and nothing new goes up on them from ${DAMAGE.noBuild}%. Repairs start ${DAMAGE.calm} months after the last hit and cost ${DAMAGE.minerals}⛏ a point: faster beside a city and with Construction Drones`;
+  return `<h3 title="${tip}">Repairs <button class="mini" data-repair="${on ? 0 : 1}" title="${on ? "Stop repairing (saves minerals)" : "Repair damaged blocks again"}">🔧 Auto ${on ? "on" : "off"}</button></h3>`
+    + (d.blocks ? `<div class="${d.worst >= DAMAGE.noBuild ? "neg" : "zero"} hint">🔥 ${d.blocks} block${d.blocks > 1 ? "s" : ""} damaged (worst ${Math.round(d.worst)}%)`
+      + (on ? (d.mending ? ` · 🔧 ${d.mending} mending, ${fmt(cost)}⛏/mo` : " · 🔧 waiting for calm or minerals") : "") + `</div>` : `<div class="zero hint">Nothing damaged</div>`);
 }
 
 /** The Yard and Forces tabs (planet view, your colony): Forces is the outline of what is at this planet. */

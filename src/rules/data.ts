@@ -563,9 +563,22 @@ export const SHIP_CLASSES: Record<ShipClass, ShipClassDef> = {
     upkeep: { alloys: 4.5 }, repair: 12, desc: "Siege ship: a wall of hull and the heaviest bombs, very slow. Needs a Fleet Yard", yard: 3 },
 };
 /** Warships in orbit slots (berths.ts, Tijmen 2026-12-11): in low orbit each ship holds a slot, reaches `reach` blocks
- *  either side of it and of its lane partner (drop cover, pods), and bombs the block right under it: `wear` per point of
- *  attack a month; a building falls at `hp`, a district level at `levelHp`. */
-export const BERTH = { reach: 1, wear: 1, hp: 60, levelHp: 100 };
+ *  either side of it and of its lane partner (drop cover, pods), and bombs the block right under it: `wear` damage
+ *  (DAMAGE) per point of attack a month. */
+export const BERTH = { reach: 1, wear: 1 };
+/** Devastation (damage.ts, Tijmen 2026-12-17): each block carries damage 0..`ruin`. A damaged block's district and
+ *  buildings give (and use) that much less; at `ruin` it is a ruin that gives nothing, and damage that reaches `ruin`
+ *  knocks down one structure (a building, else a district level) and settles back to `afterFall`. Nothing can be built
+ *  on a block at `noBuild` or more until it is repaired below. Sources: bombs (BERTH.wear per attack), artillery
+ *  (`shell` per point of shell power), a block taken by force (`taken`) or in a revolt (`revolt`), a quake (`quake` on
+ *  the block, `quakeNear` next door). */
+export const DAMAGE = {
+  ruin: 100, afterFall: 60, noBuild: 50,
+  shell: 20, taken: 45, revolt: 25, quake: 50, quakeNear: 20,
+  /** Auto repair: once a block has been left alone `calm` months it heals `repair` a month, `nearCity` more within a
+   *  step of one of your cities, all of it times `droneMult` with the `drones` tech; each point costs `minerals`. */
+  calm: 3, repair: 4, nearCity: 4, drones: "construction_drones", droneMult: 2, minerals: 0.5,
+};
 /** Fleets: named groups of warships with standing orders (src/rules/navy.ts). */
 export const FLEET = {
   /** A fleet set to withdraw pulls back to repair when its hull falls below this share... */

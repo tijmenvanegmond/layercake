@@ -21,7 +21,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 29;
+export const SAVE_VERSION = 30;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -236,6 +236,19 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
         queue: (c.state.queue ?? []).map((o: any) => (o.action?.kind === "extend" ? { ...o, action: { kind: "extend", block: half - 1 } } : o)) } };
     };
     return { ...s, version: 29, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
+      rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
+  },
+  // v29 -> v30: devastation (damage.ts). Bomb wear on a block (it knocked a building down at 60) becomes its damage on
+  // the new 0..100 scale (a structure falls at 100), so a block half-way to losing something stays half-way.
+  29: (s) => {
+    const colony = (c: any) => {
+      if (!c.state?.blocks) return c;
+      const { bombed, ...st } = c.state;
+      if (!bombed) return c;
+      return { ...c, state: { ...st, blocks: st.blocks.map((b: any, i: number) =>
+        (bombed[i] > 0 ? { ...b, damage: Math.min(99, Math.round((bombed[i] * 100) / 60)), hitAt: st.tick ?? 0 } : b)) } };
+    };
+    return { ...s, version: 30, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
       rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
   },
 };

@@ -1,6 +1,7 @@
 // Actions on a ring: what they cost and take, whether they're allowed (check), ordering them into the build queue, and applying them.
 import { BUILD_TIME, BUILDERS, CITY, DIG, DISTRICTS, LAYERS, TERRAIN_ACTIONS, ORBIT_COST_STEP, TETHER, POP, REFUND, RING, SPRAWL, LEVELS } from "./data.ts";
 import { coreLeft, coreMax } from "./core.ts";
+import { tooDamaged } from "./damage.ts";
 import { economy, LIFTABLE, linkKey, linksAt, onTether, r2, skyLinks } from "./economy.ts";
 import type { ActiveSkyLink, ActiveSynergy } from "./economy.ts";
 import { freeSlot, SLOTS, actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ruinFind, scanBlocked, scanOf, scanWith, settle, slotsOf, TECH_BY_ID, techBlocked, techMult, techSum, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, waitingFor, levelOf, maxLevelOf, reachOf } from "./ring.ts";
@@ -308,14 +309,14 @@ export function check(state: GameState, a: Action): string | null {
     if (b.district === "city" && L >= LEVELS.techLevel && !state.techs.includes(LEVELS.tech)) return `Needs ${TECH_BY_ID[LEVELS.tech].name}`;
     const pops = LEVELS.pops[L] ?? 0;
     if (b.district !== "city" && pops && economy(state).pops < pops) return `Needs ${pops} pops in the colony`;
-    return busy(state, a.block) ?? afford(state, a);
+    return busy(state, a.block) ?? tooDamaged(b) ?? afford(state, a);
   }
   if (a.kind === "focus") {
     if (!FOCUS_BY_ID[a.id]) return "Unknown focus";
     if (b.district !== "city" || !b.owned) return "Only cities take a focus";
     if (levelOf(b) < LEVELS.slot2) return `Grow the city to level ${LEVELS.slot2} first`;
     if (b.focus === a.id) return "Already its focus";
-    return busy(state, a.block) ?? afford(state, a);
+    return busy(state, a.block) ?? tooDamaged(b) ?? afford(state, a);
   }
   const under = busy(state, a.block);
   if (under) return under;  // outposts: a new city may go on any scanned land beyond your borders (your cities scan past them); everything else needs held land
@@ -326,7 +327,7 @@ export function check(state: GameState, a: Action): string | null {
       const d = DISTRICT_BY_ID[a.id];
       if (!d) return "Unknown district";
       if (b.district) return "Block already has a district";
-      return groundFor(state, b, d) ?? afford(state, a);
+      return groundFor(state, b, d) ?? tooDamaged(b) ?? afford(state, a);
     }
     case "building": {
       const bd = BUILDING_BY_ID[a.id];
@@ -345,7 +346,7 @@ export function check(state: GameState, a: Action): string | null {
         return `${bd.name} only goes on ${bd.terrain.map((t) => TERRAIN_BY_ID[t].name.toLowerCase()).join(" or ")}${bd.anyTerrainTech ? ` (${TECH_BY_ID[bd.anyTerrainTech].name}: anywhere)` : ""}`;
       if (bd.core && !coreMax(state)) return "No molten core here to tap";
       if (bd.core && coreLeft(state) <= 0) return "The core is cold: nothing left to tap";
-      return afford(state, a);
+      return tooDamaged(b) ?? afford(state, a);
     }
     case "terrain": {
       const t = TERRAIN_ACTION_BY_ID[a.id];

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BERTH } from "./data.ts";
+import { BERTH, DAMAGE } from "./data.ts";
 import { berth, bombStructures, bombTarget, colonyOn, dropOdds, gunShots, reaches, siegeOf, skyFire, station, tickEmpire, withColony } from "./empire.ts";
 import { aimFleet, sendFleet, setBombard } from "./navy.ts";
 import type { Empire } from "./empire.ts";
@@ -57,11 +57,18 @@ test("bombs fall only on the block under the ship, as its order says", () => {
   // over block 3: it wears the flak battery down and knocks it out
   let x = s, months = 0;
   while (x.blocks[3].building && months < 20) { x = bombStructures(x, [{ slot: 3, attack: 10, mode: "military" }]).s; months++; }
-  assert.equal(months, Math.ceil(BERTH.hp / 10));
+  assert.equal(months, Math.ceil(DAMAGE.ruin / (10 * BERTH.wear)));
   assert.equal(x.blocks[3].district, "military", "the district stays");
-  // over the farm: military leaves it, all takes a level
-  assert.equal(bombStructures(s, [{ slot: 4, attack: 200, mode: "military" }]).fell, 0);
-  assert.equal(bombStructures(s, [{ slot: 4, attack: BERTH.levelHp, mode: "all" }]).s.blocks[4].level, 1);
+  assert.equal(x.blocks[3].damage, DAMAGE.afterFall, "the block stays badly damaged");
+  // over the farm: military leaves it untouched, all takes a level and then leaves the last level in ruins
+  const spared = bombStructures(s, [{ slot: 4, attack: 200, mode: "military" }]);
+  assert.equal(spared.fell, 0);
+  assert.equal(spared.s.blocks[4].damage, undefined, "no damage where no bomb fell");
+  const hit = bombStructures(s, [{ slot: 4, attack: DAMAGE.ruin / BERTH.wear, mode: "all" }]).s;
+  assert.equal(hit.blocks[4].level, 1);
+  const razed = bombStructures(hit, [{ slot: 4, attack: 500, mode: "all" }]);
+  assert.equal(razed.fell, 0, "a level-1 district never falls");
+  assert.equal(razed.s.blocks[4].damage, DAMAGE.ruin, "it stands in ruins");
 });
 
 test("a fleet bombs per its order over enemy land; drop cover counts only ships that reach the block", () => {
@@ -80,7 +87,8 @@ test("a fleet bombs per its order over enemy land; drop cover counts only ships 
   // order it to hold fire: no wear builds up
   if (ship.fleet !== undefined) {
     const quiet = tickEmpire(setBombard(e, ship.fleet, "off"));
-    assert.ok(!quiet.rivals[0].colonies[0].state.bombed, "no bombs");
+    const was = e.rivals[0].colonies[0].state.blocks;
+    assert.ok(quiet.rivals[0].colonies[0].state.blocks.every((b, i) => (b.damage ?? 0) <= (was[i].damage ?? 0)), "no new damage");
   }
 });
 

@@ -19,8 +19,8 @@
 // - Troop ships carry infantry plus the specialists of the colony they leave from; one drop pod per unit. The
 //   defender's cities and Flak Batteries shoot some down on the way in (flakLosses); commandos can't be hit.
 // - A colony with no city and no strength left falls: its blocks go to the side that beat it.
-import { BUILDINGS, CITY, CLIFF, DISTRICTS, GROUND, LEVELS, POP, TROOPS } from "./data.ts";
-import { buildingsOn, defenceOf, economy, FOCUS_BY_ID, focusMult, levelOf, neighbours, ringDist, settle, structure, TERRAIN_BY_ID } from "./engine.ts";
+import { BUILDINGS, CITY, CLIFF, DAMAGE, DISTRICTS, GROUND, LEVELS, POP, TROOPS } from "./data.ts";
+import { buildingsOn, defenceOf, economy, FOCUS_BY_ID, focusMult, levelOf, neighbours, ringDist, settle, structure, TERRAIN_BY_ID, wound } from "./engine.ts";
 import type { Block, BuildingDef, DistrictDef, GameState, Stack, TroopId, Troops } from "./types.ts";
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -153,7 +153,7 @@ export function nextTarget(s: GameState, enemy: string): { block: number; cost: 
 export const fronts = (s: GameState, enemy: string) => nextTarget(s, enemy) !== null;
 
 /** Block i changes hands: the winner's view takes it (by force), the loser's view marks it as the winner's.
- *  A city's people come with it; `deaths` of them die (a revolt: none). */
+ *  A city's people come with it; `deaths` of them die (a revolt: none). The block takes damage either way. */
 export function flip(winner: GameState, loser: GameState, wBy: string, i: number, deaths = POP.cityDeaths): [GameState, GameState] {
   const src = loser.blocks[i];
   const w = winner.blocks.map((b, k) => (k === i ? { ...b, ...structure(src), holder: undefined, taken: true, takenAt: winner.tick } : b));
@@ -166,7 +166,9 @@ export function flip(winner: GameState, loser: GameState, wBy: string, i: number
     loser = { ...loser, pops: r2(loser.pops - caught) };
     if (winner.pops !== undefined) winner = { ...winner, pops: r2(winner.pops + joined) };
   }
-  return [settle({ ...winner, blocks: w }), settle({ ...loser, blocks: l })];
+  // fighting over it (or a city rising) leaves scars on the block (damage.ts)
+  const won = wound({ ...winner, blocks: w }, i, deaths > 0 ? DAMAGE.taken : DAMAGE.revolt).s;
+  return [settle(won), settle({ ...loser, blocks: l })];
 }
 
 /** Lose this much strength: infantry first, then engineers, commandos and armor (whole units). */
@@ -531,6 +533,9 @@ export function shell(views: GroundView[], atWar: (a: string, b: string) => bool
   for (const sh of shells) {
     const f = vs.find((v) => v.by === sh.foe)!;
     f.state = sh.stack !== undefined ? { ...f.state, stacks: stacksOf(f.state).map((y) => (y.id === sh.stack ? takeLosses(y, sh.power) : y)) } : takeLosses(f.state, sh.power);
+    // the shells land on somebody's ground: that block takes damage (damage.ts)
+    const land = vs.find((v) => { const b = v.state.blocks[sh.block]; return !!b && !b.holder && (b.owned || !!b.taken); });
+    if (land) land.state = wound(land.state, sh.block, sh.power * DAMAGE.shell).s;
   }
   return { views: vs.map((v) => ({ ...v, state: tidy(v.state) })), shells };
 }

@@ -1,6 +1,6 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
 import { DEPOT, SHIP_CLASS_IDS, SHIP_CLASSES, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { buildingsOn, mateOf, actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setShares, LIFTABLE, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { buildingsOn, mateOf, actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setRepair, setShares, LIFTABLE, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { BOMBARDS } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
 import { checkDetach, checkScrap, checkTransfer, detachShip, scrapShip, shipName, transferShip, checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
@@ -22,7 +22,7 @@ import type { Route } from "../rules/logistics.ts";
 import { OUTPUTS } from "../rules/types.ts";
 import type { Action, Layer, Resource } from "../rules/types.ts";
 import { checkWin, feedback, orderFeedback, reject } from "./feedback.ts";
-import { closeMenu, menuAction, menuEl, openMenu } from "./menu.ts";
+import { closeMenu, damageLine, menuAction, menuEl, openMenu } from "./menu.ts";
 import { copyLog, ring, sfx, shake, toast, toastLog, toggleMute } from "./fx.ts";
 import { HOTKEYS, render, renderNewGame, TOOL_TEXT, toolKey } from "./render.ts";
 import { actionFor, clockRuns, resetEmpire, SIDE_TABS, rewind, rewindPoint, sameTarget, save, saveArt, ui, viewable } from "./state.ts";
@@ -105,6 +105,7 @@ tipProvider({
     else if (b.vision && t.blocker && !b.district) html += `<div class="zero">${t.blocker}</div>`;
     if (b.vision && !b.owned && !b.holder) html += `<div class="zero">Outside your borders: only a new city can go here</div>`;
     if (b.holder) html += `<div class="neg">Held by ${holderName(b.holder)}</div>`;
+    html += damageLine(ui.state, h.block);
     return withArt(h.block, html);
   },
   delay: 0,
@@ -591,6 +592,9 @@ document.addEventListener("click", (e) => {
     const l = { resource: val("lf-res") as Resource, amount: Number(val("lf-amt")), up: val("lf-dir") === "up" };
     ui.state = setLift(ui.state, l); save(); sfx.orbit();
     toast(`${l.up ? "⬆ Launching" : "⬇ Landing"} ${l.amount} ${l.resource} a month`, "good");
+  }
+  else if (el.dataset.repair !== undefined) {
+    ui.state = setRepair(ui.state, el.dataset.repair === "1"); save(); sfx.click();
   }
   else if (el.dataset.power) {
     const block = Number(el.dataset.power), on = el.dataset.on === "1";

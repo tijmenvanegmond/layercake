@@ -41,6 +41,7 @@ kbd { float: right; font: 9px/1 var(--label); color: var(--dim); border: 1px sol
 h3 { margin: 6px 0 4px; font: 9px/1.2 var(--label); letter-spacing: .02em; text-transform: uppercase; color: #a8acc8; display: flex; align-items: baseline; gap: 6px; }
 h3::before { content: ""; width: 4px; height: 4px; background: var(--gold); align-self: center; }
 h3 .sub { font: 13px var(--font); text-transform: none; color: var(--dim); }
+h3 button.mini { margin-left: auto; font: 13px var(--font); text-transform: none; min-height: 20px; line-height: 14px; }
 h3:first-child { margin-top: 0; }
 .hint { font-size: 13px; }
 .pos { color: var(--good); } .neg { color: var(--bad); } .zero { color: var(--dim); }

@@ -3,8 +3,8 @@
 // A block with a district opens on its card (level, slots, this month's yield, jobs, power, focus, synergies, defence);
 // hovering a choice shows its full stats in the one pixel tooltip (what it makes and uses, what the colony gains, the
 // level track for a level-up).
-import { BUILDINGS, CITY_FOCI, DISTRICTS, LEVELS, ORBITALS, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { buildingsOn, SLOTS, fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, heightBonus, levelOf, levelPerk, maxLevelOf, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, buildEtas, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { BUILDINGS, CITY_FOCI, DAMAGE, DISTRICTS, LEVELS, ORBITALS, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { buildingsOn, damageOf, damageStage, SLOTS, fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, heightBonus, levelOf, levelPerk, maxLevelOf, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, buildEtas, queueEta, queuedOn, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { Action, Block, Effect, GameState, Layer, Resource, Stock, Yield } from "../rules/types.ts";
 import { ui } from "./state.ts";
@@ -26,7 +26,7 @@ export const menuAction = (k: number) => items[k] ?? null;
 const lots = Object.fromEntries(RESOURCES.map((k) => [k, 1e9])) as Stock;
 const rich = (s: GameState): GameState => ({ ...s, stock: lots, orbitStock: lots, queue: [] });
 /** Shown greyed when the only problem is something you can fix: goods, tech, pops, a busy builder. */
-const fixable = (why: string) => /^Needs |Under construction|queue full|Already building|building slot below free|^Deep-survey|^Grow the city/.test(why);
+const fixable = (why: string) => /^Too damaged|^Needs |Under construction|queue full|Already building|building slot below free|^Deep-survey|^Grow the city/.test(why);
 
 /** A built structure's slot: its next level (if any), then scrapping it. */
 const upgradeAndScrap = (id: string, block: number, layer: Layer): Action[] => {
@@ -94,6 +94,20 @@ const defenceText = (d: ReturnType<typeof defenceOf>, fort = 0, garrison = 0) =>
   d.fort + fort ? `+${d.fort + fort} mo to take` : "", d.garrison + garrison ? `+${d.garrison + garrison} infantry` : "",
   d.flak ? `flak ${Math.round(d.flak * 100)}%` : "", d.shield >= 0 ? `dome ${d.shield}` : ""].filter(Boolean).join(" · ");
 
+// ------------------------------------------------------------------ damage
+const STAGE = { ok: "", damaged: "Damaged", wrecked: "Badly damaged", ruined: "In ruins" };
+/** A block's damage (damage.ts) as tooltip/card lines: how hard it is hit, what it still gives, and how its repair goes.
+ *  Empty when it is whole. */
+export function damageLine(s: GameState, i: number): string {
+  const b = s.blocks[i], d = Math.round(damageOf(b)), st = damageStage(b);
+  if (!d) return "";
+  if (b.holder) return `<div class="neg">🔥 ${STAGE[st]} ${d}%</div>`;
+  const p = economy(s).repair.points[i], wait = DAMAGE.calm - (s.tick - (b.hitAt ?? -1e9));
+  const fix = s.noRepair ? "🔧 Auto repair is off (Colony tab)" : p ? `🔧 Repairing ${fmt(p)} a month for ${fmt(p * DAMAGE.minerals)}⛏`
+    : wait > 0 ? `🔧 Repairs start ${wait} mo after the fighting stops` : "🔧 Repairs wait for ⛏ minerals";
+  return `<div class="neg">🔥 ${STAGE[st]} ${d}%: ${st === "ruined" ? "gives nothing" : `works at ${100 - d}%`}${d >= DAMAGE.noBuild ? ", nothing new goes up" : ""}</div><div class="zero">${fix}</div>`;
+}
+
 // ------------------------------------------------------------------ the block's card
 function blockCard(s: GameState, i: number, power: string): string {
   const b = s.blocks[i];
@@ -113,6 +127,7 @@ function blockCard(s: GameState, i: number, power: string): string {
     + `<div class="ct"><span class="sw"></span><b>${name}</b><span title="Level ${L} of ${maxOf(b)}">${pips(L, maxOf(b))}</span>${power}</div>`
     + `<div class="cs">${SLOTS.slice(0, Math.max(1, most)).map((k, i) => slot(b[k], i)).join("")}</div>`
     + `<div class="cy">${be?.dark ? `<span class="ch neg">${(s.off ?? []).includes(i) ? "switched off" : "dark: no power"}</span>` : yieldChips(be?.yield, credits, be?.efficiency ?? 1) || `<span class="zero">no yield</span>`}</div>`
+    + (damageOf(b) ? `<div class="cf">${damageLine(s, i)}</div>` : "")
     + (f ? `<div class="cf">✦ ${f.desc}${focusMult(b) > 1 ? ` <b>×${focusMult(b)}</b>` : ""}</div>` : "")
     + (syn.length ? `<div class="cf">${syn.join(" · ")}</div>` : "")
     + (def ? `<div class="cf">⚔ ${def}</div>` : "")
@@ -226,7 +241,7 @@ function headerHtml(s: GameState, t: Target) {
     b.owned && !b.district ? (tr.keep ?? []).filter((k) => !k.tech || s.techs.includes(k.tech)).map((k) => `${k.desc}.`).join(" ") : ""].filter(Boolean).join(" ");
   const art = tileArt(t.block), pw = powerSwitch(s, t.block), card = blockCard(s, t.block, pw.button);
   return `<div class="mhead">${art ? `<img class="tileart" src="${art}" alt="">` : ""}<div><h4>Block ${t.block + 1} <small>${b.owned ? "yours" : "outside your borders"}</small></h4><div class="mz">${bits.join(" · ")}</div>`
-    + (feature ? `<div class="mz feat">${feature}</div>` : "") + card + `</div></div>` + (card ? "" : pw.row);
+    + (feature ? `<div class="mz feat">${feature}</div>` : "") + card + (card ? "" : damageLine(s, t.block)) + `</div></div>` + (card ? "" : pw.row);
 }
 
 export function renderMenu() {
