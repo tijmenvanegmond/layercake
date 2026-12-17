@@ -29,8 +29,6 @@ import { anchorIn, classOf, fleetTime, flying, maxHp, layerOf, over, overPlanet,
 import type { Unit, Warship } from "./war.ts";
 import { berth } from "./berths.ts";
 import type { Bombard } from "./berths.ts";
-import { FORMATIONS } from "./formations.ts";
-import type { Formation } from "./formations.ts";
 
 export type Stance = "aggressive" | "evasive" | "passive";
 export const STANCES: Stance[] = ["aggressive", "evasive", "passive"];
@@ -59,8 +57,6 @@ export interface Fleet {
   aim?: { planet: number; block: number };
   /** What its ships in low orbit bomb (berths.ts; default military targets). */
   bombard?: Bombard;
-  /** How its ships stand in high orbit (formations.ts; default Auto). */
-  formation?: Formation;
   /** An army aboard (troop transports flying with the fleet), and the planet it unloads over. */
   army?: { units: number; troops: Troops; to: number };
 }
@@ -139,11 +135,6 @@ export const setReinforce = (e: Empire, id: number, on: boolean): Empire => patc
 /** Set what a fleet's ships in low orbit bomb: nothing, military targets, or everything (berths.ts). */
 export function setBombard(e: Empire, id: number, mode: Bombard): Empire {
   return patch(e, id, { bombard: mode });
-}
-/** Set how a fleet stands in high orbit: Auto, Stack, Line or Blockade (formations.ts). Its ships move to their new
- *  posts over the next month or so. */
-export function setFormation(e: Empire, id: number, formation: Formation): Empire {
-  return FORMATIONS.includes(formation) ? patch(e, id, { formation }) : e;
 }
 /** Why a fleet can't take an order now, or null. */
 export function checkOrder(e: Empire, id: number, order: Order): string | null {

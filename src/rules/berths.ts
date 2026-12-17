@@ -1,6 +1,6 @@
 // Warships in orbit slots (Tijmen 2026-12-11): a fleet in high orbit stacks on one slot; in low orbit every warship
 // takes a slot of its own (Warship.slot, the block it sits over) and spreads out round the planet. A ship in low
-// orbit reaches the blocks near its slot and near the slot's lane partner (mateOf): there it covers drops and meets the
+// orbit covers the blocks near its slot (formations.ts): there it covers drops and meets the
 // pods of an enemy. It bombs only the block right under its slot (Tijmen), what its fleet's bombing order allows ("off",
 // "military": troops and defence buildings, "all": every building and district level too). Ground guns shoot back up at the slots they reach (skyFire).
 import { addDebris, wreckOf } from "./debris.ts";
@@ -71,7 +71,7 @@ export function gunShots(e: Empire, by: string, planet: number): GunShot[] {
  *  at (aimFleet), else a free slot over enemy land if there is one (what it can bomb), the one furthest from its side's other ships there (ties: the lowest block); a ship that finds no free
  *  slot goes up to high orbit. In high orbit a fleet new there stacks on one slot (no cap): where it came in (war.ts
  *  seats arrivals), else the first free one out of reach of enemy plasma; `monthly` (the month's tick), every ship in high
- *  orbit then takes a step toward the post its fleet's formation gives it (formations.ts). Orbitals don't take a slot from ships (Tijmen 2026-12-12): a ship parks
+ *  orbit then takes a step toward its post (formations.ts: pincer, intercept or spread out). Orbitals don't take a slot from ships (Tijmen 2026-12-12): a ship parks
  *  in front of an orbital in the same slot, so only other ships count. Ships under way hold no slot. */
 export function berth(e: Empire, monthly = false): Empire {
   const all = sides(e).flatMap((id) => shipsOf(e, id).map((w) => ({ id, w })));
@@ -142,7 +142,7 @@ export function berth(e: Empire, monthly = false): Empire {
       if (x.w.slot !== best) put(x.id, { ...x.w, slot: best });
     }
     // high orbit: a fleet new here (or a ship without a slot) takes one slot as a stack: the one it holds, else the
-    // first free one out of reach of enemy plasma; then every fleet moves toward its formation's posts (formations.ts)
+    // first free one out of reach of enemy plasma; then every fleet moves toward its post (formations.ts)
     const high = [...here.filter(({ w }) => layerOf(w) === 1), ...up];
     const stacks = new Map<string, typeof here>();
     const unseated = (x: (typeof here)[number]) => x.w.slot === undefined || x.w.slot < 0 || x.w.slot >= n || up.includes(x);

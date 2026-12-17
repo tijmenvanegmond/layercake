@@ -426,18 +426,28 @@ const arcBetween = (R: number, a0: number, a1: number) => {
   while (d < -Math.PI) d += 2 * Math.PI;
   return `M${pt(R, a0)} A${rad(R).toFixed(1)},${rad(R).toFixed(1)} 0 0 ${d > 0 ? 1 : 0} ${pt(R, a0 + d)}`;
 };
-const ROLE_TEXT: Record<Role, string> = { stack: "closing up into a stack", line: "forming a line", blockade: "spreading out to blockade", pincer: "flanking the enemy stack (pincer)", intercept: "going to meet an enemy fleet coming in", spread: "spreading out to blockade" };
-/** The fight in orbit, readable at a glance (formations.ts): with one of your fleets picked, what your ships cover (a band
- *  under low orbit; red where there are gaps a blockade doesn't hold and pods and freighters get through); every
- *  high-orbit ship's move toward its post (pincers, intercepts, spreading out); and enemy fleets about to come in. */
+const ROLE_TEXT: Record<Role, string> = { pincer: "flanking the enemy stack (pincer)", intercept: "going to meet an enemy fleet coming in", spread: "spreading out to blockade" };
+/** The fight in orbit, readable at a glance (formations.ts): with one of your fleets picked, the stretches of each orbit
+ *  your ships there cover light up on the orbit line itself (a blockade holds and drop pods meet your guns there; the
+ *  plain rest is open); every high-orbit ship's move toward its post (pincers, intercepts, spreading out); and enemy
+ *  fleets about to come in. */
 function fleetMarks(n: number, planet: number): string {
   let out = "";
   const picked = ui.fleet !== null && ui.empire.warships.some((w) => w.fleet === ui.fleet && !flying(w) && overPlanet(w) === planet);
-  if (picked) {
-    const mine = over(ui.empire.warships, planet), m = coverMask(mine, n), R = layerR(0) - 16, h = Math.PI / n;
-    for (let i = 0; i < n; i++) {
-      const a = ang(n, i);
-      out += `<path class="fcover ${m[i] ? "on" : "gap"}" d="M${pt(R, a - h + 0.01)} A${rad(R).toFixed(1)},${rad(R).toFixed(1)} 0 0 1 ${pt(R, a + h - 0.01)}"><title>Block ${i + 1}: ${m[i] ? "covered by your ships: a blockade holds here, drop pods meet your guns" : "a gap: freighters and drop pods get through here"}</title></path>`;
+  if (picked) for (const layer of [0, 1] as const) {
+    const mine = over(ui.empire.warships, planet, layer);
+    if (!mine.length) continue;
+    const m = coverMask(mine, n), R = layerR(layer), h = Math.PI / n;
+    // runs of covered blocks, each one arc along the orbit line (walked from an open block so no run is split)
+    const open = m.indexOf(false), R2 = rad(R).toFixed(1);
+    if (open < 0) { out += `<circle class="fcover" cx="${CX}" cy="${CY}" r="${R2}" stroke="${holderColor("player")}"><title>${layerName(layer)}: your ships cover every block</title></circle>`; continue; }
+    for (let k = 1; k <= n; k++) {
+      const i = (open + k) % n;
+      if (!m[i] || m[(i - 1 + n) % n]) continue;
+      let len = 0;
+      while (m[(i + len) % n]) len++;
+      const a0 = ang(n, i) - h, a1 = ang(n, i + len - 1) + h;
+      out += `<path class="fcover" d="M${pt(R, a0)} A${R2},${R2} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${pt(R, a1)}" stroke="${holderColor("player")}"><title>${layerName(layer)}: your ships cover blocks ${i + 1}${len > 1 ? `-${((i + len - 1) % n) + 1}` : ""} (a blockade holds here, drop pods meet your guns); the rest of this orbit is open</title></path>`;
     }
   }
   const posts = highPosts(ui.empire, planet).filter((p) => p.to !== p.from && (p.side === "player" || ui.empire.known.includes(sysOf(planet))));

@@ -1,21 +1,19 @@
 // Fleet cover and formations (2026-12-17). Pure, like the rest of the rules.
 //
 // - Cover: a warship covers the blocks within its class's cover (SHIP_CLASSES[..].cover, narrower in low orbit than in
-//   high) either side of its slot and of its slot's lane partner. A blockade holds only on covered blocks the defenders
+//   high) either side of its slot (not the opposite block's lane: Tijmen 2026-12-17). A blockade holds only on covered blocks the defenders
 //   don't cover back (war.ts sieges): it takes hold of a colony once the ring is sealed, and gaps let freighters and
 //   drop pods through. A platform covers FORM.platformCover either side of its block.
-// - Fire: a unit only shoots enemies within its cover of its own slot (ring distance, no lane partner), so spread-out
+// - Fire: a unit only shoots enemies within its cover of its own slot, so spread-out
 //   fleets meet at their edges and only the ships there trade fire (war.ts battle).
-// - Low orbit is the siege (berths.ts): one ship a slot, over aimed or enemy blocks. In high orbit each fleet keeps a
-//   formation (Fleet.formation): Stack (one slot, every gun on the target), Line (side by side), Blockade (spread
-//   evenly round the ring), or Auto (the default, and what rivals fly): arrive as a stack where the lane comes in, fan
-//   out to pincer the heaviest enemy stack from both flanks, and once nothing is left to fight spread out to blockade,
-//   sending groups to meet enemy fleets coming in. Ships move FORM speed slots a month toward their post, so a change
-//   of formation takes about a month.
+// - Low orbit is the siege (berths.ts): one ship a slot, over aimed or enemy blocks. High orbit has one behaviour,
+//   Auto (Tijmen 2026-12-17: the only mode), for you and every rival: arrive as a stack where the lane comes in, fan out
+//   to pincer the heaviest enemy stack from both flanks, and once nothing is left to fight spread out to blockade,
+//   sending groups to meet enemy fleets coming in. Ships move speedOf(n) slots a month toward their post.
 import { FORM } from "./data.ts";
-import { mateOf, ringDist } from "./engine.ts";
+import { ringDist } from "./engine.ts";
 import type { Empire } from "./factions.ts";
-import { atWarWith, factionOf, shipsOf, sideOf, sides } from "./factions.ts";
+import { atWarWith, shipsOf, sideOf, sides } from "./factions.ts";
 import { idxOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import { jumpAngle } from "./nav.ts";
@@ -24,15 +22,10 @@ import type { Unit, Warship } from "./war.ts";
 import { fleetPower } from "./navy.ts";
 import { ringSize, slotOf } from "./berths.ts";
 
-export type Formation = "auto" | "stack" | "line" | "blockade";
-export const FORMATIONS: Formation[] = ["auto", "stack", "line", "blockade"];
-/** A fleet's formation in high orbit (default Auto). */
-export const formationOf = (f: { formation?: Formation } | undefined): Formation => f?.formation ?? "auto";
-
 /** Blocks a unit covers (and slots it fires across) either side of its slot. */
 export const coverRange = (u: Unit): number => (u.platform ? FORM.platformCover : classOf(u).cover[layerOf(u)]);
-/** Does a unit over `slot` with cover `r` cover block i of a ring of n? Near the slot, or near its lane partner. */
-export const covers = (n: number, slot: number, r: number, i: number) => ringDist(n, slot, i) <= r || ringDist(n, mateOf(n, slot), i) <= r;
+/** Does a unit over `slot` with cover `r` cover block i of a ring of n? */
+export const covers = (n: number, slot: number, r: number, i: number) => ringDist(n, slot, i) <= r;
 /** Which blocks of a ring of n these units (all over that planet) cover. A unit not yet given a slot covers them all. */
 export function coverMask(units: readonly Unit[], n: number): boolean[] {
   const out: boolean[] = Array(n).fill(false);
@@ -106,21 +99,20 @@ function heaviest(foes: readonly Unit[], n: number, near: number): number {
   return best;
 }
 
-/** What a ship in high orbit is doing: holding its formation, pincering an enemy stack, meeting a fleet coming in,
- *  or spread out to blockade. */
-export type Role = "stack" | "line" | "blockade" | "pincer" | "intercept" | "spread";
+/** What a ship in high orbit is doing: pincering an enemy stack, meeting a fleet coming in, or spreading out to blockade. */
+export type Role = "pincer" | "intercept" | "spread";
 /** A ship's post in high orbit this month: where it is, where it heads, and why. */
 export interface Post { side: string; id: number; fleet?: number; from: number; to: number; role: Role }
 
 /** Evenly round the ring from the slot a0 the first ship holds (it stays put, so the spread doesn't drift); the others
  *  take the posts in their order clockwise from it, and each goes the short way, so a stack fans out both ways. */
-function spread(n: number, ships: readonly Warship[], a0: number, role: Role): Post[] {
+function spread(n: number, ships: readonly Warship[], a0: number): Post[] {
   const k = ships.length, cw = (w: Warship) => (((w.slot! - a0) % n) + n) % n;
   const order = [...ships].sort((a, b) => cw(a) - cw(b) || a.id - b.id);
-  return order.map((w, j) => ({ side: "", id: w.id, fleet: w.fleet, from: w.slot!, to: wrap(n, a0 + (j * n) / k), role }));
+  return order.map((w, j) => ({ side: "", id: w.id, fleet: w.fleet, from: w.slot!, to: wrap(n, a0 + (j * n) / k), role: "spread" as const }));
 }
 
-/** Where every ship in high orbit over `planet` heads this month, by its fleet's formation (berths.ts moves them there
+/** Where every ship in high orbit over `planet` heads this month (Auto; berths.ts moves them there
  *  a step at a time; the planet view draws the moves). Ships without a slot yet are left out. */
 export function highPosts(e: Empire, planet: number): Post[] {
   const n = ringSize(e, planet);
@@ -132,22 +124,15 @@ export function highPosts(e: Empire, planet: number): Post[] {
     const foes: Unit[] = sides(e).filter((o) => o !== id && atWarWith(e, id, o))
       .flatMap((o): Unit[] => [...shipsOf(e, o), ...platformsOf(sideOf(e, o))])
       .filter((u) => !flying(u) && overPlanet(u) === planet && slotOf(u) !== undefined && slotOf(u)! < n);
-    const navy = factionOf(e, id)?.navy ?? [];
     const groups = new Map<number, Warship[]>();
     for (const w of ws) groups.set(w.fleet ?? -1, [...(groups.get(w.fleet ?? -1) ?? []), w]);
     let comers: ReturnType<typeof incoming> | null = null;
-    for (const [fid, gs] of [...groups].sort((a, b) => a[0] - b[0])) {
-      const form = formationOf(navy.find((f) => f.id === fid));
+    for (const [, gs] of [...groups].sort((a, b) => a[0] - b[0])) {
       const ships = [...gs].sort((a, b) => a.id - b.id), lead = ships[0].slot!;
       const c = foes.length ? heaviest(foes, n, lead) : undefined;
       const posts: Post[] = [];
       const at = (w: Warship, to: number, role: Role) => posts.push({ side: id, id: w.id, fleet: w.fleet, from: w.slot!, to: wrap(n, to), role });
-      if (form === "stack") for (const w of ships) at(w, c ?? lead, "stack");
-      else if (form === "line") {
-        const mid = c ?? lead, order = [...ships].sort((a, b) => offset(n, mid, a.slot!) - offset(n, mid, b.slot!) || a.id - b.id);
-        order.forEach((w, j) => at(w, mid + j - Math.floor((order.length - 1) / 2), "line"));
-      } else if (form === "blockade") posts.push(...spread(n, ships, lead, "blockade"));
-      else if (c !== undefined) {
+      if (c !== undefined) {
         // pincer: half the fleet to each flank of the enemy's heaviest stack, just within reach of it
         const order = [...ships].sort((a, b) => offset(n, c, a.slot!) - offset(n, c, b.slot!) || a.id - b.id);
         const left = order.length === 1 ? (offset(n, c, order[0].slot!) < 0 ? 1 : 0) : Math.floor(order.length / 2);
@@ -164,7 +149,7 @@ export function highPosts(e: Empire, planet: number): Post[] {
           for (const w of pick) at(w, g.slot, "intercept");
           free = free.filter((w) => !pick.includes(w));
         }
-        if (free.length) posts.push(...spread(n, free, free[0].slot!, "spread"));
+        if (free.length) posts.push(...spread(n, free, free[0].slot!));
       }
       out.push(...posts.map((p) => ({ ...p, side: id })));
     }

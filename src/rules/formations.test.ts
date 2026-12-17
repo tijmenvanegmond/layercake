@@ -6,7 +6,7 @@ import { ringDist } from "./engine.ts";
 import type { Empire, Rival } from "./empire.ts";
 import { coverMask, entrySlot, highPosts, incoming, offset, speedOf, stepToward } from "./formations.ts";
 import { pathBetween, sysOf } from "./galaxy.ts";
-import { groupLoose, setFormation } from "./navy.ts";
+import { groupLoose } from "./navy.ts";
 import { battle, newWarship, sieges } from "./war.ts";
 import type { Warship } from "./war.ts";
 import { richColony } from "./testkit.ts";
@@ -20,13 +20,13 @@ const ship = (id: number, p: number, slot: number, layer: 0 | 1 = 1): Warship =>
 const slotsOf = (ws: readonly Warship[]) => ws.map((w) => w.slot!);
 const n0 = (e: Empire, a: number) => colonyOn(e, a)!.state.blocks.length;
 
-test("cover: each ship covers its slot and its lane partner's, wider in high orbit and for bigger hulls; gaps stay open", () => {
+test("cover: each ship covers a few blocks either side of its slot (not the opposite lane), wider in high orbit and for bigger hulls", () => {
   const n = 24;
   const low = coverMask([ship(1, 0, 0, 0)], n), high = coverMask([ship(1, 0, 0, 1)], n);
   const r = SHIP_CLASSES.frigate.cover;
-  assert.equal(low.filter(Boolean).length, 2 * (2 * r[0] + 1), "low: its slot and the lane partner's, either side");
-  assert.equal(high.filter(Boolean).length, 2 * (2 * r[1] + 1), "high orbit covers wider");
-  assert.ok(low[0] && low[12] && !low[6], "a gap between");
+  assert.equal(low.filter(Boolean).length, 2 * r[0] + 1, "low: its slot, either side");
+  assert.equal(high.filter(Boolean).length, 2 * r[1] + 1, "high orbit covers wider");
+  assert.ok(low[0] && !low[12], "the opposite block is open");
   const bs = coverMask([{ ...ship(2, 0, 0, 1), cls: "battleship" }], n);
   assert.ok(bs.filter(Boolean).length > high.filter(Boolean).length, "a battleship covers more");
 });
@@ -64,31 +64,20 @@ test("battle at the edges: only ships within reach of an enemy fire and take hit
   assert.equal(battle([ship(1, p, 12, 1)], theirs, new Set(), new Set(), () => n).fights.length, 0);
 });
 
-test("formations: Stack on one slot, Line side by side, Blockade evenly round the ring; a change takes about a month", () => {
+test("Auto with nobody to fight: the fleet fans out evenly round the ring, a step at a time", () => {
   let { e, a } = richColony();
   const n = n0(e, a);
   e = fleetAt(e, 4, a, 3);
-  const id = e.navy[0].id;
   e = berth(e, true);
-  const spread = slotsOf(e.warships);
-  assert.ok(new Set(spread).size > 1, "Auto with nobody here: fans out to blockade");
+  assert.ok(new Set(slotsOf(e.warships)).size > 1, "fans out");
   for (let k = 0; k < 4; k++) e = berth(e, true);
   const done = slotsOf(e.warships).sort((x, y) => x - y), gaps = done.map((s, i) => ringDist(n, s, done[(i + 1) % 4]));
   assert.ok(Math.max(...gaps) - Math.min(...gaps) <= 1, `evenly: ${done} on ${n}`);
   assert.ok(done.includes(3), "the first ship holds where it was, so the spread doesn't drift");
-  // Stack: they gather on the first ship's slot
-  e = setFormation(e, id, "stack");
-  for (let k = 0; k < 3; k++) e = berth(e, true);
-  assert.equal(new Set(slotsOf(e.warships)).size, 1);
-  // Line: side by side
-  e = setFormation(e, id, "line");
-  e = berth(e, true);
-  const line = slotsOf(e.warships).sort((x, y) => x - y);
-  assert.equal(new Set(line).size, 4);
-  assert.ok(line.every((s, i) => i === 0 || ringDist(n, s, line[i - 1]) === 1), `in a row: ${line}`);
-  // a step is at most speedOf(n) slots
+  assert.ok(highPosts(e, a).every((p) => p.role === "spread"));
+  // a step is at most speedOf(n) slots, the short way round
   assert.equal(stepToward(n, 0, Math.floor(n / 2) - 1), speedOf(n));
-  assert.equal(stepToward(n, 0, n - 1), n - 1, "the short way round");
+  assert.equal(stepToward(n, 0, n - 1), n - 1);
 });
 
 test("Auto: pincer the enemy stack from both flanks; ships that came in this month hold as a stack", () => {

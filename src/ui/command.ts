@@ -9,8 +9,6 @@ import type { Flight, Lander } from "../rules/empire.ts";
 import { idxOf, pathBetween, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import { strength } from "../rules/ground.ts";
 import { BOMBARDS, bombardOf } from "../rules/berths.ts";
-import { FORMATIONS, formationOf } from "../rules/formations.ts";
-import type { Formation } from "../rules/formations.ts";
 import type { Bombard } from "../rules/berths.ts";
 import { aimFleet, checkDetach, checkMerge, checkOrder, checkScrap, fleetsForShip, shipName, checkReturn, checkSendFleet, checkSplit, endOf, etaTo, fleetMix, fleetPower, fleetsBeside, fleetStatus, fleetUpkeep, hullShare, leadOf, members, orderFleet, plannedLegs, queueFleet, sendFleet, shipsOf, STANCES, stanceOf } from "../rules/navy.ts";
 import type { Fleet, FleetStatus, Stance } from "../rules/navy.ts";
@@ -298,13 +296,6 @@ const BOMB_TEXT: Record<Bombard, { label: string; tip: string }> = {
   military: { label: "🎯 Military", tip: "From low orbit, bomb troops and defence buildings on the block right under each ship" },
   all: { label: "💥 Everything", tip: "From low orbit, bomb troops, every building and the district levels under each ship" },
 };
-/** Formations in high orbit (formations.ts): how the fleet stands, and what it does then. */
-const FORM_TEXT: Record<Formation, { label: string; tip: string }> = {
-  auto: { label: "✦ Auto", tip: "Comes in as a stack, fans out to pincer the enemy's heaviest stack from both flanks, and once the orbit is won spreads out to blockade, sending groups to meet enemy fleets coming in" },
-  stack: { label: "● Stack", tip: "Every ship on one slot, on the enemy's heaviest stack: all guns on one spot, but it covers little" },
-  line: { label: "═ Line", tip: "Side by side round the orbit, centred on the enemy: a wider front" },
-  blockade: { label: "◯ Blockade", tip: "Spread evenly round the ring: covers the most blocks (a blockade holds only where ships cover), but meets an enemy stack a few ships at a time" },
-};
 /** The picked fleet, opened under its row: what it is made of, what it costs, its stance, its path, the quick buttons,
  *  and the picked ship of it (if any). */
 function fleetBody(f: Fleet) {
@@ -329,7 +320,6 @@ function fleetBody(f: Fleet) {
   const one = ui.ship !== null ? ships.find((w) => w.id === ui.ship) : undefined;
   if (one) html += `<div class="oship">${shipBody(one)}</div>`;
   html += `<div class="row stances">${STANCES.map((s) => btn(`data-fleetstance="${f.id}" data-stance="${s}"`, `${STANCE_TEXT[s].icon} ${STANCE_TEXT[s].name}`, null, STANCE_TEXT[s].tip, stance === s)).join("")}</div>`
-    + `<div class="row stances" title="Formation in high orbit (low orbit is always the siege: one ship a slot)">${FORMATIONS.map((x) => btn(`data-fleetform="${f.id}" data-form="${x}"`, FORM_TEXT[x].label, null, FORM_TEXT[x].tip, formationOf(f) === x)).join("")}</div>`
     + `<div class="row stances">${BOMBARDS.map((b) => btn(`data-fleetbomb="${f.id}" data-bomb="${b}"`, BOMB_TEXT[b].label, null, BOMB_TEXT[b].tip, bombardOf(f) === b)).join("")}</div>`
     + `<div class="row fbtns">`
     + btn(`data-fleetmergehere="${f.id}"`, `⇉ Merge${beside.length ? ` ${beside.length}` : ""}`, beside.length ? null : "No other fleet of yours parked in this system", `Merge ${beside.map((b) => b.name).join(", ")} into this fleet`)
