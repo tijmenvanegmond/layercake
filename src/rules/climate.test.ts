@@ -134,3 +134,68 @@ test("empty ground takes no devastation, and ground cleared of everything sheds 
   assert.equal(cleared.blocks[2].district, null);
   assert.equal(tick(cleared).blocks[2].damage, undefined, "the next month the ground is clean");
 });
+
+// ------------------------------------------------------------------ warming
+import { climateMonth, monthsTo, nextShift, relay, sharedWarm, warmLoad } from "./climate.ts";
+import { syncRing } from "./shared.ts";
+
+test("industry, power plants and taps warm the world; thick air holds more, and it settles at load / cool", () => {
+  const spec = ["plains/city@2", "plains/industry@2", "plains/energy/power_plant@2"];
+  const s = { ...world(spec, mild), blocks: world(spec, mild).blocks.map((b, i) => (i === 1 ? { ...b, level: 2 } : b)) };
+  const load = warmLoad(s);
+  assert.equal(load, 2 * CLIMATE.load.industry + CLIMATE.load.power_plant);
+  assert.ok(warmLoad({ ...s, climate: { ...mild, atmo: "thick" } }) > load);
+  assert.equal(warmLoad(s, new Set([1, 2])), 0, "dark blocks put out nothing");
+  let x = s;
+  for (let m = 0; m < 12; m++) x = climateMonth(x);
+  assert.ok(x.climate!.warm! > 0 && x.climate!.warm! < 12 * load + 1e-9);
+  assert.equal(monthsTo({ ...mild, warm: 0 }, load, load / CLIMATE.cool + 1), null, "never past where it settles");
+});
+
+test("a warming sea rises a level past each mark: low land floods, districts drown, Reclaim brings them back", () => {
+  const s = world(["plains/city@2", "plains/farm@1", "water@0", "plains@1"], { ...mild, warm: CLIMATE.rise[0] + 0.5 }, ["land_reclamation"]);
+  const up = climateMonth(s);
+  assert.equal(up.climate!.sea, 2);
+  assert.equal(up.climate!.risen, 1);
+  assert.deepEqual([up.blocks[1].terrain, up.blocks[1].under, up.blocks[1].drowned], ["water", "plains", true]);
+  assert.equal(up.blocks[3].terrain, "water");
+  assert.equal(up.blocks[3].drowned, undefined, "empty land just floods");
+  assert.equal(economy(up).blocks[1].yield.food ?? 0, 0, "a drowned farm gives nothing");
+  assert.ok(up.log.some((l) => /sea rose to level 2/.test(l.text)));
+  assert.match(check(up, { kind: "building", id: "hydroponics", block: 1 }) ?? "", /Drowned/);
+  const back = apply(up, { kind: "terrain", id: "reclaim", block: 1 });
+  assert.deepEqual([back.blocks[1].terrain, back.blocks[1].height, back.blocks[1].district, back.blocks[1].drowned], ["plains", 2, "farm", undefined]);
+  assert.equal(back.blocks[1].damage, CLIMATE.drownDamage, "it comes back battered");
+  // with Ocean Platforms a district that can stand on water floats instead
+  const floaty = climateMonth({ ...s, techs: ["ocean_platforms"] });
+  assert.equal(floaty.blocks[1].drowned, undefined);
+  // cooled well below the mark, the sea falls back and the land comes up again
+  const cooled = relay({ ...up, climate: { ...up.climate!, warm: 0, sea: 1, risen: 0 } });
+  assert.deepEqual([cooled.blocks[1].terrain, cooled.blocks[1].drowned], ["plains", undefined]);
+  assert.equal(cooled.blocks[2].terrain, "water", "the old sea stays sea");
+});
+
+test("an ice shelf melts when the world warms past freezing, and seas boil off past boiling", () => {
+  const ice: Climate = { temp: -16, atmo: "normal", sea: 1 };
+  const s = world(["plains/city@1", "shelf/industry@0", "shelf@0"], ice);
+  assert.equal(seaState(ice), "ice");
+  assert.equal(nextShift(ice)!.what, "the ice shelf melts");
+  const melted = relay({ ...s, climate: { ...ice, warm: 10 } });
+  assert.deepEqual([melted.blocks[1].terrain, melted.blocks[1].drowned, melted.blocks[2].terrain], ["water", true, "water"]);
+  const hot: Climate = { temp: 70, atmo: "normal", sea: 1 };
+  const boiled = relay({ ...world(["plains/city@3", "water/farm@0", "water@0"], hot, ["ocean_platforms"]), climate: { ...hot, warm: 10 } });
+  assert.deepEqual(boiled.blocks.slice(1).map((b) => b.terrain), ["salt_flat", "salt_flat"]);
+  assert.equal(boiled.blocks[1].district, "farm", "aground, still standing");
+});
+
+test("a shared world warms as one: every side's load adds up, every side's sea rises", () => {
+  const mine = world(["plains/city@2", "plains/industry@2", "plains@2", "plains@2"], { ...mild, warm: 1 });
+  const theirs = world(["plains@2", "plains@2", "plains/city@2", "plains/industry@2"], { ...mild, warm: 1 });
+  const a = climateMonth(mine), b = climateMonth(theirs);
+  const warm = sharedWarm([a, b])!;
+  assert.equal(warm, Math.round((1 * (1 - CLIMATE.cool) + a.warmAdd! + b.warmAdd!) * 10000) / 10000);
+  const [x, y] = syncRing([{ by: "player", state: a }, { by: "veyl", state: b }]);
+  assert.equal(x.climate!.warm, warm);
+  assert.equal(y.climate!.warm, warm);
+  assert.equal(x.warmAdd, undefined);
+});

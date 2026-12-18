@@ -1,7 +1,7 @@
 // A colony's economy: synergies, yields, staffing, power, launches and food. economy() is memoised per state.
 import { AUTO_LIFT, CLIMATE, CITY, DEPOT, HAPPY, LANDER, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SKY_LINKS, SYNERGIES, TERRAIN_BONUSES, LEVELS } from "./data.ts";
 import { actionName, baseYield, bodyOf, BUILDING_BY_ID, buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, hasBuilding, isCliff, isOrbital, matches, ORBITAL_BY_ID, orbitals, techSum, TERRAIN_BY_ID, waitingFor, focusMult, isHub, levelOf } from "./ring.ts";
-import { bandAt, shoresOf, windOf } from "./climate.ts";
+import { bandAt, climateKey, shoresOf, windOf } from "./climate.ts";
 import { coreRichness, fadeOf, heatOf, tapFactor } from "./core.ts";
 import { intactOf, repairPlan } from "./damage.ts";
 import { OUTPUTS, RESOURCES } from "./types.ts";
@@ -416,15 +416,16 @@ export function primeEconomy(state: GameState, eco: Economy) {
 /** The ring's synergies and raw yields: they only follow the blocks, orbit, techs and core, while the rest of a state
  *  changes every month and copies of it (depot views, stock) come and go. Kept per blocks array so those copies don't
  *  work the ring out again (that was most of a late month's economies). */
-type Layout = { orbit: GameState["orbit"]; techs: GameState["techs"]; climate: GameState["climate"]; heat: number; rich: number; mine: Block[]; syn: ActiveSynergy[]; raw: ReturnType<typeof rawYields> };
+type Layout = { orbit: GameState["orbit"]; techs: GameState["techs"]; climate: string; heat: number; rich: number; mine: Block[]; syn: ActiveSynergy[]; raw: ReturnType<typeof rawYields> };
 const layoutMemo = new WeakMap<Block[], Layout>();
 function layoutOf(state: GameState): Layout {
   const heat = heatOf(state), rich = coreRichness(state), had = layoutMemo.get(state.blocks);
-  if (had && had.orbit === state.orbit && had.techs === state.techs && had.climate === state.climate && had.heat === heat && had.rich === rich) return had;
-  // blocks enemy troops hold produce nothing for you (and their cities house none of your workers)
-  const mine = state.blocks.some((b) => b.holder) ? state.blocks.map((b) => (b.holder ? { ...b, district: null, building: null, building2: null, building3: null, focus: undefined } : b)) : state.blocks;
+  if (had && had.orbit === state.orbit && had.techs === state.techs && had.climate === climateKey(state.climate) && had.heat === heat && had.rich === rich) return had;
+  // blocks enemy troops hold produce nothing for you (and their cities house none of your workers); nor does a district
+  // under a risen sea (climate.ts), and it links with nothing
+  const mine = state.blocks.some((b) => b.holder || b.drowned) ? state.blocks.map((b) => (b.holder || b.drowned ? { ...b, district: null, building: null, building2: null, building3: null, focus: undefined } : b)) : state.blocks;
   const syn = activeSynergies(mine, state.techs);
-  const out = { orbit: state.orbit, techs: state.techs, climate: state.climate, heat, rich, mine, syn, raw: rawYields(mine, state.orbit, state.techs, syn, heat, rich, state.climate) };
+  const out = { orbit: state.orbit, techs: state.techs, climate: climateKey(state.climate), heat, rich, mine, syn, raw: rawYields(mine, state.orbit, state.techs, syn, heat, rich, state.climate) };
   layoutMemo.set(state.blocks, out);
   return out;
 }
