@@ -1,7 +1,7 @@
 // The planet view: the ring as SVG wedges, cliffs, synergy arcs and the orbit stacks.
 import { armyOnRing, groundSvg, holderColor, holderName } from "./war.ts";
 import { idxOf, pid } from "../rules/galaxy.ts";
-import { BRIDGEHEAD, FLIGHT, LAYERS } from "../rules/data.ts";
+import { BRIDGEHEAD, DRONE, FLIGHT, LAYERS } from "../rules/data.ts";
 import { ORBITAL_ART, SHIP_ART, spriteUrl } from "./sprites.ts";
 import { debrisOrbit, orbitMiners } from "./mining.ts";
 import { battleShowing } from "./battle.ts";
@@ -23,7 +23,7 @@ import { buildingsOn, districtName, activeSynergies, linkKey, orbitSynergies, si
 import type { Scan } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { glowsOf, glowSvg, orbitGlowSvg } from "./links.ts";
-import type { GameState } from "../rules/types.ts";
+import type { ColonyShip, GameState } from "../rules/types.ts";
 import { actionFor, clock, clockRuns, hoverBlock, ui } from "./state.ts";
 import { ang, bands, CX, CY, DEPOSIT_BAND, geo, hubR, labelClass, layerDesc, layerName, ORBIT_R0, orbitRadius, pt, rad, ringFace, svg, T0, upright, wedge, xy } from "./util.ts";
 
@@ -357,45 +357,59 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
   return out + orbitFleets(n, shown) + (ui.colony !== null && !battleShowing() ? orbitMiners(ui.colony) : "") + colonyShipSvg(n);
 }
 
-/** Where the colony ship is drawn now (in blocks round the ring, fractional) and which way it flies: it glides between
- *  months toward where the rules will have it next month. */
-function shipPos(s: GameState): { f: number; dir: number } | null {
-  const sh = s.phase === "orbit" ? s.ship : undefined;
-  if (!sh) return null;
+/** What flies round the planet in view (flight.ts, probes.ts): your colony ship before it lands and your survey drones,
+ *  each with the key that picks it (ui.civ) and the sprite it flies as. */
+interface Orbiter { key: string; civ: string; sh: ColonyShip; art: string; name: string }
+function orbiters(): Orbiter[] {
+  if (ui.colony === null || ui.view !== "planet") return [];
+  const out: Orbiter[] = [], p = ui.colony;
+  if (ui.state.phase === "orbit" && ui.state.ship && !ui.foreign) out.push({ key: "colship", civ: `orbit:${p}`, sh: ui.state.ship, art: "colony", name: "Your colony ship" });
+  for (const d of ui.empire.probes) if (d.planet === p && !d.trip) out.push({ key: `probe${d.id}`, civ: `probe:${d.id}`, sh: d.ship, art: "probe", name: `Survey drone ${d.id}` });
+  return out;
+}
+/** Where a ship round the ring is drawn now (in blocks, fractional) and which way it flies: it glides between months
+ *  toward where the rules will have it next month. */
+function shipPos(n: number, sh: ColonyShip): { f: number; dir: number } {
   if (sh.to === null || sh.to === sh.at) return { f: sh.at, dir: 1 };
-  const n = s.blocks.length, dir = wayRound(n, sh.at, sh.to), left = ringDist(n, sh.at, sh.to);
+  const dir = wayRound(n, sh.at, sh.to), left = ringDist(n, sh.at, sh.to);
   return { f: sh.at + dir * Math.min(speedOf(sh), left) * (clockRuns() && ui.speed ? clock.phase : 0), dir };
 }
-function shipSpriteAt(s: GameState): string {
-  const p = shipPos(s)!, n = s.blocks.length, layer = s.ship!.low ? 0 : 1, a = ang(n, p.f), [x, y] = xy(layerR(layer), a);
-  return shipSprite("colony", holderColor("player"), x, y, orbitScale(n), spriteA(a, layer), p.dir < 0);
+function orbiterSprite(n: number, o: Orbiter): string {
+  const p = shipPos(n, o.sh), layer = o.sh.low ? 0 : 1, a = ang(n, p.f), [x, y] = xy(layerR(layer), a);
+  return shipSprite(o.art, holderColor("player"), x, y, o.art === "probe" ? orbitScale(n) * 0.8 : orbitScale(n), spriteA(a, layer), p.dir < 0);
 }
-/** The colony ship in orbit (flight.ts): where it flies to (dashed along its orbit, a gold mark where it will land), and
- *  the ship itself, redrawn every frame by glideColonyShip so it moves smoothly. */
+/** The colony ship and your drones in orbit: the colony ship's (or the picked drone's) course, dashed along its orbit
+ *  with a mark where it stops (gold where it will land), and the ships, moved every frame by glideColonyShip. */
 function colonyShipSvg(n: number): string {
-  const s = ui.state, sh = s.phase === "orbit" && !ui.foreign ? s.ship : undefined;
-  if (!sh) return "";
-  const layer = sh.low ? 0 : 1, R = layerR(layer);
   let out = "";
-  if (sh.to !== null && sh.to !== sh.at) {
-    const dir = wayRound(n, sh.at, sh.to), a0 = ang(n, sh.at), a1 = ang(n, sh.at + dir * ringDist(n, sh.at, sh.to));
-    out += `<path class="ship-path${sh.land ? " land" : ""}" d="M${pt(R, a0)} A${rad(R).toFixed(1)},${rad(R).toFixed(1)} 0 ${Math.abs(a1 - a0) > Math.PI ? 1 : 0} ${dir > 0 ? 1 : 0} ${pt(R, a1)}"/>`;
+  for (const o of orbiters()) {
+    const sh = o.sh, layer = sh.low ? 0 : 1, R = layerR(layer), picked = ui.civ === o.civ;
+    if ((o.art === "colony" || picked) && sh.to !== null && sh.to !== sh.at) {
+      const dir = wayRound(n, sh.at, sh.to), a0 = ang(n, sh.at), a1 = ang(n, sh.at + dir * ringDist(n, sh.at, sh.to));
+      out += `<path class="ship-path${sh.land ? " land" : ""}" d="M${pt(R, a0)} A${rad(R).toFixed(1)},${rad(R).toFixed(1)} 0 ${Math.abs(a1 - a0) > Math.PI ? 1 : 0} ${dir > 0 ? 1 : 0} ${pt(R, a1)}"/>`;
+    }
+    if ((o.art === "colony" || picked) && sh.to !== null) { const [x, y] = xy(R, ang(n, sh.to)); out += `<circle class="ship-goal${sh.land ? " land" : ""}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="9"/>`; }
+    const months = sh.to === null ? 0 : Math.ceil(ringDist(n, sh.at, sh.to) / speedOf(sh)), full = o.art === "colony" ? FLIGHT.battery : DRONE.battery;
+    const tip = `${o.name} in ${layerName(layer).toLowerCase()}, battery ${Math.floor(sh.battery)}/${full}${sh.to !== null ? `, ${sh.land ? "landing on" : "flying to"} block ${sh.to + 1} in ${months} month${months === 1 ? "" : "s"}` : ""} · click to pick`;
+    const [x, y] = xy(layerR(layer), ang(n, shipPos(n, sh).f));
+    out += `<g class="oship mine orbiter${picked ? " picked" : ""}" data-orbiter="${o.key}" data-civ="${o.civ}">`
+      + `<circle class="${picked ? "oship-sel" : "oship-hit"}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="14"/>${orbiterSprite(n, o)}<title>${tip}</title></g>`;
   }
-  if (sh.to !== null) { const [x, y] = xy(R, ang(n, sh.to)); out += `<circle class="ship-goal${sh.land ? " land" : ""}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="9"/>`; }
-  const months = sh.to === null ? 0 : Math.ceil(ringDist(n, sh.at, sh.to) / speedOf(sh));
-  const tip = `Your colony ship in ${layerName(layer).toLowerCase()}, battery ${Math.floor(sh.battery)}/${FLIGHT.battery}${sh.to !== null ? `, ${sh.land ? "landing on" : "flying to"} block ${sh.to + 1} in ${months} month${months === 1 ? "" : "s"}` : ""}`;
-  return out + `<g id="colship" class="oship mine" pointer-events="none">${shipSpriteAt(s)}<title>${tip}</title></g>`;
+  return out;
 }
-/** Every frame: the colony ship glides on along its orbit. */
+/** Every frame: the colony ship and the drones glide on along their orbits. */
 export function glideColonyShip() {
-  if (ui.view !== "planet" || ui.state.phase !== "orbit" || !ui.state.ship) return;
-  const g = svg.querySelector("#colship");
-  const img = g?.querySelector("image");
-  if (!g || !img) return;
-  const tmp = document.createElementNS("http://www.w3.org/2000/svg", "g");
-  tmp.innerHTML = shipSpriteAt(ui.state);
-  const next = tmp.firstElementChild;
-  if (next) for (const k of ["x", "y", "transform", "href"]) { const v = next.getAttribute(k); if (v !== null && img.getAttribute(k) !== v) img.setAttribute(k, v); }
+  if (ui.view !== "planet") return;
+  const n = ui.state.blocks.length;
+  for (const o of orbiters()) {
+    const g = svg.querySelector(`[data-orbiter="${o.key}"]`), img = g?.querySelector("image"), ring = g?.querySelector("circle");
+    if (!g || !img) continue;
+    const tmp = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    tmp.innerHTML = orbiterSprite(n, o);
+    const next = tmp.firstElementChild;
+    if (next) for (const k of ["x", "y", "transform", "href"]) { const v = next.getAttribute(k); if (v !== null && img.getAttribute(k) !== v) img.setAttribute(k, v); }
+    if (ring) { const [x, y] = xy(layerR(o.sh.low ? 0 : 1), ang(n, shipPos(n, o.sh).f)); ring.setAttribute("cx", x.toFixed(1)); ring.setAttribute("cy", y.toFixed(1)); }
+  }
 }
 
 /** Art scale of orbit sprites (16 art pixels across): as big as the slots allow. */

@@ -1018,6 +1018,11 @@ export const SCAN = { survey: 3, deep: 1, cityBeyond: 1 };
  *  blind. A survey satellite (radius SCAN.survey, anywhere on the ring) draws `satellite`. The battery holds `battery`
  *  and recharges `charge` a month in sunlight like Earth's, scaled by the world's sunlight (`sunMin`..`sunMax`), so
  *  ships near the star scan more. It lands on the block under it. */
+/** Survey drones (probes.ts; Tijmen 2026-12-18: "survey satellites should just be little spaceships, and move between
+ *  planets"): small ships that fly and sweep like the colony ship (FLIGHT speeds, sweeps and costs) on a battery of
+ *  `battery`, and fly on to other planets. Every colony ship carries `carried`; a Survey Drone built in an orbit slot
+ *  launches one more. */
+export const DRONE = { battery: 20, carried: 1 };
 export const FLIGHT = {
   speed: [2, 3] as const,
   sweep: [0, 1] as const,
@@ -1087,8 +1092,8 @@ export const ORBITALS: OrbitalDef[] = [
     desc: "Also builds cruisers" },
   { id: "shipyard3", kind: "shipyard", level: 3, from: "shipyard2", name: "Fleet Yard", short: "Yrd", cost: { minerals: 100, alloys: 100 }, effect: { add: { energy: -2 } }, layers: [0, 1], yard: { jobs: 2, size: 3 }, tech: "war_siege",
     desc: "Works on two ships at once, and builds battleships" },
-  { id: "satellite", kind: "satellite", level: 1, name: "Survey Satellite", short: "Sat", cost: { minerals: 100 }, scanner: true, layers: [1, 0], oneShot: true,
-    effect: {}, desc: "High orbit: a wide survey of the surface. Low orbit: a narrow deep scan that shows what lies underground. Then deorbits" },
+  { id: "satellite", kind: "satellite", level: 1, name: "Survey Drone", short: "Drn", cost: { minerals: 100 }, scanner: true, layers: [1, 0], oneShot: true,
+    effect: {}, desc: "A little survey ship: it flies round the orbit scanning (high: the surface, low: underground) and can fly on to other worlds" },
   { id: "solar", kind: "solar", level: 1, name: "Solar Array", short: "Sol", cost: { alloys: 30 }, effect: { add: { energy: 4 } }, layers: [1, 0], desc: "+4 power to the colony below" },
   { id: "solar2", kind: "solar", level: 2, from: "solar", name: "Solar Wing", short: "Sol", cost: { alloys: 40 }, effect: { add: { energy: 9 } }, layers: [1, 0], desc: "+9 power" },
   { id: "solar3", kind: "solar", level: 3, from: "solar2", name: "Solar Crown", short: "Sol", cost: { alloys: 60 }, effect: { add: { energy: 15 } }, layers: [1, 0], tech: "orbital_logistics", desc: "+15 power" },

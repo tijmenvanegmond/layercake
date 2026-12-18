@@ -1,6 +1,6 @@
 // UI state: one mutable store shared by every UI module, plus versioned saves.
 // The rules in ../rules stay pure; everything here is what the browser remembers between clicks.
-import { colonyOn, gameOver, newEmpire, newFaction, rivalOn, spawnRivals, withColony } from "../rules/empire.ts";
+import { charted, colonyOn, gameOver, newEmpire, newFaction, rivalOn, spawnRivals, withColony } from "../rules/empire.ts";
 import type { Outcome } from "../rules/empire.ts";
 import { colonyView } from "../rules/logistics.ts";
 import { keptClimate, withSun } from "../rules/climate.ts";
@@ -272,7 +272,7 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   32: (s) => ({ ...s, version: 33, empire: allFields(s.empire) }),
   // v33 -> v34: the colony ship flies round its world before landing (flight.ts). A ship in orbit becomes one over
   // block 0 with its battery full (a satellite left is worth one satellite's charge more, so none are lost); the old
-  // satellite count goes everywhere.
+  // satellite count goes everywhere. Every side gets survey drones and charts (probes.ts): none yet.
   33: (s) => {
     const colony = (c: any) => {
       if (!c.state?.blocks) return c;
@@ -281,8 +281,8 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
       const ship = newShip(planetOf(s.empire.galaxy, c.planet)?.sun);
       return { ...c, state: { ...st, ship: { ...ship, battery: Math.max(ship.battery, (scansLeft ?? 0) * FLIGHT.satellite) } } };
     };
-    return { ...s, version: 34, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
-      rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
+    return { ...s, version: 34, empire: allFields({ ...s.empire, colonies: s.empire.colonies.map(colony),
+      rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) }) };
   },
 };
 function minersV28(f: any, auto: boolean, month: number): any {
@@ -408,11 +408,14 @@ const placeholder = (x: StarSystem) => { const p = firstRocky(x); return newGame
 
 /** Can this body be looked at as a ring (gas giants and belts have no ground to show)? */
 export const viewable = (p: SystemPlanet | undefined) => !!p && p.kind !== "gas" && p.kind !== "belt" && !!CLASS_BY_ID[p.planetClass];
-/** A world you have no colony on and no one you know holds: its ring as it is, nothing scanned. */
-const wild = new Map<number, GameState>();
+/** A world you have no colony on and no one you know holds: its ring as your chart shows it (what your drones or a
+ *  colony ship that flew on have seen; probes.ts), the rest fog. Kept while the chart stays the same. */
+const wild = new Map<number, { chart: unknown; s: GameState }>();
 function wildView(e: Empire, id: number): GameState {
-  let s = wild.get(id);
-  if (!s) { const p = planetOf(e.galaxy, id)!; s = newGame(p.seed, p.size, p.planetClass, p.sun); wild.set(id, s); }
+  const w = wild.get(id);
+  if (w && w.chart === e.charts[id]) return w.s;
+  const p = planetOf(e.galaxy, id)!, s = charted(e, id, newGame(p.seed, p.size, p.planetClass, p.sun));
+  wild.set(id, { chart: e.charts[id], s });
   return s;
 }
 

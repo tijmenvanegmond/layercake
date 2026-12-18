@@ -24,6 +24,7 @@ import { newResearch, researchMonth } from "./research.ts";
 import { diplomacy, powerSales, rivalTurn } from "./rivals.ts";
 import { borders } from "./shared.ts";
 import { arrivals, bodiesMonth, shipyards } from "./ships.ts";
+import { droneScans, probesMonth } from "./probes.ts";
 import { settleTrades } from "./trade.ts";
 import type { GameState, LogEntry } from "./types.ts";
 import { clampRel, rivalWar, warMonth } from "./war.ts";
@@ -39,6 +40,7 @@ export * from "./berths.ts";
 export * from "./zones.ts";
 export * from "./formations.ts";
 export * from "./campaigns.ts";
+export * from "./probes.ts";
 
 export function newEmpire(seed: number): Empire {
   const galaxy = generateGalaxy(seed);
@@ -71,6 +73,9 @@ export function tickEmpire(e: Empire): Empire {
   next = landings(next, news);
   next = researchMonth(next, news, month);
   next = withNearby(shipyards(arrivals(dispatch(withNearby(next)), news), news));
+  next = probesMonth(next, news);
+  // a rival's survey drones scan where they go up, at once (only your drones fly round)
+  next = { ...next, rivals: next.rivals.map((r) => (r.colonies.some((c) => c.state.drones?.length) ? { ...r, colonies: r.colonies.map((c) => (c.state.drones?.length ? { ...c, state: droneScans(c.state) } : c)) } : r)) };
   next = bodiesMonth(next, month, news);
   // a faction that is gone (no colony, no colony ship) stays gone: it plays no more turns
   const rivals: Rival[] = [];

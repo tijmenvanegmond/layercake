@@ -284,8 +284,8 @@ export function check(state: GameState, a: Action): string | null {
     if (!o) return "Unknown structure";
     if (o.tech && !state.techs.includes(o.tech)) return `Needs ${TECH_BY_ID[o.tech].name}`;
     if (!o.layers.includes(a.layer)) return `${o.name} goes in ${o.layers.map((l) => LAYERS[l].name.toLowerCase()).join(" or ")}`;
-    // a survey satellite goes up over any block (it never takes a slot), as long as it would show something new
-    if (o.oneShot) return scanBlocked(state, scanOf(state, a)!) ?? queueFull(state) ?? afford(state, a);
+    // a survey drone goes up over any block (it never takes a slot)
+    if (o.oneShot) return queueFull(state) ?? afford(state, a);
     const mate = state.blocks[mateOf(n, a.block)];
     // over your own block, or over the block opposite yours when nobody holds it
     if (!b.owned && (b.holder || !mate.owned)) return b.holder ? "Another faction holds the block below" : `Hold this block or block ${mateOf(n, a.block) + 1} opposite it`;
@@ -411,11 +411,9 @@ export function effect(state: GameState, a: Action): GameState {
     const o = ORBITAL_BY_ID[a.id];
     const orbit = state.orbit.map((e) => [...e]);
     if (!o.oneShot) orbit[a.block][a.layer] = a.id;
-    const blocks = state.blocks.map((b) => ({ ...b }));
-    const sc = scanOf(state, a);
-    if (!sc) return { ...state, stock, orbit, blocks };
-    scanWith(blocks, sc);
-    return settle({ ...state, stock, orbit, blocks });
+    // a Survey Drone goes up over its block and joins your drones (probes.ts) next month
+    if (o.scanner) return { ...state, stock, orbit, drones: [...(state.drones ?? []), { block: a.block, low: a.layer === 0 }] };
+    return { ...state, stock, orbit };
   }
   if (a.kind === "deorbit") {
     // scrapped: half its orbital cost comes back to the depot

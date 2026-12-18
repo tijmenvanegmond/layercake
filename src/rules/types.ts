@@ -511,6 +511,8 @@ export interface GameState {
   phase: "orbit" | "colony";
   /** The colony ship in orbit (phase "orbit" only, see FLIGHT): gone once it lands. */
   ship?: ColonyShip;
+  /** Survey drones built in its orbit slots this month, waiting to join the empire's drones (probes.ts). */
+  drones?: { block: number; low: boolean }[];
   blocks: Block[];
   /** Orbital structures in two layers over each block: orbit[block][layer] (0 low, 1 high), null when empty.
    *  Higher layers cost more and take longer. Block i and block i + n/2 share one lane. */

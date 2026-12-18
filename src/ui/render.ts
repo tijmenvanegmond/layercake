@@ -185,7 +185,7 @@ function renderTabs(eco: Economy) {
 
 export const HOTKEYS: Record<string, string> = {
   "district:city": "1", "district:farm": "2", "district:mine": "3", "district:energy": "4", "district:industry": "5", "district:military": "6",
-  upgrade: "G", dig: "D", demolish: "X", scan: "S", land: "L", fly: "V",
+  upgrade: "G", dig: "D", demolish: "X", land: "L", fly: "V",
 };
 export const toolKey = (t: NonNullable<Tool>) => ("id" in t ? `${t.kind}:${t.id}` : t.kind);
 
@@ -220,7 +220,8 @@ function shipPanel(s: GameState): string {
     + `<div class="zero">${where} · +${sh.charge}🔋/mo</div>`
     + `<div class="grid">${alt(false, "High orbit", `Surface survey ${2 * (sh.low ? FLIGHT.sweep[1] : sw.radius) + 1} blocks wide, ${FLIGHT.speed[1]} blocks a month, ${FLIGHT.cost[1]}🔋 a new block`)}`
     + `${alt(true, "Low orbit", `Deep scan (deposits) right under the ship, ${FLIGHT.speed[0]} blocks a month, ${FLIGHT.cost[0]}🔋 a new block`)}</div>`
-    + `<div class="grid">${toolButton({ kind: "fly" }, "Fly", "click or right-click a block")}${toolButton({ kind: "scan" }, "Satellite", `${FLIGHT.satellite}🔋, ${2 * SCAN.survey + 1} blocks`)}${toolButton({ kind: "land" }, "Land", "flies there, touches down")}</div>`;
+    + `<div class="grid">${toolButton({ kind: "fly" }, "Fly", "click or right-click a block")}${toolButton({ kind: "land" }, "Land", "flies there, touches down")}</div>`
+    + `<div class="zero">Your survey drone scans too: click it to pick it. Right-click another planet on the system map to fly on.</div>`;
 }
 
 /** Devastation (damage.ts): shown once the colony has damaged blocks, with the auto repair switch. */

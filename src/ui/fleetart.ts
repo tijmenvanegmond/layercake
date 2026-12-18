@@ -63,3 +63,12 @@ export function fleetMarker(o: MarkerOpts) {
   if (o.label) out += `<text class="fname-tag" x="0" y="${f1(-r * 0.8)}" fill="${o.color}">${esc(o.label)}</text>`;
   return out + `</g>`;
 }
+
+/** The sprite each kind of civilian ship flies as, in every view (Tijmen 2026-12-18: one look for ships on the
+ *  galaxy, system and planet views). */
+export const CIV_ART: Record<string, string> = { colony: "colony", survey: "survey", freight: "freighter", trade: "freighter", troops: "transport", probe: "probe" };
+/** One ship as a pixel sprite pointing along `heading` (degrees, 0 = right), centred on (0, 0). */
+export function shipIcon(kind: string, color: string, heading: number, scale = 1.4, flip = false): string {
+  const rows = SHIP_ART[CIV_ART[kind] ?? kind] ?? SHIP_ART.frigate, w = rows[0].length * scale, h = rows.length * scale;
+  return `<g transform="rotate(${heading.toFixed(0)})"><image class="px-ship" href="${spriteUrl(rows, color, flip)}" x="${f1(-w / 2)}" y="${f1(-h / 2)}" width="${f1(w)}" height="${f1(h)}" preserveAspectRatio="none"/></g>`;
+}

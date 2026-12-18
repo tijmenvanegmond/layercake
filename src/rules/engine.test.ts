@@ -1,5 +1,6 @@
 // Rule tests. Run: npm test   (node --test, no extra packages)
 import { aiLand, aiMonth } from "./ai.ts";
+import { droneScans } from "./probes.ts";
 import { flakShare, garrisonCap, stepCost } from "./ground.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -382,28 +383,20 @@ test("sky links: a Solar Array in low orbit right over a Generator feeds it, ove
   assert.ok(economy(t).blocks[1].yield.food! < food, "less food under the array");
 });
 
-test("survey satellites: a wide survey from high orbit, a narrow deep scan from low; research widens both", () => {
+test("a Survey Drone goes up over its block and waits to join your drones; it takes no slot and scans as it flies", () => {
   const s = planet(Array(16).fill("plains"), { minerals: 1000 });
   s.blocks.forEach((b) => (b.vision = 0));
   const seen = (t: GameState, v: number) => t.blocks.map((b, i) => (b.vision >= v ? i : -1)).filter((i) => i >= 0);
-  const high = apply(s, { kind: "orbital", id: "satellite", block: 8, layer: 1 });
-  assert.deepEqual(seen(high, 1), [5, 6, 7, 8, 9, 10, 11]);
-  assert.deepEqual(seen(high, 2), [], "a survey doesn't go underground");
-  const low = apply(high, { kind: "orbital", id: "satellite", block: 8, layer: 0 });
-  assert.deepEqual(seen(low, 2), [7, 8, 9], "a deep scan is narrow");
-  assert.match(check(low, { kind: "orbital", id: "satellite", block: 9, layer: 1 })!, /Already surveyed/);
-  const deeper = apply({ ...high, techs: ["prospecting", "deep_core"] }, { kind: "orbital", id: "satellite", block: 8, layer: 0 });
-  assert.deepEqual(seen(deeper, 2), [6, 7, 8, 9, 10], "Deep Core Sensors: radius 2");
-  assert.equal(high.orbit[8][1], null, "it deorbits");
-});
-
-test("a survey satellite goes up over any block, held or not, while it has something new to scan", () => {
-  const spec = Array(16).fill("plains"); spec[0] = "plains/city";
-  let s = planet(spec, { minerals: 500 });
-  s.blocks.forEach((b, i) => { if (i >= 2 && i <= 14) { b.vision = 0; b.owned = false; } });
-  assert.equal(check(s, { kind: "orbital", id: "satellite", block: 8, layer: 1 }), null, "far out in the fog");
-  s = apply(s, { kind: "orbital", id: "satellite", block: 8, layer: 0 });
-  assert.match(check(s, { kind: "orbital", id: "satellite", block: 8, layer: 0 })!, /Nothing new/);
+  let t = apply(s, { kind: "orbital", id: "satellite", block: 8, layer: 1 });
+  t = apply(t, { kind: "orbital", id: "satellite", block: 3, layer: 0 });
+  assert.deepEqual(t.drones, [{ block: 8, low: false }, { block: 3, low: true }]);
+  assert.deepEqual(seen(t, 1), [], "nothing seen at once");
+  assert.equal(t.orbit[8][1], null, "it takes no slot");
+  // a rival's drones scan where they go up, as the satellites did: wide surface from high orbit, narrow and deep from low
+  const r = droneScans(t);
+  assert.equal(r.drones, undefined);
+  assert.deepEqual(seen(r, 1), [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  assert.deepEqual(seen(r, 2), [2, 3, 4]);
 });
 
 test("goal: every block held and a structure in every lane", () => {

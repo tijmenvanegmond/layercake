@@ -371,10 +371,12 @@ test("a version 33 save loads: a colony ship in orbit flies now, its satellites 
   e = fly(sendShip({ ...e, ships: e.ships + 1 }, b));
   const old = JSON.parse(JSON.stringify({ version: 33, empire: e, colony: a }));
   old.empire.colonies = old.empire.colonies.map((x: any) => { const { ship: _s, ...st } = x.state; return { ...x, state: { ...st, scansLeft: x.state.phase === "orbit" ? 2 : 0 } }; });
+  delete old.empire.probes; delete old.empire.charts;
   const s = migrate(old)!;
   assert.equal(s.version, SAVE_VERSION);
   const flying = s.empire.colonies.find((x) => x.planet === b)!.state, landed = s.empire.colonies.find((x) => x.planet === a)!.state;
   assert.deepEqual([flying.ship!.at, flying.ship!.to, flying.ship!.battery], [0, null, FLIGHT.battery]);
   assert.equal(landed.ship, undefined);
   assert.ok(s.empire.colonies.every((x) => !("scansLeft" in x.state)));
+  assert.deepEqual([s.empire.probes, s.empire.charts], [[], {}]);
 });
