@@ -24,7 +24,8 @@ test("a colony at 0 pops: no NaN anywhere, nothing is staffed, and settlers tric
 
 test("a starving garrison goes home to farm, and a colony running out of food drafts nobody", () => {
   const { e, a } = richColony(3);
-  const s: GameState = { ...colonyOn(e, a)!.state, pops: 0, units: 60, stock: { ...colonyOn(e, a)!.state.stock, food: 0 } };
+  // nothing in the store and nothing in the depot (soldiers eat from the depot first)
+  const s: GameState = { ...colonyOn(e, a)!.state, pops: 0, units: 60, stock: { ...colonyOn(e, a)!.state.stock, food: 0 }, orbitStock: { ...colonyOn(e, a)!.state.orbitStock, food: 0 } };
   assert.ok(economy(s).shortages.includes("food"));
   const t = tick(s);
   assert.ok(t.units! < 60, "soldiers left");

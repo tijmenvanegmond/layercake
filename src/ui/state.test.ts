@@ -320,3 +320,16 @@ test("a version 29 save loads: bomb wear turns into block damage on the 0..100 s
   assert.equal((st as any).bombed, undefined);
   assert.equal(st.blocks[3].damage, undefined);
 });
+
+test("a version 30 save loads: no invasion campaigns on any side", () => {
+  let e = newEmpire(6);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const old = JSON.parse(JSON.stringify({ version: 30, empire: e, colony: a }));
+  delete old.empire.campaigns;
+  for (const r of old.empire.rivals) delete r.campaigns;
+  const s = migrate(old)!;
+  assert.equal(s.version, SAVE_VERSION);
+  assert.deepEqual(s.empire.campaigns, []);
+  assert.ok(s.empire.rivals.every((r) => Array.isArray(r.campaigns) && !r.campaigns.length));
+});

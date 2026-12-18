@@ -158,13 +158,18 @@ export function flip(winner: GameState, loser: GameState, wBy: string, i: number
   const src = loser.blocks[i];
   const w = winner.blocks.map((b, k) => (k === i ? { ...b, ...structure(src), holder: undefined, taken: true, takenAt: winner.tick } : b));
   const l = loser.blocks.map((b, k) => (k === i ? { ...b, holder: wBy, owned: false, taken: undefined, takenAt: undefined, border: 0, growth: 0 } : b));
-  // a city taken: the people it housed (its share of the loser's pops) are caught in it; some die, the rest join the taker
-  if (src.district === "city" && loser.pops !== undefined) {
+  // a city taken: the people it housed (its share of the loser's pops) are caught in it; some die or flee, the rest join
+  // the taker. Its share of the loser's food store comes with it (Tijmen 2026-12-18: a taken city starved, then emptied)
+  if (src.district === "city") {
     const housed = loser.blocks.reduce((t, b) => t + (b.district === "city" && !b.holder ? cityHousing(b.level) : 0), 0);
-    const caught = housed > 0 ? r2(loser.pops * cityHousing(src.level) / housed) : 0;
-    const joined = r2(caught * (1 - deaths));
-    loser = { ...loser, pops: r2(loser.pops - caught) };
-    if (winner.pops !== undefined) winner = { ...winner, pops: r2(winner.pops + joined) };
+    const share = housed > 0 ? cityHousing(src.level) / housed : 0;
+    const food = r2(Math.max(0, loser.stock.food) * share);
+    if (food > 0) { loser = { ...loser, stock: { ...loser.stock, food: r2(loser.stock.food - food) } }; winner = { ...winner, stock: { ...winner.stock, food: r2(winner.stock.food + food) } }; }
+    if (loser.pops !== undefined) {
+      const caught = r2(loser.pops * share), joined = r2(caught * (1 - deaths));
+      loser = { ...loser, pops: r2(loser.pops - caught) };
+      if (winner.pops !== undefined) winner = { ...winner, pops: r2(winner.pops + joined) };
+    }
   }
   // fighting over it (or a city rising) leaves scars on the block (damage.ts)
   const won = wound({ ...winner, blocks: w }, i, deaths > 0 ? DAMAGE.taken : DAMAGE.revolt).s;

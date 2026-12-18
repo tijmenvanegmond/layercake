@@ -698,8 +698,9 @@ export const POP = {
   levy: { raise: 2, cap: 1.5 },
   /** Shared planets: each month this share of the gap moves from a crowded or jobless colony to a neighbour with room. */
   migrate: 0.1,
-  /** A city taken in ground war: this share of the people it housed die; the rest stay and join the taker. */
-  cityDeaths: 0.5,
+  /** A city taken in ground war: this share of the people it housed die or flee; the rest stay and join the taker
+   *  (Tijmen 2026-12-18: invaded cities dropped to 0 pops; was half). Its share of the loser's food store comes too. */
+  cityDeaths: 0.2,
 };
 
 /** Happiness (0..100 per colony, pops.ts happiness()): what pops feel, what unrest it breeds, and where they drift. */
@@ -758,6 +759,13 @@ export const HAPPY = {
   ai: { unhappy: 45, levyOff: 0.4 },
 };
 
+/** Invasion campaigns (campaigns.ts; Tijmen 2026-12-18 "invading is a bit too tedious, managing armies is a drag"):
+ *  one order on an enemy colony, and troop ships gather, drop and march on their own.
+ *  `odds`: the force (after the pods expected shot down) it gathers against the defenders' strength before the first drop
+ *  (and keeps topped up with reinforcements while the ground war lasts). `pipeline`: troop ships on the slipway or in
+ *  flight at once. `maxShot`: it waits rather than drop while more than this share of the pods would be shot down. */
+export const CAMPAIGN = { odds: 1.5, pipeline: 2, maxShot: 0.5 };
+
 export const GROUND = {
   /** Units a month each city raises per level, up to `cap` per level (for its own side of the ring). */
   raise: 0.25,
@@ -765,6 +773,10 @@ export const GROUND = {
   /** In a month of fighting, each side loses this share of the other side's units (simultaneous). */
   attrition: 0.2,
   /** A troop ship: built at a shipyard from orbital goods, it lands `units` on an enemy colony whose orbit you hold. */
+  /** Armies eat (Tijmen 2026-12-18): a troop ship's pods come down with this many months of the troops' food, and while a
+   *  colony's food runs out (depot and store), each of its stacks on the ring loses this share of its strength a month. */
+  rations: 6,
+  hunger: 0.1,
   troopShip: { cost: { alloys: 30, food: 40, minerals: 50 } as Partial<Stock>, buildMonths: 3, units: 10 },
   /** Months of winning to take one block: 1, +1 across a cliff, + the city's level for a city. */
   cliffExtra: 1,

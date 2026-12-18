@@ -1,9 +1,9 @@
 // War in the UI: warship lines on colony panels, fleets on the galaxy map, and the fleet orders on the galaxy panel.
 // The rules live in ../rules/war.ts; this only draws them and offers the buttons (handled in input.ts).
-import { BUILDINGS, GROUND, LAYERS, POP, SHARED, SHIP_CLASS_IDS, SHIP_CLASSES } from "../rules/data.ts";
+import { BUILDINGS, CAMPAIGN, GROUND, LAYERS, POP, SHARED, SHIP_CLASS_IDS, SHIP_CLASSES } from "../rules/data.ts";
 import { armyStrength, dirOf, draftable, fronts, garrisonCap, routeOf } from "../rules/ground.ts";
 import type { Troops } from "../rules/types.ts";
-import { atWarWith, bombarding, dropOdds, exposedAt, landersOf, checkInvade, checkTribute, colonyOn, landed, othersOn, over, RIVAL_BY_ID, rivalOn, stationed, travelTime } from "../rules/empire.ts";
+import { atWarWith, bombarding, campaignOn, campaignStatus, checkCampaign, troopSources, dropOdds, exposedAt, landersOf, checkInvade, checkTribute, colonyOn, landed, othersOn, over, RIVAL_BY_ID, rivalOn, stationed, travelTime } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { classOf, layerOf, maxHp, overPlanet } from "../rules/war.ts";
@@ -130,7 +130,7 @@ export function invadePanel(planet: number) {
   if (!r.war) return `<div class="zero" style="font-size:12px;margin-top:8px">At peace with the ${RIVAL_BY_ID[r.id].name}: declare war on the galaxy map's Factions tab to invade.</div>`;
   const c = r.colonies.find((x) => x.planet === planet)!, s = c.state;
   const mine = colonyOn(ui.empire, planet)?.state;
-  let html = `<h3 style="margin-top:10px">Invasion</h3>`;
+  let html = `<h3 style="margin-top:10px">Invasion</h3>` + campaignRow(planet);
   // the two layers, top down: where your troop ships wait; who covers the pods and bombards
   const odds = dropOdds(ui.empire, planet), myShips = ui.empire.warships;
   const domes = s.blocks.some((b) => b.owned && !b.holder && b.building && BUILDINGS.find((d) => d.id === b.building)?.shield !== undefined);
@@ -157,6 +157,23 @@ export function invadePanel(planet: number) {
   const why = checkInvade(ui.empire, site.planet, planet);
   const cost = Object.entries(GROUND.troopShip.cost).map(([k, v]) => `${v}${RES_SHORT[k as Resource]}`).join(" ");
   return html + `<button data-invade="${planet}" data-from="${site.planet}" ${why ? `disabled title="${why}"` : `title="It waits in high orbit until you pick a block; more ships join the same force"`}>🪖 ${l ? "Another" : "Send a"} troop ship (${GROUND.troopShip.units}) from ${planetOf(ui.empire.galaxy, site.planet)!.name} <small>${cost}🛰 · ${GROUND.troopShip.buildMonths} mo + ${travelTime(ui.empire.galaxy, site.planet, planet)} mo flight${why ? ` · ${why}` : ""}</small></button>`;
+}
+
+/** The one-click invasion (campaigns.ts): order it, or see where it stands, take the stacks by hand, call it off. */
+function campaignRow(planet: number) {
+  const c = campaignOn(ui.empire, planet);
+  if (!c) {
+    const why = checkCampaign(ui.empire, planet), from = troopSources(ui.empire, planet)[0];
+    return `<button data-campaign="${planet}" class="big" ${why ? `disabled title="${why}"` : `title="Troop ships are built at your nearest colony that can (${from !== undefined ? planetOf(ui.empire.galaxy, from)!.name : "none can right now"}) until the force outweighs their troops, drop on the best block once high orbit is safe, march on the cities, and keep coming as reinforcements until the planet is yours. Armies idling in orbit join it. Your fleets stay yours to move: holding the orbit makes it go faster."`}>⚔ Invade <small>${why ?? "troop ships gather, drop and march on their own"}</small></button>`;
+  }
+  const st = campaignStatus(ui.empire, planet);
+  const doing = st.blocked ? `<span class="neg">Waiting: ${st.blocked}</span>`
+    : st.foothold ? `<span class="pos">Fighting on the ground${c.hand ? " (your stacks move by hand)" : ""}</span>`
+    : st.ready ? `<span class="pos">Dropping next month</span>` : `Gathering before the drop`;
+  const pipe = [st.building ? `${st.building} on the slipway` : "", st.flying ? `${st.flying} on the way` : ""].filter(Boolean).join(", ");
+  return `<div class="hulls" title="Strength counts your troops on the ring, waiting overhead, in flight and on the slipway, less the pods expected shot down. It gathers ${CAMPAIGN.odds}x their troops before the first drop.">Invading: your strength ${units(st.have)}, theirs ${units(st.want / CAMPAIGN.odds)}${pipe ? ` · ${pipe}` : ""}<br>${doing}</div>`
+    + `<div class="row fbtns"><button data-camphand="${planet}" class="${c.hand ? "on" : ""}" title="${c.hand ? "Hand the stacks on the ring back to the invasion: they march on the cities on their own" : "Move the stacks on the ring yourself; troop ships still gather and drop on their own"}">${c.hand ? "🪖 Stacks by hand: hand back" : "🪖 Take the stacks by hand"}</button>`
+    + `<button data-campstop="${planet}" title="Nothing more is built or dropped; what is under way stays where it is, yours to move">Call it off</button></div>`;
 }
 
 /** The side panel on a rival's planet (looking only): who holds it, its orbit and the fleets over it, and with a war

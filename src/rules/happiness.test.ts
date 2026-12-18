@@ -44,15 +44,16 @@ test("happiness: what adds and what takes away, and the breakdown adds up", () =
   assert.equal(pts(hungry, "Starving"), -HAPPY.starving);
 });
 
-test("unrest builds while happiness is low, slows every job, and fades again", () => {
+test("unrest builds while happiness is low, slows every job but the farms, and fades again", () => {
   const sad: GameState = { ...colony(["city", "-", "-", "-"], 4), levy: true, blockaded: true, scars: 6 };
   assert.ok(happiness(sad).value < HAPPY.unrestBelow, `${happiness(sad).value}`);
   let s = sad;
   for (let m = 0; m < 3; m++) s = moodMonth(s);
   assert.ok((s.unrest ?? 0) > 0);
   assert.equal(s.scars, 3, "war scars fade a month at a time");
-  const calm = colony(["city", "farm", "farm", "-"], 4);
-  assert.ok(economy({ ...calm, unrest: 1 }).net.food < economy(calm).net.food, "jobs run slower");
+  const calm = colony(["city", "farm", "mine", "-"], 4);
+  assert.ok(economy({ ...calm, unrest: 1 }).net.minerals < economy(calm).net.minerals, "jobs run slower");
+  assert.equal(economy({ ...calm, unrest: 1 }).net.food, economy(calm).net.food, "people still feed themselves (Tijmen 2026-12-18)");
   let back: GameState = { ...calm, unrest: 0.5 };
   for (let m = 0; m < 10; m++) back = moodMonth(back);
   assert.equal(back.unrest, 0);

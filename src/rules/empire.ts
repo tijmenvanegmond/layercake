@@ -5,6 +5,7 @@
 // ships.ts (flights, yards, surveys, miners), armies.ts, rivals.ts and invasions.ts, all re-exported here.
 import { aiLand } from "./ai.ts";
 import { unloadArmies } from "./armies.ts";
+import { campaignMonth } from "./campaigns.ts";
 import { COLONY_SHIP, HAPPY, MARKET, RIVALS, SHARED } from "./data.ts";
 import { newGame, popNews, tick } from "./engine.ts";
 import { deserted, newFaction, dropColony, gone, HOME, landed, r2, RIVAL_BY_ID, rivalName, setColony, sharedViews, sideName, sideOf, sides, syncPlanets } from "./factions.ts";
@@ -35,6 +36,7 @@ export * from "./rivals.ts";
 export * from "./invasions.ts";
 export * from "./berths.ts";
 export * from "./formations.ts";
+export * from "./campaigns.ts";
 
 export function newEmpire(seed: number): Empire {
   const galaxy = generateGalaxy(seed);
@@ -89,6 +91,7 @@ export function tickEmpire(e: Empire): Empire {
   next = bombardment(next, news);
   next = syncPlanets(next);
   next = groundWar(next, news);
+  next = campaignMonth(next, news);
   next = migration(next, news);
   next = moods(next);
   next = abandonment(next, news);

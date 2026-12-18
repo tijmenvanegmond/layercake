@@ -1,5 +1,5 @@
 // Invasions and the ground war: forces waiting in orbit, drops, bombardment, and the monthly fighting on shared rings.
-import { GROUND, HAPPY } from "./data.ts";
+import { GROUND, HAPPY, POP } from "./data.ts";
 import { neighbours, newGame, settle as settleRing, structure } from "./engine.ts";
 import { addColony, addTroops, atWarWith, dropColony, factionOf, landersOf, patchFaction, r2, setColony, setLanders, sharedViews, shareTechs, shipsOf, sideName, sideOf, sides, syncPlanets, techsOf } from "./factions.ts";
 import type { Colony, Drop, Empire, Flight, GroundFight, Lander } from "./factions.ts";
@@ -8,6 +8,7 @@ import { addStack, armyStrength, beachhead, beaten, coverOf, dropShare, dropSite
 import type { Layer, LogEntry, TroopId, Troops } from "./types.ts";
 import { besieging, classOf, flying, layerOf, over, overPlanet, platformsOf } from "./war.ts";
 import type { Unit } from "./war.ts";
+import { autoGround, campaignOn, reboard } from "./campaigns.ts";
 import { bombardOf, bombStructures, fleetFor, gunShots, reaching, ringSize } from "./berths.ts";
 
 const shrink = (l: Lander, f: number): Lander => ({ ...l, units: r2(l.units * f),
@@ -97,7 +98,7 @@ export function landings(e: Empire, news: LogEntry[]): Empire {
       const at = ls.findIndex((l) => l.planet === f.to);
       if (at < 0) ls.push({ planet: f.to, units: f.units ?? 0, troops: f.troops ?? {} });
       else ls[at] = { ...ls[at], units: r2(ls[at].units + (f.units ?? 0)), troops: addTroops(ls[at].troops, f.troops ?? {}) };
-      if (id === "player") news.push({ tick: month, text: enemyOn(next, "player", f.to) ? `Troop ship in high orbit over ${planetOf(e.galaxy, f.to)!.name}: pick a block to drop on` : `Army waiting in high orbit over ${planetOf(e.galaxy, f.to)!.name}`, kind: "info" });
+      if (id === "player") news.push({ tick: month, text: campaignOn(next, f.to) ? `Troop ship joined the invasion force over ${planetOf(e.galaxy, f.to)!.name}` : enemyOn(next, "player", f.to) ? `Troop ship in high orbit over ${planetOf(e.galaxy, f.to)!.name}: pick a block to drop on` : `Army waiting in high orbit over ${planetOf(e.galaxy, f.to)!.name}`, kind: "info" });
     }
     next = setLanders(next, id, ls);
   }
@@ -153,6 +154,14 @@ export function landings(e: Empire, news: LogEntry[]): Empire {
   return drops.length ? { ...next, drops } : next;
 }
 
+/** The pods that landed bring GROUND.rations months of their troops' food into the colony's store there. */
+function withRations(e: Empire, by: string, planet: number, units: number, troops: Troops): Empire {
+  const c = sideOf(e, by).find((x) => x.planet === planet);
+  if (!c) return e;
+  const specialists = Object.values(troops).reduce((t: number, v) => t + (v ?? 0), 0);
+  const food = r2((units * POP.infantry + specialists * POP.specialist) * POP.food * GROUND.rations);
+  return setColony(e, by, planet, { ...c.state, stock: { ...c.state.stock, food: r2(c.state.stock.food + food) } });
+}
 /** One force goes down onto its block. Returns the empire after, and the force if it couldn't go (kept waiting). */
 function dropDown(e: Empire, by: string, l: Lander, en: { owner: string; target: Colony }, news: LogEntry[], drops: Drop[]): { e: Empire; kept?: Lander } {
   const p = planetOf(e.galaxy, l.planet)!, mine = by === "player", { owner, target } = en, month = e.month;
@@ -185,7 +194,7 @@ function dropDown(e: Empire, by: string, l: Lander, en: { owner: string; target:
       const src = target.state.blocks[block], enemy = src.owned && !src.holder;
       next = setColony(next, by, l.planet, settleRing(addStack({ ...found.state,
         blocks: enemy ? found.state.blocks.map((b, i) => (i === block ? { ...b, ...structure(src), holder: undefined, taken: true, takenAt: found.state.tick } : b)) : found.state.blocks }, block, units, troops)));
-      if (!enemy) { next = syncPlanets(next, l.planet); if (mine || owner === "player") news.push({ tick: month, text: mine ? `${landed} of your troops landed on ${p.name}${lost ? ` (${lost} shot down)` : ""}` : `${sideName(by)} landed ${landed} troops on ${p.name}!`, kind: mine ? "good" : "bad" }); return { e: next }; }
+      if (!enemy) { next = syncPlanets(withRations(next, by, l.planet, units, troops), l.planet); if (mine || owner === "player") news.push({ tick: month, text: mine ? `${landed} of your troops landed on ${p.name}${lost ? ` (${lost} shot down)` : ""}` : `${sideName(by)} landed ${landed} troops on ${p.name}!`, kind: mine ? "good" : "bad" }); return { e: next }; }
     } else {
       const state = beachhead(newGame(p.seed, p.size, p.planetClass), target.state, owner, block, units, techsOf(next, by), troops);
       next = addColony(next, by, { planet: l.planet, state });
@@ -193,6 +202,7 @@ function dropDown(e: Empire, by: string, l: Lander, en: { owner: string; target:
     // the defender's own view loses the block at once (as in a fight)
     next = setColony(next, owner, l.planet, settleRing({ ...target.state, blocks: target.state.blocks.map((b, i) => (i === block ? { ...b, holder: by, owned: false, taken: undefined, takenAt: undefined, border: 0, growth: 0 } : b)) }));
   }
+  next = withRations(next, by, l.planet, units, troops);
   next = syncPlanets(next, l.planet);
   const shot = lost ? ` (${lost} shot down)` : "";
   if (mine || owner === "player") news.push({ tick: month, text: mine ? `${landed} of your troops landed on ${p.name}${shot}` : `${sideName(by)} landed ${landed} troops on ${p.name}!${shot}`, kind: mine ? "good" : "bad" });
@@ -262,10 +272,10 @@ export function groundWar(e: Empire, news: LogEntry[]): Empire {
     const name = planetOf(e.galaxy, planet)!.name;
     const views = () => sharedViews(next, planet).get(planet) ?? sides(next).flatMap((id) => sideOf(next, id).filter((c) => c.planet === planet).map((c) => ({ by: id, state: c.state })));
     // the guns fire first (every side's artillery at once), then rivals give their stacks orders (you give yours by
-    // hand), then every stack takes its step
+    // hand, unless an invasion runs there: campaigns.ts), then every stack takes its step
     const sh = shell(views(), war);
     if (sh.shells.length) { for (const v of sh.views) next = setColony(next, v.by, planet, v.state); next = syncPlanets(next, planet); }
-    for (const v of views()) if (v.by !== "player") { const st = groundOrders(views(), v.by, marchOn); if (st !== v.state) next = setColony(next, v.by, planet, st); }
+    for (const v of views()) if (v.by !== "player" || autoGround(next, planet)) { const st = groundOrders(views(), v.by, marchOn); if (st !== v.state) next = setColony(next, v.by, planet, st); }
     const r = march(views(), war);
     for (const v of r.views) next = setColony(next, v.by, planet, v.state);
     next = syncPlanets(next, planet);
@@ -282,10 +292,15 @@ export function groundWar(e: Empire, news: LogEntry[]): Empire {
       if (!foes.length) continue;
       const w = [...foes].sort((x, y) => armyStrength(y.state) - armyStrength(x.state))[0];
       // the winner's foothold, if it was one, is a colony now: the planet is theirs to settle
-      next = setColony(next, w.by, planet, { ...w.state, beachhead: undefined, blocks: w.state.blocks.map((b) => (b.holder === v.by ? { ...b, holder: undefined, taken: true, takenAt: w.state.tick } : b)) });
+      // and whatever people and stores the fallen colony had left are the winner's now
+      const spoils = { ...w.state.stock, food: r2(w.state.stock.food + Math.max(0, v.state.stock.food)), minerals: r2(w.state.stock.minerals + Math.max(0, v.state.stock.minerals)) };
+      next = setColony(next, w.by, planet, { ...w.state, beachhead: undefined, stock: spoils, ...(w.state.pops !== undefined ? { pops: r2(w.state.pops + (v.state.pops ?? 0) * (1 - POP.cityDeaths)) } : {}),
+        blocks: w.state.blocks.map((b) => (b.holder === v.by ? { ...b, holder: undefined, taken: true, takenAt: w.state.tick } : b)) });
       // an invasion's foothold is wiped out (whatever it took on the way); a colony that was settled falls
       const landing = !!v.state.beachhead;
       next = syncPlanets(dropColony(next, v.by, planet), planet);
+      // your troops there go home to the garrison or board their ships (they would eat the new colony bare)
+      if (w.by === "player" && !enemyOn(next, "player", planet)) next = reboard(next, planet);
       if (v.by !== "player") next = { ...next, rivals: next.rivals.map((r) => (r.id === v.by ? { ...r, invadeAfter: e.month + GROUND.retryMonths } : r)) };
       const them = sideName(v.by).replace("the ", "");
       // a landing beaten the month it came down gets one line, not "landed" and "took" and "wiped out" side by side
