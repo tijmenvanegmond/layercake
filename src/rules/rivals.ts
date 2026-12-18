@@ -1,5 +1,5 @@
 // Rival empires: each takes its turn through the player's rules (asEmpire), plus diplomacy and pacts.
-import { aiExport, aiFocus, aiMonth, aiShipyard, aiTrade } from "./ai.ts";
+import { aiExport, aiFocus, aiFood, aiMonth, aiShipyard, aiTrade } from "./ai.ts";
 import { CITY, COLONY_SHIP, DIPLOMACY, GROUND, LANDER, MARKET, RING, SURVEY_SHIP, WAR, WARSHIP } from "./data.ts";
 import { check, economy, isLandingSite, LIFTABLE, order, techSum, tick } from "./engine.ts";
 import { addStock, addTroops, empireTechs, landed, newFaction, othersOn, r2, rivalName, shipsLeft, systemsOf } from "./factions.ts";
@@ -65,10 +65,10 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
   const focus = aiFocus(r.colonies.map((c) => c.state), month);
   const plan = (s: GameState, first: boolean, k: number) => {
     const armed = !!r.war || arming;
-    if (!first || s.phase !== "colony") return aiExport(aiMonth(s, armed, focus.has(k)));
+    if (!first || s.phase !== "colony") return aiFood(aiExport(aiMonth(s, armed, focus.has(k))));
     // ships come from a shipyard in orbit: the first colony puts one up before anything else
     s = aiShipyard(s);
-    s = aiExport(s); // launches lift what its ships and builds wait for by themselves
+    s = aiFood(aiExport(s)); // launches lift what its ships and builds wait for by themselves
     // colony ships need a grown city: grow one as soon as it can pay for it (until then it saves for that first)
     const grown = s.blocks.some((b) => b.district === "city" && b.level >= COLONY_SHIP.minCityLevel)
       || s.queue.some((o) => o.action.kind === "upgrade" && s.blocks[o.action.block].district === "city");

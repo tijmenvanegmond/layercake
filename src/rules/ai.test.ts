@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { aiBuild, aiExport, aiFocus, aiLand, aiMonth, aiRank, aiShipyard, aiSwitch, aiTrade, needs } from "./ai.ts";
+import { aiBuild, aiExport, aiFocus, aiFood, aiLand, aiMonth, aiRank, aiShipyard, aiSwitch, aiTrade, needs } from "./ai.ts";
 import { MARKET } from "./data.ts";
-import { check, apply, countOrbital, economy, launchCapacity, newGame, tick } from "./engine.ts";
+import { check, apply, countOrbital, economy, launchCapacity, newGame, planOf, setPlan, tick } from "./engine.ts";
 import { colonyOn } from "./empire.ts";
 import type { Route } from "./logistics.ts";
 import { flatRing, richColony } from "./testkit.ts";
@@ -134,4 +134,14 @@ test("aiSwitch: with no minerals coming in it switches industry off until a mine
   assert.equal(off.off!.length, 1);
   assert.equal(off.blocks[off.off![0]].district, "industry");
   assert.deepEqual(aiSwitch({ ...off, stock: { ...off.stock, minerals: 400 } }).off, [], "rich again: back on");
+});
+
+test("a rival world short of food drains its depot's food share, and feeds again once it grows a surplus", () => {
+  const s = colony();
+  const hungry = { ...s, pops: 1000, stock: { ...s.stock, food: 0 } };
+  assert.ok(economy(hungry).net.food < 0);
+  assert.equal(planOf(aiFood(hungry), "food"), "drain");
+  const fed = { ...setPlan(s, "food", "drain"), pops: 0, stock: { ...s.stock, food: 1e4 } };
+  assert.ok(economy(fed).net.food > 0);
+  assert.equal(planOf(aiFood(fed), "food"), "feed");
 });

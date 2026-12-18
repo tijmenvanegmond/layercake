@@ -3,10 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT } from "./data.ts";
 import { buildFreighter, buildShip, shipyardsAt, checkBuildFreighter, colonyOn, survey, surveyable, tickEmpire, withColony, sendShip } from "./empire.ts";
-import { depotTarget, drainAsk, drainLevel, economy, feedReserve, launchCapacity, planOf, setPlan, setShare, setShares, shareOf } from "./engine.ts";
+import { armyFood, depotTarget, drainAsk, drainLevel, economy, feedReserve, launchCapacity, planOf, setPlan, setShare, setShares, shareOf } from "./engine.ts";
 import type { Empire } from "./empire.ts";
 import { pathBetween, pid, sysOf, travelTime } from "./galaxy.ts";
-import { addRoute, available, requestsOf, checkRoute, deliver, deliveriesTo, dispatch, freightRate, hullsAt, colonyView, logisticsReport, nearbyFor, removeRoute, routeStatus, routeThroughput, setPriority, systemOrbit, withNearby } from "./logistics.ts";
+import { addRoute, asksOf, available, convoys, requestsOf, UPKEEP_MONTHS, checkRoute, deliver, deliveriesTo, dispatch, freightRate, hullsAt, colonyView, logisticsReport, nearbyFor, removeRoute, routeStatus, routeThroughput, setPriority, systemOrbit, withNearby } from "./logistics.ts";
 import { depotCapacity, depotUsed, order, tick } from "./engine.ts";
 import { DEPOT, ORBITALS } from "./data.ts";
 import { build, fly, landFirst, richColony, withShipyard } from "./testkit.ts";
@@ -347,4 +347,57 @@ test("Freight Lines adds half again to every colony's launch capacity", () => {
   const s = colonyOn(e, a)!.state;
   const before = launchCapacity(s).up;
   assert.equal(launchCapacity({ ...s, techs: [...s.techs, "freight_lines"] }).up, Math.round(before * 1.5));
+});
+
+test("convoys: a drained depot with no feeder in its system pulls from your other systems by itself, over open lanes", () => {
+  let { e, a, b } = twoSystems();
+  const sb = colonyOn(e, b)!.state;
+  e = withColony(e, b, setPlan({ ...sb, orbitStock: { ...sb.orbitStock, food: 0 } }, "food", "drain"));
+  e = setOrbit(e, a, { food: 300 });
+  const ask = drainAsk(colonyOn(e, b)!.state).food!;
+  assert.ok(ask >= FREIGHT.convoyMin);
+  const cr0 = e.credits, all = total(e, "food");
+  let d = dispatch(withNearby({ ...e, month: e.month + 1 }));
+  const c = convoys(d), sent = (x: Empire) => convoys(x).reduce((t, f) => t + f.cargo!.amount, 0);
+  assert.ok(c.length >= 1, "convoys fly, no route needed");
+  assert.ok(c.every((f) => f.from === a && f.to === b && f.cargo!.resource === "food" && f.route === undefined));
+  assert.deepEqual(c[0].path, pathBetween(e.galaxy, sysOf(a), sysOf(b)), "they fly the lanes");
+  assert.ok(sent(d) <= ask);
+  assert.ok(Math.abs(cr0 - d.credits - sent(d) * freightRate(a, b)) < 1e-9, "they pay the lane fee");
+  assert.equal(total(d, "food"), all, "nothing appears or vanishes");
+  // Freight Lines halves the fee
+  const fl = withColony(e, a, { ...colonyOn(e, a)!.state, techs: [...colonyOn(e, a)!.state.techs, "freight_lines"] });
+  d = dispatch(withNearby({ ...fl, month: e.month + 1 }));
+  assert.ok(Math.abs(cr0 - d.credits - sent(d) * freightRate(a, b) / 2) < 1e-9, "Freight Lines: half the fee");
+  // small asks wait for a load; an enemy-held destination system gets nothing
+  assert.equal(convoys(dispatch(withNearby({ ...setOrbit(e, a, { food: FREIGHT.convoyMin - 1 }), month: e.month + 1 }))).length, 0, "too little to send");
+  assert.equal(convoys(dispatch(withNearby({ ...e, avoid: [sysOf(b)], month: e.month + 1 }))).length, 0, "no open lane, no convoy");
+  // a feeding depot never asks: with b feeding food, nothing flies
+  assert.equal(convoys(dispatch(withNearby({ ...withColony(e, b, setPlan(colonyOn(e, b)!.state, "food", "feed")), month: e.month + 1 }))).length, 0);
+});
+
+test("convoys over months: food shipped in fills a drained depot and lands on the surface", () => {
+  let { e, a, b } = twoSystems();
+  const sb = colonyOn(e, b)!.state;
+  e = withColony(e, b, setPlan({ ...sb, stock: { ...sb.stock, food: 0 }, orbitStock: { ...sb.orbitStock, food: 0 } }, "food", "drain"));
+  let landed = 0;
+  for (let m = 0; m < 24; m++) {
+    e = setOrbit(e, a, { food: 300 });
+    landed += economy(colonyOn(e, b)!.state).launch.imported.food ?? 0;
+    e = tickEmpire(e);
+  }
+  assert.ok(landed >= 10, `food came down at the far world (${landed})`);
+  assert.ok(orb(e, b).food + landed >= 60, `and fills its drained share (${orb(e, b).food} in orbit)`);
+});
+
+test("troops eat food: a colony with an army asks its depot for months of rations, which convoys bring", () => {
+  let { e, a, b } = twoSystems();
+  const sb = colonyOn(e, b)!.state;
+  e = withColony(e, b, { ...sb, units: 20, orbitStock: { ...sb.orbitStock, food: 0 } });
+  const eat = armyFood(colonyOn(e, b)!.state);
+  assert.ok(eat > 0);
+  assert.ok((asksOf(e, colonyOn(e, b)!).need.food ?? 0) >= eat * UPKEEP_MONTHS - 1e-9, "rations are a need, not a drain");
+  e = setOrbit(e, a, { food: 300 });
+  const d = dispatch(withNearby({ ...e, month: e.month + 1 }));
+  assert.ok(convoys(d).some((f) => f.to === b && f.cargo!.resource === "food"), "a feeding depot elsewhere sends rations");
 });

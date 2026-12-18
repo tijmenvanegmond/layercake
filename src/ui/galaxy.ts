@@ -7,7 +7,7 @@ import { pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import type { Resource } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { routeRow, STAR_BY_ID } from "./system.ts";
-import { logisticsReport } from "../rules/logistics.ts";
+import { convoys, logisticsReport } from "../rules/logistics.ts";
 import { atWarSince, galaxyFleets, systemWarPanel, warButtons } from "./war.ts";
 import { systemOrders } from "./navy.ts";
 import { forcesPanel, galaxyPlan } from "./command.ts";
@@ -106,8 +106,21 @@ function logisticsOverview() {
   return `<h3 style="margin-top:10px">Logistics</h3>`
     + `<div class="zero" style="font-size:12px">🚚 ${rep.hulls.total} freighters · ${rep.hulls.docked} docked · ${rep.hulls.away} away · ${rep.routes.length} routes${rep.stalled.length ? ` · <span class="neg">${rep.stalled.length} stalled</span>` : ""}</div>`
     + (rep.routes.length ? rep.routes.sort((a, b) => Number(b.stalled) - Number(a.stalled)).map((r) => routeRow(r.route, null)).join("") : `<div class="zero" style="font-size:12px">No lane routes.</div>`)
+    + convoyRows(name)
     + rep.waiting.map((w) => `<div style="font-size:12px" class="${w.coming ? "" : "neg"}">📦 ${name(w.planet)} waits for ${Math.round(w.missing)} ${w.resource}${w.coming ? ` (${Math.round(w.coming)} on the way)` : ": nothing on the way"}</div>`).join("")
     + short;
+}
+
+/** Convoys flying between your systems by themselves (drained depots pulling from feeding ones), per lane pair and good. */
+function convoyRows(name: (p: number) => string) {
+  const e = ui.empire, rows = new Map<string, { from: number; to: number; k: Resource; n: number; eta: number }>();
+  for (const f of convoys(e)) {
+    const key = `${f.from}>${f.to}>${f.cargo!.resource}`, r = rows.get(key);
+    if (r) { r.n += f.cargo!.amount; r.eta = Math.min(r.eta, f.arrive); } else rows.set(key, { from: f.from, to: f.to, k: f.cargo!.resource, n: f.cargo!.amount, eta: f.arrive });
+  }
+  const tip = "Convoys: a depot that drains a good and finds no feeder in its own system pulls it from your other systems. Lane fee per unit; Freight Lines halves it.";
+  return `<div style="font-size:12px;margin-top:4px" title="${tip}">🚚 Convoys${rows.size ? "" : ": none flying"}</div>`
+    + [...rows.values()].map((r) => `<div style="font-size:12px" title="${tip}">${name(r.from)} → ${name(r.to)}: ${Math.round(r.n)} ${RES_SHORT[r.k]} · ${Math.max(0, r.eta - e.month)} mo</div>`).join("");
 }
 
 /** The trade panel: your treasury, every market you can see, your trade routes, rivals' routes to you, recent deals. */

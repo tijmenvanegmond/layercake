@@ -350,7 +350,7 @@ export const TECHS: TechDef[] = [
   { id: "salvage_rigs", name: "Salvage Rigs", branch: "orbit", cost: 110, requires: ["orbital_logistics"],
     desc: "Crashed starships can be salvaged: +100 alloys and +50 research." },
   { id: "freight_lines", name: "Freight Lines", branch: "orbit", cost: 140, requires: ["orbital_logistics"],
-    desc: "Launch capacity +50% at every colony: room for farm and forge worlds to trade.", mods: { launchMult: 0.5 } },
+    desc: "Launch capacity +50% at every colony, convoys between systems pay half the lane fee: room for farm and forge worlds to trade.", mods: { launchMult: 0.5, convoyFee: -0.5 } },
   { id: "mass_drivers", name: "Mass Drivers", branch: "orbit", cost: 220, requires: ["elevator_theory"],
     desc: "Every colony launches 20 more units a month.", mods: { launchUp: 20 } },
   // Surface
@@ -540,6 +540,8 @@ export const FREIGHT = {
   keepLevels: [100, 250, 500, 2000],
   /** In-system hauls wait until they can carry at least this much (or all that is asked, if less). */
   shareMin: 10,
+  /** Automatic convoys between systems wait for a load of at least this much (or all that is asked, if less). */
+  convoyMin: 20,
   /** Routes allowed out of one colony. */
   perColony: 4,
 };

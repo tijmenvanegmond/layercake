@@ -1,7 +1,7 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
 import { CITY_FOCI, CORE, DISTRICTS, FREIGHTER, HAPPY, LEVELS, MARKET, ORBITALS, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
-import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, launchCapacity, levelOf, LIFTABLE, linksAt, maxLevelOf, orbitLinkChange, order, setLift, setPower, slotsOf } from "./engine.ts";
+import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, launchCapacity, levelOf, LIFTABLE, linksAt, maxLevelOf, orbitLinkChange, order, planOf, setLift, setPlan, setPower, slotsOf } from "./engine.ts";
 import type { Economy } from "./engine.ts";
 import type { Action, Block, GameState, Mult, Output, Resource, Yield } from "./types.ts";
 import { demobilise } from "./ground.ts";
@@ -332,6 +332,17 @@ export function aiShipyard(s: GameState): GameState {
 }
 
 // ------------------------------------------------------------------ trade
+/** A world that eats more food than it grows drains its depot's food share (freighters and convoys bring it from
+ *  feeding worlds); once it grows a surplus again, it feeds. */
+export function aiFood(s: GameState): GameState {
+  if (s.phase !== "colony") return s;
+  const eco = economy(s), use = eco.surfaceUse.food ?? 0, hungry = eco.net.food < 0 && s.stock.food < 12 * use;
+  const plan = planOf(s, "food");
+  if (hungry && plan === "feed") return setPlan(s, "food", "drain");
+  if (!hungry && plan === "drain" && eco.net.food > 0 && s.stock.food >= 12 * use) return setPlan(s, "food", "feed");
+  return s;
+}
+
 /** Lift what piles up on the surface into orbit, where freighters can sell it; stop once the pile is gone.
  *  Uses only launch capacity that other orders leave free. */
 export function aiExport(s: GameState): GameState {

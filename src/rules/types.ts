@@ -200,6 +200,8 @@ export interface TechMods {
   launchUp?: number;
   /** Launch capacity (up and down) this fraction more at every colony (0.5 = +50%). */
   launchMult?: number;
+  /** Fee for automatic convoys between systems this fraction more (-0.5 = half). */
+  convoyFee?: number;
   /** Blocks added to a survey's radius. */
   surveyScan?: number;
   /** Blocks added to a deep scan's radius. */
