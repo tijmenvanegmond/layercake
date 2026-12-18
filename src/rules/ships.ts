@@ -1,4 +1,5 @@
 // Ships and shipyards: flights and arrivals, colony, troop, war and freight ships, surveys, mining ships and ring habitats.
+import { sameWorld } from "./climate.ts";
 import { aiMiners, bestJob, minerTime, checkJob, idleMiner, mineMonth, minersOn, orderMiner, ringBody, ringColony } from "./bodies.ts";
 import type { Job } from "./bodies.ts";
 import { driftDebris } from "./debris.ts";
@@ -60,8 +61,8 @@ function settle(e: Empire, f: Flight, news: LogEntry[]): Empire {
   const others = othersOn(e, f.to);
   if (colonyOn(e, f.to) || (others.length && !freeLand(others, p.size))) { news.push({ tick: e.month, text: `Colony ship reached ${p.name}, but there is no free land left. The ship is waiting for new orders`, kind: "bad" }); return e; }
   // beside others on a shared planet: you see their land from orbit and can only land on free ground
-  const fresh = { ...newGame(p.seed, p.size, p.planetClass), techs: empireTechs(e) };
-  const state = others.length ? syncRing([{ by: "self", state: fresh }, ...others])[0] : fresh;
+  const fresh = { ...newGame(p.seed, p.size, p.planetClass, p.sun), techs: empireTechs(e) };
+  const state = others.length ? syncRing([{ by: "self", state: sameWorld(fresh, others[0].state) }, ...others])[0] : fresh;
   if (others.length) news.push({ tick: e.month, text: `${p.name} is shared: ${[...new Set(others.map((o) => o.by))].map(sideName).join(", ")} already hold${others.length === 1 && others[0].by !== "player" ? "s" : ""} land there`, kind: "info" });
   // settling a system a rival already holds sours relations
   const intruded = (r: Rival) => systemsOf(r.colonies).has(sysOf(f.to)) && !e.colonies.some((c) => sysOf(c.planet) === sysOf(f.to));

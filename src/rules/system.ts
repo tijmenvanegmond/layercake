@@ -1,6 +1,7 @@
 // Seeded star-system generator: a star, then 4-7 bodies outward. Temperature (distance vs the star's
 // luminosity) decides each rocky planet's zone and so its class; past the frost line most bodies are gas giants.
 // Pure like the engine: same seed, same system.
+import { withSun } from "./climate.ts";
 import { BODIES, PLANET_CLASSES, STARS, SYSTEM } from "./data.ts";
 import { evenSize, pickWeighted, rng } from "./engine.ts";
 import type { StarSystem, SystemPlanet, Zone } from "./types.ts";
@@ -52,7 +53,8 @@ export function generateSystem(seed: number): StarSystem {
     planets.sort((a, b) => a.orbit - b.orbit);
     planets.forEach((p, k) => { p.name = `${name} ${ROMAN[k]}`; });
   }
-  return { seed, name, star: star.id, planets: [...planets, ...extraBodies(seed, name, planets)] };
+  // each body's sunlight sets its temperature (climate.ts)
+  return withSun({ seed, name, star: star.id, planets: [...planets, ...extraBodies(seed, name, planets)] });
 }
 
 /** Moons and an asteroid belt, from their own random stream and listed after the planets, so the planets (and their

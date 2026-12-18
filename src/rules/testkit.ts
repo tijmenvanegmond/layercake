@@ -49,7 +49,7 @@ export function withShipyard(s: GameState): GameState {
 /** A flat, fully scanned ring of n blocks with a level-1 city at each of `cities` (for shared-ring and ground tests). */
 export function flatRing(cities: number[], n = 10): GameState {
   const { e, a } = richColony();
-  const s = colonyOn(e, a)!.state;
+  const { climate: _c, ...s } = colonyOn(e, a)!.state; // hand-built ground: no climate
   const blocks = s.blocks.slice(0, n).map(({ lander: _ship, ...b }, i) => ({ ...b, terrain: "plains", height: 1, vision: 2 as const, owned: false, holder: undefined, taken: undefined,
     district: cities.includes(i) ? "city" : null, building: null, level: cities.includes(i) ? 1 : 0, border: 2, growth: 0 }));
   return settle({ ...s, blocks, orbit: blocks.map(() => [null, null]), queue: [], units: 0 });

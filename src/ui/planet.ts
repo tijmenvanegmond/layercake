@@ -179,7 +179,7 @@ export function renderPlanet(eco: Economy) {
   out += renderOrbit(shown, eco);
   svg.innerHTML = out;
   pixelRing(shown.blocks, ui.state.phase === "colony", ui.colony !== null ? armyOnRing(ui.colony, ui.state) : [], eco.power.dark,
-    shown.orbit.map((o, i) => (isOrbital(o[0], "elevator") ? i : -1)).filter((i) => i >= 0), body, heatOf(ui.state), glows, sites);
+    shown.orbit.map((o, i) => (isOrbital(o[0], "elevator") ? i : -1)).filter((i) => i >= 0), body, heatOf(ui.state), glows, sites, ui.state.climate);
 }
 /** Your empty land, open or closed (siteOf): a hatch on the pixel ring when closed, a class on the wedge; and the blocks
  *  being repaired. */

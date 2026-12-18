@@ -40,7 +40,7 @@ export function syncRing(views: View[]): GameState[] {
       if (o === k) next = b.holder ? { ...b, holder: undefined } : b;
       else if (o >= 0) {
         const src = views[o].state.blocks[i];
-        next = { ...b, terrain: src.terrain, height: src.height, deposit: src.deposit, ...structure(src),
+        next = { ...b, terrain: src.terrain, height: src.height, deposit: src.deposit, under: src.under, ...structure(src),
           border: 0, growth: 0, taken: undefined, takenAt: undefined, holder: views[o].by, owned: false, vision: Math.max(b.vision, 1) as Block["vision"] };
       } else if (b.holder) {
         // free again: what its last holder left (if that colony is still here), else the land is cleared

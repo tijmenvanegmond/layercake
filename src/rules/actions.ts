@@ -1,5 +1,6 @@
 // Actions on a ring: what they cost and take, whether they're allowed (check), ordering them into the build queue, and applying them.
 import { BUILD_TIME, BUILDERS, CITY, DIG, LANDER, DISTRICTS, LAYERS, TERRAIN_ACTIONS, ORBIT_COST_STEP, TETHER, POP, REFUND, RING, SPRAWL, LEVELS } from "./data.ts";
+import { climateBlocks, depthOf, seaState, shoresOf, windOf } from "./climate.ts";
 import { coreLeft, coreMax } from "./core.ts";
 import { tooDamaged } from "./damage.ts";
 import { economy, LIFTABLE, linkKey, linksAt, onTether, r2, skyLinks } from "./economy.ts";
@@ -229,7 +230,7 @@ function groundFor(state: GameState, b: Block, d: DistrictDef): string | null {
   const onDeposit = d.anyDeposit && b.deposit !== "none" && b.vision >= 2;
   if (!d.terrain.includes(b.terrain) && !onDeposit) return `Can't build ${d.name} on ${t.name}${d.anyDeposit ? " without a deposit" : ""}`;
   if (t.needsTech && !state.techs.includes(t.needsTech)) return `Needs ${TECH_BY_ID[t.needsTech].name}`;
-  return null;
+  return climateBlocks(state, b, d.id);
 }
 /** What the ground of block i takes (Tijmen 2026-12-12: make buildable ground clear): the districts that can go on it
  *  whatever they cost, or in a line why none can and what would open it up. Only scanned, empty land you hold with no
@@ -345,6 +346,8 @@ export function check(state: GameState, a: Action): string | null {
       if (bd.tech && !state.techs.includes(bd.tech)) return `Needs ${TECH_BY_ID[bd.tech].name}`;
       if (bd.terrain && !bd.terrain.includes(b.terrain) && !(bd.anyTerrainTech && state.techs.includes(bd.anyTerrainTech)))
         return `${bd.name} only goes on ${bd.terrain.map((t) => TERRAIN_BY_ID[t].name.toLowerCase()).join(" or ")}${bd.anyTerrainTech ? ` (${TECH_BY_ID[bd.anyTerrainTech].name}: anywhere)` : ""}`;
+      if (bd.wind && windOf(state.climate) <= 0) return "No air here: nothing to turn a turbine";
+      if (bd.tidal && !shoresOf(state.blocks, a.block)) return `${bd.name} needs a shore beside it`;
       if (bd.core && !coreMax(state)) return "No molten core here to tap";
       if (bd.core && coreLeft(state) <= 0) return "The core is cold: nothing left to tap";
       return tooDamaged(b) ?? afford(state, a);
@@ -355,6 +358,7 @@ export function check(state: GameState, a: Action): string | null {
       if (b.terrain !== t.from) return `Only on ${TERRAIN_BY_ID[t.from].name}`;
       if (b.district) return "Clear the block first";
       if (t.tech && !state.techs.includes(t.tech)) return `Needs ${TECH_BY_ID[t.tech].name}`;
+      if (a.id === "reclaim" && depthOf(state, b) > 1) return `Too deep to reclaim (${depthOf(state, b)} levels): only shallow sea, one level under`;
       return afford(state, a);
     }
     case "demolish": {
@@ -448,6 +452,8 @@ export function effect(state: GameState, a: Action): GameState {
       b.terrain = t.to; stock.minerals += t.minerals;
       for (const [k, v] of Object.entries(t.gain ?? {}) as [Resource, number][]) stock[k] += v;
       if (t.height !== undefined) b.height = t.height;
+      // reclaimed sea comes up to the waterline, as the ground it covered (climate.ts)
+      if (a.id === "reclaim" && state.climate) { b.height = Math.max(b.height, state.climate.sea); if (b.under && b.under !== "water") b.terrain = b.under; delete b.under; }
       if (t.deposit) b.deposit = t.deposit;
       if (t.find) {
         const f = ruinFind(state.seed, a.block);
@@ -462,6 +468,8 @@ export function effect(state: GameState, a: Action): GameState {
       if (pay) for (const k of RESOURCES) stock[k] += pay[k] ?? 0;
       b.height -= 1; b.deposit = "none";
       if (b.terrain === "mountain" || b.terrain === "ore") b.terrain = "plains";
+      // dug below the sea, it floods (or freezes over)
+      if (state.climate && b.height < state.climate.sea && seaState(state.climate) !== "steam") { b.under = b.terrain; b.terrain = seaState(state.climate) === "ice" ? "shelf" : "water"; }
       break;
     }
     case "demolish":

@@ -1,6 +1,9 @@
 // Tooltips for the top bar: each resource chip shows its last two years as a pixel graph and where this month's
 // change comes from; pops and credits get the same treatment. Numbers first, one line per source.
 
+import { bandAt, seaState, tempAt } from "../rules/climate.ts";
+import { CLIMATE } from "../rules/data.ts";
+import type { Climate } from "../rules/types.ts";
 import { baseYield, districtName, bodyOfClass, CLASS_BY_ID, coreLeft, coreMax, coreRegen, coreRichness, coreStage, fadeOf, BUILDING_BY_ID, economy, heatOf, isTap, ORBITAL_BY_ID, popGrowth, quakeChance, tapFactor, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { CORE } from "../rules/data.ts";
 import type { Economy } from "../rules/engine.ts";
@@ -154,7 +157,21 @@ function middleTip(): string {
     + `<div class="tr"><span>${ring ? "Segments" : "Blocks"}</span><span>${s.blocks.length}</span></div>`
     + (s.phase === "orbit" && !ui.foreign ? `<div class="tr"><span>Survey satellites left</span><span>${s.scansLeft}</span></div>` : "")
     + (eco ? `<div class="tr"><span>Synergies active</span><span>${eco.synergies.length + eco.orbitSynergies.length}</span></div>` : "")
+    + (s.climate ? `<div class="tsep"></div>${climateTip(s.climate)}` : "")
     + (s.phase === "colony" && !ui.foreign && coreMax(s) ? `<div class="tsep"></div>${coreTip()}` : "");
+}
+
+/** The world's climate: warmth, air and sea, and what each height is like (climate.ts). */
+function climateTip(c: Climate): string {
+  const sea = seaState(c);
+  const heights = [0, 1, 2, 3].filter((h) => h >= c.sea || h === 3).map((h) => {
+    const band = bandAt(c, h);
+    return `<div class="tr"><span>Height ${h}</span><span class="${band === "mild" ? "pos" : band === "scorched" || band === "frozen" ? "neg" : ""}">${CLIMATE.bandName[band]} ${Math.round(tempAt(c, h))}°</span></div>`;
+  }).join("");
+  return `<div class="th"><span>Climate</span><span><b>${Math.round(c.temp)}°</b> · ${CLIMATE.atmo[c.atmo].name.toLowerCase()}</span></div>`
+    + `<div class="tr"><span>Sea</span><span>${sea === "steam" ? "boiled off: salt flats" : sea === "ice" ? `frozen into an ice shelf, level ${c.sea}` : `level ${c.sea}: lower ground is sea`}</span></div>`
+    + heights
+    + `<div class="mz">No cities on scorched ground, no fields on scorched or frozen. Each level up is ${CLIMATE.lapse}° colder.</div>`;
 }
 
 /** The molten core (the middle of the planet): heat left, who draws on it, how long it lasts, and what cooling does. */

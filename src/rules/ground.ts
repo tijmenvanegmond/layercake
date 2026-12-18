@@ -19,6 +19,7 @@
 // - Troop ships carry infantry plus the specialists of the colony they leave from; one drop pod per unit. The
 //   defender's cities and Flak Batteries shoot some down on the way in (flakLosses); commandos can't be hit.
 // - A colony with no city and no strength left falls: its blocks go to the side that beat it.
+import { sameWorld } from "./climate.ts";
 import { BUILDINGS, CITY, CLIFF, DAMAGE, DISTRICTS, GROUND, LEVELS, POP, TROOPS } from "./data.ts";
 import { buildingsOn, defenceOf, economy, FOCUS_BY_ID, focusMult, levelOf, neighbours, ringDist, settle, structure, synergiesOf, TERRAIN_BY_ID, wound } from "./engine.ts";
 import type { Block, BuildingDef, DistrictDef, GameState, Stack, TroopId, Troops } from "./types.ts";
@@ -218,7 +219,8 @@ export function freeSites(enemyView: GameState, breach = false): number[] {
 
 /** A beachhead: a new colony view of the ring for the invader, holding only the landing block, its troops standing
  *  on it as one stack (no garrison: nothing raises one until it takes a city). */
-export function beachhead(fresh: GameState, enemyView: GameState, enemyBy: string, block: number, units: number, techs: string[], troops: Troops = {}): GameState {
+export function beachhead(fresh0: GameState, enemyView: GameState, enemyBy: string, block: number, units: number, techs: string[], troops: Troops = {}): GameState {
+  const fresh = sameWorld(fresh0, enemyView);
   const blocks = fresh.blocks.map((b, i) => {
     const e = enemyView.blocks[i];
     const seen = { ...b, terrain: e.terrain, height: e.height, vision: Math.max(b.vision, 1) as Block["vision"] };

@@ -92,9 +92,10 @@ export function aiMonth(s: GameState, armed = false, plan?: boolean): GameState 
   }
   for (const t of TECHS) if (!check(s, { kind: "research", id: t.id })) s = apply(s, { kind: "research", id: t.id });
   if (room) return s;
-  // out of room: clear a held feature (jungle, swamp, ice, ruins) into land districts can use, one at a time
+  // out of room: clear a held feature (jungle, swamp, ice, ruins) into land districts can use, else reclaim shallow sea
+  // (climate.ts), one at a time
   if (!s.queue.some((o) => o.action.kind === "terrain")) {
-    for (const t of TERRAIN_ACTIONS.filter((x) => x.clear || x.find)) {
+    for (const t of TERRAIN_ACTIONS.filter((x) => x.clear || x.find || x.id === "reclaim")) {
       const k = s.blocks.findIndex((_, k) => !check(s, { kind: "terrain", id: t.id, block: k }));
       if (k >= 0) { s = order(s, { kind: "terrain", id: t.id, block: k }); break; }
     }
@@ -125,7 +126,7 @@ export function aiSwitch(s: GameState): GameState {
 }
 
 /** Buildings the AI puts on free slots for its economy (defences go up in aiMonth's armed step). */
-const ECONOMY_BUILDINGS = ["foundry", "smelter", "refinery", "recycler", "hydroponics", "purifier", "power_plant", "wind_turbine", "battery", "lab", "observatory", "arcology", "park", "vertical_farm", "core_tap", "spaceport"];
+const ECONOMY_BUILDINGS = ["foundry", "smelter", "refinery", "recycler", "hydroponics", "purifier", "power_plant", "wind_turbine", "tidal", "battery", "lab", "observatory", "arcology", "park", "vertical_farm", "core_tap", "spaceport"];
 /** Orbital structures it builds for its economy, in either layer (shipyards, depots and guns have their own rules). */
 const ECONOMY_ORBITALS = ORBITALS.filter((o) => ["solar", "habitat", "zero_g", "elevator"].includes(o.kind));
 const GOODS: Output[] = ["minerals", "food", "alloys", "research", "energy"];

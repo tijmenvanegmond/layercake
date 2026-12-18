@@ -51,7 +51,7 @@ export function spawnRivals(galaxy: Galaxy): Rival[] {
     const planets = galaxy.systems[home].planets;
     const k = planets.findIndex((p) => p.kind === "rocky" && p.zone === "temperate");
     const p = planets[k];
-    const state = aiLand(newGame(p.seed, p.size, p.planetClass));
+    const state = aiLand(newGame(p.seed, p.size, p.planetClass, p.sun));
     const planet = home * 100 + k;
     // like yours, its first colony comes with one freighter
     return { ...newFaction(), id: def.id, known: [home], colonies: [{ planet, state }], ships: 1, met: false, relation: 0, pact: false, war: null, hulls: [newHull(1, planet)], nextId: 2,
