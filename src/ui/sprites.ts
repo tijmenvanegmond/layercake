@@ -436,6 +436,22 @@ export const SHIP_ART: Record<string, string[]> = {
     "..kCccckmmmkCkkkk.....",
     "...kCccccCkkk.........",
     "....kkkkkk............"],
+  // a bridgehead (zones.ts): a ring station in the side's colour round a docking well, a rack of drop pods at its foot
+  bridgehead: [
+    "......kkkk......",
+    "....kkCccCkk....",
+    "..kkCcsshhcCkk..",
+    ".kCcsskhhksscCk.",
+    "kCcsk..hh..kscCk",
+    "kCck...hh...kcCk",
+    "kCck..kmmk..kcCk",
+    "kCcsk.kmmk.kscCk",
+    ".kCcsskmmksscCk.",
+    "..kkCcsmmscCkk..",
+    "....kkCmmCkk....",
+    "......kooK......",
+    ".....kOkkOk.....",
+    "......k..k......"],
   // a troop transport: a boxy hull with a rack of drop pods underneath
   transport: [
     "..kkkkkkkk..",
