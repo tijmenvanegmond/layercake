@@ -13,7 +13,7 @@
 //   until it lands (so it can be intercepted), and deliver() drops cargo whose destination is gone. A depot is a colony
 //   orbit, so blockading or taking an orbit cuts it out.
 import { FREIGHT, FREIGHTER, HULLS, INTERSTELLAR_FREIGHT_MULT, SHIP_CLASSES } from "./data.ts";
-import { depotCapacity, depotTarget, depotUsed, drainAsk, economy, freeSurface, launchesBlocked, LIFTABLE, planOf, waitingFor } from "./engine.ts";
+import { armyFood, depotCapacity, depotTarget, depotUsed, drainAsk, economy, freeSurface, launchesBlocked, LIFTABLE, planOf, techSum, waitingFor } from "./engine.ts";
 import { pathBetween, planetOf, sysOf, travelTime } from "./galaxy.ts";
 import { RESOURCES } from "./types.ts";
 import type { GameState, Resource, Stock } from "./types.ts";
@@ -50,6 +50,10 @@ export const newHull = (id: number, home: number, kind?: string): Hull => {
 const landedAt = (e: Empire, p: number): Colony | null => e.colonies.find((c) => c.planet === p && c.state.phase === "colony") ?? null;
 /** Credits per unit carried: free inside a system, a fee per unit between systems. */
 export const freightRate = (from: number, to: number) => (sysOf(from) === sysOf(to) ? 0 : FREIGHT.creditsPerUnit * INTERSTELLAR_FREIGHT_MULT);
+/** Credits a unit for an automatic convoy between systems: the lane fee, cut by Freight Lines. */
+export const convoyRate = (s: GameState, from: number, to: number) => freightRate(from, to) * Math.max(0, 1 + techSum(s.techs, "convoyFee"));
+/** Cargo flying between two of your systems by itself (not on a lane route): the convoys. */
+export const convoys = (e: Empire) => e.fleet.filter((f) => f.kind === "freight" && f.cargo && f.route === undefined && sysOf(f.from) !== sysOf(f.to));
 export const hullsAt = (e: Empire, p: number) => e.hulls.filter((h) => h.home === p);
 /** Freighters based anywhere in a system. */
 export const docked = (e: Empire, h: Hull) => h.busyUntil <= e.month;
@@ -130,6 +134,9 @@ export function asksOf(e: Empire, c: Colony): { need: Partial<Stock>; keep: Part
     const burn = -use.reduce((t, o) => t + Math.min(0, o.yield[k] ?? 0), 0);
     if (burn > 0) need[k] = (need[k] ?? 0) + burn * UPKEEP_MONTHS;
   }
+  // troops here eat: keep a few months of rations in orbit
+  const rations = armyFood(c.state);
+  if (rations > 0) need.food = (need.food ?? 0) + Math.ceil(rations * UPKEEP_MONTHS);
   // warships parked over this planet draw upkeep from its depot
   for (const w of e.warships.filter((w) => w.to === undefined && w.planet === c.planet))
     for (const [k, v] of Object.entries(SHIP_CLASSES[w.cls ?? "frigate"].upkeep) as [Resource, number][]) need[k] = (need[k] ?? 0) + v * UPKEEP_MONTHS;
@@ -227,11 +234,11 @@ export function dispatch(e: Empire): Empire {
   const idle = (system: number) => hulls.filter((h) => h.busyUntil <= e.month && sysOf(h.home) === system && cols.has(h.home));
 
   /** Hull h flies home -> from (empty), loads up to n of k, flies to `to`, then home. Returns what it loaded. */
-  const fly = (h: Hull, from: number, to: number, k: Resource, n: number, route?: number, side?: "sell" | "buy") => {
+  const fly = (h: Hull, from: number, to: number, k: Resource, n: number, route?: number, side?: "sell" | "buy", rate = freightRate(from, to)) => {
     const src = stocks.get(from)!, loads = side !== "buy";
     n = Math.floor(Math.min(n, h.hold, loads ? src[k] : Infinity));
-    const fee = (x: number) => x * freightRate(from, to);
-    if (fee(n) > credits + 1e-9) n = Math.floor(credits / freightRate(from, to) + 1e-9);
+    const fee = (x: number) => x * rate;
+    if (fee(n) > credits + 1e-9) n = Math.floor(credits / rate + 1e-9);
     if (n < 1) return 0;
     if (loads) src[k] -= n;
     credits = r2(credits - fee(n));
@@ -266,12 +273,12 @@ export function dispatch(e: Empire): Empire {
 
   // 2. in each system: haul to requests from the depot with most to spare
   const systems = new Set([...cols.keys()].map(sysOf));
+  const tiers = new Map([...cols].map(([p, c]) => [p, asksOf(e, c)]));
+  const all = new Map([...tiers].map(([p, a]) => [p, plus(a.need, a.keep)]));
+  const spare = (p: number, k: Resource) => stocks.get(p)![k] - (all.get(p)![k] ?? 0);
   for (const s of systems) {
     const members = [...cols.keys()].filter((p) => sysOf(p) === s);
     if (members.length < 2) continue;
-    const tiers = new Map(members.map((p) => [p, asksOf(e, cols.get(p)!)]));
-    const all = new Map([...tiers].map(([p, a]) => [p, plus(a.need, a.keep)]));
-    const spare = (p: number, k: Resource) => stocks.get(p)![k] - (all.get(p)![k] ?? 0);
     // first what builds, yards, upkeep and routes need (from anything beyond the others' needs), then drains (from
     // depots feeding that good: their whole stock beyond their needs; a depot that drains it too keeps its own)
     for (const pass of ["need", "keep"] as const) {
@@ -300,6 +307,29 @@ export function dispatch(e: Empire): Empire {
       const k = [...LIFTABLE].sort((a, b) => spare(p, b) - spare(p, a))[0];
       const h = dst === undefined ? undefined : nearestHull(s, p);
       if (h) fly(h, p, dst!, k, Math.min(over, room(dst!), spare(p, k)));
+    }
+  }
+
+  // 4. convoys: what a system can't fill itself comes over the lanes from your other systems, by itself. Same tiers as
+  //    in a system (needs from anything beyond the others' needs, drains only from depots that feed the good), nearest
+  //    source first, loads of at least FREIGHT.convoyMin, a fee a unit; lanes through enemy-held systems are avoided.
+  if (systems.size > 1) for (const pass of ["need", "keep"] as const) {
+    const free = pass === "need" ? (q: number, k: Resource) => stocks.get(q)![k] - (tiers.get(q)!.need[k] ?? 0) : spare;
+    for (const p of cols.keys()) for (const k of LIFTABLE) {
+      const ask = pass === "need" ? tiers.get(p)!.need : all.get(p)!;
+      let need = (ask[k] ?? 0) - stocks.get(p)![k] - inFlight(p, k);
+      while (need >= 1) {
+        const least = Math.min(need, FREIGHT.convoyMin);
+        const src = [...cols.keys()].filter((q) => sysOf(q) !== sysOf(p) && free(q, k) >= least && pathBetween(e.galaxy, sysOf(q), sysOf(p), avoid).length)
+          .sort((a, b) => travelTime(e.galaxy, a, p, avoid) - travelTime(e.galaxy, b, p, avoid) || free(b, k) - free(a, k))[0];
+        if (src === undefined) break;
+        // a freighter from the source's system, else one from home flies out empty to fetch it
+        const h = nearestHull(sysOf(src), src) ?? nearestHull(sysOf(p), src);
+        if (!h) break;
+        const n = fly(h, src, p, k, Math.min(need, free(src, k)), undefined, undefined, convoyRate(cols.get(src)!.state, src, p));
+        if (n < 1) break;
+        need -= n;
+      }
     }
   }
   return {
