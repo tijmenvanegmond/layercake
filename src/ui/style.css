@@ -64,6 +64,10 @@ header#bar .logo { font: 16px var(--label); color: var(--gold); letter-spacing: 
 .res .orb .ic { width: 10px; height: 10px; background-size: 10px 10px; vertical-align: -1px; margin: 0 2px 0 0; }
 .res.short { border-image-source: var(--f-bad); } .res.short b { color: var(--bad); }
 .res .orb.short { color: #ff8b8b; }
+.res .orb.fill { display: inline-flex; align-items: center; gap: 4px; }
+.res .fbar { width: 34px; height: 6px; background: #05060c; box-shadow: 0 0 0 1px #262b48; }
+.res .fbar span { display: block; height: 100%; background: repeating-linear-gradient(90deg, #7fa8ff 0 3px, #5f88df 3px 4px); }
+.res .orb.short .fbar span { background: var(--bad); }
 .res.pops .d { margin-left: 2px; }
 .month { font: 11px var(--label); color: var(--gold); padding: 0 4px; }
 .speed, .seg { display: inline-flex; gap: 0; }
