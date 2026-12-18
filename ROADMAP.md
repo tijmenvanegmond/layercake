@@ -537,3 +537,10 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Building in your zone = a Bridgehead (80 alloys, 60 minerals from a depot, 3 months, only while you hold its slot): a forward station that fights like a platform. Once up, troop ships over that planet wait there safe and drops on the 5 blocks under it lose nothing, Shield Domes or not. Rivals build them over the worlds they invade.
 - "1 class": read as one size: every ship on the planet view is drawn the same length; the art tells them apart.
 - Ships walk along low orbit a few slots a month, come down and climb where they are, and glide on screen. "To the ground": the bridgehead's tether marks where troops come down; ships landing themselves is left for a follow-up.
+
+## Military overhaul: recruit at military districts, transports are real ships (2026-12-18)
+- Tijmen: "lets give military an overhaul, you recruit armies at military districts, cities have base garisons with flak cannons, maybe we specialize cities at lvl 2 -> milatry => build military buildings too etc.", "and move troops off and onto orbit", "no make troop ships real ships", then "bridge heads were a mistake, remove em".
+- Armies are recruited on a military district or Military City (10 infantry x level output, 40 minerals + 20 food, 3 months), drafted when ready, and stand on that block as a stack.
+- Troop ships are gone; Transports are a ship class (30 alloys, 40 minerals, 2 months, no guns, 10 seats). Stacks board them from your land, unload onto a block or into the garrison, and drop over enemy worlds. They fly in fleets (escort them with warships), get shot last in battle, and the troops aboard go down with them.
+- Cities muster a full garrison when founded and at each level, and every city fires a flak cannon of its own. City foci at L2; Citadel is now the Military City (military buildings, recruiting).
+- Invade orders and rivals use the same: recruit, board, sail, drop. Bridgeheads removed (save v34 drops them).

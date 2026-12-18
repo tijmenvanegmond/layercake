@@ -56,7 +56,6 @@ export function warFeedback(was: Empire, now: Empire) {
     const gone = new Set(sd.fleet[1].map((f) => JSON.stringify(f))); // by value: a month from the worker is all new objects
     for (const f of sd.fleet[0]) {
       if (gone.has(JSON.stringify(f)) || f.arrive <= now.month || sd.fleet[1].some((x) => x.hull !== undefined && x.hull === f.hull && x.depart === f.depart)) continue;
-      if (f.kind === "troops" && f.arrive <= now.month + 0) continue;
       const p = flightAt(now, f);
       if (!p) continue;
       explode(p, "#ff6b6b", 0.7); floatText(p[0], p[1] - 16, "intercepted", "#ff9b8b", { size: 15 });

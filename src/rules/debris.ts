@@ -1,7 +1,7 @@
 // Debris fields: the wrecks a battle leaves over the planet it was fought at (warships and armed stations destroyed),
 // and mining ships caught by an enemy fleet. One field per planet; new wrecks add to it. Mining ships salvage them
 // (bodies.ts); left alone a field drifts apart. Pure.
-import { BRIDGEHEAD, DEBRIS, SHIP_CLASSES } from "./data.ts";
+import { DEBRIS, SHIP_CLASSES } from "./data.ts";
 import { ORBITAL_BY_ID } from "./engine.ts";
 import type { ShipClass } from "./data.ts";
 import { RESOURCES } from "./types.ts";
@@ -17,7 +17,7 @@ const r1 = (v: number) => Math.round(v * 10) / 10;
 /** What one wreck leaves: DEBRIS.share of what it cost in alloys and minerals, and some research. `what` is a ship
  *  class or an orbital (station) id, as in a battle's Fighter. */
 export function wreckOf(what: string): Partial<Stock> {
-  const cost = SHIP_CLASSES[what as ShipClass]?.cost ?? ORBITAL_BY_ID[what]?.cost ?? (what === "bridgehead" ? BRIDGEHEAD.cost : {});
+  const cost = SHIP_CLASSES[what as ShipClass]?.cost ?? ORBITAL_BY_ID[what]?.cost ?? {};
   return { alloys: Math.round((cost.alloys ?? 0) * DEBRIS.share), minerals: Math.round((cost.minerals ?? 0) * DEBRIS.share), research: DEBRIS.research };
 }
 

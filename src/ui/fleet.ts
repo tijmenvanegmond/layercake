@@ -9,7 +9,7 @@ import { CX, CY, RES_SHORT } from "./util.ts";
 
 export interface Seen { f: Flight; owner: string; color: string }
 const YOU = "#ffd36b";
-const ICON: Record<Flight["kind"], string> = { colony: "🚀", survey: "🛰", freight: "📦", troops: "🪖", trade: "💱" };
+const ICON: Record<Flight["kind"], string> = { colony: "🚀", survey: "🛰", freight: "📦", trade: "💱" };
 
 /** Your flights, plus rival flights touching a system you know. */
 export function flights(): Seen[] {
@@ -28,7 +28,6 @@ const pname = (id: number) => planetOf(ui.empire.galaxy, id)?.name ?? "?";
 export function flightText(f: Flight) {
   const where = f.kind === "survey" ? ui.empire.galaxy.systems[sysOf(f.to)].name : pname(f.to);
   const what = f.kind === "colony" ? "Colony ship" : f.kind === "survey" ? "Survey ship"
-    : f.kind === "troops" ? `Troop ship (${f.units} units)`
     : f.kind === "trade" ? `Trader to ${f.deal!.side} ${f.cargo ? `${f.cargo.amount} ` : ""}${RES_SHORT[f.deal!.resource]}`
     : f.cargo ? `${f.cargo.amount} ${RES_SHORT[f.cargo.resource]} ${f.route === undefined && sysOf(f.from) !== sysOf(f.to) ? "convoy" : "freight"}` : "Freighter (empty)";
   return `${ICON[f.kind]} ${what} → ${where}`;

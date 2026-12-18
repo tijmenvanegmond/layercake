@@ -501,9 +501,6 @@ button.share.on { border-image-source: var(--f-good); }
 .pip.occupied .osprite { opacity: .45; filter: grayscale(1); }
 .zoc { fill: none; stroke-width: 7; stroke-opacity: .35; pointer-events: stroke; }
 .zoc.contested { stroke: #fff; stroke-dasharray: 4 4; stroke-opacity: .45; }
-.bh-tether { stroke-width: 2; stroke-dasharray: 2 4; opacity: .7; pointer-events: none; }
-.bridgehead .bh-hit { fill: transparent; }
-.bridgehead.building .osprite { opacity: .55; }
 .pip-lbl.up { fill: #ffd36b; }
 .oship .osprite { filter: drop-shadow(0 0 2px #000); }
 .oship .ostack { font: 700 13px "Pixelify Sans", monospace; text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: #000; stroke-width: 3px; }

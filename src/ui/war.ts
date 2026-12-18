@@ -1,16 +1,16 @@
 // War in the UI: warship lines on colony panels, fleets on the galaxy map, and the fleet orders on the galaxy panel.
 // The rules live in ../rules/war.ts; this only draws them and offers the buttons (handled in input.ts).
-import { BRIDGEHEAD, BUILDINGS, CAMPAIGN, GROUND, LAYERS, POP, SHARED, SHIP_CLASS_IDS, SHIP_CLASSES } from "../rules/data.ts";
-import { armyStrength, dirOf, draftable, fronts, garrisonCap, routeOf } from "../rules/ground.ts";
+import { BUILDINGS, CAMPAIGN, RECRUIT, GROUND, LAYERS, POP, SHARED, SHIP_CLASS_IDS, SHIP_CLASSES } from "../rules/data.ts";
+import { armyStrength, checkRecruit, dirOf, draftable, fronts, garrisonCap, recruitSize, routeOf, trainingOn } from "../rules/ground.ts";
+import type { Resource } from "../rules/types.ts";
+import { RES_SHORT } from "./util.ts";
 import type { Troops } from "../rules/types.ts";
-import { bridgeheadOf, bridgeheadSite, checkBridgehead, claims, holds, ringSize } from "../rules/empire.ts";
-import { atWarWith, bombarding, campaignOn, campaignStatus, checkCampaign, troopSources, dropOdds, exposedAt, landersOf, checkInvade, checkTribute, colonyOn, landed, othersOn, over, RIVAL_BY_ID, rivalOn, stationed, travelTime } from "../rules/empire.ts";
+import { atWarWith, bombarding, campaignOn, campaignStatus, checkCampaign, troopSources, dropOdds, exposedAt, landersOf, checkTribute, colonyOn, othersOn, over, RIVAL_BY_ID, rivalOn, stationed } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
-import { classOf, layerOf, maxHp, overPlanet } from "../rules/war.ts";
-import { buildingsOn, CLASS_BY_ID, hasBuilding, ringDist } from "../rules/engine.ts";
+import { aboard, classOf, layerOf, maxHp, overPlanet } from "../rules/war.ts";
+import { buildingsOn, CLASS_BY_ID, hasBuilding, isMilitary, ringDist } from "../rules/engine.ts";
 import type { Warship } from "../rules/war.ts";
-import type { Resource } from "../rules/types.ts";
 import { systemXY } from "./galaxy.ts";
 import { planetPos } from "./system.ts";
 import { ang, bands, CX, CY, layerDesc, layerName, T0, xy } from "./util.ts";
@@ -20,7 +20,6 @@ import type { GameState } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { blockadeOrders, layerOrders, rallyOrders } from "./navy.ts";
 import { systemSpot } from "./movers.ts";
-import { RES_SHORT } from "./util.ts";
 
 const YOU = "#ffd36b";
 const hull = (ws: Warship[]) => `${Math.round((ws.reduce((t, w) => t + w.hp, 0) / ws.reduce((t, w) => t + maxHp(w), 0)) * 100)}%`;
@@ -95,10 +94,11 @@ export function garrisonBody(k: number) {
   const s = colonyOn(ui.empire, k)?.state;
   if (!s || s.phase !== "colony") return "";
   const spare = draftable(s);
-  let html = `<div class="fmix" title="Cities raise ${GROUND.raise} infantry a month per level, up to ${GROUND.cap} per level (Barracks hold more). Every recruit is drafted from your pops: ${POP.infantry} pop per infantry, ${POP.specialist} per specialist, and never below ${POP.reserve} pops. War Factories, Barracks and Commando Schools train the specialists; they ride along on troop ships from here, and troop ships take their infantry from the garrison first.">${units(s.units ?? 0)}/${units(garrisonCap(s))} infantry${mix(s.troops)} · ${groundStrength(k)}${spare < 1 ? ` <span class="neg">· no pops to draft</span>` : ""}</div>`;
+  let html = `<div class="fmix" title="Cities raise ${GROUND.raise} infantry a month per level, up to ${GROUND.cap} per level (Barracks hold more). Every recruit is drafted from your pops: ${POP.infantry} pop per infantry, ${POP.specialist} per specialist, and never below ${POP.reserve} pops. War Factories, Barracks and Commando Schools train the specialists; recruits take them along, and troops boarding transports carry theirs.">${units(s.units ?? 0)}/${units(garrisonCap(s))} infantry${mix(s.troops)} · ${groundStrength(k)}${spare < 1 ? ` <span class="neg">· no pops to draft</span>` : ""}</div>`;
   html += musterRow(k);
   html += `<div class="row fbtns"><button data-levy="${s.levy ? "off" : "on"}" data-levyat="${k}" class="${s.levy ? "on" : ""}" title="${s.levy ? `Stand the levy down: infantry over the normal cap go home and work again` : `Levy: cities raise infantry ${POP.levy.raise}x as fast and keep ${POP.levy.cap}x the garrison, drafting more of your pops`}">${s.levy ? "📯 Levy on: stand down" : "📯 Call a levy"}</button>`
-    + `<button data-goyard title="Armies are troop ships: raise one at the shipyard">🪖 Raise an army ›</button></div>`;
+    + `<button data-goyard title="Transports carry armies to other worlds: build them at the shipyard">⛴ Transports ›</button></div>`;
+  html += recruitRows(k);
   for (const o of othersOn(ui.empire, k)) {
     const r = ui.empire.rivals.find((x) => x.id === o.by)!, held = s.blocks.filter((b) => b.holder === o.by).length;
     const touching = fronts(s, o.by);
@@ -109,6 +109,21 @@ export function garrisonBody(k: number) {
   // a ground war here: the invasion panel (troop ships waiting overhead, drops, bombardment, cover)
   if (othersOn(ui.empire, k).some((o) => ui.empire.rivals.find((x) => x.id === o.by)?.war)) html += invadePanel(k);
   return html;
+}
+
+/** Recruiting (ground.ts recruit): a button per military district or Military City of yours, or the army training there. */
+function recruitRows(k: number): string {
+  const s = colonyOn(ui.empire, k)?.state;
+  if (!s) return "";
+  const cost = Object.entries(RECRUIT.cost).map(([r, v]) => `${v}${RES_SHORT[r as Resource]}`).join(" ");
+  const rows = s.blocks.map((b, i) => {
+    if (!b.owned || b.holder || !isMilitary(b)) return "";
+    const t = trainingOn(s, i), name = b.district === "military" ? `Military district ${i + 1}` : `Military City ${i + 1}`;
+    if (t) return `<div class="hulls">🪖 ${name}: an army of ${recruitSize(s, b)} training, ready in ${t.left} mo</div>`;
+    const why = checkRecruit(s, i);
+    return `<button data-recruit="${k}:${i}" ${why ? `disabled title="${why}"` : `title="${recruitSize(s, b)} infantry (drafted from your pops when ready) and the specialists here form up on block ${i + 1} as troops you can march or board onto transports"`}>🪖 Recruit at ${name} <small>${recruitSize(s, b)} · ${cost} · ${RECRUIT.months} mo</small></button>`;
+  }).join("");
+  return rows || `<div class="zero" style="font-size:12px">Build a military district (or focus a city as a Military City) to recruit armies.</div>`;
 }
 
 /** Who holds land on a planet (system map), with a coloured bar of the ring. */
@@ -131,13 +146,13 @@ export function invadePanel(planet: number) {
   if (!r.war) return `<div class="zero" style="font-size:12px;margin-top:8px">At peace with the ${RIVAL_BY_ID[r.id].name}: declare war on the galaxy map's Factions tab to invade.</div>`;
   const c = r.colonies.find((x) => x.planet === planet)!, s = c.state;
   const mine = colonyOn(ui.empire, planet)?.state;
-  let html = `<h3 style="margin-top:10px">Invasion</h3>` + campaignRow(planet) + bridgeRow(planet);
+  let html = `<h3 style="margin-top:10px">Invasion</h3>` + campaignRow(planet);
   // the two layers, top down: where your troop ships wait; who covers the pods and bombards
   const odds = dropOdds(ui.empire, planet), myShips = ui.empire.warships;
   const domes = s.blocks.some((b) => b.owned && !b.holder && b.building && BUILDINGS.find((d) => d.id === b.building)?.shield !== undefined);
   const lowAttack = over(myShips, planet, 0).reduce((t, w) => t + classOf(w).attack, 0);
   html += `<div class="inv-layers">`
-    + `<div><b>High</b> ${exposedAt(ui.empire, planet) ? `<span class="neg">enemy guns here: waiting troop ships get hit</span>` : `<span class="pos">safe to wait</span>`}</div>`
+    + `<div><b>High</b> ${exposedAt(ui.empire, planet) ? `<span class="neg">enemy guns here: waiting transports get shot at</span>` : `<span class="pos">safe to wait</span>`}</div>`
     + `<div><b>Low</b> ${odds.cover ? `<span class="pos">your warships cover the pods: ${Math.round(odds.cover * 100)}% fewer shot down${bombarding(ui.empire, planet) ? `, bombarding (their troops lose ${(lowAttack * GROUND.bombard).toFixed(1)} a month)${domes ? ", shield domes down" : ""}` : " (enemy here: no bombardment, domes still up)"}</span>` : `<span class="zero">warships here cover the drop, bombard their troops${domes ? " and hold the shield domes down" : ""}</span>`}</div></div>`;
   html += `<div style="font-size:12px">Their troops: about ${units(armyStrength(s))}. Pods shot down: about ${Math.round(odds.share * 100)}% (flak ${Math.round(odds.flak * 100)}%${odds.passing ? `, ${odds.passing} enemy ship${odds.passing > 1 ? "s" : ""} or platform${odds.passing > 1 ? "s" : ""} in low orbit` : ""}).</div>`;
   if (mine) html += `<div class="hulls">🪖 You hold ${mine.blocks.filter((b) => b.owned && !b.holder).length} of ${mine.blocks.length} blocks here with strength ${units(armyStrength(mine))}.</div>`;
@@ -149,32 +164,15 @@ export function invadePanel(planet: number) {
       ? `<button data-dropcancel="${planet}">Call off the drop</button>`
       : `<button data-droppick="${planet}" class="big ${ui.drop === planet ? "on" : ""}">${ui.drop === planet ? "Click a block on the ring (Esc to stop)" : `⬇ Pick where to drop <small>${Math.round(pods)} pods · about ${Math.round(pods * odds.share)} shot down</small>`}</button>`;
   }
-  const coming = ui.empire.fleet.filter((f) => f.kind === "troops" && f.to === planet);
-  for (const f of coming) html += `<div style="font-size:12px">🪖 Troop ship (${f.units}) reaches high orbit in ${Math.max(0, f.arrive - ui.empire.month)} mo</div>`;
-  const from = ui.empire.colonies.filter(landed).filter((x) => x.planet !== planet).sort((a, b) => travelTime(ui.empire.galaxy, a.planet, planet) - travelTime(ui.empire.galaxy, b.planet, planet));
-  html += blockadeOrders(planet);
-  if (!from.length) return html;
-  const site = from.find((x) => !checkInvade(ui.empire, x.planet, planet)) ?? from[0];
-  const why = checkInvade(ui.empire, site.planet, planet);
-  const cost = Object.entries(GROUND.troopShip.cost).map(([k, v]) => `${v}${RES_SHORT[k as Resource]}`).join(" ");
-  return html + `<button data-invade="${planet}" data-from="${site.planet}" ${why ? `disabled title="${why}"` : `title="It waits in high orbit until you pick a block; more ships join the same force"`}>🪖 ${l ? "Another" : "Send a"} troop ship (${GROUND.troopShip.units}) from ${planetOf(ui.empire.galaxy, site.planet)!.name} <small>${cost}🛰 · ${GROUND.troopShip.buildMonths} mo + ${travelTime(ui.empire.galaxy, site.planet, planet)} mo flight${why ? ` · ${why}` : ""}</small></button>`;
-}
-
-/** Your bridgehead over an enemy world (zones.ts): build one in a low-orbit slot your warships hold, see it build, pack it up. */
-function bridgeRow(planet: number) {
-  const b = bridgeheadOf(ui.empire, "player", planet), n = ringSize(ui.empire, planet);
-  if (b) {
-    const held = holds(ui.empire, claims(ui.empire, planet), "player", 0, b.slot);
-    const span = `blocks ${((b.slot - BRIDGEHEAD.cover + n) % n) + 1}-${((b.slot + BRIDGEHEAD.cover) % n) + 1}`;
-    const what = b.left > 0
-      ? `building, ${b.left} mo left${held ? "" : ` <span class="neg">(waiting: your warships lost its slot)</span>`}`
-      : `hull ${b.hp}/${BRIDGEHEAD.hp}: <span class="pos">troop ships dock here; drops on ${span} lose nothing, domes or not</span>`;
-    return `<div class="hulls">⚑ Bridgehead over block ${b.slot + 1}: ${what}</div><button data-bridgescrap="${planet}" title="Nothing comes back">Pack up the bridgehead</button>`;
+  // transports with troops aboard on their way here
+  const coming = ui.empire.warships.filter((w) => w.to !== undefined && w.dest === planet && aboard(w) > 0);
+  if (coming.length) {
+    const eta = Math.max(0, Math.min(...coming.map((w) => (w.arrive ?? 0) - ui.empire.month)));
+    html += `<div style="font-size:12px">🪖 ${Math.round(coming.reduce((t, w) => t + aboard(w), 0))} troops on ${coming.length} transport${coming.length > 1 ? "s" : ""} on the way, first in ${eta} mo</div>`;
   }
-  const site = bridgeheadSite(ui.empire, "player", planet);
-  const why = site < 0 ? "Hold a low-orbit slot first: a warship of yours in low orbit, no enemy reaching it" : checkBridgehead(ui.empire, "player", planet, site);
-  const cost = Object.entries(BRIDGEHEAD.cost).map(([k, v]) => `${v}${RES_SHORT[k as Resource]}`).join(" ");
-  return `<button data-bridge="${planet}:${site}" ${why ? `disabled title="${why}"` : `title="A forward station in the low-orbit slot your warships hold nearest the best drop. It builds while you hold the slot; then troop ships wait there safe and drops on the ${2 * BRIDGEHEAD.cover + 1} blocks under it lose nothing, Shield Domes or not."`}>⚑ Build a bridgehead${site >= 0 ? ` over block ${site + 1}` : ""} <small>${cost}🛰 · ${BRIDGEHEAD.months} mo${why ? ` · ${why}` : ""}</small></button>`;
+  html += blockadeOrders(planet);
+  if (!l && !coming.length) html += `<div class="zero" style="font-size:12px">To invade by hand: recruit an army at a military district, board it onto transports and send them here.</div>`;
+  return html;
 }
 
 /** The invasion order (campaigns.ts): give it, or see where it stands, drop where the best block is suggested, hand
@@ -183,7 +181,7 @@ function campaignRow(planet: number) {
   const c = campaignOn(ui.empire, planet);
   if (!c) {
     const why = checkCampaign(ui.empire, planet), from = troopSources(ui.empire, planet)[0];
-    return `<button data-campaign="${planet}" class="big" ${why ? `disabled title="${why}"` : `title="Troop ships are built at your nearest colony that can (${from !== undefined ? planetOf(ui.empire.galaxy, from)!.name : "none can right now"}) until the force outweighs their troops, and keep coming as reinforcements until the planet is yours. Armies idling in orbit join it. You pick where it lands and where the stacks go, or hand those over too."`}>⚔ Invade <small>${why ?? "troop ships gather and reinforce on their own"}</small></button>`;
+    return `<button data-campaign="${planet}" class="big" ${why ? `disabled title="${why}"` : `title="Armies are recruited at your military districts (nearest: ${from !== undefined ? planetOf(ui.empire.galaxy, from)!.name : "none right now"}) and carried over by transports (built as needed) until the force outweighs their troops, and keep coming as reinforcements until the planet is yours. Armies idling in orbit join it. You pick where it lands and where the stacks go, or hand those over too."`}>⚔ Invade <small>${why ?? "armies recruit, board and reinforce on their own"}</small></button>`;
   }
   const st = campaignStatus(ui.empire, planet), l = landersOf(ui.empire).find((x) => x.planet === planet);
   const doing = st.blocked ? `<span class="neg">Waiting: ${st.blocked}</span>`

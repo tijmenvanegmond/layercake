@@ -272,11 +272,12 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   32: (s) => ({ ...s, version: 33, empire: allFields(s.empire) }),
   // v33 -> v34: troop ships are real ships (armies.ts): armies waiting in orbit, troop ships in flight and armies aboard
   // fleets become loaded transports; troop ships on a slipway become transport jobs and their crew goes home.
+  // Bridgeheads are gone again (Tijmen 2026-12-18): dropped, nothing back.
   33: (s) => ({ ...s, version: 34, empire: transportsV34(s.empire) }),
 };
 /** v33 -> v34: every side's armies in orbit (landers), troop flights and fleet armies become transports with the troops
  *  aboard (10 seats each), parked over where they waited (a flight: over the planet it left; a fleet's army:
- *  with the fleet); troop ship jobs become transport jobs, their drafted crew back in the colony. */
+ *  with the fleet); troop ship jobs become transport jobs, their drafted crew back in the colony. Bridgeheads go. */
 export function transportsV34(empire: any): any {
   const g = empire.galaxy, hold = 10;
   const side = (f: any, you: boolean) => {
@@ -314,7 +315,7 @@ export function transportsV34(empire: any): any {
       const { target: _t, units: _u, pops: _p, ...rest } = y;
       return { ...rest, kind: "warship", cls: "transport", left: Math.min(y.left, 2) };
     });
-    const { landers: _l, ...rest } = f;
+    const { landers: _l, bridgeheads: _b, ...rest } = f;
     return { ...rest, colonies, yards, navy, nextId: id, warships: [...(f.warships ?? []), ...ships], fleet: (f.fleet ?? []).filter((x: any) => x.kind !== "troops") };
   };
   return { ...side(empire, true), rivals: (empire.rivals ?? []).map((r: any) => side(r, false)) };
@@ -503,8 +504,6 @@ export const ui = {
   civ: null as string | null,
   /** The ship menu's Scrap was clicked once: a second click scraps that ship. */
   scrapArm: null as number | null,
-  /** The army's escort: a fleet id, -1 for none, null to take the strongest fleet beside it. */
-  escort: null as number | null,
   /** Forces tab sections folded shut (Ships in flight and Elsewhere start folded: they can hold many ships). */
   folded: new Set<string>(["ships", "elsewhere"]),
   /** The system under the mouse on the galaxy map (for the move preview), and whether Shift is down (queue). */

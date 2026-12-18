@@ -1,14 +1,14 @@
 // The planet view: the ring as SVG wedges, cliffs, synergy arcs and the orbit stacks.
 import { armyOnRing, groundSvg, holderColor, holderName } from "./war.ts";
 import { idxOf, pid } from "../rules/galaxy.ts";
-import { BRIDGEHEAD, LAYERS } from "../rules/data.ts";
+import { LAYERS } from "../rules/data.ts";
 import { ORBITAL_ART, SHIP_ART, spriteUrl } from "./sprites.ts";
 import { debrisOrbit, orbitMiners } from "./mining.ts";
 import { battleShowing } from "./battle.ts";
 import { domesSvg } from "./siege.ts";
-import { atWarWith, claims, colonyOn, dropTargets, factionOf, landersOf, over, RIVAL_BY_ID, rivalOn, sides } from "../rules/empire.ts";
+import { atWarWith, claims, colonyOn, dropTargets, landersOf, over, RIVAL_BY_ID, rivalOn } from "../rules/empire.ts";
 import { glide, glideAttrs } from "./glide.ts";
-import { classOf, flying, layerOf, overPlanet } from "../rules/war.ts";
+import { aboard, classOf, flying, layerOf, overPlanet } from "../rules/war.ts";
 import { coverMask, highPosts, incoming } from "../rules/formations.ts";
 import type { Role } from "../rules/formations.ts";
 import { sysOf } from "../rules/galaxy.ts";
@@ -399,7 +399,7 @@ function orbitFleets(n: number, shown: GameState): string {
       for (const [slot, stack] of bySlot) {
         // a ship may share its slot with an orbital (Tijmen 2026-12-12): it parks in front, a little further out so the station still shows
         const a = ang(n, slot), out2 = shown.orbit[slot]?.[layer] ? 12 : 0, top = [...stack].sort((x, y) => classOf(y).hp - classOf(x).hp).slice(0, 3);
-        const tip = `${side.who} ${stack.length === 1 ? classOf(stack[0]).name.toLowerCase() : `fleet of ${stack.length}`} in ${layerName(layer).toLowerCase()} over block ${slot + 1}${out2 ? `, in front of the ${ORBITAL_BY_ID[shown.orbit[slot][layer]!]?.name ?? "orbital"}` : ""}, hull ${stack.reduce((t, w) => t + w.hp, 0)}/${stack.reduce((t, w) => t + classOf(w).hp, 0)}`;
+        const tip = `${side.who} ${stack.length === 1 ? classOf(stack[0]).name.toLowerCase() : `fleet of ${stack.length}`} in ${layerName(layer).toLowerCase()} over block ${slot + 1}${out2 ? `, in front of the ${ORBITAL_BY_ID[shown.orbit[slot][layer]!]?.name ?? "orbital"}` : ""}, hull ${stack.reduce((t, w) => t + w.hp, 0)}/${stack.reduce((t, w) => t + classOf(w).hp, 0)}${stack.some((w) => aboard(w) > 0) ? `, ${Math.round(stack.reduce((t, w) => t + aboard(w), 0))} troops aboard` : ""}`;
         const mine = side.who === "Your", picked = mine && stack.some((w) => w.id === ui.ship);
         // keyed by its first ship, so the planet view can glide it from where it was drawn last (glide.ts)
         const lead = Math.min(...stack.map((w) => w.id));
@@ -415,23 +415,11 @@ function orbitFleets(n: number, shown: GameState): string {
       for (const w of ws.filter((w) => w.slot === undefined || w.slot >= n)) {
         const p = shipSpot(n, layer, k++), c = classOf(w);
         const mine = side.who === "Your";
-        out += `<g class="oship${mine ? ` mine" data-ship="${w.id}` : ""}">${mine ? `<circle class="${ui.ship === w.id ? "oship-sel" : "oship-hit"}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="14"/>` : ""}${shipSprite(c.id, side.color, p.x, p.y, oneSize(c.id), spriteA(p.a, layer), side.who !== "Your")}<title>${side.who} ${c.name.toLowerCase()} in ${layerName(layer).toLowerCase()}, hull ${w.hp}/${c.hp}${mine ? " · click for its menu" : ""}</title></g>`;
-      }
-    }
-    if (layer !== 1) continue;
-    // troop ships waiting in high orbit: one transport per 10 troops (at least one), yours and any rival's you can see
-    const forces = [{ id: "player", who: "Your" }, ...ui.empire.rivals.filter((r) => ui.empire.known.includes(sysOf(planet))).map((r) => ({ id: r.id, who: RIVAL_BY_ID[r.id].name }))];
-    for (const f of forces) {
-      const l = landersOf(ui.empire, f.id).find((x) => x.planet === planet);
-      if (!l) continue;
-      const pods = l.units + Object.values(l.troops).reduce((t, v) => t + (v ?? 0), 0), ships = Math.max(1, Math.min(6, Math.round(pods / 10)));
-      for (let j = 0; j < ships; j++) {
-        const p = shipSpot(n, 2, k++);
-        out += `<g class="oship">${shipSprite("transport", holderColor(f.id), p.x, p.y, oneSize("transport"), spriteA(p.a, 2), f.id !== "player")}<title>${f.who} troop ships waiting in ${layerName(1).toLowerCase()}: ${Math.floor(l.units)} infantry${troopMix(l.troops)}${l.drop !== undefined && l.drop >= 0 ? `, dropping on block ${l.drop + 1} next month` : ""}</title></g>`;
+        out += `<g class="oship${mine ? ` mine" data-ship="${w.id}` : ""}">${mine ? `<circle class="${ui.ship === w.id ? "oship-sel" : "oship-hit"}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="14"/>` : ""}${shipSprite(c.id, side.color, p.x, p.y, oneSize(c.id), spriteA(p.a, layer), side.who !== "Your")}<title>${side.who} ${c.name.toLowerCase()} in ${layerName(layer).toLowerCase()}, hull ${w.hp}/${c.hp}${aboard(w) > 0 ? `, ${Math.round(aboard(w))} troops aboard` : ""}${mine ? " · click for its menu" : ""}</title></g>`;
       }
     }
   }
-  return zoneMarks(n, planet) + bridgeheadSvg(n, planet) + out + dropMarks(n, planet) + fleetMarks(n, planet);
+  return zoneMarks(n, planet) + out + dropMarks(n, planet) + fleetMarks(n, planet);
 }
 
 /** Zones of control (zones.ts) on the orbit lines: each slot a side holds tinted its colour, contested ones striped. */
@@ -450,26 +438,6 @@ function zoneMarks(n: number, planet: number): string {
   }
   return out;
 }
-/** Bridgeheads over this planet (zones.ts): a station in the side's colour in its low-orbit slot; one still building
- *  faint with its months left; yours with the blocks its drops cover. */
-function bridgeheadSvg(n: number, planet: number): string {
-  let out = "";
-  for (const id of sides(ui.empire)) for (const b of factionOf(ui.empire, id)?.bridgeheads ?? []) {
-    if (b.planet !== planet || b.slot >= n) continue;
-    // just inside low orbit (its warships park on the line), a tether down to the blocks its drops cover
-    const a = ang(n, b.slot), [x, y] = xy(layerR(0) - 30, a), mine = id === "player", who = mine ? "Your" : `${RIVAL_BY_ID[id]?.name ?? id}`;
-    if (b.left <= 0) out += `<path class="bh-tether" stroke="${holderColor(id)}" d="M${pt(layerR(0) - 48, a)} L${pt(bands(1).building[1] + 6, a)}"/>`;
-    const span = `blocks ${((b.slot - BRIDGEHEAD.cover + n) % n) + 1}-${((b.slot + BRIDGEHEAD.cover) % n) + 1}`;
-    out += `<g class="bridgehead${b.left > 0 ? " building" : ""}"><circle class="bh-hit" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="16"/>${spriteImg(SHIP_ART.bridgehead, holderColor(id), x, y, 2.2, spriteA(a, 0))}`
-      + (b.left > 0 ? `<text class="pip-lbl" x="${x.toFixed(1)}" y="${(y - 20).toFixed(1)}" font-size="11">⚒${b.left}</text>` : "")
-      + `<title>${who} bridgehead over block ${b.slot + 1}${b.left > 0 ? `: building, ${b.left} month${b.left > 1 ? "s" : ""} left (only while ${mine ? "your" : "their"} warships hold the slot)` : `, hull ${b.hp}/${BRIDGEHEAD.hp}: ${mine ? "your" : "their"} troop ships dock here, and drops on ${span} lose nothing, domes or not`}</title></g>`;
-  }
-  return out;
-}
-const spriteImg = (art: string[], color: string, x: number, y: number, scale: number, a: number) => {
-  const w = art[0].length * scale, h = art.length * scale;
-  return `<image class="osprite" href="${spriteUrl(art, color)}" x="${(x - w / 2).toFixed(1)}" y="${(y - h / 2).toFixed(1)}" width="${w}" height="${h}" transform="rotate(${upright(a)} ${x.toFixed(1)} ${y.toFixed(1)})"/>`;
-};
 
 /** An arc along radius R from block-angle a0 to a1, the short way round. */
 const arcBetween = (R: number, a0: number, a1: number) => {
@@ -524,7 +492,6 @@ function fleetMarks(n: number, planet: number): string {
   }
   return out;
 }
-const troopMix = (t: Partial<Record<string, number>>) => Object.entries(t).filter(([, v]) => (v ?? 0) > 0).map(([k, v]) => ` + ${v} ${k}`).join("");
 
 /** Where your waiting troops can come down (while picking), and the block they are ordered onto: arrows over the ring. */
 function dropMarks(n: number, planet: number): string {

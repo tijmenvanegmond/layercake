@@ -1,9 +1,9 @@
 // The shipyard panel: one place to build every ship a colony's orbit can make, and what its slipways are working on.
 // The planet view's Yard tab and the system map (pick one of your colonies) show the same panel, and the system map
 // lists every yard in the system so a ship is two clicks away from anywhere you can see it.
-import { BELT, BODIES, COLONY_SHIP, GROUND, RING, SHIP_CLASS_IDS, SHIP_CLASSES, SURVEY_SHIP } from "../rules/data.ts";
+import { BELT, BODIES, COLONY_SHIP, RING, SHIP_CLASS_IDS, SHIP_CLASSES, SURVEY_SHIP } from "../rules/data.ts";
 import type { ShipClass } from "../rules/data.ts";
-import { checkBuildFreighter, checkBuildMiner, checkBuildRing, checkBuildShip, checkBuildWarship, checkRaiseArmy, colonyOn, empireTechs, HULL_BY_ID, landed, landersOf, shipMonths, shipsLeft, shipyardsAt, stationed, yardQueue, troopShipUnits, warshipMonths, yardCheck } from "../rules/empire.ts";
+import { checkBuildFreighter, checkBuildMiner, checkBuildRing, checkBuildShip, checkBuildWarship, colonyOn, holdOf, empireTechs, HULL_BY_ID, landed, landersOf, shipMonths, shipsLeft, shipyardsAt, stationed, yardQueue, warshipMonths, yardCheck } from "../rules/empire.ts";
 import type { Yard } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { docked, hullsAt } from "../rules/logistics.ts";
@@ -27,7 +27,6 @@ function jobInfo(y: Yard): { art: string; name: string; months: number } {
   switch (y.kind) {
     case "warship": return { art: shipArt(y.cls ?? "frigate", 2), name: SHIP_CLASSES[y.cls ?? "frigate"].name, months: warshipMonths(e, y.cls) };
     case "freighter": { const h = HULL_BY_ID[y.hull ?? "freighter"]; return { art: "🚚", name: h.name, months: h.buildMonths }; }
-    case "troops": return { art: shipArt("transport", 2), name: y.target === y.planet ? "Army (troop ship)" : `Troop ship for ${planetOf(e.galaxy, y.target!)?.name ?? "?"}`, months: GROUND.troopShip.buildMonths };
     case "miner": return { art: "⛏", name: "Mining ship", months: BELT.minerMonths };
     case "ring": return { art: "💍", name: "Ring habitat", months: RING.buildMonths };
     case "survey": return { art: "🛰", name: "Survey ship", months: SURVEY_SHIP.prepMonths };
@@ -58,11 +57,9 @@ function cards(k: number): Card[] {
   const warship = (c: ShipClass): Card => {
     const d = SHIP_CLASSES[c];
     return { name: d.name, art: shipArt(c, c === "frigate" ? 3 : 2), cost: d.cost, months: warshipMonths(e, c), why: checkBuildWarship(e, k, c), attrs: `data-buildwarship="${k}" data-cls="${c}"`,
-      tip: `${d.desc}. Hull ${d.hp}, hits ${d.attack}, ${d.perHop} mo a lane. Upkeep ${d.upkeep.alloys}⚙ a month` };
+      tip: d.hold ? `${d.desc}. ${holdOf(e)} seats, no guns, hull ${d.hp}, ${d.perHop} mo a lane. Upkeep ${d.upkeep.alloys}⚙ a month. Troops board from your land (a stack's ⬆ Board)` : `${d.desc}. Hull ${d.hp}, hits ${d.attack}, ${d.perHop} mo a lane. Upkeep ${d.upkeep.alloys}⚙ a month` };
   };
   out.push(...SHIP_CLASS_IDS.map(warship));
-  out.push({ name: "Army", art: shipArt("transport", 3), cost: GROUND.troopShip.cost, months: GROUND.troopShip.buildMonths, why: checkRaiseArmy(e, k), attrs: `data-raisearmy="${k}"`,
-    tip: `A troop ship with ${troopShipUnits(e)} infantry (garrison first, then pops) and the specialists here. It waits in high orbit: pick it in the outliner and right-click where it should go` });
   out.push({ name: "Colony ship", art: "🚀", cost: COLONY_SHIP.cost, months: shipMonths(e), why: checkBuildShip(e, k), attrs: `data-buildship="${k}"`,
     tip: "Settles a new world: pick one on the system or galaxy map once it's ready" });
   for (const h of Object.values(HULL_BY_ID)) if (!h.tech || techs.includes(h.tech))

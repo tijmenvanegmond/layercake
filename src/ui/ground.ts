@@ -1,7 +1,7 @@
 // Ground stacks on the ring in view (Tijmen 2026-12-10: pods land on a tile and you move the troops from there).
 // Draws every side's stacks as chips over their blocks, your orders as paths along the ring, and the panel rows to
 // muster, pick, stop and stand down. The rules are ../rules/ground.ts (march, orderMove, muster, standDown).
-import { othersOn, colonyOn, RIVAL_BY_ID, shellingOf } from "../rules/empire.ts";
+import { checkBoard, othersOn, colonyOn, RIVAL_BY_ID, seatsOver, shellingOf, transportsOver } from "../rules/empire.ts";
 import { armyStrength, checkMove, checkMuster, fightMods, musterSite, routeOf, splitPart, stackAt, stacksOf, stepCost, strength, walkCost } from "../rules/ground.ts";
 import type { GameState, Stack, Troops } from "../rules/types.ts";
 import { ui } from "./state.ts";
@@ -147,6 +147,7 @@ export function stackBody(k: number, x: Stack): string {
   return `<div class="fmix">${heads(x)} · ${stackDoing(k, x)}</div><div class="row fbtns">`
     + (x.to !== undefined ? `<button data-stackstop="${x.id}" data-gp="${k}" title="Stop where it stands">■ Stop</button>` : "")
     + (home ? `<button data-standdown="${x.id}" data-gp="${k}" title="Back into the garrison (defends every block you hold, never attacks)">⌂ Stand down</button>` : "")
+    + (home && transportsOver(ui.empire, "player", k).length ? (() => { const why = checkBoard(ui.empire, k, x.id); return `<button data-board="${x.id}" data-gp="${k}" ${why ? `disabled title="${why}"` : `title="Up to the transports overhead (${Math.floor(seatsOver(ui.empire, "player", k))} seats free): then pick the army and right-click where they go"`}>⬆ Board</button>`; })() : "")
     + (splitPart(x, "half") ? `<button data-split="half" data-sid="${x.id}" data-gp="${k}" title="Split in two: half of every kind of troop forms a stack of its own here">½ Split</button>` : "")
     + (splitPart(x, "guns") ? `<button data-split="guns" data-sid="${x.id}" data-gp="${k}" title="Detach the guns with a quarter of the infantry as escort">Guns</button>` : "")
     + (stackAt(s, x.block).length > 1 && stackAt(s, x.block)[0].id === x.id ? `<button data-merge="${x.block}" data-gp="${k}" title="Merge your stacks on block ${x.block + 1} into one">Merge</button>` : "")

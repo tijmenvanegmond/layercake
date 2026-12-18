@@ -350,15 +350,33 @@ test("a version 31 save loads: every body learns its sunlight, colonies get thei
   assert.deepEqual(st.blocks.map((b) => b.terrain), before.map((b: any) => b.terrain), "no ground floods or dries");
 });
 
-test("a version 32 save loads: no bridgeheads on any side", () => {
+test("a version 33 save loads: armies in orbit, troop flights and troop ship jobs become transports; bridgeheads go", () => {
   let e = newEmpire(6);
   const [a] = rockyPlanets(e);
   e = landFirst(fly(sendShip(e, a)), a);
-  const old = JSON.parse(JSON.stringify({ version: 32, empire: e, colony: a }));
-  delete old.empire.bridgeheads;
-  for (const r of old.empire.rivals) delete r.bridgeheads;
+  const old = JSON.parse(JSON.stringify({ version: 33, empire: e, colony: a }));
+  const rp = old.empire.rivals[0].colonies[0].planet;
+  old.empire.landers = [{ planet: a, units: 14, troops: { tanks: 2 }, drop: 3 }];
+  old.empire.fleet = [...old.empire.fleet, { kind: "troops", from: a, to: rp, units: 5, troops: {}, depart: 0, arrive: 4, path: [] }];
+  old.empire.yards = [{ id: 99, kind: "troops", planet: a, left: 5, units: 6, pops: 1, target: rp }];
+  old.empire.bridgeheads = [{ id: 7, planet: rp, slot: 0, hp: 80, left: 0 }];
+  old.empire.rivals[0].landers = [{ planet: rp, units: 8, troops: {} }];
+  old.empire.rivals[0].bridgeheads = [];
+  const units0 = old.empire.colonies.find((x: any) => x.planet === a).state.units ?? 0;
   const s = migrate(old)!;
   assert.equal(s.version, SAVE_VERSION);
-  assert.deepEqual(s.empire.bridgeheads, []);
-  assert.ok(s.empire.rivals.every((r) => Array.isArray(r.bridgeheads) && !r.bridgeheads.length));
+  const em: any = s.empire;
+  assert.equal(em.landers, undefined);
+  assert.equal(em.bridgeheads, undefined);
+  assert.ok(em.rivals.every((r: any) => r.landers === undefined && r.bridgeheads === undefined));
+  const tr = em.warships.filter((w: any) => w.cls === "transport");
+  const held = (ws: any[]) => ws.reduce((t: number, w: any) => t + (w.load?.units ?? 0), 0);
+  assert.equal(held(tr.filter((w: any) => w.planet === a)), 19, "the 14 waiting and the 5 in flight, over where they were");
+  assert.ok(tr.every((w: any) => w.load.units + Object.values(w.load.troops).reduce((t: number, v: any) => t + v, 0) <= 10), "ten seats a ship");
+  assert.ok(tr.some((w: any) => w.load.troops.tanks === 2 && w.drop === 3), "specialists and the drop order kept");
+  assert.equal(held(em.rivals[0].warships.filter((w: any) => w.cls === "transport")), 8);
+  assert.ok(!em.fleet.some((x: any) => x.kind === "troops"));
+  assert.deepEqual(em.yards.map((y: any) => [y.kind, y.cls, y.left]), [["warship", "transport", 2]]);
+  assert.equal(em.colonies.find((x: any) => x.planet === a).state.units, units0 + 6, "the crew went home");
+  assert.ok(new Set(em.warships.map((w: any) => w.id)).size === em.warships.length, "fresh ids");
 });
