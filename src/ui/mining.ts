@@ -12,7 +12,9 @@ import type { Resource, Stock } from "../rules/types.ts";
 import { esc } from "./esc.ts";
 import { openRow, ZOOM_BTN } from "./command.ts";
 import { ui } from "./state.ts";
-import { RES_SHORT } from "./util.ts";
+import { orbitRadius, RES_SHORT, xy } from "./util.ts";
+import { minerRows, spriteUrl, WRECK_ART } from "./sprites.ts";
+import { holderColor } from "./war.ts";
 
 const pname = (p: number) => planetOf(ui.empire.galaxy, p)?.name ?? "?";
 const months = (m: number) => `${Math.max(0, m)} mo`;
@@ -90,16 +92,16 @@ function minerBody(m: Miner): string {
   return html;
 }
 
-/** A mining ship drawn small: a squat grey hull, a stripe of its side's colour, a glowing engine, and ore on its back
- *  when loaded. Heading in degrees (0: pointing right). */
-export function minerArt(color: string, heading: number, loaded: boolean, sel: boolean, attrs: string, title: string): string {
-  return `<g class="minership ${sel ? "sel" : ""}" ${attrs} transform="rotate(${heading.toFixed(0)}) scale(2)">`
-    + (sel ? `<rect x="-7" y="-6" width="14" height="12" class="msel"/>` : "")
-    + `<rect x="-4" y="-3" width="8" height="6" fill="#c8ccd6"/><rect x="2" y="-2" width="3" height="4" fill="#8d93a3"/>`
-    + `<rect x="-4" y="-3" width="8" height="1" fill="${color}"/><rect x="-6" y="-1" width="2" height="2" fill="#ffcf5a"/>`
-    + (loaded ? `<rect x="-2" y="-5" width="4" height="2" fill="#e0a050"/>` : "")
-    + `<rect x="-9" y="-9" width="18" height="18" fill="transparent"/><title>${title}</title></g>`;
+/** A mining ship drawn small: its pixel sprite (sprites.ts) in its side's colour, the hold heaped with ore when loaded.
+ *  Heading in degrees (0: pointing right). */
+export function minerArt(color: string, heading: number, loaded: boolean, sel: boolean, attrs: string, title: string, scale = 1.4): string {
+  const art = minerRows(loaded), w = art[0].length * scale, h = art.length * scale;
+  return `<g class="minership ${sel ? "sel" : ""}" ${attrs} transform="rotate(${heading.toFixed(0)})">`
+    + (sel ? `<rect x="${f1(-w / 2 - 3)}" y="${f1(-h / 2 - 3)}" width="${f1(w + 6)}" height="${f1(h + 6)}" class="msel"/>` : "")
+    + `<image class="osprite" href="${spriteUrl(art, color)}" x="${f1(-w / 2)}" y="${f1(-h / 2)}" width="${f1(w)}" height="${f1(h)}"/>`
+    + `<rect x="${f1(-w / 2 - 4)}" y="${f1(-h / 2 - 4)}" width="${f1(w + 8)}" height="${f1(h + 8)}" fill="transparent"/><title>${title}</title></g>`;
 }
+const f1 = (v: number) => v.toFixed(1);
 
 /** A debris field over a body on the system map: grey and rust scraps drifting round it, more for a bigger field. */
 export function debrisArt(planet: number, x: number, y: number, r: number): string {
@@ -115,6 +117,69 @@ export function debrisArt(planet: number, x: number, y: number, r: number): stri
     if (i % 5 === 0) out += `<rect x="${(x0 + s / 2).toFixed(1)}" y="${(y0 - s / 2 - 1).toFixed(1)}" width="2" height="2" fill="#ffcf5a" class="glint"/>`;
   }
   return out + `</g>`;
+}
+
+const hash = (k: number) => { const v = Math.sin(k * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
+/** The debris field's clumps over a planet (ring angle, radius), where the battle's wrecks drifted together: a few,
+ *  more for a bigger field. The salvaging ships work at them. */
+function clumpsOf(planet: number, goods: number): [number, number][] {
+  const k = Math.min(6, 2 + Math.floor(goods / 70)), R = orbitRadius(1);
+  return Array.from({ length: k }, (_, c) => [hash(planet * 7 + c * 3.1) * 2 * Math.PI, R + 4 + (hash(planet + c * 5.3) - 0.5) * 24] as [number, number]);
+}
+
+/** A debris field on the planet view (Tijmen 2026-12-18): pixel scrap and broken hulls strewn through high orbit in a
+ *  few clumps, drifting slowly round the planet, thinner and paler as it is salvaged or drifts apart. The mining ships
+ *  salvaging it sit among the wrecks with a tractor beam on a piece. */
+export function debrisOrbit(planet: number): string {
+  const d = debrisOf(planet), e = ui.empire;
+  if (!d) return "";
+  const goods = goodsIn(d.goods), P = 4.5, clumps = clumpsOf(planet, goods);
+  const n = Math.min(90, 16 + Math.round(goods / 4)), hulks = Math.min(clumps.length, 1 + Math.floor(goods / 40));
+  const fade = 0.5 + 0.5 * Math.min(1, goods / 150);
+  const who = [{ id: "player", ms: e.miners }, ...e.rivals.filter((r) => e.known.includes(sysOf(planet))).map((r) => ({ id: r.id, ms: r.miners }))];
+  const working = who.flatMap((s) => s.ms.filter((m) => m.job?.kind === "salvage" && m.job.at === planet && m.at === planet && !underWay(m, e.month)).map((m) => ({ id: s.id, m })));
+  const tip = `♻ Debris field in high orbit: ${goodsText(d.goods)} to salvage · ${e.month - d.since} mo old, drifting apart`
+    + (working.length ? ` · ${working.length} mining ship${working.length > 1 ? "s" : ""} salvaging` : " · send a mining ship to salvage it");
+  // one slow turn round the planet, carried on where it was: the view is rebuilt every month
+  const period = 720, delay = ((performance.now() / 1000) % period).toFixed(1);
+  let out = `<g class="debris-orbit"><title>${tip}</title><g class="drift" style="animation-delay:-${delay}s"><g opacity="${fade.toFixed(2)}">`;
+  for (const [a, r] of clumps) { const [x, y] = xy(r, a); out += `<circle class="dhit" cx="${f1(x)}" cy="${f1(y)}" r="30"/>`; }
+  for (let i = 0; i < n; i++) {
+    const [ca, cr] = clumps[i % clumps.length], u = hash(i * 1.37 + planet), v = hash(i * 2.71 + planet * 3);
+    // most scrap hugs its clump; every fifth piece has strayed further along the orbit
+    const a = ca + (u - 0.5) * (i % 5 === 0 ? 0.7 : 0.22), r = cr + (v - 0.5) * (i % 5 === 0 ? 50 : 34);
+    const [x, y] = xy(r, a), big = i % 3 === 0, s = big ? 2 * P : P, plate = i % 2 === 1;
+    const c = i % 4 === 0 ? "#c8703a" : i % 4 === 1 ? "#a4aabb" : i % 4 === 2 ? "#6e7488" : "#e0905a";
+    out += `<rect x="${f1(x - s / 2)}" y="${f1(y - s / 2)}" width="${s}" height="${plate ? s / 2 : s}" fill="${c}" transform="rotate(${Math.round(u * 90)} ${f1(x)} ${f1(y)})"/>`;
+    if (i % 7 === 0) out += `<rect class="glint" x="${f1(x + s / 2)}" y="${f1(y - s / 2 - P)}" width="${P}" height="${P}" fill="#ffe6a0" style="animation-delay:-${(u * 1.6).toFixed(2)}s"/>`;
+  }
+  for (let j = 0; j < hulks; j++) {
+    const art = WRECK_ART[(planet + j) % WRECK_ART.length], [ca, cr] = clumps[j], [x, y] = xy(cr - 6, ca + 0.06), w = art[0].length * P * 1.3, h = art.length * P * 1.3;
+    out += `<image class="osprite" href="${spriteUrl(art)}" x="${f1(x - w / 2)}" y="${f1(y - h / 2)}" width="${f1(w)}" height="${f1(h)}" transform="rotate(${Math.round(hash(j + planet) * 360)} ${f1(x)} ${f1(y)})"/>`;
+  }
+  out += `</g>`;
+  // the salvagers, among the wrecks and drifting with them, a beam pulling at a piece
+  working.forEach(({ id, m }, k) => {
+    const [ca, cr] = clumps[k % clumps.length], a = ca - 0.11 - Math.floor(k / clumps.length) * 0.08, [x, y] = xy(cr + 16, a), [tx, ty] = xy(cr, ca);
+    const mine = id === "player", heading = (Math.atan2(ty - y, tx - x) * 180) / Math.PI;
+    out += `<path class="tractor" d="M${f1(x)} ${f1(y)} L${f1(tx)} ${f1(ty)}" stroke="${holderColor(id)}"/>`
+      + `<g transform="translate(${f1(x)} ${f1(y)})">${minerArt(holderColor(id), heading, goodsIn(m.hold) > 0, mine && ui.miner === m.id, mine ? `data-miner="${m.id}"` : "",
+        `${mine ? `Your ${minerName(m)}` : `${RIVAL_BY_ID[id].name}'s mining ship`}: salvaging, hold ${Math.round(goodsIn(m.hold))}/${BELT.hold}${mine ? ". Click to pick" : ""}`, 2.2)}</g>`;
+  });
+  return out + `</g></g>`;
+}
+
+/** Mining ships at rest over a planet on the planet view (home to unload, idle, or between jobs), parked in high orbit
+ *  at the upper left; the ones salvaging here are drawn with the debris. */
+export function orbitMiners(planet: number): string {
+  const e = ui.empire, R = orbitRadius(1) + 26;
+  const who = [{ id: "player", ms: e.miners }, ...e.rivals.filter((r) => e.known.includes(sysOf(planet))).map((r) => ({ id: r.id, ms: r.miners }))];
+  const here = who.flatMap((s) => s.ms.filter((m) => m.at === planet && !underWay(m, e.month) && !(m.job?.kind === "salvage" && m.job.at === planet && debrisOf(planet))).map((m) => ({ id: s.id, m })));
+  return here.map(({ id, m }, k) => {
+    const a = -2.5 + k * 0.07, [x, y] = xy(R + (k % 2) * 14, a), mine = id === "player", st = mine ? minerStatus(m) : null;
+    return `<g transform="translate(${f1(x)} ${f1(y)})">${minerArt(holderColor(id), (a * 180) / Math.PI + 90, goodsIn(m.hold) > 0, mine && ui.miner === m.id, mine ? `data-miner="${m.id}"` : "",
+      mine ? `Your ${minerName(m)}: ${st!.label} ${st!.where}, hold ${Math.round(goodsIn(m.hold))}/${BELT.hold}. Click to pick` : `${RIVAL_BY_ID[id].name}'s mining ship`, 2.2)}</g>`;
+  }).join("");
 }
 
 /** The planet panel's debris line (system map): what is left, who picks at it, and sending a ship. */

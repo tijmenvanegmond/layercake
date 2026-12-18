@@ -448,6 +448,44 @@ export const SHIP_ART: Record<string, string[]> = {
     "...k..k..k.."],
 };
 
+/** A mining ship, facing right: a stubby hauler with an open ore hold amidships (`x`), a stripe of its side's colour
+ *  down the spine, a glass cab and a pair of grab claws out front, two engine bells at the back. */
+const MINER_ROWS = [
+  "...kkkkkk.......",
+  "..kSssssSk...kk.",
+  ".kSxxxxxxSk.kSsk",
+  "fkSxxxxxxSkkhk.k",
+  "FkccccccccSgGk..",
+  "FkccccccccSGgk..",
+  "fkSxxxxxxSkkhk.k",
+  ".kSxxxxxxSk.kSsk",
+  "..kSssssSk...kk.",
+  "...kkkkkk......."];
+const ORE = "oOyoOoyO";
+/** The mining ship's art, its hold empty (dark) or heaped with ore. */
+export const minerRows = (loaded: boolean): string[] =>
+  MINER_ROWS.map((r, y) => [...r].map((ch, x) => (ch === "x" ? (loaded ? ORE[(x * 3 + y * 5) % ORE.length] : "m") : ch)).join(""));
+
+/** Wrecks for debris fields: a broken-off bow, a gutted mid-section and a twisted spar, grey with rust and burn marks. */
+export const WRECK_ART: string[][] = [
+  ["..kk....",
+   ".kSsk...",
+   "kSmsOk.k",
+   "kSsmok.k",
+   ".kSOk.k.",
+   "..kk...."],
+  [".k..kk.",
+   "kSkkSOk",
+   "kmOssmk",
+   "kSmoSk.",
+   ".kk.kk."],
+  ["k......",
+   "kSk....",
+   ".kOsk..",
+   "...kSOk",
+   ".....kk"],
+];
+
 const shade = (hex: string, f: number) => `#${[1, 3, 5].map((k) => Math.round(Math.min(255, parseInt(hex.slice(k, k + 2), 16) * f)).toString(16).padStart(2, "0")).join("")}`;
 const cache = new Map<string, HTMLCanvasElement>();
 const urls = new Map<string, string>();
