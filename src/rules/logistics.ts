@@ -313,6 +313,14 @@ export function dispatch(e: Empire): Empire {
   // 4. convoys: what a system can't fill itself comes over the lanes from your other systems, by itself. Same tiers as
   //    in a system (needs from anything beyond the others' needs, drains only from depots that feed the good), nearest
   //    source first, loads of at least FREIGHT.convoyMin, a fee a unit; lanes through enemy-held systems are avoided.
+  // (each pair's lane path once: asked per depot, good and source, it was a fifth of a late month)
+  const times = new Map<string, number>();
+  const time = (q: number, p: number) => {
+    const key = `${q}>${p}`;
+    let t = times.get(key);
+    if (t === undefined) times.set(key, (t = pathBetween(e.galaxy, sysOf(q), sysOf(p), avoid).length ? travelTime(e.galaxy, q, p, avoid) : Infinity));
+    return t;
+  };
   if (systems.size > 1) for (const pass of ["need", "keep"] as const) {
     const free = pass === "need" ? (q: number, k: Resource) => stocks.get(q)![k] - (tiers.get(q)!.need[k] ?? 0) : spare;
     for (const p of cols.keys()) for (const k of LIFTABLE) {
@@ -320,8 +328,8 @@ export function dispatch(e: Empire): Empire {
       let need = (ask[k] ?? 0) - stocks.get(p)![k] - inFlight(p, k);
       while (need >= 1) {
         const least = Math.min(need, FREIGHT.convoyMin);
-        const src = [...cols.keys()].filter((q) => sysOf(q) !== sysOf(p) && free(q, k) >= least && pathBetween(e.galaxy, sysOf(q), sysOf(p), avoid).length)
-          .sort((a, b) => travelTime(e.galaxy, a, p, avoid) - travelTime(e.galaxy, b, p, avoid) || free(b, k) - free(a, k))[0];
+        const src = [...cols.keys()].filter((q) => sysOf(q) !== sysOf(p) && free(q, k) >= least && time(q, p) < Infinity)
+          .sort((a, b) => time(a, p) - time(b, p) || free(b, k) - free(a, k))[0];
         if (src === undefined) break;
         // a freighter from the source's system, else one from home flies out empty to fetch it
         const h = nearestHull(sysOf(src), src) ?? nearestHull(sysOf(p), src);
