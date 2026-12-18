@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ORBITALS, DIPLOMACY, TECHS, WAR, WARSHIP } from "./data.ts";
+import { ORBITALS, DIPLOMACY, GROUND, TECHS, WAR, WARSHIP } from "./data.ts";
 import { apply, check, economy, setLift } from "./engine.ts";
 import { buildWarship, shipyardsAt, warshipMonths, checkBuildWarship, checkMove, checkPeace, checkStation, checkTribute, colonyOn, payTribute, declareWar, moveFleet, offerPeace, station, tickEmpire, withColony } from "./empire.ts";
 import type { Empire, Rival } from "./empire.ts";
@@ -139,7 +139,9 @@ test("an enemy fleet alone in your system blockades and raids your colony", () =
   assert.ok(s.orbitStock.minerals <= minerals * (1 - WAR.raid) + 1, "raided");
   assert.equal(economy(s).launch.usedUp, 0, "launches stop");
   assert.ok(e.news.some((n) => /blockaded/.test(n.text)));
-  assert.equal(e.rivals[0].warships[0].hp, WARSHIP.hp, "the raiders live off the raid");
+  // no attrition (they live off the raid): only the city's own flak cannon hits them (Tijmen 2026-12-18)
+  const cityLevel = Math.max(...colonyOn(e, a)!.state.blocks.filter((b) => b.district === "city").map((b) => b.level));
+  assert.equal(e.rivals[0].warships[0].hp, WARSHIP.hp - GROUND.cityGun.attack * cityLevel, "the raiders live off the raid");
   // a fleet of yours there lifts it: battle first, and the blockade ends once they're gone
   e = { ...e, warships: ships(3, home) };
   e = months(e, 2);

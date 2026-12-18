@@ -4,8 +4,8 @@
 // pods of an enemy. It bombs only the block right under its slot (Tijmen), what its fleet's bombing order allows ("off",
 // "military": troops and defence buildings, "all": every building and district level too). Ground guns shoot back up at the slots they reach (skyFire).
 import { addDebris, wreckOf } from "./debris.ts";
-import { BERTH } from "./data.ts";
-import { BUILDING_BY_ID, buildingsOn, economy, ringDist, wound } from "./engine.ts";
+import { BERTH, GROUND } from "./data.ts";
+import { BUILDING_BY_ID, buildingsOn, economy, levelOf, ringDist, wound } from "./engine.ts";
 import { coverMask, coverRange, covers, highPosts, speedOf, stepToward } from "./formations.ts";
 import type { Empire } from "./factions.ts";
 import { atWarWith, factionOf, patchFaction, shipsOf, sideName, sideOf, sides } from "./factions.ts";
@@ -47,7 +47,10 @@ function enemyGround(e: Empire, by: string, planet: number): { land: Set<number>
   return { land, guns };
 }
 /** The ground guns on a block (berths.ts skyFire), with the building each one is. */
-export const gunsOn = (b: Block) => buildingsOn(b).flatMap((id) => (BUILDING_BY_ID[id]?.skyGuns ? [{ ...BUILDING_BY_ID[id].skyGuns!, id }] : []));
+export const gunsOn = (b: Block): (NonNullable<BuildingDef["skyGuns"]> & { id: string })[] => [
+  // every city has its own flak cannon, stronger the bigger the city (Tijmen 2026-12-18)
+  ...(b.district === "city" && levelOf(b) > 0 ? [{ attack: GROUND.cityGun.attack * levelOf(b), arc: GROUND.cityGun.arc, id: "city_flak" }] : []),
+  ...buildingsOn(b).flatMap((id) => (BUILDING_BY_ID[id]?.skyGuns ? [{ ...BUILDING_BY_ID[id].skyGuns!, id }] : []))];
 /** One ground gun's shot this month: from block `block` (gun building `gun`, owned by `owner`) at warship `ship` of `at`. */
 export interface GunShot { owner: string; block: number; gun: string; attack: number; at: string; ship: number }
 /** Which of `by`'s warships over `planet` each enemy ground gun fires at this month: every gun picks the weakest ship

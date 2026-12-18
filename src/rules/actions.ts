@@ -1,11 +1,11 @@
 // Actions on a ring: what they cost and take, whether they're allowed (check), ordering them into the build queue, and applying them.
-import { BUILD_TIME, BUILDERS, CITY, DIG, LANDER, DISTRICTS, LAYERS, TERRAIN_ACTIONS, ORBIT_COST_STEP, TETHER, POP, REFUND, RING, SPRAWL, LEVELS } from "./data.ts";
+import { BUILD_TIME, BUILDERS, CITY, DIG, LANDER, DISTRICTS, LAYERS, TERRAIN_ACTIONS, ORBIT_COST_STEP, TETHER, POP, REFUND, RING, SPRAWL, LEVELS, GROUND } from "./data.ts";
 import { climateBlocks, depthOf, seaState, shoresOf, windOf } from "./climate.ts";
 import { coreLeft, coreMax } from "./core.ts";
 import { tooDamaged } from "./damage.ts";
 import { economy, LIFTABLE, linkKey, linksAt, onTether, r2, skyLinks } from "./economy.ts";
 import type { ActiveSkyLink, ActiveSynergy } from "./economy.ts";
-import { freeSlot, SLOTS, actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ruinFind, scanBlocked, scanOf, scanWith, settle, slotsOf, TECH_BY_ID, techBlocked, techMult, techSum, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, waitingFor, levelOf, maxLevelOf, isLandingSite, nextLevel, reachOf } from "./ring.ts";
+import { freeSlot, SLOTS, actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ruinFind, scanBlocked, scanOf, scanWith, settle, slotsOf, TECH_BY_ID, techBlocked, techMult, techSum, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, waitingFor, levelOf, maxLevelOf, isLandingSite, nextLevel, reachOf, fitsDistrict } from "./ring.ts";
 import { RESOURCES } from "./types.ts";
 import type { Action, Block, DistrictDef, GameState, OrbitalDef, Order, Output, Resource, Stock } from "./types.ts";
 
@@ -316,7 +316,7 @@ export function check(state: GameState, a: Action): string | null {
   if (a.kind === "focus") {
     if (!FOCUS_BY_ID[a.id]) return "Unknown focus";
     if (b.district !== "city" || !b.owned) return "Only cities take a focus";
-    if (levelOf(b) < LEVELS.slot2) return `Grow the city to level ${LEVELS.slot2} first`;
+    if (levelOf(b) < LEVELS.focus) return `Grow the city to level ${LEVELS.focus} first`;
     if (b.focus === a.id) return "Already its focus";
     return busy(state, a.block) ?? tooDamaged(b) ?? afford(state, a);
   }
@@ -335,7 +335,7 @@ export function check(state: GameState, a: Action): string | null {
       const bd = BUILDING_BY_ID[a.id];
       if (!bd) return "Unknown building";
       if (!b.district) return "Build a district first";
-      if (!bd.districts.includes(b.district)) return `${bd.name} needs ${bd.districts.map((d) => DISTRICT_BY_ID[d].name).join(" or ")}`;
+      if (!fitsDistrict(bd, b)) return `${bd.name} needs ${bd.districts.map((d) => DISTRICT_BY_ID[d].name).join(" or ")}`;
       { const foot = footOn(state, a.block), n = slotsOf(b);
         if (freeSlot(b, !!foot) < 0) {
           if (foot && n < 2) return `The ${foot.name}'s foot takes this building slot`;
@@ -433,7 +433,8 @@ export function effect(state: GameState, a: Action): GameState {
       b.level = nextLevel(b);
       SLOTS.forEach((k, i) => { if (i && i < slotsOf(b)) b[k] ??= null; });
       // a city's new reach is claimed at once (Tijmen 2026-12-11): only a newly founded city grows out month by month
-      if (b.district === "city") { b.border = reachOf(b); b.growth = 0; }
+      // and its bigger base garrison is drafted at once (Tijmen 2026-12-18: cities have base garrisons)
+      if (b.district === "city") { b.border = reachOf(b); b.growth = 0; state = muster(state, GROUND.cap); }
       if (unpack) return logged(settle({ ...state, stock, blocks }), { tick: state.tick, text: `The Landing Site on block ${a.block + 1} was unpacked into a city of level ${b.level}`, kind: "good" });
       break;
     }
@@ -442,6 +443,8 @@ export function effect(state: GameState, a: Action): GameState {
       delete b.building2; delete b.building3; delete b.focus; delete b.lander;
       // a military district comes with its base garrison, drafted from the pops above the reserve
       if (a.id === "military") state = muster(state, DISTRICT_BY_ID.military.garrison ?? 0);
+      // so does a city (Tijmen 2026-12-18: cities have base garrisons with flak cannons)
+      if (a.id === "city" && state.phase === "colony") state = muster(state, GROUND.cap);
       break;
     case "building":
       b[SLOTS[Math.max(0, freeSlot(b, !!footOn(state, a.block)))]] = a.id;

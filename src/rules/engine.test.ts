@@ -149,7 +149,7 @@ test("a landed colony ship is a Landing Site: the ship's kit, then one upgrade u
   assert.deepEqual(costOf(s, { kind: "upgrade", block: 0 }).surface, { minerals: LANDER.unpackCost });
   assert.ok(LANDER.unpackCost < CITY.upgradeCost[2] + CITY.upgradeCost[3]);
   assert.equal(buildTime(s, { kind: "upgrade", block: 0 }), LANDER.unpackMonths);
-  assert.match(check(s, { kind: "focus", id: CITY_FOCI[0].id, block: 0 })!, /level 3/);
+  assert.match(check(s, { kind: "focus", id: CITY_FOCI[0].id, block: 0 })!, /level 2/);
   s = apply(s, { kind: "upgrade", block: 0 });
   assert.deepEqual([s.blocks[0].level, isLandingSite(s.blocks[0]), districtName(s.blocks[0]), slotsOf(s.blocks[0]), s.blocks[0].border], [LANDER.unpackTo, false, "City", 2, LANDER.unpackTo + CITY.baseReach]);
   assert.equal(s.stock.minerals, 5000 - LANDER.unpackCost);
@@ -785,14 +785,10 @@ test("a hub (district level 3) takes half again from the synergies that land on 
   assert.equal(rawYields(l3.blocks)[1].add.alloys! - rawYields(l2.blocks)[1].add.alloys!, 2 * LEVELS.hubBoost);
 });
 
-test("city focus: from city level 3, each focus pays and has a neighbour synergy; level 5 doubles it", () => {
-  const base = (left: string) => {
-    let s = planet([left, "plains/city", "plains/-", "plains/-"], { minerals: 5000 });
-    s = { ...s, blocks: s.blocks.map((b, i) => (i === 1 ? { ...b, level: 2 } : b)) };
-    return s;
-  };
+test("city focus: from city level 2 (Tijmen 2026-12-18), each focus pays and has a neighbour synergy; level 5 doubles it", () => {
+  const base = (left: string) => planet([left, "plains/city", "plains/-", "plains/-"], { minerals: 5000 });
   let s = base("plains/industry");
-  assert.match(check(s, { kind: "focus", id: "forge", block: 1 })!, /level 3/);
+  assert.match(check(s, { kind: "focus", id: "forge", block: 1 })!, /level 2/);
   s = apply(s, { kind: "upgrade", block: 1 });
   const before = economy(s);
   const forge = apply(s, { kind: "focus", id: "forge", block: 1 });

@@ -151,7 +151,7 @@ export function drawSiege(now: number) {
     const w = shipById(e, gsh.at, gsh.ship);
     if (!w) continue;
     const from = blockPt(st, gsh.block, 34), to = shipPt(n, w), seed = gsh.block * 13 + gsh.ship;
-    if (gsh.gun === "flak_battery") {
+    if (gsh.gun === "flak_battery" || gsh.gun === "city_flak") {
       const period = 0.9, off = hash(seed) * period, cyc = Math.floor((t - off) / period), p = (t - off) / period - cyc;
       out += p < 0.1 ? sq(from[0], from[1], FLAK[1], 2) : "";
       for (let k = 0; k < 3; k++) {

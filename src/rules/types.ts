@@ -180,6 +180,8 @@ export interface CityFocusDef {
   credits?: number;
   /** Happiness this focus adds to its colony while lit, as on BuildingDef. */
   happy?: number;
+  /** A military focus: the city takes military district buildings and recruits armies (RECRUIT). */
+  military?: boolean;
   /** Ground war, as on BuildingDef: more infantry, months more to take the block, share of landings shot down. */
   garrison?: number;
   fort?: number;
@@ -534,6 +536,9 @@ export interface GameState {
    *  never attacks. Troops that land, or are mustered from it, stand on the ring as `stacks` and move by orders. */
   units?: number;
   stacks?: Stack[];
+  /** Armies in training (ground.ts recruit, Tijmen 2026-12-18): one per military district or Military City, `left`
+   *  months to go; at 0 it waits for pops to draft. */
+  training?: { block: number; left: number }[];
   /** A colony that began as a troop landing (ground.ts), not a colony ship: if it falls, the invasion failed (the news
    *  says the landing force was wiped out, never that a colony fell), even if it took cities on the way. */
   beachhead?: boolean;

@@ -36,6 +36,10 @@ export const maxLevelOf = (b: Block) => (b.district === "city" ? CITY.maxLevel :
 export const isHub = (b: Block) => !!b.district && levelOf(b) >= (b.district === "city" ? LEVELS.cityHub : LEVELS.hub);
 /** Building slots on a block's district (1, or 2 from level LEVELS.slot2; a Military district one per level). */
 export const slotsOf = (b: Block) => (b.district ? DISTRICT_BY_ID[b.district]?.slots?.[levelOf(b)] ?? (levelOf(b) >= LEVELS.slot2 ? 2 : 1) : 0);
+/** A military district, or a city with a military focus (Military City): it takes military buildings and recruits armies. */
+export const isMilitary = (b: Block) => b.district === "military" || (b.district === "city" && !!b.focus && !!FOCUS_BY_ID[b.focus]?.military);
+/** Can building `bd` go on this block's district (a Military City takes the military district's buildings too)? */
+export const fitsDistrict = (bd: { districts: string[] }, b: Block) => !!b.district && (bd.districts.includes(b.district) || (isMilitary(b) && bd.districts.includes("military")));
 /** How many times a city's focus counts (LEVELS.perkFocus at the top level). */
 export const focusMult = (b: Block) => (b.district === "city" && levelOf(b) >= LEVELS.perk ? LEVELS.perkFocus : 1);
 /** What a district's next level (or level `to`) adds, in words. */

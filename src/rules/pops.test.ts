@@ -1,17 +1,14 @@
 // Population: growth, staffing, recruitment, war losses and migration. Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DISTRICTS, GROUND, POP } from "./data.ts";
+import { DISTRICTS, GROUND, POP, RECRUIT } from "./data.ts";
 import { apply, check, economy, newGame, popGrowth, settle, tick } from "./engine.ts";
-import type { Empire } from "./empire.ts";
-import { buildShip, checkBuildShip, checkInvade, colonyOn, crewFrom, invade, tickEmpire, troopShipUnits, withColony } from "./empire.ts";
-import { sysOf } from "./galaxy.ts";
-import { demobilise, garrisonCap, march, raise } from "./ground.ts";
+import { buildShip, checkBuildShip, colonyOn, tickEmpire, withColony } from "./empire.ts";
+import { checkRecruit, demobilise, garrisonCap, march, raise, recruit } from "./ground.ts";
 import { migrate, pull, push } from "./pops.ts";
 import { syncRing } from "./shared.ts";
 import type { Block, GameState } from "./types.ts";
-import { newWarship } from "./war.ts";
-import { richColony } from "./testkit.ts";
+import { richColony, withMilitary } from "./testkit.ts";
 
 /** A hand-built colony: "district" or "-" per block, all plains, all owned; pops as given. */
 function colony(spec: string[], pops: number | undefined, food = 500): GameState {
@@ -148,7 +145,7 @@ test("migration: jobless or homeless pops move to a neighbour on the ring with h
   assert.equal(calm.moves.length, 0);
 });
 
-test("colony ships take colonists and troop ships take crews: from the garrison first, then the pops", () => {
+test("colony ships take colonists, and armies take recruits: drafted from the pops", () => {
   let { e, a } = richColony();
   const s = colonyOn(e, a)!.state;
   // too few pops: no colony ship
@@ -158,23 +155,16 @@ test("colony ships take colonists and troop ships take crews: from the garrison 
   const before = s.pops!;
   e = buildShip(e, a);
   assert.equal(colonyOn(e, a)!.state.pops, before - POP.colonists);
-  // a troop ship draws on the garrison first
-  assert.deepEqual(crewFrom({ ...s, units: 4 }, 10), { units: 4, pops: Math.round(6 * POP.infantry * 100) / 100 });
-  assert.deepEqual(crewFrom({ ...s, units: 40 }, 10), { units: 10, pops: 0 });
-  const w = richColony();
-  const r = w.e.rivals[0], target = r.colonies[0].planet;
-  let x: Empire = { ...w.e, known: [...w.e.known, sysOf(target)], warships: [0, 1, 2, 3, 4].map((i) => newWarship(i + 900, sysOf(target), target, 0)),
-    rivals: w.e.rivals.map((y, i) => (i === 0 ? { ...y, met: true, relation: -90, war: { since: w.e.month }, warships: [] } : y)) };
-  x = tickEmpire(x);
-  const home = colonyOn(x, w.a)!.state;
-  x = withColony(x, w.a, { ...home, units: 4, pops: POP.reserve });
-  assert.match(checkInvade(x, w.a, target)!, /pops to spare/, "4 from the garrison, but no pops to make up the rest");
-  x = withColony(x, w.a, { ...home, units: 4, pops: 6 });
-  assert.equal(checkInvade(x, w.a, target), null);
-  x = invade(x, w.a, target);
-  const after = colonyOn(x, w.a)!.state;
-  assert.equal(after.units, 0);
-  assert.equal(after.pops, Math.round((6 - (troopShipUnits(x) - 4) * POP.infantry) * 100) / 100);
+  // an army is recruited on a military district: paid when ordered, drafted from the pops when it is ready
+  const m = withMilitary({ ...s, pops: POP.reserve + 1 });
+  assert.match(checkRecruit(m.s, m.k)!, /pops to spare/);
+  const rich = withMilitary({ ...s, pops: 10 });
+  let t = recruit(rich.s, rich.k);
+  assert.equal(t.stock.minerals, rich.s.stock.minerals - (RECRUIT.cost.minerals ?? 0), "paid at once");
+  assert.equal(t.pops, 10, "nobody drafted yet");
+  for (let k = 0; k < RECRUIT.months; k++) t = raise({ ...t, tick: t.tick + 1 });
+  assert.ok((t.stacks ?? []).some((x) => x.block === rich.k && x.units === RECRUIT.units), "the army stands on the district");
+  assert.ok((t.pops ?? 0) <= 10 - RECRUIT.units * POP.infantry + 1e-9, "its infantry were drafted from the pops");
 });
 
 test("rivals manage it too: a levy while at war, stood down in peace", () => {

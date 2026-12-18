@@ -13,10 +13,10 @@
 import { BRIDGEHEAD, ZONE } from "./data.ts";
 import { orbitals, ringDist } from "./engine.ts";
 import type { Bridgehead, Empire, Faction } from "./factions.ts";
-import { atWarWith, factionOf, patchFaction, setColony, sideName, sideOf, sides } from "./factions.ts";
+import { atWarWith, factionOf, landersOf, patchFaction, setColony, sideName, sideOf, sides } from "./factions.ts";
 import { planetOf, sysOf } from "./galaxy.ts";
 import type { Layer, LogEntry, Resource, Stock } from "./types.ts";
-import { flying, layerOf, overPlanet, platformsOf } from "./war.ts";
+import { armed, flying, layerOf, overPlanet, platformsOf } from "./war.ts";
 import type { Unit } from "./war.ts";
 import { ringSize, slotOf } from "./berths.ts";
 import { bestDrop, enemyOn, hostile } from "./invasions.ts";
@@ -38,7 +38,7 @@ export function claims(e: Empire, planet: number): Map<string, Set<string>> {
     const f = factionOf(e, id);
     if (!f) continue;
     // a bridgehead still building holds nothing yet: the ships beside it have to
-    const us: Unit[] = [...f.warships.filter((w) => !flying(w) && w.slot !== undefined), ...platformsOf(f.colonies), ...bridgeUnits({ bridgeheads: f.bridgeheads.filter((b) => b.left <= 0) })];
+    const us: Unit[] = [...f.warships.filter((w) => armed(w) && !flying(w) && w.slot !== undefined), ...platformsOf(f.colonies), ...bridgeUnits({ bridgeheads: f.bridgeheads.filter((b) => b.left <= 0) })];
     for (const u of us) {
       if (overPlanet(u) !== planet) continue;
       const s = slotOf(u);
@@ -158,7 +158,7 @@ export function zonesMonth(e: Empire, news: LogEntry[] = []): Empire {
   // rivals at war put a bridgehead over the world they have ships or troops over
   for (const r of next.rivals) {
     if (!r.war) continue;
-    const targets = new Set([...r.landers.map((l) => l.planet), ...r.warships.filter((w) => !flying(w) && layerOf(w) === 0).map(overPlanet)]);
+    const targets = new Set([...landersOf(next, r.id).map((l) => l.planet), ...r.warships.filter((w) => armed(w) && !flying(w) && layerOf(w) === 0).map(overPlanet)]);
     for (const p of [...targets].sort((a, b) => a - b)) {
       if (bridgeheadOf(next, r.id, p) || !enemyOn(next, r.id, p)) continue;
       const s = bridgeheadSite(next, r.id, p);

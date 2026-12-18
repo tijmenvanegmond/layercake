@@ -1,7 +1,7 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
 import { CITY_FOCI, CORE, DISTRICTS, FREIGHTER, HAPPY, LEVELS, MARKET, ORBITALS, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
-import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, launchCapacity, levelOf, LIFTABLE, linksAt, maxLevelOf, orbitLinkChange, order, planOf, setLift, setPlan, setPower, slotsOf } from "./engine.ts";
+import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, launchCapacity, levelOf, LIFTABLE, linksAt, maxLevelOf, orbitLinkChange, order, planOf, setLift, setPlan, setPower } from "./engine.ts";
 import type { Economy } from "./engine.ts";
 import type { Action, Block, GameState, Mult, Output, Resource, Yield } from "./types.ts";
 import { demobilise } from "./ground.ts";
@@ -212,7 +212,7 @@ function options(s: GameState, armed: boolean, sites = 1, keys?: Set<string>, on
     // no new Core Taps once the core has cooled this far (the ones standing keep drawing it down)
     if (free >= 0) for (const id of ECONOMY_BUILDINGS) if (BUILDING_BY_ID[id].districts.includes(b.district) && (id !== "core_tap" || heatOf(s) >= CORE.aiStop))
       site({ kind: "building", id, block: k }, id, k, { ...b, [SLOTS[free]]: id });
-    if (b.district === "city" && slotsOf(b) > 1 && !b.focus) for (const f of CITY_FOCI) if (f.id !== "citadel" || armed) site({ kind: "focus", id: f.id, block: k }, f.id, k, { ...b, focus: f.id });
+    if (b.district === "city" && levelOf(b) >= LEVELS.focus && !b.focus) for (const f of CITY_FOCI) if (f.id !== "citadel" || armed) site({ kind: "focus", id: f.id, block: k }, f.id, k, { ...b, focus: f.id });
   });
   for (const g of ground.sort((x, y) => y.v - x.v)) add(g.a, g.key);
   // orbitals too: the slots where they would make the most orbit links first

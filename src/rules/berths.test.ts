@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BERTH, DAMAGE } from "./data.ts";
+import { BERTH, DAMAGE, GROUND } from "./data.ts";
 import { berth, bombStructures, bombTarget, colonyOn, dropOdds, gunShots, covers, coverRange, siegeOf, speedOf, skyFire, station, tickEmpire, withColony } from "./empire.ts";
 import { aimFleet, sendFleet, setBombard } from "./navy.ts";
 import type { Empire } from "./empire.ts";
@@ -94,13 +94,24 @@ test("a fleet bombs per its order over enemy land; drop cover counts only ships 
   }
 });
 
+test("every city has a flak cannon: it hits enemy warships in low orbit a slot either side, harder the bigger the city", () => {
+  const { e } = richColony();
+  const target = e.rivals[0].colonies[0].planet, st = e.rivals[0].colonies[0].state, n = st.blocks.length;
+  const c = st.blocks.findIndex((b) => b.district === "city" && b.owned);
+  const at = (slot: number, level: number) => ({ ...e, warships: [{ ...newWarship(1, sysOf(target), target, 0), slot }],
+    rivals: e.rivals.map((x, k) => (k === 0 ? { ...x, met: true, war: { since: 0 }, colonies: x.colonies.map((y) => (y.planet === target ? { ...y, state: { ...st, blocks: st.blocks.map((b, j) => (j === c ? { ...b, level } : b)) } } : y)) } : x)) });
+  assert.deepEqual(gunShots(at(c, 1), "player", target).map((g) => [g.gun, g.attack]), [["city_flak", GROUND.cityGun.attack]]);
+  assert.deepEqual(gunShots(at((c + 1) % n, 3), "player", target).map((g) => [g.gun, g.attack]), [["city_flak", GROUND.cityGun.attack * 3]]);
+  assert.equal(gunShots(at((c + 2) % n, 3), "player", target).filter((g) => g.gun === "city_flak").length, 0, "out of its arc");
+});
+
 test("ground guns shoot up in an arc (flak and plasma 2 slots, rockets 4), plasma into high orbit too", () => {
   let { e } = richColony();
   const target = e.rivals[0].colonies[0].planet, st = e.rivals[0].colonies[0].state, n = st.blocks.length;
   const i = st.blocks.findIndex((b) => b.owned && !b.district);
   const on = (id: string) => ({ ...e, warships: [newWarship(1, sysOf(target), target, 0), newWarship(2, sysOf(target), target, 0), newWarship(3, sysOf(target), target, 1)]
     .map((w, k) => ({ ...w, slot: k === 0 ? i : k === 1 ? (i + 2) % n : i })),
-    rivals: e.rivals.map((x, k) => (k === 0 ? { ...x, met: true, war: { since: 0 }, colonies: x.colonies.map((c) => (c.planet === target ? { ...c, state: { ...st, blocks: st.blocks.map((b, j) => (j === i ? { ...b, district: "military", level: 1, building: id } : b)) } } : c)) } : x)) });
+    rivals: e.rivals.map((x, k) => (k === 0 ? { ...x, met: true, war: { since: 0 }, colonies: x.colonies.map((c) => (c.planet === target ? { ...c, state: { ...st, blocks: st.blocks.map((b, j) => (j === i ? { ...b, district: "military", level: 1, building: id } : b.district === "city" ? { ...b, district: "farm" } : b)) } } : c)) } : x)) });
   const dmg = (x: Empire) => skyFire(x).warships.map((w) => 30 - w.hp);
   assert.deepEqual(dmg(on("flak_battery")), [6, 0, 0], "flak: the weakest in its arc (ties: lowest id)");
   assert.deepEqual(dmg(on("rocket_battery")), [8, 0, 0], "rockets: one target in their arc, low only");
