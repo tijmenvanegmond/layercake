@@ -215,6 +215,8 @@ svg.addEventListener("click", (e) => {
     const ids = sh.getAttribute("data-ship")!.split(",").map(Number), i = ui.ship === null ? -1 : ids.indexOf(ui.ship);
     closeMenu(); pickShip(ids[(i + 1) % ids.length]); sfx.click(); render(); return;
   }
+  // and your mining ships working or resting over the planet
+  if (!ui.tool && ui.drop === null && (e.target as Element).closest("[data-miner]")) { closeMenu(); clickMiner(e); return; }
   // a click on one of your ground stacks picks it (again: lets go)
   const chip = (e.target as Element).closest("[data-stack]");
   if (chip && !ui.foreign && ui.drop === null && !ui.tool) { const id = Number(chip.getAttribute("data-stack")); ui.stack = ui.stack === id ? null : id; if (ui.stack !== null) showForces("armies"); closeMenu(); sfx.click(); render(); return; }

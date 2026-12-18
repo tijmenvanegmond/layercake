@@ -825,6 +825,11 @@ table.over-stats td:last-child { text-align: right; color: var(--gold); font-var
 .debrisline { margin-top: 6px; padding: 4px 6px; border-left: 3px solid #b0643a; background: rgba(176, 100, 58, .08); font-size: 13px; }
 .debrisline button { margin-top: 4px; }
 .debris { pointer-events: none; }
+.debris-orbit .drift { transform-origin: 500px 500px; animation: drift 720s linear infinite; }
+.debris-orbit .dhit { fill: transparent; }
+.debris-orbit .glint { animation: glint 1.6s steps(2) infinite; }
+.debris-orbit .tractor { stroke-width: 2; stroke-dasharray: 3 4; opacity: .75; animation: march2 .6s linear infinite; }
+@keyframes drift { to { transform: rotate(360deg); } }
 .debris .glint { animation: glint 1.6s steps(2) infinite; }
 @keyframes glint { 50% { opacity: .2; } }
 

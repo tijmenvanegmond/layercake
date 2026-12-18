@@ -3,6 +3,7 @@ import { armyOnRing, groundSvg, holderColor, holderName } from "./war.ts";
 import { idxOf, pid } from "../rules/galaxy.ts";
 import { LAYERS } from "../rules/data.ts";
 import { ORBITAL_ART, SHIP_ART, spriteUrl } from "./sprites.ts";
+import { debrisOrbit, orbitMiners } from "./mining.ts";
 import { battleShowing } from "./battle.ts";
 import { domesSvg } from "./siege.ts";
 import { colonyOn, dropTargets, landersOf, over, RIVAL_BY_ID, rivalOn } from "../rules/empire.ts";
@@ -313,6 +314,8 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
   // orbit links between neighbouring orbitals, under the sprites; the hovered order's new ones dashed, lost ones grey
   const links = shown === ui.state ? eco.orbitSynergies : orbitSynergies(shown.orbit);
   if (ui.state.phase === "colony") out += orbitGlowSvg(n, eco.orbitSynergies, links, focus);
+  // a battle's wreckage drifting in high orbit, under the orbitals (their slots stay clickable)
+  if (ui.colony !== null && !battleShowing()) out += debrisOrbit(ui.colony);
   for (let i = 0; i < n; i++) {
     const a = ang(n, i), open = openOver(ui.state, i);
     for (const layer of layers) {
@@ -346,7 +349,7 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
       out += `<path class="tether" d="M${pt(top, a)} L${pt(ORBIT_R0 + 2 * scale, a)}"/>`;
     }
   }
-  return out + orbitFleets(n, shown);
+  return out + orbitFleets(n, shown) + (ui.colony !== null && !battleShowing() ? orbitMiners(ui.colony) : "");
 }
 
 /** Art scale of orbit sprites (16 art pixels across): as big as the slots allow. */
