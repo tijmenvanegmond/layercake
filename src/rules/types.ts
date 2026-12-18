@@ -378,7 +378,16 @@ export type Band = "scorched" | "hot" | "mild" | "cold" | "frozen";
 /** A world's climate (climate.ts, Tijmen 2026-12-17): `temp` in degrees at height 1 (each level up is CLIMATE.lapse
  *  colder), how thick the air is, and the sea level: blocks lower than `sea` are under water. Rings, belts and hand-built
  *  test states have none and behave as before. */
-export interface Climate { temp: number; atmo: Atmo; sea: number }
+export interface Climate {
+  temp: number; atmo: Atmo; sea: number;
+  /** Degrees the world has warmed (industry, power plants, Core Taps: climate.ts climateMonth); every view of a shared
+   *  world keeps the same value (syncRing). The sea and the bands go by temp + warm. */
+  warm?: number;
+  /** Sea levels the warming has raised the sea by so far (CLIMATE.rise), so a cooling world can bring them back down. */
+  risen?: number;
+  /** The shift (nextShift) the colony was last warned is coming, so it is said once. */
+  warned?: string;
+}
 export interface PlanetClassDef {
   id: string;
   name: string;
@@ -484,6 +493,9 @@ export interface Block {
   hitAt?: number;
   /** Under the sea or an ice shelf (climate.ts): the ground it covers, which Reclaim brings back. */
   under?: string;
+  /** Its district went under a rising sea or a melting shelf (climate.ts): it does nothing until reclaimed or the sea
+   *  falls, then comes back damaged. */
+  drowned?: boolean;
 }
 
 /** 0 = unknown, 1 = seen from orbit (terrain, height), 2 = surveyed (deposit too). */
@@ -557,6 +569,8 @@ export interface GameState {
   browned?: boolean;
   /** Sea level, temperature and air (climate.ts); undefined on rings and belts: no climate. */
   climate?: Climate;
+  /** Degrees this colony's own industry, plants and taps added this month, for syncing a shared world's warming. */
+  warmAdd?: number;
   /** Heat left in the planet's molten core (core.ts); undefined = untouched (full). Shared planets keep it in step. */
   core?: number;
   /** Heat this colony's taps drew this month, for syncing a shared core (cleared by the sync). */
