@@ -3,9 +3,13 @@
 //   - builds troop ships at the nearest colony of yours that can (CAMPAIGN.pipeline at a time), until the force waiting
 //     overhead, in flight and on the slipway, with your troops already on the ring, outweighs the defenders by
 //     CAMPAIGN.odds after the pods expected shot down; it keeps doing so while the ground war lasts (reinforcements);
-//   - drops the force waiting overhead on the best block (bestDrop) once it is strong enough (or onto a foothold you
-//     hold), the high orbit is safe and no more than CAMPAIGN.maxShot of the pods would be shot down;
-//   - marches your stacks on that ring like a rival's (groundOrders, in groundWar) unless you take them by hand.
+//   - tells you when the force waiting overhead is ready to go in: strong enough (or with a foothold to reinforce), the
+//     high orbit safe and no more than CAMPAIGN.maxShot of the pods shot down. Where it lands is yours to pick, with the
+//     best block (bestDrop) suggested; set Campaign.drop and it goes down there on its own;
+//   - the stacks on the ring are yours to send (an order to a far block fights its way there); set Campaign.march and
+//     they march like a rival's (groundOrders, in groundWar).
+// Tijmen 2026-12-18, after the first, fully automatic version: "instead of tedious it's now boring". The chores run
+// themselves; the choices (where to land, what to hit) stay yours unless you hand them over.
 // It ends when the colony falls or the war ends, or when you call it off. Warships stay yours to send: a campaign never
 // moves a fleet (the planet panel says what holding the orbit would buy).
 import { CAMPAIGN } from "./data.ts";
@@ -23,13 +27,16 @@ export interface Campaign {
   target: number;
   /** The month it was ordered. */
   since: number;
-  /** You move the stacks on the ring yourself (troop ships still gather and drop on their own). */
-  hand?: boolean;
+  /** Hand-overs (off: yours to do): the force drops on the suggested block once ready; the stacks march on their own. */
+  drop?: boolean;
+  march?: boolean;
+  /** You were told the force is ready to drop (cleared when it goes down or falls short again). */
+  told?: boolean;
 }
 
 export const campaignOn = (e: Empire, planet: number) => e.campaigns.find((c) => c.target === planet);
-/** Your stacks on this ring march on their own (an invasion running there, not taken by hand). */
-export const autoGround = (e: Empire, planet: number) => e.campaigns.some((c) => c.target === planet && !c.hand);
+/** Your stacks on this ring march on their own (an invasion running there, with its stacks handed over). */
+export const autoGround = (e: Empire, planet: number) => e.campaigns.some((c) => c.target === planet && c.march);
 
 /** Your colonies that can build a troop ship for `target` now, nearest first (a lane that doesn't run through a system
  *  an enemy fleet holds, unless it's in the same system). */
@@ -53,9 +60,9 @@ export function startCampaign(e: Empire, target: number): Empire {
 }
 /** Call it off: nothing more is built or dropped; what is under way stays where it is, yours to move. */
 export const stopCampaign = (e: Empire, target: number): Empire => ({ ...e, campaigns: e.campaigns.filter((c) => c.target !== target) });
-/** Take the stacks on the ring by hand (true), or hand them back to the campaign. */
-export const campaignByHand = (e: Empire, target: number, hand: boolean): Empire =>
-  ({ ...e, campaigns: e.campaigns.map((c) => (c.target === target ? { ...c, hand: hand || undefined } : c)) });
+/** Hand the drop or the stacks over to the campaign (true), or take them back. */
+export const campaignAuto = (e: Empire, target: number, what: "drop" | "march", on: boolean): Empire =>
+  ({ ...e, campaigns: e.campaigns.map((c) => (c.target === target ? { ...c, [what]: on || undefined } : c)) });
 
 /** Where a campaign stands: the strength it has (on the ring, overhead, in flight, building) against what it wants, and
  *  what it is doing or waiting on. */
@@ -124,11 +131,12 @@ export function campaignMonth(e: Empire, news: LogEntry[]): Empire {
       next = invade(next, from, c.target);
       st = campaignStatus(next, c.target);
     }
-    // the drop: onto the best block, once ready and safe
-    if (st.ready && !st.blocked) {
-      const l = landersOf(next).find((x) => x.planet === c.target);
-      if (l && l.drop === undefined) next = setLanders(next, "player", landersOf(next).map((x) => (x === l ? { ...x, drop: st.block } : x)));
-    }
+    // the drop, once ready and safe: on its own onto the best block if handed over, else you are told (once)
+    const l = landersOf(next).find((x) => x.planet === c.target);
+    const go = st.ready && !st.blocked && !!l && l.drop === undefined;
+    if (go && c.drop) next = setLanders(next, "player", landersOf(next).map((x) => (x === l ? { ...x, drop: st.block } : x)));
+    else if (go && !c.told) news.push({ tick: e.month, text: `Invasion force over ${name} is ready: pick where to drop (block ${st.block + 1} looks best)`, kind: "good" });
+    if (!!(go && !c.drop) !== !!c.told) next = { ...next, campaigns: next.campaigns.map((x) => (x.target === c.target ? { ...x, told: (go && !c.drop) || undefined } : x)) };
   }
   return next;
 }

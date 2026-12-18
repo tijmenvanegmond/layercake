@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { GROUND, POP, SHARED } from "./data.ts";
 import { armyFood } from "./economy.ts";
 import { check, economy, newGame, settle, TERRAIN_BY_ID, tick } from "./engine.ts";
-import { autoGround, campaignByHand, campaignMonth, campaignStatus, checkCampaign, startCampaign, stopCampaign } from "./empire.ts";
+import { autoGround, campaignAuto, campaignMonth, campaignStatus, checkCampaign, startCampaign, stopCampaign } from "./empire.ts";
 import { bombarding, breaching, checkDrop, checkInvade, checkSend, colonyOn, dropOdds, dropTargets, exposedAt, invade, landersOf, orderDrop, othersOn, sendShip, shellingOf, tickEmpire, withColony } from "./empire.ts";
 import type { Drop, Empire } from "./empire.ts";
 import { sysOf } from "./galaxy.ts";
@@ -560,10 +560,23 @@ test("warships in low orbit hold Shield Domes down, so drops can land under them
 });
 
 // ------------------------------------------------------------------ invasion campaigns (Tijmen 2026-12-18: less tedious)
-test("one Invade order: troop ships gather, drop, march and take the planet with no clicks; the spare troops board again", () => {
+test("an Invade order gathers the force and says when it's ready, but the drop and the stacks stay yours", () => {
+  let { e, target } = siege();
+  e = startCampaign(e, target);
+  let m = 0;
+  for (; m < 60 && !e.news.some((n) => /Invasion force over .* is ready/.test(n.text)); m++) e = tickEmpire(e);
+  assert.ok(m < 60, "told when ready");
+  const l = e.landers.find((x) => x.planet === target)!;
+  assert.ok(l && l.drop === undefined, "nothing drops on its own");
+  for (let k = 0; k < 3; k++) e = tickEmpire(e);
+  assert.equal(e.news.filter((n) => /is ready/.test(n.text)).length, 1, "told once");
+  assert.equal(autoGround(e, target), false, "stacks are yours to move");
+});
+
+test("with the drop and the stacks handed over, it takes the planet with no clicks; the spare troops board again", () => {
   let { e, target } = siege();
   assert.equal(checkCampaign(e, target), null);
-  e = startCampaign(e, target);
+  e = campaignAuto(campaignAuto(startCampaign(e, target), target, "drop", true), target, "march", true);
   assert.equal(checkCampaign(e, target), "Already invading it");
   let m = 0;
   for (; m < 200 && e.rivals[0].colonies.some((c) => c.planet === target); m++) e = tickEmpire(e);
@@ -581,7 +594,7 @@ test("one Invade order: troop ships gather, drop, march and take the planet with
   assert.ok(after.stock.food > 0, "and food");
 });
 
-test("a campaign waits while the drop would be shot to pieces, and can be taken by hand or called off", () => {
+test("a campaign waits while the drop would be shot to pieces; stacks can be handed over; it can be called off", () => {
   let { e, target } = siege();
   e = startCampaign(e, target);
   // their warships back in orbit, yours gone: troop ships still gather but nothing drops
@@ -589,10 +602,10 @@ test("a campaign waits while the drop would be shot to pieces, and can be taken 
   assert.match(campaignStatus(e, target).blocked, /enemy warships/);
   const held = campaignMonth(e, []);
   assert.ok(held.yards.some((y) => y.kind === "troops" && y.target === target), "troop ships on the slipway all the same");
-  const over = campaignMonth({ ...e, landers: [{ planet: target, units: 40, troops: {} }] }, []);
+  const over = campaignMonth(campaignAuto({ ...e, landers: [{ planet: target, units: 40, troops: {} }] }, target, "drop", true), []);
   assert.equal(over.landers[0].drop, undefined, "nothing drops under their guns");
-  e = campaignByHand(e, target, true);
-  assert.equal(autoGround(e, target), false);
+  e = campaignAuto(e, target, "march", true);
+  assert.equal(autoGround(e, target), true);
   e = stopCampaign(e, target);
   assert.equal(e.campaigns.length, 0);
 });

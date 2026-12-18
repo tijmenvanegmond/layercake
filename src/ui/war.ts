@@ -159,21 +159,28 @@ export function invadePanel(planet: number) {
   return html + `<button data-invade="${planet}" data-from="${site.planet}" ${why ? `disabled title="${why}"` : `title="It waits in high orbit until you pick a block; more ships join the same force"`}>🪖 ${l ? "Another" : "Send a"} troop ship (${GROUND.troopShip.units}) from ${planetOf(ui.empire.galaxy, site.planet)!.name} <small>${cost}🛰 · ${GROUND.troopShip.buildMonths} mo + ${travelTime(ui.empire.galaxy, site.planet, planet)} mo flight${why ? ` · ${why}` : ""}</small></button>`;
 }
 
-/** The one-click invasion (campaigns.ts): order it, or see where it stands, take the stacks by hand, call it off. */
+/** The invasion order (campaigns.ts): give it, or see where it stands, drop where the best block is suggested, hand
+ *  the drop or the stacks over to it, call it off. */
 function campaignRow(planet: number) {
   const c = campaignOn(ui.empire, planet);
   if (!c) {
     const why = checkCampaign(ui.empire, planet), from = troopSources(ui.empire, planet)[0];
-    return `<button data-campaign="${planet}" class="big" ${why ? `disabled title="${why}"` : `title="Troop ships are built at your nearest colony that can (${from !== undefined ? planetOf(ui.empire.galaxy, from)!.name : "none can right now"}) until the force outweighs their troops, drop on the best block once high orbit is safe, march on the cities, and keep coming as reinforcements until the planet is yours. Armies idling in orbit join it. Your fleets stay yours to move: holding the orbit makes it go faster."`}>⚔ Invade <small>${why ?? "troop ships gather, drop and march on their own"}</small></button>`;
+    return `<button data-campaign="${planet}" class="big" ${why ? `disabled title="${why}"` : `title="Troop ships are built at your nearest colony that can (${from !== undefined ? planetOf(ui.empire.galaxy, from)!.name : "none can right now"}) until the force outweighs their troops, and keep coming as reinforcements until the planet is yours. Armies idling in orbit join it. You pick where it lands and where the stacks go, or hand those over too."`}>⚔ Invade <small>${why ?? "troop ships gather and reinforce on their own"}</small></button>`;
   }
-  const st = campaignStatus(ui.empire, planet);
+  const st = campaignStatus(ui.empire, planet), l = landersOf(ui.empire).find((x) => x.planet === planet);
   const doing = st.blocked ? `<span class="neg">Waiting: ${st.blocked}</span>`
-    : st.foothold ? `<span class="pos">Fighting on the ground${c.hand ? " (your stacks move by hand)" : ""}</span>`
-    : st.ready ? `<span class="pos">Dropping next month</span>` : `Gathering before the drop`;
+    : l?.drop !== undefined ? `<span class="pos">Dropping on block ${l.drop + 1} next month</span>`
+    : st.ready ? `<span class="pos">Ready to drop${c.drop ? " (next month, on its own)" : ""}</span>`
+    : st.foothold ? `<span class="pos">Fighting on the ground</span>` : `Gathering troops`;
   const pipe = [st.building ? `${st.building} on the slipway` : "", st.flying ? `${st.flying} on the way` : ""].filter(Boolean).join(", ");
-  return `<div class="hulls" title="Strength counts your troops on the ring, waiting overhead, in flight and on the slipway, less the pods expected shot down. It gathers ${CAMPAIGN.odds}x their troops before the first drop.">Invading: your strength ${units(st.have)}, theirs ${units(st.want / CAMPAIGN.odds)}${pipe ? ` · ${pipe}` : ""}<br>${doing}</div>`
-    + `<div class="row fbtns"><button data-camphand="${planet}" class="${c.hand ? "on" : ""}" title="${c.hand ? "Hand the stacks on the ring back to the invasion: they march on the cities on their own" : "Move the stacks on the ring yourself; troop ships still gather and drop on their own"}">${c.hand ? "🪖 Stacks by hand: hand back" : "🪖 Take the stacks by hand"}</button>`
-    + `<button data-campstop="${planet}" title="Nothing more is built or dropped; what is under way stays where it is, yours to move">Call it off</button></div>`;
+  const go = st.ready && !st.blocked && l && l.drop === undefined && !c.drop
+    ? `<button data-dropat="${planet}:${st.block}" class="big" title="The block the invasion rates best: the front of your foothold, else their land farthest from their cities">⬇ Drop on block ${st.block + 1} <small>suggested · or pick another below</small></button>` : "";
+  const toggle = (what: "drop" | "march", on: boolean, label: string, tip: string) =>
+    `<button data-campauto="${planet}:${what}" class="${on ? "on" : ""}" title="${tip}">${on ? "✓ " : ""}${label}</button>`;
+  return `<div class="hulls" title="Strength counts your troops on the ring, waiting overhead, in flight and on the slipway, less the pods expected shot down. It gathers ${CAMPAIGN.odds}x their troops before the first drop.">Invading: your strength ${units(st.have)}, theirs ${units(st.want / CAMPAIGN.odds)}${pipe ? ` · ${pipe}` : ""}<br>${doing}</div>` + go
+    + `<div class="row fbtns">${toggle("drop", !!c.drop, "Auto drop", "Hand the drop over: the force goes down on the suggested block as soon as it is ready")}`
+    + toggle("march", !!c.march, "Auto march", "Hand the stacks over: they march on the cities on their own, attacking where they have the edge")
+    + `<button data-campstop="${planet}" title="Nothing more is built; what is under way stays where it is, yours to move">Call it off</button></div>`;
 }
 
 /** The side panel on a rival's planet (looking only): who holds it, its orbit and the fleets over it, and with a war
