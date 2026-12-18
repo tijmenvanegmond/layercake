@@ -24,6 +24,7 @@ import { deliveriesTo } from "../rules/logistics.ts";
 import { actionFor, clockRuns, ui } from "./state.ts";
 import type { BlockTool, SideTab, Tool } from "./state.ts";
 import { deliveryLines, hullLine, renderSystem, renderSystemSide, systemOrbitLine } from "./system.ts";
+import { sysBarChips } from "./sysbar.ts";
 import { yardPanel } from "./yard.ts";
 import { $, fmt, geo, layerName, tabStrip, moodFace, RES_SHORT, galaxySvg, ringInv, setHtml, signed, svg, sysSvg } from "./util.ts";
 import { happiness, unrestLine } from "../rules/pops.ts";
@@ -138,15 +139,23 @@ export function renderBar(eco: Economy, st: GameState = ui.state) {
   const opts = `<button data-opts class="ib ${ui.opts ? "on" : ""}" title="Options">${isMuted() ? "🔇" : "☰"}</button>`;
   setHtml("crumbs", crumbs());
   const nav = alertButton() + `<button data-help class="ib" title="Keys (?)">?</button>`;
+  // the system map with no planet picked: the system's orbit (its depots, summed) instead of one colony
+  const orbit = ui.view === "system" && ui.selected === null ? sysBarChips(ui.at) : "";
+  if (orbit) {
+    const month = `<span class="month">M${ui.empire.month}</span><span class="speed">${sp}</span>`;
+    setHtml("bar", `<span class="chips">${orbit}${credits()}</span><span class="spacer"></span><span class="goal">🛰 ${ui.sys.name} orbit</span>${month}${nav}${research}${opts}`);
+    return;
+  }
   if (ui.colony === null) {
     const f = ui.empire.fleet.find((x) => x.kind === "colony");
     const msg = f ? `🚀 To ${planetOf(ui.empire.galaxy, f.to)!.name}: ${Math.max(0, f.arrive - ui.empire.month)} mo` : ui.empire.colonies.some((c) => c.state.phase === "colony") ? `☀ ${ui.sys.name}` : `☀ ${ui.sys.name}: pick a world to settle`;
     setHtml("bar", `<span class="logo">LAYERCAKE</span><span class="goal">${msg}</span><span class="spacer"></span>${clockRuns() ? `<span class="speed">${sp}</span>` : ""}${nav}${research}${opts}`);
     return;
   }
-  const cr = `<span class="res" data-tipk="credits">💰<span class="v"><span><b>${fmt(ui.empire.credits)}</b></span></span></span>`;
-  setHtml("bar", `<span class="chips">${res}${w}${cr}</span><span class="spacer"></span>${goal}${time}${nav}${research}${opts}`);
+  setHtml("bar", `<span class="chips">${res}${w}${credits()}</span><span class="spacer"></span>${goal}${time}${nav}${research}${opts}`);
 }
+
+const credits = () => `<span class="res" data-tipk="credits">💰<span class="v"><span><b>${fmt(ui.empire.credits)}</b></span></span></span>`;
 
 /** The options popover: sound, ring style, save files, a new galaxy. */
 function renderOpts() {
