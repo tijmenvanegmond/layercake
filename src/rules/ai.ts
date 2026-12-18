@@ -269,7 +269,7 @@ const AI_REST = 6;
 export function aiBuild(s: GameState, e: Economy = economy(s), armed = false): GameState {
   // nothing on the list costs less than this: don't weigh options it couldn't pay for anyway
   const enough = builders(s) + 1;
-  if (s.queue.length >= enough || (s.tick + s.seed) % 3 || (s.tick < (s.aiRest ?? 0) && !pinched(e)) || (freeSurface(s, "minerals") < 100 && freeSurface(s, "alloys") + s.orbitStock.alloys < 30)) return s;
+  if (s.queue.length >= enough || (s.tick + s.seed) % 3 || (s.tick < (s.aiRest ?? 0) && !(pinched(e) && !s.aiRestPinched)) || (freeSurface(s, "minerals") < 100 && freeSurface(s, "alloys") + s.orbitStock.alloys < 30)) return s;
   const busy = new Set<number>();
   for (const { a } of aiRank(s, e, armed)) {
     const at = "block" in a ? a.block : -1;
@@ -278,16 +278,19 @@ export function aiBuild(s: GameState, e: Economy = economy(s), armed = false): G
       s = order(s, a); busy.add(at);
       if (s.queue.length >= enough) return s;
     } else if (wait(s, e, a) <= 36) {
-      return busy.size ? s : rest(s, wait(s, e, a)); // save up for it
+      return busy.size ? s : rest(s, wait(s, e, a), e); // save up for it
     }
   }
-  return busy.size ? s : rest(s, AI_REST); // nothing worth building (a grown colony, mostly)
+  return busy.size ? s : rest(s, AI_REST, e); // nothing worth building (a grown colony, mostly)
 }
 /** Short of power or a good: a resting colony looks again at once. */
 const pinched = (e: Economy) => e.power.load < e.power.demand - 0.01 || (e.power.charge <= 0 && e.power.net < 0) || e.shortages.length > 0;
 /** Weighing every option is most of a late game's month, and a colony that found nothing to buy (or is saving up for its
- *  best) finds the same next time: it rests until it could pay, half a year at most. Its orders and the rest of aiMonth go on. */
-const rest = (s: GameState, months: number): GameState => ({ ...s, aiRest: s.tick + Math.min(AI_REST, Math.floor(months)) });
+ *  best) finds the same next time: it rests until it could pay, half a year at most. Its orders and the rest of aiMonth go on.
+ *  Running short breaks the rest, unless it was short already when it found nothing (late, many colonies sit short of
+ *  power for years and weighed everything every third month for nothing). */
+const rest = (s: GameState, months: number, e: Economy): GameState =>
+  ({ ...s, aiRest: s.tick + Math.min(AI_REST, Math.floor(months)), aiRestPinched: pinched(e) || undefined });
 /** No shipyard yet (built or queued): order one in low orbit (else high) over the first block that takes it. Goods missing in
  *  orbit are waited for, so this also tells the lifts what to bring up. */
 export function aiShipyard(s: GameState): GameState {

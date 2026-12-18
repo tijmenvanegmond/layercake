@@ -20,7 +20,7 @@
 //   defender's cities and Flak Batteries shoot some down on the way in (flakLosses); commandos can't be hit.
 // - A colony with no city and no strength left falls: its blocks go to the side that beat it.
 import { BUILDINGS, CITY, CLIFF, DAMAGE, DISTRICTS, GROUND, LEVELS, POP, TROOPS } from "./data.ts";
-import { buildingsOn, defenceOf, economy, FOCUS_BY_ID, focusMult, levelOf, neighbours, ringDist, settle, structure, TERRAIN_BY_ID, wound } from "./engine.ts";
+import { buildingsOn, defenceOf, economy, FOCUS_BY_ID, focusMult, levelOf, neighbours, ringDist, settle, structure, synergiesOf, TERRAIN_BY_ID, wound } from "./engine.ts";
 import type { Block, BuildingDef, DistrictDef, GameState, Stack, TroopId, Troops } from "./types.ts";
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -37,7 +37,7 @@ const buildings = (s: GameState) => s.blocks.flatMap((b) => (own(b) ? buildingsO
 /** City foci on a colony's own blocks (a Citadel), plus synergies that add garrison (a Citadel next to a military district). */
 const foci = (s: GameState) => s.blocks.flatMap((b) => (own(b) && b.district === "city" && b.focus && FOCUS_BY_ID[b.focus] ? [{ f: FOCUS_BY_ID[b.focus], k: focusMult(b) }] : []));
 const focusGarrison = (s: GameState) => foci(s).reduce((t, { f, k }) => t + (f.garrison ?? 0) * k, 0)
-  + (s.phase === "colony" ? economy(s).synergies.reduce((t, x) => t + (x.synergy.garrison ?? 0), 0) : 0);
+  + (s.phase === "colony" ? synergiesOf(s).reduce((t, x) => t + (x.synergy.garrison ?? 0), 0) : 0);
 const focusFlak = (s: GameState) => foci(s).reduce((t, { f, k }) => t + (f.flak ?? 0) * k, 0);
 /** Most infantry a colony's cities (and barracks) raise (troop ships can land more); a levy keeps more. */
 /** Garrison room from districts (military districts) on blocks you hold. */

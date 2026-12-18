@@ -531,6 +531,8 @@ export interface GameState {
   off?: number[];
   /** A rival colony saving up for its best build: it doesn't weigh its options again before this month (ai.ts aiBuild). */
   aiRest?: number;
+  /** It was already short (of power or a good) when it began that rest, so running short doesn't break it. */
+  aiRestPinched?: boolean;
   /** Months left of a solar flare: generators at half. */
   flare?: number;
   /** Last month ended with blocks shed for want of power (so the log says so once, not every month). */

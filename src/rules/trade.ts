@@ -24,8 +24,21 @@ const UPKEEP_MONTHS = 6;
 const landed = (c: Colony) => c.state.phase === "colony";
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
+// Kept per state (and per colony list for markets): states are never changed in place, and a rival's trade planner asks
+// for every host's market once per candidate route, which was most of a late month (save slowdown_1: 300 ms to 1.9 s).
+// Callers must not change what these return.
+const reserveMemo = [new WeakMap<GameState, Partial<Stock>>(), new WeakMap<GameState, Partial<Stock>>()];
+const marketMemo = [new WeakMap<Colony[], Market>(), new WeakMap<Colony[], Market>()];
+type Market = Record<Resource, { have: number; want: number; price: number }>;
+
 /** What a depot keeps back before it sells: goods its builds wait for, 6 months of orbital upkeep, and a floor. */
 export function reserve(s: GameState, ai = false): Partial<Stock> {
+  const memo = reserveMemo[Number(ai)];
+  let out = memo.get(s);
+  if (!out) { out = reserveOf(s, ai); memo.set(s, out); }
+  return out;
+}
+function reserveOf(s: GameState, ai: boolean): Partial<Stock> {
   const out: Partial<Stock> = { ...waitingFor(s) };
   const orbit = economy(s).orbit.flat();
   for (const k of LIFTABLE) {
@@ -38,8 +51,14 @@ export function reserve(s: GameState, ai = false): Partial<Stock> {
 export const spare = (s: GameState, k: Resource, ai = false) => Math.max(0, Math.floor(s.orbitStock[k] - (reserve(s, ai)[k] ?? 0)));
 
 /** A faction's market: for each orbital good, what its depots hold, what they keep back, and the price in credits. */
-export function market(colonies: Colony[], ai = false): Record<Resource, { have: number; want: number; price: number }> {
-  const out = {} as Record<Resource, { have: number; want: number; price: number }>;
+export function market(colonies: Colony[], ai = false): Market {
+  const memo = marketMemo[Number(ai)];
+  let out = memo.get(colonies);
+  if (!out) { out = marketOf(colonies, ai); memo.set(colonies, out); }
+  return out;
+}
+function marketOf(colonies: Colony[], ai: boolean): Market {
+  const out = {} as Market;
   const here = colonies.filter(landed);
   for (const k of LIFTABLE) {
     const have = here.reduce((t, c) => t + Math.max(0, c.state.orbitStock[k]), 0);
