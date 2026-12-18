@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { newEmpire } from "../rules/empire.ts";
 import { sysOf } from "../rules/galaxy.ts";
 import { knownTechs } from "../rules/research.ts";
+import { FLIGHT } from "../rules/data.ts";
 import { migrate, SAVE_VERSION } from "./state.ts";
 import { landFirst, rockyPlanets, fly } from "../rules/testkit.ts";
 import { FACTION_KEYS, sendShip, tickEmpire, withColony } from "../rules/empire.ts";
@@ -348,4 +349,19 @@ test("a version 31 save loads: every body learns its sunlight, colonies get thei
   const st = s.empire.colonies.find((x) => x.planet === a)!.state;
   assert.equal(st.climate!.sea, 1);
   assert.deepEqual(st.blocks.map((b) => b.terrain), before.map((b: any) => b.terrain), "no ground floods or dries");
+});
+
+test("a version 32 save loads: a colony ship in orbit flies now, its satellites kept as battery; the old count goes", () => {
+  let e = newEmpire(6);
+  const [a, b] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  e = fly(sendShip({ ...e, ships: e.ships + 1 }, b));
+  const old = JSON.parse(JSON.stringify({ version: 32, empire: e, colony: a }));
+  old.empire.colonies = old.empire.colonies.map((x: any) => { const { ship: _s, ...st } = x.state; return { ...x, state: { ...st, scansLeft: x.state.phase === "orbit" ? 2 : 0 } }; });
+  const s = migrate(old)!;
+  assert.equal(s.version, SAVE_VERSION);
+  const flying = s.empire.colonies.find((x) => x.planet === b)!.state, landed = s.empire.colonies.find((x) => x.planet === a)!.state;
+  assert.deepEqual([flying.ship!.at, flying.ship!.to, flying.ship!.battery], [0, null, FLIGHT.battery]);
+  assert.equal(landed.ship, undefined);
+  assert.ok(s.empire.colonies.every((x) => !("scansLeft" in x.state)));
 });

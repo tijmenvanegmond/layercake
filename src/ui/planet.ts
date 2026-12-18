@@ -1,7 +1,7 @@
 // The planet view: the ring as SVG wedges, cliffs, synergy arcs and the orbit stacks.
 import { armyOnRing, groundSvg, holderColor, holderName } from "./war.ts";
 import { idxOf, pid } from "../rules/galaxy.ts";
-import { LAYERS } from "../rules/data.ts";
+import { FLIGHT, LAYERS } from "../rules/data.ts";
 import { ORBITAL_ART, SHIP_ART, spriteUrl } from "./sprites.ts";
 import { debrisOrbit, orbitMiners } from "./mining.ts";
 import { battleShowing } from "./battle.ts";
@@ -18,12 +18,12 @@ import { lightStep, orbUrl } from "./orbs.ts";
 import { baseOf } from "./camera.ts";
 import { cityPops } from "../rules/pops.ts";
 import { STARS } from "../rules/data.ts";
-import { buildingsOn, districtName, activeSynergies, linkKey, orbitSynergies, siteOf, heatOf, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, TERRAIN_BY_ID, territory, economy } from "../rules/engine.ts";
+import { buildingsOn, districtName, activeSynergies, linkKey, orbitSynergies, siteOf, heatOf, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, speedOf, sweepOf, TERRAIN_BY_ID, territory, economy, wayRound } from "../rules/engine.ts";
 import type { Scan } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { glowsOf, glowSvg, orbitGlowSvg } from "./links.ts";
 import type { GameState } from "../rules/types.ts";
-import { actionFor, hoverBlock, ui } from "./state.ts";
+import { actionFor, clock, clockRuns, hoverBlock, ui } from "./state.ts";
 import { ang, bands, CX, CY, DEPOSIT_BAND, geo, hubR, labelClass, layerDesc, layerName, ORBIT_R0, orbitRadius, pt, rad, ringFace, svg, T0, upright, wedge, xy } from "./util.ts";
 
 export function renderPlanet(eco: Economy) {
@@ -133,6 +133,9 @@ export function renderPlanet(eco: Economy) {
     const r = pixel ? 346 : 392;
     if (city !== null && range && !foot) out += rangeArc(n, city, range, r);
     if (foot) out += scanArc(n, foot, r, `scan-arc${foot.depth > 1 ? " deep" : ""}`);
+    // the colony ship's sweep: the ground it scans where it is now
+    const sh = ui.state.phase === "orbit" && !ui.foreign ? ui.state.ship : undefined;
+    if (sh && !foot) { const sw = sweepOf(ui.state.techs, sh); out += scanArc(n, { block: sh.at, ...sw, by: "satellite" }, r, `scan-arc ship-sweep${sw.depth > 1 ? " deep" : ""}`); }
   }
 
   // construction: scaffolding over blocks with a queued order, with months left
@@ -349,7 +352,48 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
       out += `<path class="tether" d="M${pt(top, a)} L${pt(ORBIT_R0 + 2 * scale, a)}"/>`;
     }
   }
-  return out + orbitFleets(n, shown) + (ui.colony !== null && !battleShowing() ? orbitMiners(ui.colony) : "");
+  return out + orbitFleets(n, shown) + (ui.colony !== null && !battleShowing() ? orbitMiners(ui.colony) : "") + colonyShipSvg(n);
+}
+
+/** Where the colony ship is drawn now (in blocks round the ring, fractional) and which way it flies: it glides between
+ *  months toward where the rules will have it next month. */
+function shipPos(s: GameState): { f: number; dir: number } | null {
+  const sh = s.phase === "orbit" ? s.ship : undefined;
+  if (!sh) return null;
+  if (sh.to === null || sh.to === sh.at) return { f: sh.at, dir: 1 };
+  const n = s.blocks.length, dir = wayRound(n, sh.at, sh.to), left = ringDist(n, sh.at, sh.to);
+  return { f: sh.at + dir * Math.min(speedOf(sh), left) * (clockRuns() && ui.speed ? clock.phase : 0), dir };
+}
+function shipSpriteAt(s: GameState): string {
+  const p = shipPos(s)!, n = s.blocks.length, layer = s.ship!.low ? 0 : 1, a = ang(n, p.f), [x, y] = xy(layerR(layer), a);
+  return shipSprite("colony", holderColor("player"), x, y, orbitScale(n), spriteA(a, layer), p.dir < 0);
+}
+/** The colony ship in orbit (flight.ts): where it flies to (dashed along its orbit, a gold mark where it will land), and
+ *  the ship itself, redrawn every frame by glideColonyShip so it moves smoothly. */
+function colonyShipSvg(n: number): string {
+  const s = ui.state, sh = s.phase === "orbit" && !ui.foreign ? s.ship : undefined;
+  if (!sh) return "";
+  const layer = sh.low ? 0 : 1, R = layerR(layer);
+  let out = "";
+  if (sh.to !== null && sh.to !== sh.at) {
+    const dir = wayRound(n, sh.at, sh.to), a0 = ang(n, sh.at), a1 = ang(n, sh.at + dir * ringDist(n, sh.at, sh.to));
+    out += `<path class="ship-path${sh.land ? " land" : ""}" d="M${pt(R, a0)} A${rad(R).toFixed(1)},${rad(R).toFixed(1)} 0 ${Math.abs(a1 - a0) > Math.PI ? 1 : 0} ${dir > 0 ? 1 : 0} ${pt(R, a1)}"/>`;
+  }
+  if (sh.to !== null) { const [x, y] = xy(R, ang(n, sh.to)); out += `<circle class="ship-goal${sh.land ? " land" : ""}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="9"/>`; }
+  const months = sh.to === null ? 0 : Math.ceil(ringDist(n, sh.at, sh.to) / speedOf(sh));
+  const tip = `Your colony ship in ${layerName(layer).toLowerCase()}, battery ${Math.floor(sh.battery)}/${FLIGHT.battery}${sh.to !== null ? `, ${sh.land ? "landing on" : "flying to"} block ${sh.to + 1} in ${months} month${months === 1 ? "" : "s"}` : ""}`;
+  return out + `<g id="colship" class="oship mine" pointer-events="none">${shipSpriteAt(s)}<title>${tip}</title></g>`;
+}
+/** Every frame: the colony ship glides on along its orbit. */
+export function glideColonyShip() {
+  if (ui.view !== "planet" || ui.state.phase !== "orbit" || !ui.state.ship) return;
+  const g = svg.querySelector("#colship");
+  const img = g?.querySelector("image");
+  if (!g || !img) return;
+  const tmp = document.createElementNS("http://www.w3.org/2000/svg", "g");
+  tmp.innerHTML = shipSpriteAt(ui.state);
+  const next = tmp.firstElementChild;
+  if (next) for (const k of ["x", "y", "transform", "href"]) { const v = next.getAttribute(k); if (v !== null && img.getAttribute(k) !== v) img.setAttribute(k, v); }
 }
 
 /** Art scale of orbit sprites (16 art pixels across): as big as the slots allow. */

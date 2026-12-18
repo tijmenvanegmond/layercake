@@ -65,7 +65,7 @@ export function tickEmpire(e: Empire): Empire {
   const news: LogEntry[] = [];
   // spare power (batteries full) is sold for credits
   const credits = r2(e.credits + powerSales(e.colonies));
-  let next: Empire = { ...e, month, credits, colonies: e.colonies.map((c) => (landed(c) ? { ...c, state: tick(c.state) } : c)) };
+  let next: Empire = { ...e, month, credits, colonies: e.colonies.map((c) => (landed(c) || c.state.ship ? { ...c, state: tick(c.state) } : c)) };
   next = landings(next, news);
   next = researchMonth(next, news, month);
   next = withNearby(shipyards(arrivals(dispatch(withNearby(next)), news), news));

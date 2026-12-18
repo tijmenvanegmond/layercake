@@ -7,6 +7,7 @@ import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { checkWin, tickFeedback } from "./feedback.ts";
 import { warFeedback } from "./warfx.ts";
 import { drawSiege, siegeFeedback } from "./siege.ts";
+import { glideColonyShip } from "./planet.ts";
 import { initFx, setClock, sfx, toast } from "./fx.ts";
 import { render, renderNewGame } from "./render.ts";
 import { autosave, checkpoint, clock, clockRuns, SAVE_KEY, ui } from "./state.ts";
@@ -100,6 +101,7 @@ function step(now: number) {
   timed("bodies", placeBodies); // the system map's bodies glide every frame
   if (now - lastMovers > 90) { lastMovers = now; timed("movers", renderMovers); }
   timed("siege", () => drawSiege(now));
+  glideColonyShip();
   const running = !!ui.speed && clockRuns() && !ui.over;
   if (running) timed("send month", () => ahead(ui.empire)); // the next month is worked out in a worker while this one plays
   if (acc >= 1) {
@@ -111,6 +113,8 @@ function step(now: number) {
     acc = Math.min(acc - 1, 0.999);
     clockFrame.came = 1;
     ui.empire = next; timed("history", () => recordHistory(next));
+    // the colony ship came down where it flew to land: its tools go with it
+    if (ui.tool && ["fly", "scan", "land"].includes(ui.tool.kind) && ui.state.phase === "colony") ui.tool = null;
     if (running) timed("send month", () => ahead(next));
     timed("feedback", () => {
       if (ui.view === "planet") tickFeedback(before, ui.state);
@@ -122,7 +126,7 @@ function step(now: number) {
     // your first colony ship arriving anywhere: go straight to it
     const settled = ui.empire.colonies.find((c) => !colonyOn(was, c.planet));
     if (settled && (ui.colony === null || (!colonyOn(ui.empire, ui.colony) && ui.foreign !== "wild") || settled.planet === ui.colony)) {
-      Object.assign(ui, { colony: settled.planet, at: sysOf(settled.planet), selected: idxOf(settled.planet), view: "planet", tool: { kind: "scan" }, pinned: null, menu: null });
+      Object.assign(ui, { colony: settled.planet, at: sysOf(settled.planet), selected: idxOf(settled.planet), view: "planet", tool: { kind: "fly" }, pinned: null, menu: null });
       sfx.orbit(); setTimeout(sfx.scan, 250);
     }
     // news made by your own clicks was toasted already
@@ -141,5 +145,5 @@ recordHistory(ui.empire);
 renderNewGame();
 render();
 if (ui.colony === null && !ui.empire.fleet.length && !ui.empire.colonies.length) toast(`${ui.sys.name}: pick a world to settle.`);
-else if (ui.state.phase === "orbit" && ui.state.scansLeft > 0) toast("In orbit: survey with your satellites, then land.");
+else if (ui.state.phase === "orbit" && ui.state.ship) toast("In orbit: fly the ship round to scan (right-click a block), then land.");
 requestAnimationFrame(frame);

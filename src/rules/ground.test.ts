@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { GROUND, POP, SHARED } from "./data.ts";
 import { armyFood } from "./economy.ts";
-import { check, economy, newGame, settle, TERRAIN_BY_ID, tick } from "./engine.ts";
+import { check, economy, hoverOver, newGame, settle, TERRAIN_BY_ID, tick } from "./engine.ts";
 import { autoGround, campaignAuto, campaignMonth, campaignStatus, checkCampaign, startCampaign, stopCampaign } from "./empire.ts";
 import { bombarding, breaching, checkDrop, checkInvade, checkSend, colonyOn, dropOdds, dropTargets, exposedAt, invade, landersOf, orderDrop, othersOn, sendShip, shellingOf, tickEmpire, withColony } from "./empire.ts";
 import type { Drop, Empire } from "./empire.ts";
@@ -245,11 +245,12 @@ function sideBySide(pact = false): { e: Empire; planet: number } {
   e = fly(sendShip(e, planet));
   let s = colonyOn(e, planet)!.state;
   assert.ok(s.blocks.some((b) => b.holder === r.id), "you see their land from orbit");
-  for (let i = 0; i < s.blocks.length && s.scansLeft > 0; i += 5) s = { ...s, scansLeft: s.scansLeft - 1, blocks: s.blocks.map((b, k) => (Math.abs(k - i) <= 2 ? { ...b, vision: Math.max(b.vision, 1) as 0 | 1 | 2 } : b)) };
-  const site = s.blocks.findIndex((b, k) => !check(s, { kind: "land", block: k }));
+  for (let i = 0; i < 15 && i < s.blocks.length; i += 5) s = { ...s, blocks: s.blocks.map((b, k) => (Math.abs(k - i) <= 2 ? { ...b, vision: Math.max(b.vision, 1) as 0 | 1 | 2 } : b)) };
+  const site = s.blocks.findIndex((b, k) => !check(hoverOver(s, k), { kind: "land", block: k }));
   assert.ok(site >= 0);
-  assert.equal(check(s, { kind: "land", block: s.blocks.findIndex((b) => b.holder) }), "Held by enemy troops");
-  e = withColony(e, planet, { ...s, phase: "colony", scansLeft: 0, blocks: s.blocks.map((b, k) => (k === site ? { ...b, district: "city", level: 1, border: 0 } : b)) });
+  const theirs = s.blocks.findIndex((b) => b.holder);
+  assert.equal(check(hoverOver(s, theirs), { kind: "land", block: theirs }), "Held by enemy troops");
+  e = withColony(e, planet, { ...s, phase: "colony", blocks: s.blocks.map((b, k) => (k === site ? { ...b, district: "city", level: 1, border: 0 } : b)) });
   e = withColony(e, planet, settle(colonyOn(e, planet)!.state));
   return { e, planet };
 }

@@ -997,9 +997,27 @@ export const YARD_QUEUE = 4;
 /** Scanning: a scan over a block sees every block within its radius. Two kinds, set by the satellite's orbit:
  *  a survey (high orbit) is wide (`survey`) but only shows the surface (terrain and height); a deep scan (low orbit) is
  *  narrow (`deep`) but shows what lies underground too. Research widens both (TechMods surveyScan / deepScan).
- *  A colony ship arrives carrying `sweeps` survey satellites to scan with before landing. Cities also see the surface
- *  `cityBeyond` blocks past their full reach, so a border never waits on fog. Held land is always seen deep. */
-export const SCAN = { sweeps: 3, survey: 3, deep: 1, cityBeyond: 1 };
+ *  Cities also see the surface `cityBeyond` blocks past their full reach, so a border never waits on fog. Held land is
+ *  always seen deep. */
+export const SCAN = { survey: 3, deep: 1, cityBeyond: 1 };
+/** The colony ship in orbit before it lands (Tijmen 2026-12-18: "a real colony ship phase, it flies around and scans,
+ *  you can move it"; "scans cost battery energy?"). It flies along its orbit `speed` blocks a month (low orbit, high
+ *  orbit) and sweeps the ground under it as it goes: from high orbit the surface `sweep[1]` blocks either side, from
+ *  low orbit deep (deposits too) right under it (`sweep[0]`); Wide-Field Optics and Deep Core Sensors widen both.
+ *  Every block a sweep shows for the first time draws `cost` battery (low, high); with the battery flat it flies on
+ *  blind. A survey satellite (radius SCAN.survey, anywhere on the ring) draws `satellite`. The battery holds `battery`
+ *  and recharges `charge` a month in sunlight like Earth's, scaled by the world's sunlight (`sunMin`..`sunMax`), so
+ *  ships near the star scan more. It lands on the block under it. */
+export const FLIGHT = {
+  speed: [2, 3] as const,
+  sweep: [0, 1] as const,
+  cost: [2, 1] as const,
+  satellite: 10,
+  battery: 30,
+  charge: 1,
+  sunMin: 0.5,
+  sunMax: 3,
+};
 /** Cities claim land: a city of level L holds every block within L + baseReach steps (and scans one further, see SCAN).
  *  A step across a cliff counts as cliffSteps.
  *  Upgrading to level L costs upgradeCost[L] minerals; every level above 1 adds perLevel to the city's yield. */

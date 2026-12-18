@@ -1,6 +1,6 @@
 // Shared helpers for the rule tests (not a test file itself).
-import { COLONY_SHIP } from "./data.ts";
-import { apply, check, economy, settle } from "./engine.ts";
+import { COLONY_SHIP, FLIGHT } from "./data.ts";
+import { apply, check, economy, hoverOver, settle } from "./engine.ts";
 import { atWarWith, bestDrop, colonyOn, newEmpire, orderDrop, othersOn, sendShip, tickEmpire, withColony } from "./empire.ts";
 import { groundOrders } from "./ground.ts";
 import type { Empire } from "./empire.ts";
@@ -21,9 +21,9 @@ export const rockyPlanets = (e: Empire) => e.galaxy.systems[0].planets.map((p, i
 
 export function landFirst(e: Empire, planet: number): Empire {
   let s = colonyOn(e, planet)!.state;
-  for (let i = 0; i < s.blocks.length && s.scansLeft > 0; i += 5) s = apply(s, { kind: "scan", block: i });
-  const site = s.blocks.findIndex((_, i) => !check(s, { kind: "land", block: i }));
-  s = apply(s, { kind: "land", block: site });
+  for (let i = 0; i < s.blocks.length && s.ship!.battery >= FLIGHT.satellite; i += 5) if (!check(s, { kind: "scan", block: i })) s = apply(s, { kind: "scan", block: i });
+  const site = s.blocks.findIndex((_, i) => !check(hoverOver(s, i), { kind: "land", block: i }));
+  s = apply(hoverOver(s, site), { kind: "land", block: site });
   return withColony(e, planet, s);
 }
 

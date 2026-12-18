@@ -228,7 +228,8 @@ export function beachhead(fresh0: GameState, enemyView: GameState, enemyBy: stri
     return own(e) ? { ...seen, ...structure(e), holder: enemyBy, owned: false } : seen;
   });
   const zero = { minerals: 0, food: 0, alloys: 0, research: 0 };
-  return settle({ ...fresh, phase: "colony", scansLeft: 0, blocks, units: 0, troops: {}, stacks: [{ id: 1, block, units, troops }], beachhead: true, techs, stock: { ...zero }, orbitStock: { ...zero } });
+  const { ship: _none, ...ground } = fresh;
+  return settle({ ...ground, phase: "colony", blocks, units: 0, troops: {}, stacks: [{ id: 1, block, units, troops }], beachhead: true, techs, stock: { ...zero }, orbitStock: { ...zero } });
 }
 
 // ------------------------------------------------------------------ ground stacks

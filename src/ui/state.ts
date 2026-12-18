@@ -8,11 +8,11 @@ import { musterSite } from "../rules/ground.ts";
 import { groupLoose } from "../rules/navy.ts";
 import type { Empire } from "../rules/empire.ts";
 import { generateGalaxy, idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
-import { batteryCapacity, CLASS_BY_ID, economy, goalReached, layerStacks, newGame, ORBITAL_BY_ID, orbitalSpent, refund } from "../rules/engine.ts";
-import { FREIGHT, FREIGHTER, MARKET, START_ORBIT } from "../rules/data.ts";
+import { batteryCapacity, CLASS_BY_ID, economy, goalReached, layerStacks, newGame, newShip, ORBITAL_BY_ID, orbitalSpent, refund } from "../rules/engine.ts";
+import { FLIGHT, FREIGHT, FREIGHTER, MARKET, START_ORBIT } from "../rules/data.ts";
 import type { Action, GameState, Layer, StarSystem, SystemPlanet } from "../rules/types.ts";
 
-export type BlockTool = "demolish" | "dig" | "scan" | "land" | "upgrade" | "extend";
+export type BlockTool = "demolish" | "dig" | "scan" | "land" | "fly" | "upgrade" | "extend";
 export type Tool =
   | { kind: "district" | "building" | "terrain" | "orbital"; id: string }
   | { kind: BlockTool }
@@ -22,7 +22,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 32;
+export const SAVE_VERSION = 33;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -267,6 +267,20 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
     return { ...s, version: 32, empire: { ...s.empire, galaxy, colonies: s.empire.colonies.map(colony),
       rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
   },
+  // v32 -> v33: the colony ship flies round its world before landing (flight.ts). A ship in orbit becomes one over
+  // block 0 with its battery full (a satellite left is worth one satellite's charge more, so none are lost); the old
+  // satellite count goes everywhere.
+  32: (s) => {
+    const colony = (c: any) => {
+      if (!c.state?.blocks) return c;
+      const { scansLeft, ...st } = c.state;
+      if (st.phase !== "orbit") return { ...c, state: st };
+      const ship = newShip(planetOf(s.empire.galaxy, c.planet)?.sun);
+      return { ...c, state: { ...st, ship: { ...ship, battery: Math.max(ship.battery, (scansLeft ?? 0) * FLIGHT.satellite) } } };
+    };
+    return { ...s, version: 33, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
+      rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
+  },
 };
 function minersV28(f: any, auto: boolean, month: number): any {
   return { ...f, miners: (f.miners ?? []).map((m: any) => {
@@ -508,7 +522,7 @@ export function saveArt() {
 ui.view = ui.colony === null ? "system" : "planet";
 ui.at = ui.colony === null ? 0 : sysOf(ui.colony);
 ui.selected = ui.colony === null ? null : idxOf(ui.colony);
-ui.tool = ui.state.phase === "orbit" ? { kind: "scan" } : null;
+ui.tool = ui.state.phase === "orbit" ? { kind: "fly" } : null;
 ui.won = goalReached(ui.state);
 
 ui.over = gameOver(ui.empire);
@@ -565,7 +579,7 @@ function play(s: Save) {
 }
 
 /** The galaxy clock runs once anything is happening: a landed colony, a ship in flight, a ship on the slipway. */
-export const clockRuns = () => ui.empire.colonies.some((c) => c.state.phase === "colony") || (ui.empire.fleet ?? []).length > 0 || (ui.empire.yards ?? []).length > 0;
+export const clockRuns = () => ui.empire.colonies.some((c) => c.state.phase === "colony" || !!c.state.ship) || (ui.empire.fleet ?? []).length > 0 || (ui.empire.yards ?? []).length > 0;
 
 export function save() {
   lastSave = performance.now(); dirty = false;
@@ -593,6 +607,9 @@ export function actionFor(t: Tool, target: Target | null): Action | null {
   if (t.kind === "orbital") return { kind: "orbital", id: t.id, block: target.block, layer: (target.level ?? ORBITAL_BY_ID[t.id].layers[0]) as Layer };
   if (target.level !== undefined) return null; // block tools don't act on orbit structures
   if ("id" in t) return { kind: t.kind, id: t.id, block: target.block };
+  // landing somewhere the colony ship isn't over: it flies there first and comes down on arrival
+  const ship = ui.state.phase === "orbit" ? ui.state.ship : undefined;
+  if (t.kind === "land" && ship && ship.at !== target.block) return { kind: "fly", block: target.block, land: true };
   return { kind: t.kind, block: target.block };
 }
 export const sameTarget = (a: Target | null, b: Target | null) => JSON.stringify(a) === JSON.stringify(b);

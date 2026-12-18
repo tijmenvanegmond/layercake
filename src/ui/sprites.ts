@@ -436,6 +436,18 @@ export const SHIP_ART: Record<string, string[]> = {
     "..kCccckmmmkCkkkk.....",
     "...kCccccCkkk.........",
     "....kkkkkk............"],
+  // the colony ship (flight.ts): a stout ark with a green hydroponics dome on top, solar wings and a big engine bell
+  colony: [
+    ".....kkkkk.......",
+    "....knnNnnk......",
+    "...knNnnNnNk.....",
+    ".kkkkkkkkkkkkkk..",
+    "kfkCcchhsscccCkk.",
+    "FfkCccwwhhsccccCk",
+    "kfkCcchhsscccCkk.",
+    ".kkkkkkkkkkkkkk..",
+    "...kbBkbBkbBk....",
+    "...kkkkkkkkkk...."],
   // a troop transport: a boxy hull with a rack of drop pods underneath
   transport: [
     "..kkkkkkkk..",

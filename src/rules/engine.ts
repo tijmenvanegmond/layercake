@@ -1,11 +1,12 @@
 // Pure game rules. Every function takes a state and returns data or a new state; nothing mutates.
 // This file holds a new planet and the monthly tick; the rest lives in ring.ts (lookups and block helpers),
 // economy.ts (yields, power, launches, food) and actions.ts (costs, check, order, apply, preview), all re-exported here.
-import { build } from "./actions.ts";
+import { build, check, effect } from "./actions.ts";
+import { flightMonth, newShip } from "./flight.ts";
 import { climateFor, laySea } from "./climate.ts";
 import { coreMonth } from "./core.ts";
 import { mend } from "./damage.ts";
-import { BODIES, EVENTS, EVENTS_EVERY, GROUND, POP, SCAN, START_ORBIT, START_STOCK } from "./data.ts";
+import { BODIES, EVENTS, EVENTS_EVERY, GROUND, POP, START_ORBIT, START_STOCK } from "./data.ts";
 import { economy, popGrowth, r2, zero } from "./economy.ts";
 import { bodyOf, CLASS_BY_ID, emptyOrbit, evenSize, growthNeeded, logged, pickWeighted, popNews, reachOf, rng, scansPending, settle, TERRAIN_BY_ID } from "./ring.ts";
 import { RESOURCES } from "./types.ts";
@@ -15,6 +16,7 @@ export * from "./economy.ts";
 export * from "./actions.ts";
 export * from "./core.ts";
 export * from "./damage.ts";
+export * from "./flight.ts";
 
 /** A fresh planet, still unseen: the colony ship is in orbit. Terrain is seeded by class but hidden by fog. */
 export function newGame(seed: number, size: number, planetClass: string, sun?: number): GameState {
@@ -37,14 +39,22 @@ export function newGame(seed: number, size: number, planetClass: string, sun?: n
   const climate = climateFor(seed, planetClass, sun);
   const wet = laySea(blocks, climate, rng((seed ^ 0x51a) >>> 0));
   const orbit = wet.map(emptyOrbit);
-  return { seed, planetClass, phase: "orbit", scansLeft: SCAN.sweeps, blocks: wet, orbit, ...(climate ? { climate } : {}), stock: { ...START_STOCK },
+  return { seed, planetClass, phase: "orbit", ship: newShip(sun), blocks: wet, orbit, ...(climate ? { climate } : {}), stock: { ...START_STOCK },
     orbitStock: { ...START_ORBIT }, lifts: [], queue: [], techs: [], tick: 0, pops: 0,
     log: [], nextEvent: EVENTS_EVERY.max };
 }
 
+/** The colony ship touching down where it flew to land, if it still can (else it holds there, with the reason logged). */
+function touchdown(s: GameState, block: number): GameState {
+  const why = check(s, { kind: "land", block });
+  return why ? logged({ ...s, ship: { ...s.ship!, to: null, land: false } }, { tick: s.tick, text: `The colony ship can't land on block ${block + 1}: ${why}`, kind: "bad" })
+    : effect(s, { kind: "land", block });
+}
+
 /** Advance one tick: add the net yields to both stockpiles (never below zero), then build and grow. */
 export function tick(state: GameState): GameState {
-  if (state.phase !== "colony") return state; // nothing happens until the ship lands
+  // nothing happens on the ground until the ship lands: it flies round, scanning (flight.ts)
+  if (state.phase !== "colony") return state.ship ? flightMonth(state, touchdown) : state;
   const eco = economy(state), { net, orbitNet } = eco;
   const stock = { ...state.stock }, orbitStock = { ...(state.orbitStock ?? zero()) };
   for (const k of RESOURCES) { stock[k] = Math.max(0, r2(stock[k] + net[k])); orbitStock[k] = Math.max(0, r2(orbitStock[k] + orbitNet[k])); }

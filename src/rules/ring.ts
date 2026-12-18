@@ -291,6 +291,8 @@ export function actionName(a: Action): string {
     case "demolish": return "Demolish";
     case "scan": return "Survey satellite";
     case "land": return "Landing";
+    case "fly": return a.land ? "Fly there and land" : "Fly there";
+    case "altitude": return a.low ? "Low orbit (deep scan)" : "High orbit (survey)";
     case "extend": return "Ring extension";
   }
 }

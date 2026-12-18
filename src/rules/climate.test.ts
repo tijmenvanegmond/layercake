@@ -15,7 +15,7 @@ function world(spec: string[], climate: Climate | undefined, techs: string[] = [
     return { terrain, height: h === undefined ? 1 : Number(h), deposit: "none", district: d && d !== "-" ? d : null, building: b && b !== "-" ? b : null,
       level: d && d !== "-" ? 1 : 0, border: d === "city" ? 9 : 0, growth: 0, owned: true, vision: 2 as const };
   });
-  return { seed: 3, planetClass: "continental", phase: "colony", scansLeft: 0, blocks, techs, tick: 10, log: [], nextEvent: 1e9,
+  return { seed: 3, planetClass: "continental", phase: "colony", blocks, techs, tick: 10, log: [], nextEvent: 1e9,
     orbit: blocks.map(() => [null, null]), lifts: [], queue: [], ...(climate ? { climate } : {}),
     stock: { minerals: 5000, food: 5000, alloys: 500, research: 0 }, orbitStock: { minerals: 0, food: 0, alloys: 0, research: 0 } };
 }

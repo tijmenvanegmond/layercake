@@ -15,7 +15,7 @@ function planet(spec: string[], techs: string[] = [], planetClass = "barren"): G
     return { terrain, height: h && h !== "-" ? Number(h) : 1, deposit: "none", district: d && d !== "-" ? d : null, building: b && b !== "-" ? b : null,
       level: d && d !== "-" ? 1 : 0, border: d === "city" ? 9 : 0, growth: 0, owned: true, vision: 2 as const };
   });
-  return { seed: 3, planetClass, phase: "colony", scansLeft: 0, blocks, techs, tick: 0, log: [], nextEvent: 1e9,
+  return { seed: 3, planetClass, phase: "colony", blocks, techs, tick: 0, log: [], nextEvent: 1e9,
     orbit: blocks.map(() => [null, null]), lifts: [], queue: [],
     stock: { minerals: 5000, food: 5000, alloys: 500, research: 0 }, orbitStock: { minerals: 500, food: 500, alloys: 500, research: 0 } };
 }

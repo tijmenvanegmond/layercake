@@ -486,6 +486,21 @@ export interface Block {
   under?: string;
 }
 
+/** The colony ship flying round a world before it lands (flight.ts). */
+export interface ColonyShip {
+  /** The block it is over. */
+  at: number;
+  /** Where it is flying to, or null when it holds over `at`. */
+  to: number | null;
+  /** In low orbit (slower, scans deep right under it) rather than high (surveys the surface either side). */
+  low: boolean;
+  /** Touch down on `to` once there. */
+  land: boolean;
+  battery: number;
+  /** Battery it recharges a month here (more near the star). */
+  charge: number;
+}
+
 /** 0 = unknown, 1 = seen from orbit (terrain, height), 2 = surveyed (deposit too). */
 export type Vision = 0 | 1 | 2;
 
@@ -494,7 +509,8 @@ export interface GameState {
   planetClass: string;
   /** "orbit": scanning and choosing a landing site. "colony": the game proper. */
   phase: "orbit" | "colony";
-  scansLeft: number;
+  /** The colony ship in orbit (phase "orbit" only, see FLIGHT): gone once it lands. */
+  ship?: ColonyShip;
   blocks: Block[];
   /** Orbital structures in two layers over each block: orbit[block][layer] (0 low, 1 high), null when empty.
    *  Higher layers cost more and take longer. Block i and block i + n/2 share one lane. */
@@ -600,6 +616,10 @@ export type Action =
   | { kind: "dig"; block: number }
   | { kind: "scan"; block: number }
   | { kind: "land"; block: number }
+  /** The colony ship in orbit: fly to `block` (and touch down there with `land`). */
+  | { kind: "fly"; block: number; land?: boolean }
+  /** The colony ship in orbit: drop to low orbit (deep scans) or climb to high (surface surveys). */
+  | { kind: "altitude"; low: boolean }
   | { kind: "upgrade"; block: number }
   /** Give a city of level LEVELS.slot2 a focus (or change it). */
   | { kind: "focus"; id: string; block: number }
