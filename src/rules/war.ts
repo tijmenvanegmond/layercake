@@ -19,16 +19,18 @@
 // - Wars are between you and one rival (rivals don't fight each other yet). Rivals arm when relations sour, declare
 //   when hostile and armed, defend their systems and strike your nearest one, and sue for peace when beaten.
 import { addDebris, wreckOf } from "./debris.ts";
-import { DEFENCE, DIPLOMACY, LAYERS, RIVALS, SHIP_CLASSES, WAR, WARSHIP } from "./data.ts";
+import { BRIDGEHEAD, DEFENCE, DIPLOMACY, LAYERS, RIVALS, SHIP_CLASSES, WAR, WARSHIP } from "./data.ts";
 import type { ShipClass } from "./data.ts";
 import { LIFTABLE, ORBITAL_BY_ID, orbitals } from "./engine.ts";
 import { laneNeighbours, pathBetween, pid, planetOf, sysOf } from "./galaxy.ts";
 import { navAt, navMonths, navSegs } from "./nav.ts";
 import type { Galaxy } from "./galaxy.ts";
 import type { Colony, Empire, Faction, Flight, Rival } from "./empire.ts";
+import type { Bridgehead } from "./factions.ts";
 import type { GameState, Layer, LogEntry, Resource } from "./types.ts";
 import { berth, ringSize } from "./berths.ts";
 import { cameFrom, coverMask, entrySlot, inRange } from "./formations.ts";
+import { bridgeId, bridgeUnits, isBridge } from "./zones.ts";
 
 export interface Warship {
   id: number;
@@ -56,6 +58,9 @@ export interface Warship {
   /** Parked: the block whose orbit slot it holds (berths.ts): its own in low orbit; in high orbit where its fleet's
    *  formation puts it (formations.ts). */
   slot?: number;
+  /** Low orbit, while it moves along the orbit (Tijmen 2026-12-18 "move through orbits"): the slot it is heading for,
+   *  speedOf(n) slots a month (berths.ts); -1: pick a new one. Gone once it is there. */
+  goal?: number;
   /** The month it arrived: where it came in from (a system, or -1 - planet from a planet of the same system), so it
    *  comes in as a stack on that side of the planet (formations.ts entrySlot). Cleared once it is seated. */
   came?: number;
@@ -127,9 +132,17 @@ export function station(e: Empire, from: number, fromLayer: Layer, planet: numbe
   const why = checkStation(e, from, fromLayer, planet, layer);
   if (why) throw new Error(why);
   // they let go of their slots and take new ones there (a fleet comes up into high orbit as one stack)
-  return berth({ ...e, warships: e.warships.map((w) => (!flying(w) && overPlanet(w) === from && layerOf(w) === fromLayer ? (({ slot: _s, ...rest }) => ({ ...rest, planet, layer }))(w) : w)) });
+  // over the same planet they keep their slot and climb or come down there (into low orbit: then walk to new slots)
+  return berth({ ...e, warships: e.warships.map((w) => (!flying(w) && overPlanet(w) === from && layerOf(w) === fromLayer ? shiftLayer(w, planet, layer) : w)) });
 }
 
+/** A parked ship moved to `layer` over `planet` at once: over the same planet it keeps its slot (going down, it picks a
+ *  new one to walk to, berths.ts); over another planet it lets go of it. */
+export function shiftLayer(w: Warship, planet: number, layer: Layer): Warship {
+  const { slot, goal: _g, ...rest } = w;
+  if (overPlanet(w) !== planet || slot === undefined) return { ...rest, planet, layer };
+  return { ...rest, planet, layer, slot, ...(layer === 0 && layerOf(w) !== 0 ? { goal: -1 } : {}) };
+}
 export function checkMove(e: Empire, from: number, to: number): string | null {
   if (from === to) return "Already there";
   if (!stationed(e.warships, from).length) return "No warships parked there";
@@ -175,9 +188,10 @@ function land(ws: Warship[], month: number): Warship[] {
  *  ships take their slots in berths.ts). */
 function seat(e: Empire, ws: Warship[]): Warship[] {
   return ws.map((w) => {
-    if (w.came === undefined || flying(w) || w.planet === undefined || layerOf(w) !== 1) return w;
+    if (w.came === undefined || flying(w) || w.planet === undefined) return w;
     const n = ringSize(e, w.planet);
-    return n ? { ...w, slot: entrySlot(e.galaxy, n, w.planet, w.came) } : w;
+    // into low orbit it comes in there too, and walks to a slot of its own (berths.ts)
+    return n ? { ...w, slot: entrySlot(e.galaxy, n, w.planet, w.came), ...(layerOf(w) === 0 ? { goal: -1 } : {}) } : w;
   });
 }
 
@@ -192,8 +206,8 @@ export interface BattleRecord { planet: number; foe: string; mine: Fighter[]; th
 /** Something that fights over a planet: a warship, or a station with guns (`platform`: the colony, slot and station). */
 export type Unit = Warship & { platform?: { colony: number; block: number; id: string } };
 /** Full hull and damage a month of a unit. */
-export const unitHp = (u: Unit) => (u.platform ? ORBITAL_BY_ID[u.platform.id]?.guns?.hp ?? 0 : maxHp(u));
-export const unitAttack = (u: Unit) => (u.platform ? ORBITAL_BY_ID[u.platform.id]?.guns?.attack ?? 0 : classOf(u).attack);
+export const unitHp = (u: Unit) => (u.platform ? (u.platform.id === "bridgehead" ? BRIDGEHEAD.hp : ORBITAL_BY_ID[u.platform.id]?.guns?.hp ?? 0) : maxHp(u));
+export const unitAttack = (u: Unit) => (u.platform ? (u.platform.id === "bridgehead" ? BRIDGEHEAD.attack : ORBITAL_BY_ID[u.platform.id]?.guns?.attack ?? 0) : classOf(u).attack);
 
 /** A side's armed stations (Defence Station, Bastion) as units (negative ids), over each of its landed colonies. */
 export function platformsOf(cols: readonly Colony[]): Unit[] {
@@ -264,6 +278,18 @@ export function sieges(cols: readonly Colony[], mine: readonly Unit[], theirs: r
     const seals = (us: readonly Unit[]) => { const m = coverMask(us, n); return m.every((h, i) => !land[i] || (h && !back[i])); };
     if (!seals(them)) continue;
     out.set(c.planet, seals(them.filter((w) => layerOf(w) === 0)) ? 0 : 1);
+  }
+  return out;
+}
+/** Bridgeheads after a battle: their hull from the units that came out of it (bridgeUnits); the ones that fell are gone. */
+function settleBridges(bs: readonly Bridgehead[], after: readonly Unit[], g: Galaxy, you: boolean, news: LogEntry[], month: number): Bridgehead[] {
+  if (!bs.length) return [...bs];
+  const alive = new Map(after.filter(isBridge).map((u) => [bridgeId(u), u.hp]));
+  const out: Bridgehead[] = [];
+  for (const b of bs) {
+    const hp = alive.get(b.id);
+    if (hp === undefined) { news.push({ tick: month, text: you ? `Your bridgehead over ${planetOf(g, b.planet)?.name ?? "?"} was destroyed` : `Your fleet destroyed an enemy bridgehead over ${planetOf(g, b.planet)?.name ?? "?"}`, kind: you ? "bad" : "good" }); continue; }
+    out.push(hp === b.hp ? b : { ...b, hp });
   }
   return out;
 }
@@ -400,7 +426,7 @@ export function warMonth(e: Empire, news: LogEntry[]): Empire {
   rivals = rivals.map((r) => (atWar(r) ? { ...r, warships: intercept(g, r.warships, heldAgainst(r.warships, mine), r.colonies, e.colonies, month).ws } : r));
   const resume = hunted.resume;
   const homeOf = (cols: readonly Colony[]) => new Set(landedIn(cols).map((c) => c.planet));
-  let myCols = e.colonies;
+  let myCols = e.colonies, myBridges = e.bridgeheads;
   const fought = new Set<number>();
   const battles: BattleRecord[] = [];
   let debris = e.debris ?? [];
@@ -410,13 +436,15 @@ export function warMonth(e: Empire, news: LogEntry[]): Empire {
   rivals = rivals.map((r) => {
     if (!atWar(r)) return r;
     const name = rivalName(r);
-    const myUnits: Unit[] = [...mine, ...platformsOf(myCols)], theirUnits: Unit[] = [...r.warships, ...platformsOf(r.colonies)];
+    const myUnits: Unit[] = [...mine, ...platformsOf(myCols), ...bridgeUnits({ bridgeheads: myBridges })], theirUnits: Unit[] = [...r.warships, ...platformsOf(r.colonies), ...bridgeUnits(r)];
     const res = battle(myUnits, theirUnits, homeOf(myCols), homeOf(r.colonies), (p) => ringSize(e, p));
     for (const p of res.fought) fought.add(p);
     mine = res.a.filter(isShip).map(stripUnit);
     myCols = settlePlatforms(myCols, myUnits, res.a, g, true, news, month);
+    myBridges = settleBridges(myBridges, res.a, g, true, news, month);
     const theirs = res.b.filter(isShip).map(stripUnit);
     const cols = settlePlatforms(r.colonies, theirUnits, res.b, g, false, news, month);
+    const bridgeheads = settleBridges(r.bridgeheads, res.b, g, false, news, month);
     for (const f of res.fights) for (const u of [...f.a, ...f.b]) if (u.dmg >= u.hp) debris = addDebris(debris, f.planet, wreckOf(u.what), month);
     for (const f of res.fights) battles.push({ planet: f.planet, foe: r.id, mine: f.a, theirs: f.b, mineHome: homeOf(myCols).has(f.planet), theirHome: homeOf(r.colonies).has(f.planet) });
     for (const f of res.fights) news.push({ tick: month, text: `Battle over ${planetOf(g, f.planet)?.name ?? nameOf(g, f.system)} with the ${name}: you lost ${f.lostA}, they lost ${f.lostB}`, kind: f.lostA > f.lostB ? "bad" : f.lostB > f.lostA ? "good" : "info" });
@@ -424,13 +452,13 @@ export function warMonth(e: Empire, news: LogEntry[]): Empire {
     held.set(r.id, heldAgainst(theirs, mine));
     for (const [p, l] of sieges(myCols, [...mine, ...platformsOf(myCols)], theirs)) minLayer(mySiege, p, l);
     theirSiege.set(r.id, sieges(cols, [...theirs, ...platformsOf(cols)], mine));
-    return { ...r, warships: theirs, colonies: cols };
+    return { ...r, warships: theirs, colonies: cols, bridgeheads };
   });
   // ships in low orbit over a colony they blockade from low orbit live off the raid
   const myForage = new Set([...theirSiege.values()].flatMap((m) => [...m].filter(([, l]) => l === 0).map(([p]) => p)));
   myCols = mendPlatforms(myCols, fought);
   rivals = rivals.map((r) => ({ ...r, colonies: mendPlatforms(r.colonies, fought) }));
-  const me = sideMonth(g, { ...e, colonies: myCols, warships: mine }, againstMe, mySiege, myForage, month, true, news);
+  const me = sideMonth(g, { ...e, colonies: myCols, warships: mine, bridgeheads: myBridges }, againstMe, mySiege, myForage, month, true, news);
   rivals = rivals.map((r) => {
     const forage = new Set(atWar(r) ? [...mySiege].filter(([p, l]) => l === 0 && over(r.warships, p, 0).length).map(([p]) => p) : []);
     return sideMonth(g, r, held.get(r.id) ?? new Set(), theirSiege.get(r.id) ?? new Map(), forage, month, false, news);
@@ -608,6 +636,6 @@ export function rivalWar(e: Empire, r: Rival, news: LogEntry[]): Rival {
   }
   // won the fight in high orbit over one of your colonies: down to low orbit to lay the siege
   const mineAt = new Set(landedIn(e.colonies).map((c) => c.planet));
-  ws = ws.map((w) => (!flying(w) && layerOf(w) === 1 && mineAt.has(overPlanet(w)) && !over(e.warships, overPlanet(w)).length ? (({ slot: _s, ...rest }) => ({ ...rest, layer: 0 as Layer }))(w) : w));
+  ws = ws.map((w) => (!flying(w) && layerOf(w) === 1 && mineAt.has(overPlanet(w)) && !over(e.warships, overPlanet(w)).length ? shiftLayer(w, overPlanet(w), 0) : w));
   return { ...r, warships: ws };
 }

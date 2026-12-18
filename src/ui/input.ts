@@ -1,6 +1,6 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
 import { blockClimate } from "../rules/climate.ts";
-import { DEPOT, SHIP_CLASS_IDS, SHIP_CLASSES, TERRAIN_ACTIONS } from "../rules/data.ts";
+import { BRIDGEHEAD, DEPOT, SHIP_CLASS_IDS, SHIP_CLASSES, TERRAIN_ACTIONS } from "../rules/data.ts";
 import { buildingsOn, districtName, mateOf, actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setShares, LIFTABLE, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, TECH_BY_ID, TERRAIN_BY_ID, setRepair } from "../rules/engine.ts";
 import { BOMBARDS } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
@@ -14,7 +14,7 @@ import { civByKey } from "./fleet.ts";
 import { systemXY } from "./galaxy.ts";
 import { flying, overPlanet } from "../rules/war.ts";
 import type { Warship } from "../rules/war.ts";
-import { campaignAuto, campaignOn, checkCampaign, startCampaign, stopCampaign } from "../rules/empire.ts";
+import { campaignAuto, campaignOn, checkCampaign, startCampaign, stopCampaign, checkBridgehead, orderBridgehead, scrapBridgehead } from "../rules/empire.ts";
 import { buildWarship, checkBuildWarship, checkDeclare, checkDrop, checkInvade, checkPeace, checkTribute, declareWar, payTribute, dropOdds, invade, offerPeace, orderDrop } from "../rules/empire.ts";
 import { addRoute, buildShip, colonyOn, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID } from "../rules/empire.ts";
 import { openResearch } from "./research.ts";
@@ -264,7 +264,7 @@ svg.addEventListener("contextmenu", (e) => {
     const layer: Layer = layerAt(p ? Math.hypot(p.x - CX, p.y - CY) : 0);
     // in low orbit, the tile under the mouse: the fleet's ships take the slots round it
     const n = ui.state.blocks.length, tile = p ? (((Math.round(((Math.atan2(p.y - CY, p.x - CX) - Math.PI) * n) / (2 * Math.PI)) % n) + n) % n) : undefined;
-    commandTo(sysOf(ui.colony), ui.colony, layer, e.shiftKey, layer === 0 ? tile : undefined);
+    commandTo(sysOf(ui.colony), ui.colony, layer, e.shiftKey, tile);
     render();
     return;
   }
@@ -582,6 +582,11 @@ document.addEventListener("click", (e) => {
     const [p, b] = el.dataset.dropat.split(":").map(Number), why = checkDrop(ui.empire, p, b);
     if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = orderDrop(ui.empire, p, b); save(); sfx.build(); toast(`⬇ Dropping on block ${b + 1} next month`, "good"); }
   }
+  else if (el.dataset.bridge) {
+    const [p, b] = el.dataset.bridge.split(":").map(Number), why = checkBridgehead(ui.empire, "player", p, b);
+    if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = orderBridgehead(ui.empire, "player", p, b); save(); sfx.build(); toast(`⚑ Bridgehead going up over block ${b + 1}: ${BRIDGEHEAD.months} months while your warships hold the slot`, "good"); }
+  }
+  else if (el.dataset.bridgescrap) { ui.empire = scrapBridgehead(ui.empire, "player", Number(el.dataset.bridgescrap)); save(); sfx.click(); toast("Bridgehead packed up", "info"); }
   else if (el.dataset.campstop) { ui.empire = stopCampaign(ui.empire, Number(el.dataset.campstop)); save(); sfx.click(); toast("Invasion called off: troops under way stay where they are", "info"); }
   else if (el.dataset.invade) {
     const to = Number(el.dataset.invade), from = Number(el.dataset.from), why = checkInvade(ui.empire, from, to);

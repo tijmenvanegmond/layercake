@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BERTH, DAMAGE } from "./data.ts";
-import { berth, bombStructures, bombTarget, colonyOn, dropOdds, gunShots, covers, coverRange, siegeOf, skyFire, station, tickEmpire, withColony } from "./empire.ts";
+import { berth, bombStructures, bombTarget, colonyOn, dropOdds, gunShots, covers, coverRange, siegeOf, speedOf, skyFire, station, tickEmpire, withColony } from "./empire.ts";
 import { aimFleet, sendFleet, setBombard } from "./navy.ts";
 import type { Empire } from "./empire.ts";
 import { ringDist } from "./engine.ts";
@@ -22,8 +22,10 @@ test("warships in low orbit take a slot each and spread out, in front of orbital
   assert.equal(new Set(slots).size, 4, "a slot each");
   const gap = Math.min(...slots.flatMap((s, i) => slots.filter((_, j) => j !== i).map((t) => ringDist(n, s, t))));
   assert.ok(gap >= Math.floor(n / 4) - 1, `spread out: closest pair ${gap} apart on ${n}`);
-  // back up to high orbit: one fleet stacks on one slot
+  // back up to high orbit: they climb where they are (Tijmen 2026-12-18 "move through orbits"), then gather as one stack
   e = station(e, a, 0, a, 1);
+  assert.deepEqual(e.warships.map((w) => w.slot), slots, "straight up");
+  for (let m = 0; m < n && new Set(e.warships.map((w) => w.slot)).size > 1; m++) e = berth(e, true);
   assert.equal(new Set(e.warships.map((w) => w.slot)).size, 1);
   // orbitals don't block slots (Tijmen 2026-12-12): with every low slot built, ships still park one a slot in front
   const full = st.orbit.map((o) => ["depot", o[1]]);
@@ -137,11 +139,33 @@ test("a fleet aimed at a tile takes the low slots nearest it, the first right ab
   e = { ...e, warships: [1, 2, 3].map((i) => ({ ...newWarship(i, sysOf(a), a, 1), fleet: 1 })),
     navy: [{ id: 1, name: "1st Fleet", order: { kind: "hold" }, stance: "evasive" }] };
   e = aimFleet(e, 1, a, tile);
-  const slots = e.warships.map((w) => w.slot!).sort((x, y) => x - y);
+  const goals = e.warships.map((w) => w.goal ?? w.slot!).sort((x, y) => x - y);
   assert.ok(e.warships.every((w) => w.layer === 0));
-  assert.deepEqual(slots, [tile - 1, tile, tile + 1], "right above, then the nearest ones (in front of the depot too; ties: the lower block)");
+  assert.deepEqual(goals, [tile - 1, tile, tile + 1], "right above, then the nearest ones (in front of the depot too; ties: the lower block)");
+  // they walk there along the orbit (Tijmen 2026-12-18 "move through orbits"), a few slots a month
+  const before = e.warships.map((w) => w.slot!);
+  for (let m = 0; m < n && e.warships.some((w) => w.goal !== undefined); m++) {
+    const next = berth(e, true);
+    next.warships.forEach((w, k) => assert.ok(ringDist(n, w.slot!, e.warships[k].slot!) <= speedOf(n), "no more than speedOf a month"));
+    e = next;
+  }
+  assert.deepEqual(e.warships.map((w) => w.slot!).sort((x, y) => x - y), [tile - 1, tile, tile + 1], "and get there");
+  assert.ok(before.some((s, k) => s !== e.warships[k].slot), "they started elsewhere");
   assert.ok(n > tile + 2);
   // a plain move afterwards lets the aim go
   e = sendFleet(e, 1, sysOf(a), a, 1);
   assert.equal(e.navy[0].aim, undefined);
+});
+
+test("a fleet aimed at a tile in high orbit goes there as one stack, a few slots a month, and holds", () => {
+  let { e, a } = richColony();
+  const n = colonyOn(e, a)!.state.blocks.length;
+  e = { ...e, warships: [1, 2].map((i) => ({ ...newWarship(i, sysOf(a), a, 1), fleet: 1, slot: 0 })),
+    navy: [{ id: 1, name: "1st Fleet", order: { kind: "hold" }, stance: "evasive" }] };
+  const tile = Math.floor(n / 2);
+  e = aimFleet(e, 1, a, tile, 1);
+  assert.ok(e.warships.every((w) => w.layer === 1), "stays in high orbit");
+  for (let m = 0; m < n && e.warships.some((w) => w.slot !== tile); m++) e = berth(e, true);
+  assert.deepEqual(e.warships.map((w) => w.slot), [tile, tile], "over the tile, stacked");
+  assert.deepEqual(berth(e, true).warships.map((w) => w.slot), [tile, tile], "and holds");
 });

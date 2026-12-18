@@ -84,11 +84,15 @@ export interface Faction {
   miners: Miner[];
   /** Invasions running on their own (campaigns.ts): troop ships gather, drop and march on an enemy colony. */
   campaigns: Campaign[];
+  /** Forward stations in low orbit over enemy worlds (zones.ts), built and building. */
+  bridgeheads: Bridgehead[];
 }
+/** A bridgehead (zones.ts): over `planet`, in the low-orbit slot over block `slot`; `left` months still to build (0: done). */
+export interface Bridgehead { id: number; planet: number; slot: number; hp: number; left: number }
 /** The keys of Faction, for copying one side's holdings between shapes (rivals.ts asEmpire). */
-export const FACTION_KEYS = ["known", "colonies", "ships", "routes", "fleet", "yards", "hulls", "nextId", "warships", "avoid", "navy", "landers", "credits", "embargo", "miners", "campaigns"] as const satisfies readonly (keyof Faction)[];
+export const FACTION_KEYS = ["known", "colonies", "ships", "routes", "fleet", "yards", "hulls", "nextId", "warships", "avoid", "navy", "landers", "credits", "embargo", "miners", "campaigns", "bridgeheads"] as const satisfies readonly (keyof Faction)[];
 /** A side with nothing yet (fill in what it starts with). */
-export const newFaction = (): Faction => ({ known: [], colonies: [], ships: 0, routes: [], fleet: [], yards: [], hulls: [], nextId: 1, warships: [], avoid: [], navy: [], landers: [], credits: 0, embargo: [], miners: [], campaigns: [] });
+export const newFaction = (): Faction => ({ known: [], colonies: [], ships: 0, routes: [], fleet: [], yards: [], hulls: [], nextId: 1, warships: [], avoid: [], navy: [], landers: [], credits: 0, embargo: [], miners: [], campaigns: [], bridgeheads: [] });
 
 /** You: your side, plus the galaxy and everything only the player has. */
 export interface Empire extends Faction {

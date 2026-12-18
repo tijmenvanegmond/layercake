@@ -14,6 +14,7 @@ import { generateGalaxy, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import { bombardment, groundWar, landings } from "./invasions.ts";
 import { berth, skyFire } from "./berths.ts";
+import { zonesMonth } from "./zones.ts";
 import { dispatch, newHull, withNearby } from "./logistics.ts";
 import { besidesRepairs, navyMonth } from "./navy.ts";
 import { migrate, moodMonth, revolt } from "./pops.ts";
@@ -35,6 +36,7 @@ export * from "./armies.ts";
 export * from "./rivals.ts";
 export * from "./invasions.ts";
 export * from "./berths.ts";
+export * from "./zones.ts";
 export * from "./formations.ts";
 export * from "./campaigns.ts";
 
@@ -87,6 +89,7 @@ export function tickEmpire(e: Empire): Empire {
   next = unloadArmies(next, news);
   next = navyMonth(next, news);
   next = berth(next, true);
+  next = zonesMonth(next, news);
   next = skyFire(next, news);
   next = bombardment(next, news);
   next = syncPlanets(next);
