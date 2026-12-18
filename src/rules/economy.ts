@@ -467,6 +467,8 @@ function economyOf(state: GameState): Economy {
   const base = (own.energy ?? 0) * (flare ? POWER.flare : 1);
   const dark = new Set<number>();
   for (const i of state.off ?? []) if (i >= 0 && i < n) dark.add(i);
+  // orbitals an enemy's zone of control occupies (zones.ts) are switched off
+  if (state.occupied?.length) { const at = orbitIndex(state.orbit); for (const k of state.occupied) { const [block, level] = k.split("-").map(Number); if (state.orbit[block]?.[level]) dark.add(at({ block, level })); } }
   const shed: number[] = [];
   let powerWanted = 0;
   {

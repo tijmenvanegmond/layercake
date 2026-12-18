@@ -26,7 +26,7 @@ import { pathBetween, pid, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import type { Colony, Empire, Faction, Rival } from "./empire.ts";
 import type { Layer, LogEntry, Troops } from "./types.ts";
-import { anchorIn, classOf, fleetTime, flying, maxHp, layerOf, over, overPlanet, platformsOf } from "./war.ts";
+import { anchorIn, classOf, shiftLayer, fleetTime, flying, maxHp, layerOf, over, overPlanet, platformsOf } from "./war.ts";
 import type { Unit, Warship } from "./war.ts";
 import { berth } from "./berths.ts";
 import type { Bombard } from "./berths.ts";
@@ -53,9 +53,9 @@ export interface Fleet {
   repairing?: boolean;
   /** Moves still to make after the current one, in order. */
   route?: Stop[];
-  /** The tile its ships in low orbit centre on (berths.ts): they take the free slots nearest to it. Set by aimFleet,
-   *  cleared by the next move. */
-  aim?: { planet: number; block: number };
+  /** The tile its ships centre on (berths.ts): in low orbit they take the free slots nearest to it; with `high` the
+   *  stack goes to the high-orbit slot over it and holds there (formations.ts). Set by aimFleet, cleared by the next move. */
+  aim?: { planet: number; block: number; high?: boolean };
   /** What its ships in low orbit bomb (berths.ts; default military targets). */
   bombard?: Bombard;
   /** An army aboard (troop transports flying with the fleet), and the planet it unloads over. */
@@ -108,8 +108,8 @@ export function sendShips(g: Galaxy, ws: Warship[], ids: Set<number>, to: number
   return ws.map((w) => {
     if (!ids.has(w.id) || flying(w)) return w;
     // inside the system: a short hop (or a layer change) is instant, a long one flies across
-    if (w.at === to && (months === 0 || overPlanet(w) === target)) return { ...w, planet: target ?? w.planet, layer };
-    const { planet: _p, layer: _l, ...rest } = w;
+    if (w.at === to && (months === 0 || overPlanet(w) === target)) return shiftLayer(w, target ?? overPlanet(w), layer);
+    const { planet: _p, layer: _l, slot: _s, goal: _g, ...rest } = w;
     const out: Warship = { ...rest, to, depart: month, arrive: month + months, path: w.at === to ? [to] : pathBetween(g, w.at, to), destLayer: layer, from: overPlanet(w) };
     if (target !== undefined) out.dest = target;
     return out;
@@ -198,12 +198,14 @@ export function sendFleet(e: Empire, id: number, to: number, planet?: number, la
 }
 /** Send a fleet into low orbit over one tile of `planet` (Tijmen 2026-12-11): its ships take the free low slots
  *  nearest to `block`, the first right above it. From another system it flies there first. */
-export function aimFleet(e: Empire, id: number, planet: number, block: number): Empire {
+export function aimFleet(e: Empire, id: number, planet: number, block: number, layer: Layer = 0): Empire {
   const why = checkSendFleet(e, id, sysOf(planet));
   if (why) throw new Error(why);
-  // then let go of the slots they took, so they take new ones round the tile
+  // high orbit (Tijmen 2026-12-18): the stack goes to the slot over the tile, a few slots a month, and holds there
+  if (layer === 1) return berth(patch(sendFleet(e, id, sysOf(planet), planet, 1), id, { aim: { planet, block, high: true } }));
+  // then pick new slots round the tile, and walk there along the orbit
   const sent = sendFleet(e, id, sysOf(planet), planet, 0), ids = new Set(shipsOf(sent.warships, id).map((w) => w.id));
-  const loose: Empire = { ...sent, warships: sent.warships.map((w) => (ids.has(w.id) && w.slot !== undefined ? (({ slot: _s, ...rest }) => rest)(w) : w)) };
+  const loose: Empire = { ...sent, warships: sent.warships.map((w) => (ids.has(w.id) && !flying(w) ? { ...w, goal: -1 } : w)) };
   return berth(patch(loose, id, { aim: { planet, block } }));
 }
 /** Queue a move after the fleet's other moves (shift-click). A parked fleet with nothing queued goes at once. */

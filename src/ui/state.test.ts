@@ -349,3 +349,16 @@ test("a version 31 save loads: every body learns its sunlight, colonies get thei
   assert.equal(st.climate!.sea, 1);
   assert.deepEqual(st.blocks.map((b) => b.terrain), before.map((b: any) => b.terrain), "no ground floods or dries");
 });
+
+test("a version 32 save loads: no bridgeheads on any side", () => {
+  let e = newEmpire(6);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const old = JSON.parse(JSON.stringify({ version: 32, empire: e, colony: a }));
+  delete old.empire.bridgeheads;
+  for (const r of old.empire.rivals) delete r.bridgeheads;
+  const s = migrate(old)!;
+  assert.equal(s.version, SAVE_VERSION);
+  assert.deepEqual(s.empire.bridgeheads, []);
+  assert.ok(s.empire.rivals.every((r) => Array.isArray(r.bridgeheads) && !r.bridgeheads.length));
+});

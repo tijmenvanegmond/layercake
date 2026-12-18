@@ -1,8 +1,9 @@
 // War in the UI: warship lines on colony panels, fleets on the galaxy map, and the fleet orders on the galaxy panel.
 // The rules live in ../rules/war.ts; this only draws them and offers the buttons (handled in input.ts).
-import { BUILDINGS, CAMPAIGN, GROUND, LAYERS, POP, SHARED, SHIP_CLASS_IDS, SHIP_CLASSES } from "../rules/data.ts";
+import { BRIDGEHEAD, BUILDINGS, CAMPAIGN, GROUND, LAYERS, POP, SHARED, SHIP_CLASS_IDS, SHIP_CLASSES } from "../rules/data.ts";
 import { armyStrength, dirOf, draftable, fronts, garrisonCap, routeOf } from "../rules/ground.ts";
 import type { Troops } from "../rules/types.ts";
+import { bridgeheadOf, bridgeheadSite, checkBridgehead, claims, holds, ringSize } from "../rules/empire.ts";
 import { atWarWith, bombarding, campaignOn, campaignStatus, checkCampaign, troopSources, dropOdds, exposedAt, landersOf, checkInvade, checkTribute, colonyOn, landed, othersOn, over, RIVAL_BY_ID, rivalOn, stationed, travelTime } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
@@ -130,7 +131,7 @@ export function invadePanel(planet: number) {
   if (!r.war) return `<div class="zero" style="font-size:12px;margin-top:8px">At peace with the ${RIVAL_BY_ID[r.id].name}: declare war on the galaxy map's Factions tab to invade.</div>`;
   const c = r.colonies.find((x) => x.planet === planet)!, s = c.state;
   const mine = colonyOn(ui.empire, planet)?.state;
-  let html = `<h3 style="margin-top:10px">Invasion</h3>` + campaignRow(planet);
+  let html = `<h3 style="margin-top:10px">Invasion</h3>` + campaignRow(planet) + bridgeRow(planet);
   // the two layers, top down: where your troop ships wait; who covers the pods and bombards
   const odds = dropOdds(ui.empire, planet), myShips = ui.empire.warships;
   const domes = s.blocks.some((b) => b.owned && !b.holder && b.building && BUILDINGS.find((d) => d.id === b.building)?.shield !== undefined);
@@ -157,6 +158,23 @@ export function invadePanel(planet: number) {
   const why = checkInvade(ui.empire, site.planet, planet);
   const cost = Object.entries(GROUND.troopShip.cost).map(([k, v]) => `${v}${RES_SHORT[k as Resource]}`).join(" ");
   return html + `<button data-invade="${planet}" data-from="${site.planet}" ${why ? `disabled title="${why}"` : `title="It waits in high orbit until you pick a block; more ships join the same force"`}>🪖 ${l ? "Another" : "Send a"} troop ship (${GROUND.troopShip.units}) from ${planetOf(ui.empire.galaxy, site.planet)!.name} <small>${cost}🛰 · ${GROUND.troopShip.buildMonths} mo + ${travelTime(ui.empire.galaxy, site.planet, planet)} mo flight${why ? ` · ${why}` : ""}</small></button>`;
+}
+
+/** Your bridgehead over an enemy world (zones.ts): build one in a low-orbit slot your warships hold, see it build, pack it up. */
+function bridgeRow(planet: number) {
+  const b = bridgeheadOf(ui.empire, "player", planet), n = ringSize(ui.empire, planet);
+  if (b) {
+    const held = holds(ui.empire, claims(ui.empire, planet), "player", 0, b.slot);
+    const span = `blocks ${((b.slot - BRIDGEHEAD.cover + n) % n) + 1}-${((b.slot + BRIDGEHEAD.cover) % n) + 1}`;
+    const what = b.left > 0
+      ? `building, ${b.left} mo left${held ? "" : ` <span class="neg">(waiting: your warships lost its slot)</span>`}`
+      : `hull ${b.hp}/${BRIDGEHEAD.hp}: <span class="pos">troop ships dock here; drops on ${span} lose nothing, domes or not</span>`;
+    return `<div class="hulls">⚑ Bridgehead over block ${b.slot + 1}: ${what}</div><button data-bridgescrap="${planet}" title="Nothing comes back">Pack up the bridgehead</button>`;
+  }
+  const site = bridgeheadSite(ui.empire, "player", planet);
+  const why = site < 0 ? "Hold a low-orbit slot first: a warship of yours in low orbit, no enemy reaching it" : checkBridgehead(ui.empire, "player", planet, site);
+  const cost = Object.entries(BRIDGEHEAD.cost).map(([k, v]) => `${v}${RES_SHORT[k as Resource]}`).join(" ");
+  return `<button data-bridge="${planet}:${site}" ${why ? `disabled title="${why}"` : `title="A forward station in the low-orbit slot your warships hold nearest the best drop. It builds while you hold the slot; then troop ships wait there safe and drops on the ${2 * BRIDGEHEAD.cover + 1} blocks under it lose nothing, Shield Domes or not."`}>⚑ Build a bridgehead${site >= 0 ? ` over block ${site + 1}` : ""} <small>${cost}🛰 · ${BRIDGEHEAD.months} mo${why ? ` · ${why}` : ""}</small></button>`;
 }
 
 /** The invasion order (campaigns.ts): give it, or see where it stands, drop where the best block is suggested, hand

@@ -1,12 +1,13 @@
 // The planet view: the ring as SVG wedges, cliffs, synergy arcs and the orbit stacks.
 import { armyOnRing, groundSvg, holderColor, holderName } from "./war.ts";
 import { idxOf, pid } from "../rules/galaxy.ts";
-import { LAYERS } from "../rules/data.ts";
+import { BRIDGEHEAD, LAYERS } from "../rules/data.ts";
 import { ORBITAL_ART, SHIP_ART, spriteUrl } from "./sprites.ts";
 import { debrisOrbit, orbitMiners } from "./mining.ts";
 import { battleShowing } from "./battle.ts";
 import { domesSvg } from "./siege.ts";
-import { colonyOn, dropTargets, landersOf, over, RIVAL_BY_ID, rivalOn } from "../rules/empire.ts";
+import { atWarWith, claims, colonyOn, dropTargets, factionOf, landersOf, over, RIVAL_BY_ID, rivalOn, sides } from "../rules/empire.ts";
+import { glide, glideAttrs } from "./glide.ts";
 import { classOf, flying, layerOf, overPlanet } from "../rules/war.ts";
 import { coverMask, highPosts, incoming } from "../rules/formations.ts";
 import type { Role } from "../rules/formations.ts";
@@ -178,6 +179,7 @@ export function renderPlanet(eco: Economy) {
   out += domesSvg(ui.state);
   out += renderOrbit(shown, eco);
   svg.innerHTML = out;
+  glide(svg, `${ui.colony}`);
   pixelRing(shown.blocks, ui.state.phase === "colony", ui.colony !== null ? armyOnRing(ui.colony, ui.state) : [], drownedToo(shown, eco.power.dark),
     shown.orbit.map((o, i) => (isOrbital(o[0], "elevator") ? i : -1)).filter((i) => i >= 0), body, heatOf(ui.state), glows, sites, ui.state.climate);
 }
@@ -328,12 +330,12 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
       const hov = ui.hover?.block === i && ui.hover.level === layer;
       if (id) {
         const isNew = !ui.state.orbit[i][layer];
-        const dmg = ui.state.orbitDamage?.[`${i}-${layer}`];
-        const cls = ["pip", `o-${id}`, synPos.has(`${i}-${layer}`) ? "syn" : "", badPos.has(`${i}-${layer}`) ? "badlink" : "", isNew ? "ghost" : "", hov ? "hover" : "", dmg ? "hurt" : ""].join(" ");
+        const dmg = ui.state.orbitDamage?.[`${i}-${layer}`], occ = ui.state.occupied?.includes(`${i}-${layer}`);
+        const cls = ["pip", `o-${id}`, occ ? "occupied" : "", synPos.has(`${i}-${layer}`) ? "syn" : "", badPos.has(`${i}-${layer}`) ? "badlink" : "", isNew ? "ghost" : "", hov ? "hover" : "", dmg ? "hurt" : ""].join(" ");
         const def = ORBITAL_BY_ID[id], q = ui.state.phase === "colony" ? queuedOn(ui.state, i, layer) : undefined;
         const up = q ? ` (upgrading: ${queueEta(ui.state, ui.state.queue.indexOf(q))} months)` : "";
         out += `<g class="${cls}" data-pip="${i}-${layer}">${hit(i, layer)}${hov ? arc(i, layer) : ""}${orbitalSprite(id, x, y, scale, spriteA(a, layer))}`
-          + `<title>${def.name}${def.level > 1 ? ` (level ${def.level})` : ""}, ${layerName(layer).toLowerCase()} over ${hull ? "segment" : "block"} ${i + 1}${dmg ? `, damaged: ${dmg}` : ""}${up}${inFront.has(`${i}-${layer}`) ? `, ${inFront.get(`${i}-${layer}`)} warship${inFront.get(`${i}-${layer}`)! > 1 ? "s" : ""} in front` : ""}</title>`
+          + `<title>${def.name}${def.level > 1 ? ` (level ${def.level})` : ""}, ${layerName(layer).toLowerCase()} over ${hull ? "segment" : "block"} ${i + 1}${dmg ? `, damaged: ${dmg}` : ""}${occ ? ", occupied by enemy warships beside it: switched off" : ""}${up}${inFront.has(`${i}-${layer}`) ? `, ${inFront.get(`${i}-${layer}`)} warship${inFront.get(`${i}-${layer}`)! > 1 ? "s" : ""} in front` : ""}</title>`
           + (q ? `<text class="pip-lbl up" x="${(x + 8 * scale).toFixed(1)}" y="${(y - 7 * scale).toFixed(1)}" font-size="11">⚒</text>` : "") + `</g>`;
         continue;
       }
@@ -374,6 +376,11 @@ export function shipSpot(n: number, layer: number, k: number): { x: number; y: n
   const a = ang(n, (Math.floor((3 * n) / 8) + k) % n) + Math.PI / n, [x, y] = xy(layerR(layer), a);
   return { x, y, a };
 }
+/** Ships on the planet view are all one size (Tijmen 2026-12-18 "ships should all be of 1 class in planet view"):
+ *  every hull drawn this many pixels long, whatever its class; the art tells them apart. */
+export const SHIP_LEN = 30;
+/** The art scale that draws ship art `cls` SHIP_LEN long. */
+export const oneSize = (cls: string) => SHIP_LEN / Math.max(...(SHIP_ART[cls] ?? SHIP_ART.frigate).map((r) => r.length));
 /** A warship's pixel sprite centred on (x, y) at ring angle `a`, flying clockwise along its orbit (`flip`: the other way). */
 export function shipSprite(cls: string, color: string, x: number, y: number, scale: number, a: number, flip = false): string {
   const art = SHIP_ART[cls] ?? SHIP_ART.frigate, w = art[0].length * scale, h = art.length * scale;
@@ -399,11 +406,13 @@ function orbitFleets(n: number, shown: GameState): string {
         const a = ang(n, slot), out2 = shown.orbit[slot]?.[layer] ? 12 : 0, top = [...stack].sort((x, y) => classOf(y).hp - classOf(x).hp).slice(0, 3);
         const tip = `${side.who} ${stack.length === 1 ? classOf(stack[0]).name.toLowerCase() : `fleet of ${stack.length}`} in ${layerName(layer).toLowerCase()} over block ${slot + 1}${out2 ? `, in front of the ${ORBITAL_BY_ID[shown.orbit[slot][layer]!]?.name ?? "orbital"}` : ""}, hull ${stack.reduce((t, w) => t + w.hp, 0)}/${stack.reduce((t, w) => t + classOf(w).hp, 0)}`;
         const mine = side.who === "Your", picked = mine && stack.some((w) => w.id === ui.ship);
-        out += `<g class="oship${mine ? " mine" : ""}"${mine ? ` data-ship="${stack.map((w) => w.id).join(",")}"` : ""}>`;
+        // keyed by its first ship, so the planet view can glide it from where it was drawn last (glide.ts)
+        const lead = Math.min(...stack.map((w) => w.id));
+        out += `<g class="oship${mine ? " mine" : ""}"${mine ? ` data-ship="${stack.map((w) => w.id).join(",")}"` : ""} ${glideAttrs(`${side.who}:${lead}`, layerR(layer) + out2, a)}>`;
         if (mine) { const [x, y] = xy(layerR(layer) + out2, a); out += `<circle class="${picked ? "oship-sel" : "oship-hit"}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="16"/>`; }
         top.forEach((w, j) => {
           const [x, y] = xy(layerR(layer) + out2 + (j - (top.length - 1) / 2) * 9, a + (j - (top.length - 1) / 2) * 0.012);
-          out += shipSprite(classOf(w).id, side.color, x, y, 2.5, spriteA(a, layer), side.who !== "Your");
+          out += shipSprite(classOf(w).id, side.color, x, y, oneSize(classOf(w).id), spriteA(a, layer), side.who !== "Your");
         });
         if (stack.length > 1) { const [x, y] = xy(layerR(layer) + out2 + 22, a); out += `<text class="ostack" x="${x.toFixed(1)}" y="${y.toFixed(1)}" fill="${side.color}">${stack.length}</text>`; }
         out += `<title>${tip}${mine ? " · click for its menu (again: the next ship)" : ""}</title></g>`;
@@ -411,7 +420,7 @@ function orbitFleets(n: number, shown: GameState): string {
       for (const w of ws.filter((w) => w.slot === undefined || w.slot >= n)) {
         const p = shipSpot(n, layer, k++), c = classOf(w);
         const mine = side.who === "Your";
-        out += `<g class="oship${mine ? ` mine" data-ship="${w.id}` : ""}">${mine ? `<circle class="${ui.ship === w.id ? "oship-sel" : "oship-hit"}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="14"/>` : ""}${shipSprite(c.id, side.color, p.x, p.y, 2.5, spriteA(p.a, layer), side.who !== "Your")}<title>${side.who} ${c.name.toLowerCase()} in ${layerName(layer).toLowerCase()}, hull ${w.hp}/${c.hp}${mine ? " · click for its menu" : ""}</title></g>`;
+        out += `<g class="oship${mine ? ` mine" data-ship="${w.id}` : ""}">${mine ? `<circle class="${ui.ship === w.id ? "oship-sel" : "oship-hit"}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="14"/>` : ""}${shipSprite(c.id, side.color, p.x, p.y, oneSize(c.id), spriteA(p.a, layer), side.who !== "Your")}<title>${side.who} ${c.name.toLowerCase()} in ${layerName(layer).toLowerCase()}, hull ${w.hp}/${c.hp}${mine ? " · click for its menu" : ""}</title></g>`;
       }
     }
     if (layer !== 1) continue;
@@ -423,12 +432,49 @@ function orbitFleets(n: number, shown: GameState): string {
       const pods = l.units + Object.values(l.troops).reduce((t, v) => t + (v ?? 0), 0), ships = Math.max(1, Math.min(6, Math.round(pods / 10)));
       for (let j = 0; j < ships; j++) {
         const p = shipSpot(n, 2, k++);
-        out += `<g class="oship">${shipSprite("transport", holderColor(f.id), p.x, p.y, 2.5, spriteA(p.a, 2), f.id !== "player")}<title>${f.who} troop ships waiting in ${layerName(1).toLowerCase()}: ${Math.floor(l.units)} infantry${troopMix(l.troops)}${l.drop !== undefined && l.drop >= 0 ? `, dropping on block ${l.drop + 1} next month` : ""}</title></g>`;
+        out += `<g class="oship">${shipSprite("transport", holderColor(f.id), p.x, p.y, oneSize("transport"), spriteA(p.a, 2), f.id !== "player")}<title>${f.who} troop ships waiting in ${layerName(1).toLowerCase()}: ${Math.floor(l.units)} infantry${troopMix(l.troops)}${l.drop !== undefined && l.drop >= 0 ? `, dropping on block ${l.drop + 1} next month` : ""}</title></g>`;
       }
     }
   }
-  return out + dropMarks(n, planet) + fleetMarks(n, planet);
+  return zoneMarks(n, planet) + bridgeheadSvg(n, planet) + out + dropMarks(n, planet) + fleetMarks(n, planet);
 }
+
+/** Zones of control (zones.ts) on the orbit lines: each slot a side holds tinted its colour, contested ones striped. */
+function zoneMarks(n: number, planet: number): string {
+  const cl = claims(ui.empire, planet);
+  if (!cl.size) return "";
+  let out = "";
+  for (const [k, who] of cl) {
+    const [layer, slot] = k.split(":").map(Number), a = ang(n, slot), h = Math.PI / n - 0.004;
+    const R = layerR(layer), d = `M${pt(R, a - h)} A${rad(R).toFixed(1)},${rad(R).toFixed(1)} 0 0 1 ${pt(R, a + h)}`;
+    const ids = [...who], fight = ids.some((x) => ids.some((y) => atWarWith(ui.empire, x, y)));
+    const names = ids.map((x) => (x === "player" ? "you" : RIVAL_BY_ID[x]?.name ?? x)).join(" and ");
+    out += fight
+      ? `<path class="zoc contested" d="${d}"><title>Contested: ${names} both reach this ${layerName(layer).toLowerCase()} slot</title></path>`
+      : `<path class="zoc" d="${d}" stroke="${holderColor(ids[0])}"><title>Held by ${names}: ${ids[0] === "player" ? "enemy orbitals here are switched off" : "your orbitals here are switched off"}</title></path>`;
+  }
+  return out;
+}
+/** Bridgeheads over this planet (zones.ts): a station in the side's colour in its low-orbit slot; one still building
+ *  faint with its months left; yours with the blocks its drops cover. */
+function bridgeheadSvg(n: number, planet: number): string {
+  let out = "";
+  for (const id of sides(ui.empire)) for (const b of factionOf(ui.empire, id)?.bridgeheads ?? []) {
+    if (b.planet !== planet || b.slot >= n) continue;
+    // just inside low orbit (its warships park on the line), a tether down to the blocks its drops cover
+    const a = ang(n, b.slot), [x, y] = xy(layerR(0) - 30, a), mine = id === "player", who = mine ? "Your" : `${RIVAL_BY_ID[id]?.name ?? id}`;
+    if (b.left <= 0) out += `<path class="bh-tether" stroke="${holderColor(id)}" d="M${pt(layerR(0) - 48, a)} L${pt(bands(1).building[1] + 6, a)}"/>`;
+    const span = `blocks ${((b.slot - BRIDGEHEAD.cover + n) % n) + 1}-${((b.slot + BRIDGEHEAD.cover) % n) + 1}`;
+    out += `<g class="bridgehead${b.left > 0 ? " building" : ""}"><circle class="bh-hit" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="16"/>${spriteImg(SHIP_ART.bridgehead, holderColor(id), x, y, 2.2, spriteA(a, 0))}`
+      + (b.left > 0 ? `<text class="pip-lbl" x="${x.toFixed(1)}" y="${(y - 20).toFixed(1)}" font-size="11">⚒${b.left}</text>` : "")
+      + `<title>${who} bridgehead over block ${b.slot + 1}${b.left > 0 ? `: building, ${b.left} month${b.left > 1 ? "s" : ""} left (only while ${mine ? "your" : "their"} warships hold the slot)` : `, hull ${b.hp}/${BRIDGEHEAD.hp}: ${mine ? "your" : "their"} troop ships dock here, and drops on ${span} lose nothing, domes or not`}</title></g>`;
+  }
+  return out;
+}
+const spriteImg = (art: string[], color: string, x: number, y: number, scale: number, a: number) => {
+  const w = art[0].length * scale, h = art.length * scale;
+  return `<image class="osprite" href="${spriteUrl(art, color)}" x="${(x - w / 2).toFixed(1)}" y="${(y - h / 2).toFixed(1)}" width="${w}" height="${h}" transform="rotate(${upright(a)} ${x.toFixed(1)} ${y.toFixed(1)})"/>`;
+};
 
 /** An arc along radius R from block-angle a0 to a1, the short way round. */
 const arcBetween = (R: number, a0: number, a1: number) => {
