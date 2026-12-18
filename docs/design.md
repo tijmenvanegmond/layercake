@@ -57,7 +57,18 @@ and the seas boil off into salt flats, too cold (or airless) and they freeze int
 sea is the existing Reclaim action, on shallow sea only (one level under), raised to the waterline. No dikes (Tijmen
 2026-12-18). Wind buildings scale with the air, Tidal Generators need a shore, generators on scorched ground get heat
 power. A newcomer on a shared world copies the world's climate and ground (`sameWorld`). Saves from before (v30) keep
-sea level 1 and liquid seas (`keptClimate`). Not yet: warming load from industry and taps, rising and melting seas.
+sea level 1 and liquid seas (`keptClimate`).
+
+Warming (`climateMonth`, each tick): every colony adds a load from its lit industry, power plants and core taps
+(`CLIMATE.load` per level, times `CLIMATE.hold` for the air), and the world sheds `CLIMATE.cool` of its warming a month,
+so it settles at load / cool. `climate.warm` is added to every block's temperature and is one number for a shared world:
+each view keeps its own load in `warmAdd` and `syncRing` adds them up (`sharedWarm`). Passing a `CLIMATE.rise` mark
+raises a liquid sea a level (it falls back `CLIMATE.fall` below), an ice shelf melts past freezing and seas boil past 85°.
+`relay` re-lays the ground: flooded districts that can't float become `drowned` (they yield nothing and block building
+until Reclaimed, which brings them back with `CLIMATE.drownDamage`), receding water leaves the ground it covered.
+Climate changes are logged and warned `CLIMATE.warnMonths` ahead; the climate tooltip shows the load, where it settles
+and the next shift. Rivals stop building at the waterline and on core taps when a rise is under `CLIMATE.aiWary` months
+away, and reclaim drowned blocks. Not yet: terraforming.
 
 ## Fleets and space war
 

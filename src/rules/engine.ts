@@ -3,7 +3,7 @@
 // economy.ts (yields, power, launches, food) and actions.ts (costs, check, order, apply, preview), all re-exported here.
 import { build, check, effect } from "./actions.ts";
 import { flightMonth, newShip } from "./flight.ts";
-import { climateFor, laySea } from "./climate.ts";
+import { climateFor, climateMonth, laySea } from "./climate.ts";
 import { coreMonth } from "./core.ts";
 import { mend } from "./damage.ts";
 import { BODIES, EVENTS, EVENTS_EVERY, GROUND, POP, START_ORBIT, START_STOCK } from "./data.ts";
@@ -133,5 +133,6 @@ export function tick(state: GameState): GameState {
   let next = logged({ ...state, blocks, stock, orbitStock, tick: t, nextEvent, charge, flare: flare || undefined, browned: browned || undefined, ...(pops !== undefined ? { pops, popsShown } : {}), ...(units !== state.units ? { units } : {}), ...(stacks !== state.stacks ? { stacks } : {}) }, ...log);
   if (changed || scansPending(next)) next = settle(next);
   next = coreMonth(next, new Set(eco.power.dark));
+  next = climateMonth(next, new Set(eco.power.dark));
   return build(next);
 }

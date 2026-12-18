@@ -1221,6 +1221,20 @@ export const CLIMATE = {
   classSea: { ocean: 2, desert: 0 } as Record<string, number>,
   /** Where no sunlight is known (tests, the old one-planet game): distance by zone. */
   zoneDistance: { hot: 0.6, temperate: 1, cold: 1.8 } as Record<Zone, number>,
+  /** Warming (climateMonth, Tijmen 2026-12-18 "go ahead"): degrees a month each of these adds while lit (an
+   *  industrial district per level, a Power Plant, a Core Tap), times the air's `hold`; the world sheds `cool` of its
+   *  warming a month, so a steady load settles at load / cool. Past each `rise` the sea comes up a level (a liquid sea
+   *  only), and goes back down `fall` degrees below it. A drowned block comes back at `drownDamage`. Rivals put up no
+   *  new Core Taps when the next rise is less than `aiWary` months off. */
+  load: { industry: 0.003, power_plant: 0.002, core_tap: 0.01 } as Record<string, number>,
+  hold: { none: 0.25, thin: 0.6, normal: 1, thick: 1.5, crushing: 2 } as Record<Atmo, number>,
+  cool: 0.005,
+  rise: [6, 14],
+  fall: 1,
+  drownDamage: 40,
+  aiWary: 120,
+  /** Months ahead the news warns of the next shift. */
+  warnMonths: 24,
   /** Migrated saves (v31 -> v32) keep their sea level 1 and liquid seas: their temperature is held inside these. */
   keepLiquid: [-12, 76] as const,
 };

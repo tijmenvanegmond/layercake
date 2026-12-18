@@ -1,7 +1,7 @@
 // Tooltips for the top bar: each resource chip shows its last two years as a pixel graph and where this month's
 // change comes from; pops and credits get the same treatment. Numbers first, one line per source.
 
-import { bandAt, seaState, tempAt } from "../rules/climate.ts";
+import { bandAt, nextShift, seaState, shiftSoon, tempAt, warmLoad, worldLoad } from "../rules/climate.ts";
 import { CLIMATE } from "../rules/data.ts";
 import type { Climate } from "../rules/types.ts";
 import { baseYield, districtName, bodyOfClass, CLASS_BY_ID, coreLeft, coreMax, coreRegen, coreRichness, coreStage, fadeOf, BUILDING_BY_ID, economy, heatOf, isTap, ORBITAL_BY_ID, popGrowth, quakeChance, tapFactor, TERRAIN_BY_ID } from "../rules/engine.ts";
@@ -168,9 +168,16 @@ function climateTip(c: Climate): string {
     const band = bandAt(c, h);
     return `<div class="tr"><span>Height ${h}</span><span class="${band === "mild" ? "pos" : band === "scorched" || band === "frozen" ? "neg" : ""}">${CLIMATE.bandName[band]} ${Math.round(tempAt(c, h))}°</span></div>`;
   }).join("");
-  return `<div class="th"><span>Climate</span><span><b>${Math.round(c.temp)}°</b> · ${CLIMATE.atmo[c.atmo].name.toLowerCase()}</span></div>`
+  const s = ui.state, mine = warmLoad(s), all = worldLoad(s), soon = shiftSoon(s), shift = nextShift(c);
+  const warming = (c.warm ?? 0) >= 0.05 || all > 0
+    ? `<div class="tr"><span>Warmed</span><span class="${(c.warm ?? 0) >= 0.05 ? "neg" : ""}">+${fmt(c.warm ?? 0)}° (settles at +${fmt(all / CLIMATE.cool)}°)</span></div>`
+      + `<div class="tr"><span>Your industry, plants, taps</span><span>+${fmt(mine * 100)}°/100 mo</span></div>`
+      + (all - mine > 0.00005 ? `<div class="tr"><span>Others on this world</span><span class="neg">+${fmt((all - mine) * 100)}°/100 mo</span></div>` : "")
+      + (shift ? `<div class="${soon ? "neg" : "mz"}">At +${fmt(shift.at)}° ${shift.what}${soon ? `: in about ${soon.months} months` : ""}</div>` : "")
+    : "";
+  return `<div class="th"><span>Climate</span><span><b>${Math.round(c.temp + (c.warm ?? 0))}°</b> · ${CLIMATE.atmo[c.atmo].name.toLowerCase()}</span></div>`
     + `<div class="tr"><span>Sea</span><span>${sea === "steam" ? "boiled off: salt flats" : sea === "ice" ? `frozen into an ice shelf, level ${c.sea}` : `level ${c.sea}: lower ground is sea`}</span></div>`
-    + heights
+    + heights + warming
     + `<div class="mz">No cities on scorched ground, no fields on scorched or frozen. Each level up is ${CLIMATE.lapse}° colder.</div>`;
 }
 

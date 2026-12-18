@@ -1,5 +1,5 @@
 // Actions on a ring: what they cost and take, whether they're allowed (check), ordering them into the build queue, and applying them.
-import { BUILD_TIME, BUILDERS, CITY, DIG, FLIGHT, LANDER, DISTRICTS, LAYERS, TERRAIN_ACTIONS, ORBIT_COST_STEP, TETHER, POP, REFUND, RING, SPRAWL, LEVELS } from "./data.ts";
+import { BUILD_TIME, BUILDERS, CLIMATE, CITY, DIG, FLIGHT, LANDER, DISTRICTS, LAYERS, TERRAIN_ACTIONS, ORBIT_COST_STEP, TETHER, POP, REFUND, RING, SPRAWL, LEVELS } from "./data.ts";
 import { climateBlocks, depthOf, seaState, shoresOf, windOf } from "./climate.ts";
 import { coreLeft, coreMax } from "./core.ts";
 import { tooDamaged } from "./damage.ts";
@@ -306,6 +306,7 @@ export function check(state: GameState, a: Action): string | null {
   const b = state.blocks[a.block];
   if (!b) return "No such block";
   if (b.holder) return "Held by enemy troops";
+  if (b.drowned && (a.kind === "building" || a.kind === "upgrade" || a.kind === "focus")) return "Drowned under the sea: reclaim it first";
   if (state.phase === "orbit") {
     if (a.kind === "scan") return (state.ship?.battery ?? 0) >= FLIGHT.satellite ? scanBlocked(state, scanOf(state, a)!) : `A survey satellite takes ${FLIGHT.satellite} battery`;
     if (a.kind === "land") return landBlocked(state, a.block) ?? (state.ship && state.ship.at !== a.block ? "Fly the colony ship over this block first" : null);
@@ -364,7 +365,7 @@ export function check(state: GameState, a: Action): string | null {
       const t = TERRAIN_ACTION_BY_ID[a.id];
       if (!t) return "Unknown action";
       if (b.terrain !== t.from) return `Only on ${TERRAIN_BY_ID[t.from].name}`;
-      if (b.district) return "Clear the block first";
+      if (b.district && !(a.id === "reclaim" && b.drowned)) return "Clear the block first";
       if (t.tech && !state.techs.includes(t.tech)) return `Needs ${TECH_BY_ID[t.tech].name}`;
       if (a.id === "reclaim" && depthOf(state, b) > 1) return `Too deep to reclaim (${depthOf(state, b)} levels): only shallow sea, one level under`;
       return afford(state, a);
@@ -464,6 +465,8 @@ export function effect(state: GameState, a: Action): GameState {
       if (t.height !== undefined) b.height = t.height;
       // reclaimed sea comes up to the waterline, as the ground it covered (climate.ts)
       if (a.id === "reclaim" && state.climate) { b.height = Math.max(b.height, state.climate.sea); if (b.under && b.under !== "water") b.terrain = b.under; delete b.under; }
+      // a drowned district comes back up with it, battered (damage.ts mends it)
+      if (a.id === "reclaim" && b.drowned) { delete b.drowned; b.damage = Math.max(b.damage ?? 0, CLIMATE.drownDamage); b.hitAt = state.tick; }
       if (t.deposit) b.deposit = t.deposit;
       if (t.find) {
         const f = ruinFind(state.seed, a.block);
