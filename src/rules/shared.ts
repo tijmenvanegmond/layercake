@@ -5,6 +5,7 @@
 // after every action: a block a faction owns in its own view (city reach, a district, or taken in war) is marked in
 // every other view with `holder` and a copy of what stands on it. The engine already treats holder blocks as foreign:
 // no yield, not owned, nothing can be built there, and city borders stop at them, so borders grow until they meet.
+import { sharedWarm } from "./climate.ts";
 import { refund, settle, sharedCore, structure } from "./engine.ts";
 import type { Block, GameState } from "./types.ts";
 
@@ -32,6 +33,8 @@ export function syncRing(views: View[]): GameState[] {
   const who = holders(views);
   // one molten core under all of them: what every view's taps drew this month comes off the same heat
   const core = sharedCore(views.map((v) => v.state));
+  // one warming over all of them too (climate.ts): what every view's own industry and taps added this month
+  const warm = sharedWarm(views.map((v) => v.state));
   return views.map((v, k) => {
     let changed = false;
     const blocks = v.state.blocks.map((b, i) => {
@@ -40,7 +43,7 @@ export function syncRing(views: View[]): GameState[] {
       if (o === k) next = b.holder ? { ...b, holder: undefined } : b;
       else if (o >= 0) {
         const src = views[o].state.blocks[i];
-        next = { ...b, terrain: src.terrain, height: src.height, deposit: src.deposit, under: src.under, ...structure(src),
+        next = { ...b, terrain: src.terrain, height: src.height, deposit: src.deposit, under: src.under, drowned: src.drowned, ...structure(src),
           border: 0, growth: 0, taken: undefined, takenAt: undefined, holder: views[o].by, owned: false, vision: Math.max(b.vision, 1) as Block["vision"] };
       } else if (b.holder) {
         // free again: what its last holder left (if that colony is still here), else the land is cleared
@@ -52,8 +55,12 @@ export function syncRing(views: View[]): GameState[] {
       if (next !== b) changed = true;
       return next;
     });
-    const heat = v.state.core === core && v.state.coreDrain === undefined ? {} : { core, coreDrain: undefined };
-    if (!changed) return "core" in heat ? { ...v.state, ...heat } : v.state;
+    const c = v.state.climate;
+    const heat = {
+      ...(v.state.core === core && v.state.coreDrain === undefined ? {} : { core, coreDrain: undefined }),
+      ...(!c || ((c.warm ?? 0) === warm && v.state.warmAdd === undefined) ? {} : { climate: { ...c, warm }, warmAdd: undefined }),
+    };
+    if (!changed) return Object.keys(heat).length ? { ...v.state, ...heat } : v.state;
     let s = settle({ ...v.state, blocks, ...heat });
     // orders on land that is someone else's now are cancelled and refunded
     for (let q = (s.queue ?? []).length - 1; q >= 0; q--) {

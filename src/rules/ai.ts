@@ -1,6 +1,7 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
-import { CITY_FOCI, CORE, DISTRICTS, FREIGHTER, HAPPY, LEVELS, MARKET, ORBITALS, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
+import { shiftSoon } from "./climate.ts";
+import { CITY_FOCI, CLIMATE, CORE, DISTRICTS, FREIGHTER, HAPPY, LEVELS, MARKET, ORBITALS, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
 import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, launchCapacity, levelOf, LIFTABLE, linksAt, maxLevelOf, orbitLinkChange, order, planOf, setLift, setPlan, setPower, slotsOf } from "./engine.ts";
 import type { Economy } from "./engine.ts";
 import type { Action, Block, GameState, Mult, Output, Resource, Yield } from "./types.ts";
@@ -91,6 +92,11 @@ export function aiMonth(s: GameState, armed = false, plan?: boolean): GameState 
     if (k >= 0) s = order(apply(s, { kind: "demolish", block: k }), { kind: "district", id: "industry", block: k });
   }
   for (const t of TECHS) if (!check(s, { kind: "research", id: t.id })) s = apply(s, { kind: "research", id: t.id });
+  // land a risen sea drowned comes back first (climate.ts), one block at a time
+  if (!s.queue.some((o) => o.action.kind === "terrain")) {
+    const k = s.blocks.findIndex((b, k) => b.drowned && !check(s, { kind: "terrain", id: "reclaim", block: k }));
+    if (k >= 0) s = order(s, { kind: "terrain", id: "reclaim", block: k });
+  }
   if (room) return s;
   // out of room: clear a held feature (jungle, swamp, ice, ruins) into land districts can use, else reclaim shallow sea
   // (climate.ts), one at a time
@@ -204,13 +210,17 @@ function options(s: GameState, armed: boolean, sites = 1, keys?: Set<string>, on
   const site = (a: Action, key: string, k: number, as: Block) => {
     if (!keys || keys.has(key)) ground.push({ a, key, v: linkGain(s.blocks, k, as, s.techs) + (key === "wind_turbine" ? 0.3 * as.height : 0) });
   };
+  // a sea about to rise (climate.ts): no new Core Taps to hurry it, and nothing new on the ground it will take
+  const shift = shiftSoon(s), wary = !!shift && shift.months < CLIMATE.aiWary;
+  const doomed = (b: Block) => wary && /rises/.test(shift!.what) && b.terrain !== "water" && b.height === s.climate!.sea;
   s.blocks.forEach((b, k) => {
     if (!b.owned || b.holder || (only !== undefined && k !== only)) return;
+    if (!b.district && doomed(b)) return;
     if (!b.district) { for (const id of ["farm", "energy", "mine", "industry", "city"]) site({ kind: "district", id, block: k }, id, k, { ...b, district: id, level: 1 }); return; }
     if (only === undefined && b.district !== "military" && levelOf(b) < maxLevelOf(b)) ground.push({ a: { kind: "upgrade", block: k }, key: `up ${b.district}`, v: 0 });
     const free = freeSlot(b);
     // no new Core Taps once the core has cooled this far (the ones standing keep drawing it down)
-    if (free >= 0) for (const id of ECONOMY_BUILDINGS) if (BUILDING_BY_ID[id].districts.includes(b.district) && (id !== "core_tap" || heatOf(s) >= CORE.aiStop))
+    if (free >= 0) for (const id of ECONOMY_BUILDINGS) if (BUILDING_BY_ID[id].districts.includes(b.district) && (id !== "core_tap" || (heatOf(s) >= CORE.aiStop && !wary)))
       site({ kind: "building", id, block: k }, id, k, { ...b, [SLOTS[free]]: id });
     if (b.district === "city" && slotsOf(b) > 1 && !b.focus) for (const f of CITY_FOCI) if (f.id !== "citadel" || armed) site({ kind: "focus", id: f.id, block: k }, f.id, k, { ...b, focus: f.id });
   });

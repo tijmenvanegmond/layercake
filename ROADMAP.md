@@ -30,7 +30,8 @@ _Draft 2, 2026-12-06. Direction chosen by Tijmen: **B. Radial 4X**, a full galax
 ## Planet climate (2026-12-17/18, Tijmen: "oceans levels, everything below a certain level gets flooded", "planet temperature based on its solar position + atmosphere", "were not doing dike districts, there is an option to reclaim shallow seas", "no devastation on unbuild tiles")
 - First slice (save v31): sea level per world over the block heights, temperature from sunlight + air + class, each height level colder, scorched/frozen bands gate cities and fields, seas boil to salt flats or freeze to ice shelves, Reclaim only on shallow sea, Tidal Generators, wind by air, heat power on scorched ground. Brief: https://claude.ai/artifact/Nfe3Y4iv59yTxkyWPySDnp
 - Empty blocks take no devastation and shed what they had.
-- Next: warming load (industry, core taps) shared on a world, melting shelves, rising and boiling seas, then terraforming.
+- Warming (Tijmen "go ahead" 2026-12-18): industry, power plants and core taps warm the world they stand on (shared by every faction there, thicker air holds more), it settles where load meets cooling; at +6° and +14° liquid seas rise a level and drown low districts (Reclaim brings them back damaged), shelves melt, seas can boil to salt flats. Warned 2 years ahead, rivals keep off the waterline.
+- Next: terraforming.
 
 ## Pop happiness and migration between factions (2026-12-11, Tijmen: "what if pops could migrate, this would mean implementing pop happiness though"; all reversible)
 - Happiness is one 0-100 score per colony, derived (not stored) from what the colony already is, with the breakdown in the tooltip; a face chip sits next to pops.
