@@ -527,6 +527,8 @@ export interface GameState {
    *  How deep it holds is `siege`: high (1) only that, low (0, the default) also stops
    *  the shipyards and launches, and raids the depot. The surface economy always runs. */
   blockaded?: boolean;
+  /** Orbitals occupied by an enemy's zone of control (zones.ts), as "block-layer": switched off. */
+  occupied?: string[];
   siege?: Layer;
   /** Ground war (ground.ts): this colony's garrison (raised by its cities): it defends every block the colony holds and
    *  never attacks. Troops that land, or are mustered from it, stand on the ring as `stacks` and move by orders. */

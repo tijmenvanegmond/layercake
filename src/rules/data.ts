@@ -598,6 +598,16 @@ export const BERTH = { wear: 1 };
 /** Fleets in high orbit (formations.ts, 2026-12-17). `speed`: a ship moves one slot a month per this many blocks of
  *  the ring (at least `minSpeed`). `warn`: months ahead a fleet sees an enemy fleet coming and goes to meet it where it comes in. `platformCover`: blocks a defence platform covers either side of its own. */
 export const FORM = { speed: 5, minSpeed: 2, warn: 2, platformCover: 2 };
+/** Zones of control (zones.ts, Tijmen 2026-12-18 "ships should occupy the orbitals next to them"): every warship, armed
+ *  platform and bridgehead parked over a planet holds its own orbit slot and `reach` slots either side of it, in its own
+ *  layer. An orbital in a slot an enemy holds (and its own side doesn't) is occupied: it is switched off. */
+export const ZONE = { reach: 1 };
+/** Bridgeheads (zones.ts, Tijmen 2026-12-18 "build inside that area too, to establish army bridgeheads"): a forward
+ *  station you build in a low-orbit slot you hold over an enemy world, paid from one of your depots. It fights like a
+ *  platform (`hp`, `attack`) and holds its zone. Once built, troop ships over that planet dock at it (no losses waiting),
+ *  and drops onto the blocks within `cover` of it lose nothing to flak or passing ships and may come down under Shield
+ *  Domes. It mends `repair` hull a month out of battle and packs up once there is no enemy colony left there. */
+export const BRIDGEHEAD = { cost: { alloys: 80, minerals: 60 } as Partial<Stock>, months: 3, hp: 80, attack: 6, cover: 2, repair: 5 };
 /** Devastation (damage.ts, Tijmen 2026-12-17): each block carries damage 0..`ruin`. A damaged block's district and
  *  buildings give (and use) that much less; at `ruin` it is a ruin that gives nothing, and damage that reaches `ruin`
  *  knocks down one structure (a building, else a district level) and settles back to `afterFall`. Nothing can be built
