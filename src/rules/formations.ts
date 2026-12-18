@@ -138,6 +138,12 @@ export function highPosts(e: Empire, planet: number): Post[] {
         out.push(...spread(n, ships, lead).map(({ w, to }) => ({ side: id, id: w.id, fleet: w.fleet, from: w.slot!, to, role: "blockade" as const })));
         continue;
       }
+      // aimed at a tile in high orbit (aimFleet): the stack goes to the slot over it and holds there
+      const aim = fid >= 0 ? factionOf(e, id)?.navy.find((f) => f.id === fid)?.aim : undefined;
+      if (aim?.high && aim.planet === planet && aim.block < n) {
+        out.push(...ships.map((w) => ({ side: id, id: w.id, fleet: w.fleet, from: w.slot!, to: aim.block, role: "hold" as const })));
+        continue;
+      }
       const reach = Math.max(1, Math.min(...ships.map(coverRange)));
       const c = foes.length ? heaviest(foes, n, lead) : undefined;
       let to = lead, role: Role = "hold";

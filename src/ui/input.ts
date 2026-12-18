@@ -264,7 +264,7 @@ svg.addEventListener("contextmenu", (e) => {
     const layer: Layer = layerAt(p ? Math.hypot(p.x - CX, p.y - CY) : 0);
     // in low orbit, the tile under the mouse: the fleet's ships take the slots round it
     const n = ui.state.blocks.length, tile = p ? (((Math.round(((Math.atan2(p.y - CY, p.x - CX) - Math.PI) * n) / (2 * Math.PI)) % n) + n) % n) : undefined;
-    commandTo(sysOf(ui.colony), ui.colony, layer, e.shiftKey, layer === 0 ? tile : undefined);
+    commandTo(sysOf(ui.colony), ui.colony, layer, e.shiftKey, tile);
     render();
     return;
   }

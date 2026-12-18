@@ -156,3 +156,16 @@ test("a fleet aimed at a tile takes the low slots nearest it, the first right ab
   e = sendFleet(e, 1, sysOf(a), a, 1);
   assert.equal(e.navy[0].aim, undefined);
 });
+
+test("a fleet aimed at a tile in high orbit goes there as one stack, a few slots a month, and holds", () => {
+  let { e, a } = richColony();
+  const n = colonyOn(e, a)!.state.blocks.length;
+  e = { ...e, warships: [1, 2].map((i) => ({ ...newWarship(i, sysOf(a), a, 1), fleet: 1, slot: 0 })),
+    navy: [{ id: 1, name: "1st Fleet", order: { kind: "hold" }, stance: "evasive" }] };
+  const tile = Math.floor(n / 2);
+  e = aimFleet(e, 1, a, tile, 1);
+  assert.ok(e.warships.every((w) => w.layer === 1), "stays in high orbit");
+  for (let m = 0; m < n && e.warships.some((w) => w.slot !== tile); m++) e = berth(e, true);
+  assert.deepEqual(e.warships.map((w) => w.slot), [tile, tile], "over the tile, stacked");
+  assert.deepEqual(berth(e, true).warships.map((w) => w.slot), [tile, tile], "and holds");
+});

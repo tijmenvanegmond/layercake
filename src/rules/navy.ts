@@ -53,9 +53,9 @@ export interface Fleet {
   repairing?: boolean;
   /** Moves still to make after the current one, in order. */
   route?: Stop[];
-  /** The tile its ships in low orbit centre on (berths.ts): they take the free slots nearest to it. Set by aimFleet,
-   *  cleared by the next move. */
-  aim?: { planet: number; block: number };
+  /** The tile its ships centre on (berths.ts): in low orbit they take the free slots nearest to it; with `high` the
+   *  stack goes to the high-orbit slot over it and holds there (formations.ts). Set by aimFleet, cleared by the next move. */
+  aim?: { planet: number; block: number; high?: boolean };
   /** What its ships in low orbit bomb (berths.ts; default military targets). */
   bombard?: Bombard;
   /** An army aboard (troop transports flying with the fleet), and the planet it unloads over. */
@@ -198,9 +198,11 @@ export function sendFleet(e: Empire, id: number, to: number, planet?: number, la
 }
 /** Send a fleet into low orbit over one tile of `planet` (Tijmen 2026-12-11): its ships take the free low slots
  *  nearest to `block`, the first right above it. From another system it flies there first. */
-export function aimFleet(e: Empire, id: number, planet: number, block: number): Empire {
+export function aimFleet(e: Empire, id: number, planet: number, block: number, layer: Layer = 0): Empire {
   const why = checkSendFleet(e, id, sysOf(planet));
   if (why) throw new Error(why);
+  // high orbit (Tijmen 2026-12-18): the stack goes to the slot over the tile, a few slots a month, and holds there
+  if (layer === 1) return berth(patch(sendFleet(e, id, sysOf(planet), planet, 1), id, { aim: { planet, block, high: true } }));
   // then pick new slots round the tile, and walk there along the orbit
   const sent = sendFleet(e, id, sysOf(planet), planet, 0), ids = new Set(shipsOf(sent.warships, id).map((w) => w.id));
   const loose: Empire = { ...sent, warships: sent.warships.map((w) => (ids.has(w.id) && !flying(w) ? { ...w, goal: -1 } : w)) };

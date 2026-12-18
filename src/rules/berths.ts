@@ -99,7 +99,7 @@ export function berth(e: Empire, monthly = false): Empire {
     // first open block plus its cover (so its cover begins there), as long as there is open land
     const plan = new Map<Warship, number>();
     for (const id of new Set(wait.map((x) => x.id))) {
-      const ws = wait.filter((x) => x.id === id && !factionOf(e, id)?.navy.find((f) => f.id === x.w.fleet)?.aim).map((x) => x.w);
+      const ws = wait.filter((x) => x.id === id && !lowAim(e, id, x.w)).map((x) => x.w);
       const { land } = enemyGround(e, id, planet);
       if (!ws.length || !land.size) continue;
       let best: Map<Warship, number> = new Map(), most = -1;
@@ -125,7 +125,7 @@ export function berth(e: Empire, monthly = false): Empire {
     }
     for (const x of wait) {
       const own = mine.get(x.id) ?? [], { land } = enemyGround(e, x.id, planet);
-      const aim = factionOf(e, x.id)?.navy.find((f) => f.id === x.w.fleet)?.aim;
+      const aim = lowAim(e, x.id, x.w);
       const at = aim && aim.planet === planet && aim.block < n ? aim.block : undefined;
       const cov = coverFor(x.id), r = coverRange(x.w);
       const planned = plan.get(x.w);
@@ -194,6 +194,8 @@ export function berth(e: Empire, monthly = false): Empire {
   for (const id of sides(next)) if (shipsOf(next, id).some((w) => w.came !== undefined)) next = patchFaction(next, id, (f) => ({ warships: f.warships.map((w) => (w.came === undefined ? w : (({ came: _c, ...rest }) => rest)(w))) }));
   return next;
 }
+/** The tile a ship's fleet is aimed at in low orbit (aimFleet), if any. */
+const lowAim = (e: Empire, side: string, w: Warship) => { const a = factionOf(e, side)?.navy.find((f) => f.id === w.fleet)?.aim; return a && !a.high ? a : undefined; };
 /** Where a low-orbit ship is heading: its goal, else the slot it holds. */
 const goalOf = (w: Warship) => (w.goal !== undefined ? w.goal : w.slot);
 /** The ship with `goal` set (none once it is there, or with no goal). */
