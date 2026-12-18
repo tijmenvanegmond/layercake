@@ -537,3 +537,10 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Building in your zone = a Bridgehead (80 alloys, 60 minerals from a depot, 3 months, only while you hold its slot): a forward station that fights like a platform. Once up, troop ships over that planet wait there safe and drops on the 5 blocks under it lose nothing, Shield Domes or not. Rivals build them over the worlds they invade.
 - "1 class": read as one size: every ship on the planet view is drawn the same length; the art tells them apart.
 - Ships walk along low orbit a few slots a month, come down and climb where they are, and glide on screen. "To the ground": the bridgehead's tether marks where troops come down; ships landing themselves is left for a follow-up.
+
+## Design calls made (2026-12-18, terrain detail and cliffs; all reversible)
+- Tijmen: "can we add more terrain detail, also cliffs are currently visually meh". Pixel ring only, no rules change.
+- Cliffs (CLIFF levels or more apart) are drawn as a bare grey stone face on the high block: strata, lit or shaded by which way it faces the sun, ragged two-row ledges, a topsoil lip over a dark notch, and scree heaped at the foot on the low block. The orange dashed line is gone in pixel mode (its hover tip stays); the classic view keeps it.
+- A one-level step is a short slope: the high corner worn round (unless built on), a little soil heaped on the low side.
+- Ground detail by climate band: grass tufts and pebbles on mild plains, dry shrubs and wind ripples on hot ones, snow patches and small pines on cold ones; meadow grass and flowers on fertile soil, undergrowth in jungle, sulphur round vents, crusted plates on salt flats, cracks in ice sheets and shelves (with pressure ridges), topsoil and soil never one flat colour (roots under fertile ground).
+- Seas: darker the deeper, light playing near the top, kelp on deep enough beds, sandy beds with shells, surf and spray where the sea meets land, wet sand on low coasts.

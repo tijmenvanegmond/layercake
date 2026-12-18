@@ -6,6 +6,7 @@
 import { buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, isLandingSite, isTap, levelOf, maxLevelOf, slotsOf, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { Block, Climate } from "../rules/types.ts";
 import { bandAt } from "../rules/climate.ts";
+import { CLIFF } from "../rules/data.ts";
 import { ui } from "./state.ts";
 import { $, svg } from "./util.ts";
 import { ringDetail } from "./camera.ts";
@@ -29,7 +30,8 @@ const P = {
   rock1: "#8a6a50", rock2: "#7a5c46", rock3: "#5e4636", clay: "#a8784e", deep1: "#5a4a5e", deep2: "#4a3c50", dep: "#2c2638", fog: "#262a40", fog2: "#2e3350",
   ore: "#e0905a", cry: "#c890ff", oil: "#14121a",
   plains: "#b8a060", plains2: "#8e7a48", fertile: "#6aa844", fertile2: "#4a7a30", mountain: "#9a90a0", mountain2: "#6e6678",
-  water: "#3a80c8", water2: "#2a5c98", foam: "#a8d8ff", ore_t: "#b0603e", ore2: "#80483a", geo: "#d0802e", geothermal2: "#8a5028",
+  water: "#3a80c8", water2: "#2a5c98", water3: "#22508a", water4: "#1a3e70", waterHi: "#78b8f0", shell: "#f0e8d8", stone1: "#9a9088", stone2: "#7c726c", stone3: "#5c5450", stoneHi: "#c8beb0", cliffShadow: "#2e2230",
+  iceCrack: "#7aa4c4", sulfur: "#e8d048", sulfur2: "#b8a040", grass: "#8a9a48", grass2: "#a8b45c", flower: "#e8586a", flower2: "#f0d050", foam: "#a8d8ff", ore_t: "#b0603e", ore2: "#80483a", geo: "#d0802e", geothermal2: "#8a5028",
   volcano: "#6a3a2e", volcano2: "#4a2a24", jungle: "#3a7a38", jungle2: "#2a5a2a", ice: "#d8eef8", ice2: "#a0c8e0", seabed: "#c8b888", seabed2: "#9a8a62",
   salt_flat: "#e4dcc8", salt_flat2: "#b4aa94", swamp: "#4e6034", swamp2: "#2e4a3a",
   crater: "#7a6a58", crater2: "#5a4c40", ruins: "#a89a78", ruins2: "#7a6c58",
@@ -158,7 +160,13 @@ const SOLDIER: Record<Soldier["kind"], string[][]> = {
 
 // ------------------------------------------------------------------ strip drawing (into an RGBA buffer)
 /** `c` made lighter (k > 1, toward white) or darker (k < 1). */
-const tint = (c: string, k: number) => "#" + rgb(c).map((v) => Math.round(k >= 1 ? v + (255 - v) * (k - 1) : v * k).toString(16).padStart(2, "0")).join("");
+const tintCache = new Map<string, string>();
+const tint = (c: string, k: number) => {
+  const key = c + k;
+  let v = tintCache.get(key);
+  if (!v) { v = "#" + rgb(c).map((v) => Math.round(k >= 1 ? v + (255 - v) * (k - 1) : v * k).toString(16).padStart(2, "0")).join(""); tintCache.set(key, v); }
+  return v;
+};
 const rgbCache = new Map<string, [number, number, number]>();
 const rgb = (c: string) => { let v = rgbCache.get(c); if (!v) { v = [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16)) as [number, number, number]; rgbCache.set(c, v); } return v; };
 const NIGHT = [16, 20, 44];
@@ -226,8 +234,38 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     for (const [sx, sr, kind] of sp.smoke ?? []) puff(x + sx, row + sr, kind, sx);
   };
 
+  // ---- the ground's shape at block edges (Tijmen 2026-12-18: "more terrain detail, cliffs are visually meh"): a step of
+  // one level is a short slope (the high corner worn down, a little soil heaped at the low foot); a cliff (CLIFF levels or
+  // more) is a sheer rock face on the high block, strata showing, lit or in shadow by the sun, an overhanging lip of
+  // topsoil, and a heap of fallen scree on the low block at its foot. Rings are flat; fog keeps its plain steps.
+  const seenH = (b: Block) => (b.vision >= 1 ? b.height : 1);
+  const gOf = blocks.map((b) => surfaceRow(seenH(b)));
+  const wetOf = blocks.map((b) => b.vision >= 1 && (b.terrain === "water" || b.terrain === "shelf"));
+  const sOf = blocks.map((_, i) => (wetOf[i] && climate ? Math.max(gOf[i], surfaceRow(climate.sea)) : gOf[i]));
+  type Edge = { gc: number[]; faceLo: number[]; faceAir: number[]; faceK: number[]; faceSide: number[]; scree: number[] };
+  const shapes: Edge[] = blocks.map((b, i) => {
+    const g0 = gOf[i], e: Edge = { gc: Array(TILE).fill(g0), faceLo: Array(TILE).fill(-1), faceAir: Array(TILE).fill(0), faceK: Array(TILE).fill(0), faceSide: Array(TILE).fill(0), scree: Array(TILE).fill(0) };
+    if (body === "ring" || b.vision < 1 || n < 3) return e;
+    for (const side of [-1, 1]) {
+      const j = (i + side + n) % n, nb = blocks[j];
+      if (nb.vision < 1) continue;
+      const lv = seenH(b) - seenH(nb), d = g0 - gOf[j];
+      for (let k = 0; k < 4; k++) {
+        const x = side < 0 ? k : TILE - 1 - k, jit = hash(i * 41 + x * 13 + side * 7);
+        if (lv <= -CLIFF) { // the foot of a cliff: scree, highest against the face
+          const up = Math.round(-d * [0.6, 0.42, 0.26, 0.12][k] + jit - 0.35);
+          if (up > 0 && g0 + up > e.gc[x]) { e.gc[x] = g0 + up; e.scree[x] = up; }
+        } else if (lv === -1 && k < 2) e.gc[x] = Math.max(e.gc[x], g0 + 2 - k); // the low side of a slope
+        else if (lv === 1 && k === 0 && !b.district) e.gc[x] = Math.min(e.gc[x], g0 - 1); // the high side, worn round
+        else if (lv >= CLIFF && k < 3) { e.faceLo[x] = gOf[j]; e.faceAir[x] = Math.max(sOf[j], gOf[j] + Math.round(d * 0.6)) + 1; e.faceK[x] = k; e.faceSide[x] = side; }
+      }
+    }
+    return e;
+  });
+
   blocks.forEach((b, i) => {
     x0 = i * TILE; seed = i; bf = blockFrame(i, b); cf = colony && !b.owned ? 0 : ambient(i); hgt = b.height;
+    const shape = shapes[i], gx = (x: number) => shape.gc[x];
     const a = Math.PI + (2 * Math.PI * i) / n;
     // a ring habitat has no sun of its own: lit evenly by its mirrors
     f = body === "ring" ? 0.9 : Math.max(0, Math.cos(a - light)) * 0.55 + 0.45;
@@ -237,19 +275,46 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     const seen = b.vision >= 1;
     // the sea (climate.ts): a block under it has its own ground (`g`) low down and the water's surface (`s`) up at the
     // sea level, so the waterline runs level round the whole ring; an ice shelf is that water frozen at the top
-    const wet = seen && (b.terrain === "water" || b.terrain === "shelf");
-    const g = surfaceRow(seen ? b.height : 1), s = wet && climate ? Math.max(g, surfaceRow(climate.sea)) : g;
+    const wet = wetOf[i], s = sOf[i];
     const band = seen && climate ? bandAt(climate, Math.max(b.height, climate.sea)) : "mild";
     // ---- strata: molten mantle (rows 0-2), crust, deposit seam (rows 4-6), deep rock, rock bands, clay, soil, topsoil
     const terr = seen ? (wet ? "seabed" : b.terrain) : "fog";
     const topCol = P[(terr === "ore" ? "ore_t" : terr === "geothermal" ? "geo" : terr) as keyof typeof P] ?? TERRAIN_BY_ID[b.terrain]?.color ?? P.plains;
     const soilCol = P[(terr + "2") as keyof typeof P] ?? P.plains2;
     const X = (x: number) => i * TILE + x; // column round the whole ring, so patterns run on across blocks
-    for (let x = 0; x < TILE; x++) for (let r = 0; r < s; r++) {
+    const rooted = terr === "fertile" || terr === "jungle" || terr === "swamp";
+    // which way each cliff face looks: lit when it faces the sun, in shadow when it turns away (a ring is lit all round)
+    const faceLit = (side: number) => body === "ring" || Math.cos(a + side * Math.PI / 2 - light) > 0;
+    const strataShift = Math.floor(hash(i * 7.3) * 5);
+    for (let x = 0; x < TILE; x++) for (let r = 0, g = gx(x), top = Math.max(s, g); r < top; r++) {
       const k = hash(i * 977 + x * 31 + r * 7);
-      if (r >= g) { // open water over the sea bed, lighter near the top; an ice shelf's top rows are ice
+      if (r >= g) { // open water over the sea bed, darker the deeper, light playing near the top; an ice shelf's top rows are ice
+        if (!wet) continue; // a worn-down corner of dry land: sky
         const fromTop = s - 1 - r, ice = b.terrain === "shelf" && fromTop < 2;
-        px(x, r, ice ? (fromTop === 0 ? P.ice : P.ice2) : fromTop < 2 ? P.water : (X(x) + r + (bf >> 2)) % 7 === 0 ? P.water : P.water2);
+        const caustic = fromTop > 0 && fromTop < 3 && (X(x) * 3 + r * 5 + bf) % 13 === 0;
+        px(x, r, ice ? (fromTop === 0 ? P.ice : P.ice2) : caustic ? P.waterHi : fromTop < 2 ? P.water
+          : fromTop >= 7 ? P.water4 : fromTop >= 4 ? ((X(x) + r + (bf >> 2)) % 9 === 0 ? P.water2 : P.water3) : (X(x) + r + (bf >> 2)) % 7 === 0 ? P.water : P.water2);
+        continue;
+      }
+      // a cliff face: bare rock in strata from the low neighbour's ground up to the lip, broken into ledges and notches
+      // (two rows at a time) so its edge is rough, lit or in shadow by the sun; the topsoil lip overhangs a dark notch
+      if (seen && shape.faceLo[x] >= 0 && r >= shape.faceLo[x] && r < g - 1 && r >= 8) {
+        const fk = shape.faceK[x], side = shape.faceSide[x], lit = faceLit(side), chunk = Math.floor((r + strataShift) / 2);
+        const notch0 = r === g - 2 || (r >= shape.faceAir[x] && hash(i * 3.1 + side * 5 + chunk * 11) < 0.45);
+        const notch1 = notch0 && r < g - 2 && hash(i * 5.7 + side * 3 + chunk * 13) < 0.35;
+        if ((fk === 0 && notch0) || (fk === 1 && notch1)) continue;
+        const outer = fk === 0 || (fk === 1 && notch0) || (fk === 2 && notch1);
+        const band = (r + strataShift + (hash(X(x) * 0.7) < 0.3 ? 1 : 0)) % 6;
+        let col = [P.stone1, P.stone2, P.stone1, P.clay, P.stone3, P.stone2][band];
+        if (r === g - 2) col = P.cliffShadow; // in the lip's shadow
+        else if (hash(X(x) * 5.1 + Math.floor(r / 3) * 17) < 0.12 && !outer) col = P.cliffShadow; // cracks into the face
+        else if (k < 0.05) col = P.pebble;
+        px(x, r, col === P.cliffShadow ? col : tint(col, outer ? (lit ? 1.32 : 0.55) : fk === 1 ? (lit ? 1.1 : 0.8) : lit ? 1 : 0.9));
+        continue;
+      }
+      // scree at a cliff's foot: fallen stones, a light one here and there
+      if (seen && shape.scree[x] && r >= g - shape.scree[x]) {
+        px(x, r, r === g - 1 && k < 0.5 ? P.stoneHi : k < 0.35 ? P.stone3 : k < 0.7 ? P.rubble2 : P.stone2);
         continue;
       }
       if (r < 4 && (body === "moon" || heat <= 0)) { px(x, r, k < 0.5 ? P.deep2 : P.crust); continue; } // a small moon's core is cold, and so is a dead one
@@ -269,7 +334,10 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       let col: string;
       if (rr < 11) col = k < 0.5 ? P.deep1 : P.deep2;
       else if (r < g - 4) { const band = Math.floor(rr / 3); col = rr % 3 === 0 ? P.rock3 : band % 2 ? P.rock1 : P.rock2; if (k < 0.05) col = P.pebble; }
-      else col = r < g - 2 ? P.clay : r < g - 1 ? soilCol : topCol;
+      else if (r < g - 2) col = k < 0.07 ? P.pebble : P.clay;
+      else if (r < g - 1) col = rooted && k < 0.16 ? P.trunk : k < 0.12 ? tint(soilCol, 0.85) : soilCol;
+      else if (wet) col = k < 0.14 ? P.seabed2 : k > 0.94 ? P.shell : topCol; // a sandy sea bed, shells in it
+      else col = k < 0.2 ? tint(topCol, 0.88) : k > 0.88 ? tint(topCol, 1.12) : topCol; // the topsoil is never one flat colour
       px(x, r, col);
     }
     // a ring habitat stands on its hull: plates and ribs under a few rows of made soil, running lights on the outer skin
@@ -306,20 +374,79 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     }
     // ---- terrain features
     const t = b.terrain, built = !!b.district;
-    if (t === "water") for (let x = 0; x < TILE; x++) { px(x, s - 1, (x + bf) % 6 === 0 ? P.foam : P.water); if ((x + bf) % 5 === 0) px(x, s - 2, P.water); }
-    if (t === "shelf") { for (let x = 0; x < TILE; x++) if (hash(X(x) * 3) < 0.2) px(x, s - 1, P.ice2); if (!built) glow((bf * 5) % 16, s - 1, "#ffffff", bf % 5 === 0); }
-    if (t === "salt_flat" && !built) for (let x = 0; x < TILE; x++) if (hash(X(x) * 11) < 0.25) px(x, s - 1, P.salt_flat2);
-    // the climate shows on the ground: frost on frozen land, a cracked crust and shimmer on scorched land
-    if (!wet && band === "frozen") for (let x = 0; x < TILE; x++) if ((X(x) + i) % 3) px(x, s - 1, (X(x) % 5) ? P.white : P.ice2);
+    // the shore: surf where the sea meets land at or above the waterline, wet sand on a low coast
+    const nbL = blocks[(i - 1 + n) % n], nbR = blocks[(i + 1) % n];
+    const landAt = (nb: Block, j: number) => nb.vision >= 1 && !wetOf[j] && gOf[j] >= s;
+    const coastAt = (j: number) => wetOf[j] && blocks[j].terrain === "water" && Math.abs(gOf[i] - sOf[j]) <= 1;
+    if (t === "water") {
+      const shoreL = seen && landAt(nbL, (i - 1 + n) % n), shoreR = seen && landAt(nbR, (i + 1) % n);
+      for (let x = 0; x < TILE; x++) {
+        const surf = (shoreL && x < 2) || (shoreR && x > 13);
+        px(x, s - 1, surf && (bf + x) % 3 !== 0 ? P.foam : (x + bf) % 6 === 0 ? P.foam : P.water);
+        if ((x + bf) % 5 === 0) px(x, s - 2, P.water);
+        if (surf && (bf + x) % 4 === 0) px(x, s, P.foam); // spray thrown up
+      }
+      // kelp swaying up from a deep enough sea bed
+      if (!built) for (const x of [3, 9, 13]) {
+        const depth = s - gx(x), h = Math.min(depth - 2, 2 + Math.floor(hash(X(x) * 2.3) * 3));
+        for (let r = 0; r < h; r++) px(x + (r > 0 && ((bf >> 1) + r + x) % 4 < 2 ? 1 : 0), gx(x) + r, r === h - 1 ? P.leaf2 : P.leaf3);
+      }
+    }
+    if (!wet && !built && band !== "frozen") for (const [j, from, step] of [[(i - 1 + n) % n, 0, 1], [(i + 1) % n, TILE - 1, -1]]) {
+      if (!coastAt(j)) continue;
+      for (let k = 0; k < 3; k++) { const x = from + k * step; px(x, gx(x) - 1, k === 0 ? P.seabed2 : P.seabed); if (k < 2) px(x, gx(x) - 2, P.seabed2); }
+    }
+    // an ice shelf: pressure ridges heaved up, dark cracks down into it
+    if (t === "shelf") {
+      for (let x = 0; x < TILE; x++) { if (hash(X(x) * 3) < 0.2) px(x, s - 1, P.ice2); if (hash(X(x) * 9.1) < 0.12) { px(x, s - 2, P.iceCrack); px(x, s - 3, P.iceCrack); } }
+      if (!built) { for (const x of [5, 6, 12]) px(x, s, x === 6 ? P.ice : P.ice2); glow((bf * 5) % 16, s - 1, "#ffffff", bf % 5 === 0); }
+    }
+    // salt flats: a crust cracked into plates, a few crusted lumps standing proud
+    if (t === "salt_flat" && !built) for (let x = 0; x < TILE; x++) {
+      if (X(x) % 5 === 0) px(x, gx(x) - 1, P.salt_flat2);
+      if ((X(x) + 2) % 5 === 0 || (X(x) + 3) % 5 === 0) px(x, gx(x) - 2, P.salt_flat2);
+      if (hash(X(x) * 11) < 0.1) px(x, gx(x), tint(P.salt_flat, 1.06));
+    }
+    // ice sheets: cracks running down into the ice
+    if (t === "ice") for (let x = 0; x < TILE; x++) if (hash(X(x) * 7.7) < 0.14) for (let r = 1; r < 4; r++) px(x + (r === 2 ? 1 : 0), gx(x) - r, P.iceCrack);
+    // the climate shows on the ground: frost on frozen land, snow patches on cold land, a cracked crust and shimmer on
+    // scorched land, wind ripples on hot land
+    if (!wet && band === "frozen") for (let x = 0; x < TILE; x++) if ((X(x) + i) % 3) px(x, gx(x) - 1, (X(x) % 5) ? P.white : P.ice2);
+    if (!wet && band === "cold") for (let x = 0; x < TILE; x++) if (hash(X(x) * 4.3 + 1) < 0.4 + 0.2 * Math.sin(X(x) * 0.5)) px(x, gx(x) - 1, P.white);
+    if (!wet && band === "hot" && (t === "plains" || t === "salt_flat")) for (let x = 0; x < TILE; x++) if ((X(x) + Math.round(Math.sin(X(x) * 0.3) * 2)) % 4 === 0) px(x, gx(x) - 1, tint(topCol, 1.15));
     if (!wet && band === "scorched") {
-      for (let x = 0; x < TILE; x++) if (hash(X(x) * 17) < 0.2) px(x, s - 1, P.crack);
-      if (!built && !out) { const sx = (bf * 3 + i * 5) % 16; px(sx, s + 1 + (bf % 2), "#c8a070"); }
+      for (let x = 0; x < TILE; x++) if (hash(X(x) * 17) < 0.2) { px(x, gx(x) - 1, P.crack); if (hash(X(x) * 3.3) < 0.5) px(x, gx(x) - 2, P.crack); }
+      if (!built && !out) { const sx = (bf * 3 + i * 5) % 16; px(sx, gx(sx) + 1 + (bf % 2), "#c8a070"); }
+    }
+    // growth on open land, by how warm it is: grass tufts and pebbles on mild plains, dry shrubs on hot ones, little pines
+    // on cold ones; meadow grass and flowers on fertile soil
+    if (!built && t === "plains") {
+      if (band === "mild") for (let x = 0; x < TILE; x++) {
+        const k = shape.scree[x] ? 1 : hash(X(x) * 29.1); // nothing grows on fresh scree
+        if (k < 0.32) { px(x, gx(x), k < 0.16 ? P.grass : P.grass2); if (k < 0.07) px(x, gx(x) + 1, P.grass2); }
+        else if (k > 0.95) px(x, gx(x), P.grey);
+      }
+      if (band === "hot") for (const x of [4, 11]) if (hash(X(x)) < 0.6) { px(x, gx(x), P.trunk); px(x - 1, gx(x) + 1, P.wood); px(x + 1, gx(x) + 1, P.wood); px(x, gx(x) + 1, P.trunk); }
+      if (band === "cold" || band === "frozen") for (const x of [3, 12]) if (hash(X(x) * 1.7) < 0.7) {
+        const y = gx(x); px(x, y, P.trunk);
+        for (const [dx, dr] of [[-1, 1], [0, 1], [1, 1], [-1, 2], [0, 2], [1, 2], [0, 3]]) px(x + dx, y + dr, P.leaf3);
+        px(x, y + 4, band === "frozen" ? P.white : P.leaf3);
+      }
+    }
+    if (t === "mountain" && !built) for (let x = 3; x < 13; x++) for (let r = 0; r < 5 - Math.abs(x - 8) / 1.2; r++) px(x, s + r, r > 2 ? "#e8e8f0" : x < 8 ? P.mountain : P.mountain2);
+    if (t === "mountain" && !built) for (const x of [1, 14]) { px(x, gx(x), P.mountain2); px(x + (x < 8 ? 1 : -1), gx(x), P.mountain); }
+    if (t === "fertile" && !built) for (let x = 0; x < TILE; x++) {
+      const k = shape.scree[x] ? 1 : hash(X(x) * 13.7);
+      if (k < 0.55) { px(x, gx(x), k < 0.3 ? P.leaf2 : P.leaf); if (k < 0.12) px(x, gx(x) + 1, P.leaf2); }
+      else if (k < 0.64) { px(x, gx(x), P.leaf); px(x, gx(x) + 1, k < 0.58 ? P.flower : k < 0.61 ? P.flower2 : P.white); }
     }
     if (t === "geothermal" && !built) for (const x of [4, 11]) { px(x, s - 1, P.dark); puff(x, s, "steam", x); }
+    if (t === "geothermal" && !built) for (const x of [4, 11]) for (const dx of [-2, -1, 1, 2]) if (hash(X(x + dx) * 6.1) < 0.7) px(x + dx, s - 1, Math.abs(dx) === 1 ? P.sulfur : P.sulfur2); // sulphur crusted round the vents
     if (t === "geothermal" && built) puff(1, s, "steam", 1);
     if (t === "mountain" && !built) for (let x = 3; x < 13; x++) for (let r = 0; r < 5 - Math.abs(x - 8) / 1.2; r++) px(x, s + r, r > 2 ? "#e8e8f0" : x < 8 ? P.mountain : P.mountain2);
     if (t === "fertile" && !built) for (const x of [2, 6, 9, 13]) { px(x, s, P.leaf2); px(x + 1, s, P.leaf); }
     if (t === "ore" && !built) for (const [x, h] of [[4, 2], [5, 3], [6, 2], [10, 1], [11, 2]]) for (let r = 0; r < h; r++) px(x, s + r, r === h - 1 ? P.ore : P.ore2);
+    if (t === "jungle") for (let x = 0; x < TILE; x++) if (hash(X(x) * 8.9) < 0.5) px(x, gx(x), hash(X(x)) < 0.5 ? P.leaf3 : P.leaf); // undergrowth
     if (t === "jungle") for (const [cx, h] of [[2, 5], [6, 7], [10, 6], [13, 4]]) {
       px(cx, s, P.trunk); px(cx, s + 1, P.trunk);
       const sw = (bf + cx) % 4 === 0 ? 1 : 0;
