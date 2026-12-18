@@ -21,7 +21,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 30;
+export const SAVE_VERSION = 31;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -251,6 +251,8 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
     return { ...s, version: 30, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
       rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
   },
+  // v30 -> v31: invasion campaigns (campaigns.ts): every side starts with none.
+  30: (s) => ({ ...s, version: 31, empire: allFields(s.empire) }),
 };
 function minersV28(f: any, auto: boolean, month: number): any {
   return { ...f, miners: (f.miners ?? []).map((m: any) => {

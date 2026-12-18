@@ -1,11 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GROUND, SHARED } from "./data.ts";
-import { check, economy, newGame, settle, TERRAIN_BY_ID } from "./engine.ts";
+import { GROUND, POP, SHARED } from "./data.ts";
+import { armyFood } from "./economy.ts";
+import { check, economy, newGame, settle, TERRAIN_BY_ID, tick } from "./engine.ts";
+import { autoGround, campaignAuto, campaignMonth, campaignStatus, checkCampaign, startCampaign, stopCampaign } from "./empire.ts";
 import { bombarding, breaching, checkDrop, checkInvade, checkSend, colonyOn, dropOdds, dropTargets, exposedAt, invade, landersOf, orderDrop, othersOn, sendShip, shellingOf, tickEmpire, withColony } from "./empire.ts";
 import type { Drop, Empire } from "./empire.ts";
 import { sysOf } from "./galaxy.ts";
-import { armyStrength, beaten, checkMove, fightMods, flakLosses, freeSites, garrisonCap, groundOrders, march, muster, musterSite, nextTarget, orderMove, raise, mergeStacks, routeOf, shell, shellsOf, splitStack, shieldOf, standDown, stepCost, strength, takeLosses, walkCost } from "./ground.ts";
+import { armyStrength, beaten, flip, checkMove, fightMods, flakLosses, freeSites, garrisonCap, groundOrders, march, muster, musterSite, nextTarget, orderMove, raise, mergeStacks, routeOf, shell, shellsOf, splitStack, shieldOf, standDown, stepCost, strength, takeLosses, walkCost } from "./ground.ts";
 import type { GroundEvent } from "./ground.ts";
 import { borders, freeLand, holders, syncRing } from "./shared.ts";
 import type { GameState } from "./types.ts";
@@ -555,4 +557,90 @@ test("warships in low orbit hold Shield Domes down, so drops can land under them
     assert.ok(!dropTargets(high, target).includes(i), "dome up: no drop beside the city");
     assert.ok(dropTargets(e, target).includes(i), "dome held down from low orbit");
   }
+});
+
+// ------------------------------------------------------------------ invasion campaigns (Tijmen 2026-12-18: less tedious)
+test("an Invade order gathers the force and says when it's ready, but the drop and the stacks stay yours", () => {
+  let { e, target } = siege();
+  e = startCampaign(e, target);
+  let m = 0;
+  for (; m < 60 && !e.news.some((n) => /Invasion force over .* is ready/.test(n.text)); m++) e = tickEmpire(e);
+  assert.ok(m < 60, "told when ready");
+  const l = e.landers.find((x) => x.planet === target)!;
+  assert.ok(l && l.drop === undefined, "nothing drops on its own");
+  for (let k = 0; k < 3; k++) e = tickEmpire(e);
+  assert.equal(e.news.filter((n) => /is ready/.test(n.text)).length, 1, "told once");
+  assert.equal(autoGround(e, target), false, "stacks are yours to move");
+});
+
+test("with the drop and the stacks handed over, it takes the planet with no clicks; the spare troops board again", () => {
+  let { e, target } = siege();
+  assert.equal(checkCampaign(e, target), null);
+  e = campaignAuto(campaignAuto(startCampaign(e, target), target, "drop", true), target, "march", true);
+  assert.equal(checkCampaign(e, target), "Already invading it");
+  let m = 0;
+  for (; m < 200 && e.rivals[0].colonies.some((c) => c.planet === target); m++) e = tickEmpire(e);
+  console.log("CAMPAIGN", m);
+  const mine = colonyOn(e, target)!.state;
+  assert.ok(mine.blocks.some((b) => b.district === "city" && b.owned), "the planet is yours");
+  assert.ok(m < 104, "no slower than by hand");
+  for (let k = 0; k < 2; k++) e = tickEmpire(e);
+  assert.equal(e.campaigns.length, 0, "the campaign ends itself");
+  assert.ok(e.news.some((n) => /Invasion of .* won/.test(n.text)));
+  const after = colonyOn(e, target)!.state;
+  assert.ok(!after.stacks?.length, "no stacks left eating the new colony");
+  assert.ok((after.units ?? 0) > 0, "the garrison is filled from the invasion");
+  assert.ok((after.pops ?? 0) >= 1, "conquered cities keep people");
+  assert.ok(after.stock.food > 0, "and food");
+});
+
+test("a campaign waits while the drop would be shot to pieces; stacks can be handed over; it can be called off", () => {
+  let { e, target } = siege();
+  e = startCampaign(e, target);
+  // their warships back in orbit, yours gone: troop ships still gather but nothing drops
+  e = { ...e, warships: [], rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, warships: [0, 1, 2].map((k) => newWarship(700 + k, sysOf(target), target, 0)) } : r)) };
+  assert.match(campaignStatus(e, target).blocked, /enemy warships/);
+  const held = campaignMonth(e, []);
+  assert.ok(held.yards.some((y) => y.kind === "troops" && y.target === target), "troop ships on the slipway all the same");
+  const over = campaignMonth(campaignAuto({ ...e, landers: [{ planet: target, units: 40, troops: {} }] }, target, "drop", true), []);
+  assert.equal(over.landers[0].drop, undefined, "nothing drops under their guns");
+  e = campaignAuto(e, target, "march", true);
+  assert.equal(autoGround(e, target), true);
+  e = stopCampaign(e, target);
+  assert.equal(e.campaigns.length, 0);
+});
+
+test("an army idling in orbit joins a running invasion", () => {
+  let { e, a, target } = siege();
+  e = { ...e, landers: [{ planet: a, units: 10, troops: {} }] };
+  e = tickEmpire(startCampaign(e, target));
+  assert.ok(!e.landers.some((l) => l.planet === a), "it left");
+  assert.ok(e.fleet.some((f) => f.kind === "troops" && f.from === a && f.to === target));
+});
+
+test("a city taken keeps most of its people and its share of the food store", () => {
+  const [you, them] = pair();
+  const loser = { ...them, pops: 10, stock: { ...them.stock, food: 100 } }, winner = { ...you, pops: 0, stock: { ...you.stock, food: 0 } };
+  const [w, l] = flip(winner, loser, "player", 5);
+  assert.equal(w.pops, 10 * (1 - POP.cityDeaths));
+  assert.ok(POP.cityDeaths <= 0.2);
+  assert.equal(w.stock.food, 100, "its only city: all of the store");
+  assert.equal(l.stock.food, 0);
+});
+
+test("armies eat: from the depot first, pods land with rations, and hungry stacks wear down", () => {
+  const base = { ...ring([0]), pops: 4, stacks: [{ id: 1, block: 1, units: 20, troops: {} }] };
+  const fed = { ...base, stock: { ...base.stock, food: 0 }, orbitStock: { ...base.orbitStock, food: 50 } };
+  assert.ok(armyFood(fed) > 0);
+  assert.ok(economy(fed).orbitNet.food <= -armyFood(fed) + 1e-9, "the depot feeds the troops");
+  const t = tick(fed);
+  assert.equal(t.stacks![0].units, 20, "fed troops keep their strength");
+  const starving = { ...base, stock: { ...base.stock, food: 0 }, orbitStock: { ...base.orbitStock, food: 0 } };
+  assert.ok(economy(starving).shortages.includes("food"));
+  assert.ok(tick(starving).stacks![0].units < 20, "hungry troops lose strength");
+  // a drop brings GROUND.rations months of food
+  let { e, target } = siege();
+  e = tickEmpire(troopsDown(e, target, 30));
+  const foothold = colonyOn(e, target)!.state;
+  assert.ok(foothold.stock.food > 0, "rations came down with the pods");
 });

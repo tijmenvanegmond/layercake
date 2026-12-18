@@ -92,7 +92,8 @@ export interface Economy {
   housing: number;
   pops: number;
   /** Food eaten a month by the pops and by the garrison (already in net.food). */
-  upkeep: { pops: number; troops: number };
+  /** Food eaten a month: by pops, by troops, and how much of the troops' share the depot (orbit) feeds. */
+  upkeep: { pops: number; troops: number; depot: number };
   /** What the surface uses up a month, per good (blocks and the people eating): sizes a world's export reserve and imports. */
   surfaceUse: Partial<Stock>;
   shortages: Resource[];
@@ -424,22 +425,26 @@ function economyOf(state: GameState): Economy {
   const { mine, syn, raw } = layoutOf(state);
   const n = state.blocks.length;
   const orbitStock = state.orbitStock ?? zero();
+  const farm = raw.map((r, i) => i < n && (r.add.food ?? 0) > 0 && (r.add.workers ?? 0) < 0);
   /** Housing (positive workers) and jobs; a dark block offers no jobs and houses half. */
   const people = (dark: Set<number>) => {
-    let housing = 0, demand = 0;
+    let housing = 0, demand = 0, food = 0;
     raw.forEach((r, i) => {
       const w = r.add.workers ?? 0;
       if (w > 0) housing += dark.has(i) ? Math.floor(w / 2) : w;
-      else if (!dark.has(i)) demand -= w;
+      else if (!dark.has(i)) { demand -= w; if (farm[i]) food -= w; }
     });
     const pops = state.pops ?? housing;
-    return { housing, demand, pops, staffing: demand > 0 ? Math.min(1, pops / demand) : 1 };
+    // food jobs are filled first (Tijmen 2026-12-18: a colony short of people, like a conquered one, still feeds itself)
+    const fed = food > 0 ? Math.min(1, pops / food) : 1, rest = demand - food;
+    return { housing, demand, pops, staffing: demand > 0 ? Math.min(1, pops / demand) : 1,
+      farms: fed, others: rest > 0 ? Math.min(1, Math.max(0, pops - food) / rest) : 1 };
   };
-  // unrest (pops.ts) slows every job
+  // unrest (pops.ts) slows every job but the farms
   const calm = 1 - HAPPY.slow * Math.min(1, Math.max(0, state.unrest ?? 0));
   // a damaged block works that much less (damage.ts); its housing stands
   const intact = mine.map(intactOf);
-  const staffedBy = (staffing: number) => (i: number) => ((raw[i].add.workers ?? 0) < 0 ? staffing * calm : 1) * (i < n ? intact[i] : 1);
+  const staffedBy = (p: { farms: number; others: number }) => (i: number) => ((raw[i].add.workers ?? 0) < 0 ? (farm[i] ? p.farms : p.others * calm) : 1) * (i < n ? intact[i] : 1);
   // the grid: a solar flare halves generators; a dark block's yield is gone but for half its housing
   const flare = (state.flare ?? 0) > 0;
   const lit = (ys: Yield[], dark: Set<number>) => ys.map((y, i) => {
@@ -456,7 +461,7 @@ function economyOf(state: GameState): Economy {
   let powerWanted = 0;
   {
     const first = people(dark);
-    const ys0 = lit(finish(raw, staffedBy(first.staffing)), dark);
+    const ys0 = lit(finish(raw, staffedBy(first)), dark);
     let supply = base, load = 0;
     for (const y of ys0) { const e = y.energy ?? 0; if (e > 0) supply += e; else load -= e; }
     powerWanted = load;
@@ -474,17 +479,20 @@ function economyOf(state: GameState): Economy {
       for (const i of shed) dark.add(i);
     }
   }
-  const { housing, demand, pops, staffing } = people(dark);
+  const crew = people(dark), { housing, demand, pops, staffing } = crew;
   const supply = pops;
-  const upkeep = foodUpkeep(state, pops);
-  const staffed = staffedBy(staffing);
+  const upkeep = foodUpkeep(state, pops), rations = Math.min(Math.max(0, orbitStock.food), upkeep.troops);
+  const staffed = staffedBy(crew);
 
   /** Sum yields into [surface, orbit]; research made in orbit is beamed down. */
   const split = (ys: Yield[]) => {
     const surf = zero(), orb = zero();
     ys.forEach((y, i) => { for (const k of RESOURCES) (i < n || k === "research" ? surf : orb)[k] += y[k] ?? 0; });
     for (const k of RESOURCES) surf[k] += own[k] ?? 0;
-    surf.food -= upkeep.pops + upkeep.troops; // people eat: pops per head, soldiers as the pops they were drafted from
+    // people eat: pops per head, soldiers as the pops they were drafted from. Soldiers eat from the depot first
+    // (Tijmen 2026-12-18 "if armies use food, we've got logistics going": freighters supply a front through its orbit)
+    surf.food -= upkeep.pops + upkeep.troops - rations;
+    orb.food -= rations;
     return [surf, orb];
   };
   const [s1, o1] = split(lit(finish(raw, staffed), dark));
@@ -508,7 +516,7 @@ function economyOf(state: GameState): Economy {
   // what the surface uses up a month: every block's draw, and the food people eat
   const surfaceUse: Partial<Stock> = {};
   for (let i = 0; i < n; i++) for (const k of LIFTABLE) { const v = ys[i][k] ?? 0; if (v < 0) surfaceUse[k] = r2((surfaceUse[k] ?? 0) - v); }
-  if (upkeep.pops + upkeep.troops > 0) surfaceUse.food = r2((surfaceUse.food ?? 0) + upkeep.pops + upkeep.troops);
+  if (upkeep.pops + upkeep.troops - rations > 0) surfaceUse.food = r2((surfaceUse.food ?? 0) + upkeep.pops + upkeep.troops - rations);
 
   // launches: work on running totals so an order can't move goods that aren't there
   const cap = launchCapacity(state, { dark: darkBlocks, orbitDark });
@@ -640,7 +648,7 @@ function economyOf(state: GameState): Economy {
     orbit: state.orbit.map((stack, block) => stack.map((id, level) => (id ? all[at({ block, level })] : null))),
     orbitSynergies: orbitSynergies(state.orbit),
     skyLinks: skyLinks(mine, state.orbit),
-    net, orbitNet, orbitShortages, launch, workersSupply: r2(supply), workersDemand: demand, staffing, housing, pops, upkeep, surfaceUse, shortages, synergies: syn, power,
+    net, orbitNet, orbitShortages, launch, workersSupply: r2(supply), workersDemand: demand, staffing, housing, pops, upkeep: { ...upkeep, depot: r2(rations) }, surfaceUse, shortages, synergies: syn, power,
     credits: landed ? focusCredits(mine, syn, new Set(darkBlocks)) : 0,
     repair,
   };

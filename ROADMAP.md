@@ -518,3 +518,10 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - My calls (reversible): no manual routes needed. A depot that drains a good (or needs it for builds, yards, upkeep or troop rations) and finds nothing in its own system pulls it from your nearest other system that feeds it. Loads of 20 or more, the usual lane fee (0.4 a unit, half with Freight Lines). Enemy-held systems on the way are flown around; if none is open, nothing goes. Lane routes stay for fixed hauls.
 - Troops eat from their colony's depot (invasions thread); here their colony asks for 6 months of rations, so beachheads get fed from home.
 - Rivals switch food to drain on worlds that eat more than they grow, so their convoys run too.
+
+## Invasions run themselves; conquered cities live (2026-12-18)
+- Tijmen: "Invading is a bit too tedious, managing armies is a drag, invaded cities drop to pop 0, and make any food", then "if armies use food, we've got logistics going".
+- My calls (reversible): one Invade button on an enemy colony. Troop ships are built at your nearest colony until the force is 1.5x their troops after expected flak, two at a time, and keep coming as reinforcements. Idle armies in orbit join in. Fleets stay yours to move.
+- First version also dropped and marched on its own; Tijmen: "instead of tedious it's now boring", picked "you decide, the chores run": you're told once when the force is ready, the best block is a one-click Drop button (or pick another), and the stacks are yours (a far order fights its way there). Auto drop and Auto march toggles hand those over per invasion.
+- Taken cities: a fifth of their people die or flee (was half), their share of the food store comes along; on victory the troops fill the garrison and the rest board their ships again (so they stop eating the new colony bare). Farms are staffed first and keep working under unrest.
+- Armies eat: from the depot first (so freighters supply a front), then the store; out of food, stacks lose a tenth a month. Pods bring 6 months of rations. Food shipping between systems is the other thread's.
