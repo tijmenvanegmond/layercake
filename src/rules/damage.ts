@@ -6,7 +6,8 @@
 // stands ruined until it is repaired.
 // Repair is automatic: a block left alone for DAMAGE.calm months heals a little each month, faster beside one of your
 // cities and with Construction Drones, paid in minerals as the colony can spare them (economy.ts counts the cost, the
-// month's tick heals). Every side's colonies repair the same way. Kept general so later hazards (floods) can wound too.
+// month's tick heals). Every side's colonies repair the same way. Empty ground (nothing built) takes no damage at all and
+// sheds any it had (Tijmen 2026-12-18). Kept general so later hazards (floods) can wound too.
 // Pure.
 import { DAMAGE } from "./data.ts";
 import { buildingsOn, ringDist, withoutBuilding } from "./ring.ts";
@@ -26,6 +27,8 @@ export function damageStage(b: Block | undefined): "ok" | "damaged" | "wrecked" 
 export const tooDamaged = (b: Block | undefined) =>
   damageOf(b) >= DAMAGE.noBuild ? `Too damaged to build on (${Math.round(damageOf(b))}%): it must be repaired below ${DAMAGE.noBuild}% first` : null;
 
+/** Nothing built on it: bombs, shells and quakes leave it as it was. */
+export const isBare = (b: Block) => !b.district && !buildingsOn(b).length;
 /** Is this block one of the colony's own (not held by someone else on the ring)? */
 const mine = (b: Block) => !b.holder && (b.owned || !!b.taken);
 
@@ -45,7 +48,8 @@ function fall(b: Block, f: Fall): Block {
  *  structure (`pick`, else nextFall) and the rest carries on. Returns the new state and the names of what fell. */
 export function wound(s: GameState, i: number, pts: number, pick?: (b: Block) => Fall | null): { s: GameState; fell: Fall[] } {
   const b0 = s.blocks[i];
-  if (!b0 || pts <= 0 || !mine(b0)) return { s, fell: [] };
+  // empty ground takes no devastation (Tijmen 2026-12-18): there is nothing on it to wreck
+  if (!b0 || pts <= 0 || !mine(b0) || isBare(b0)) return { s, fell: [] };
   let b: Block = b0, d = damageOf(b0) + pts;
   const fell: Fall[] = [];
   while (d >= DAMAGE.ruin) {
@@ -83,8 +87,10 @@ export function repairPlan(s: GameState, minerals: number): { points: Record<num
 
 /** Mend what the month's repair plan paid for (the minerals are already in the economy's net). */
 export function mend(blocks: Block[], points: Record<number, number>): Block[] {
-  if (!Object.keys(points).length) return blocks;
+  if (!Object.keys(points).length && !blocks.some((b) => b.damage !== undefined && isBare(b))) return blocks;
   return blocks.map((b, i) => {
+    // ground cleared of everything carries no devastation: a demolished ruin leaves clean ground
+    if (b.damage !== undefined && isBare(b)) { const { damage: _d, hitAt: _h, ...rest } = b; return rest; }
     const p = points[i];
     if (!p) return b;
     const d = Math.round((damageOf(b) - p) * 100) / 100;

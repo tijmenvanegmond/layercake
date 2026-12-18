@@ -320,3 +320,19 @@ test("a version 29 save loads: bomb wear turns into block damage on the 0..100 s
   assert.equal((st as any).bombed, undefined);
   assert.equal(st.blocks[3].damage, undefined);
 });
+
+test("a version 30 save loads: every body learns its sunlight, colonies get their air and warmth, the sea stays put", () => {
+  let e = newEmpire(6);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const old = JSON.parse(JSON.stringify({ version: 30, empire: e, colony: a }));
+  old.empire.galaxy.systems = old.empire.galaxy.systems.map((x: any) => ({ ...x, planets: x.planets.map(({ sun: _s, ...p }: any) => p) }));
+  old.empire.colonies = old.empire.colonies.map((x: any) => { const { climate: _c, ...st } = x.state; return { ...x, state: st }; });
+  const before = old.empire.colonies.find((x: any) => x.planet === a).state.blocks;
+  const s = migrate(old)!;
+  assert.equal(s.version, SAVE_VERSION);
+  assert.ok(s.empire.galaxy.systems.every((x) => x.planets.every((p) => typeof p.sun === "number")));
+  const st = s.empire.colonies.find((x) => x.planet === a)!.state;
+  assert.equal(st.climate!.sea, 1);
+  assert.deepEqual(st.blocks.map((b) => b.terrain), before.map((b: any) => b.terrain), "no ground floods or dries");
+});

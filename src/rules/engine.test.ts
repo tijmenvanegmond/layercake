@@ -973,7 +973,7 @@ test("buildable ground: open land lists what can go on it, blocked land says why
   assert.deepEqual(siteOf(wild, 1)!.open, ["city", "industry", "farm", "energy", "military"]);
   assert.deepEqual(siteOf(wild, 2)!.open, [], "water before Ocean Platforms");
   assert.equal(siteOf(wild, 2)!.why, "Water: reclaim (Land Reclamation) or research Ocean Platforms first");
-  assert.deepEqual(siteOf({ ...wild, techs: ["ocean_platforms"] }, 2)!.open, ["city", "industry", "farm"]);
+  assert.deepEqual(siteOf({ ...wild, techs: ["ocean_platforms"] }, 2)!.open, ["city", "industry", "farm", "energy"]);
   assert.equal(siteOf(wild, 3)!.why, "Jungle: clear jungle first", "a feature says what opens it up");
   const poor = { ...wild, stock: { ...wild.stock, minerals: 0 } }, rich = { ...wild, stock: { ...wild.stock, minerals: 1e6 } };
   for (let i = 1; i < 5; i++) for (const d of DISTRICTS) {

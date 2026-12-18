@@ -3,6 +3,7 @@
 // A block with a district opens on its card (level, slots, this month's yield, jobs, power, focus, synergies, defence);
 // hovering a choice shows its full stats in the one pixel tooltip (what it makes and uses, what the colony gains, the
 // level track for a level-up).
+import { blockClimate } from "../rules/climate.ts";
 import { BUILDINGS, CITY_FOCI, DISTRICTS, LANDER, LEVELS, ORBITALS, TERRAIN_ACTIONS, DAMAGE } from "../rules/data.ts";
 import { buildingsOn, districtName, isLandingSite, nextLevel, SLOTS, fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, heightBonus, levelOf, levelPerk, maxLevelOf, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, buildEtas, queueEta, queuedOn, TERRAIN_BY_ID, damageOf, damageStage } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
@@ -187,7 +188,7 @@ function itemTip(s: GameState, a: Action): string {
   switch (a.kind) {
     case "district": { const d = DISTRICT_BY_ID[a.id]; own = effectRows({ add: d.yield }); desc = d.garrison || d.fort ? `Holds ${d.garrison ?? 0} more infantry; ${d.fort ?? 0} month longer to take` : ""; break; }
     case "building": {
-      const x = BUILDING_BY_ID[a.id], hb = b.district ? heightBonus(b, a.id, s.techs) : null;
+      const x = BUILDING_BY_ID[a.id], hb = b.district ? heightBonus(b, a.id, s.techs, s.climate) : null;
       desc = x.desc; own = effectRows(x.effect);
       // what the height of this very block adds (a Wind Turbine's wind)
       if (hb) own += row(`⛰ Height ${b.height}`, yieldChips(hb) || `<span class="ch">nothing at sea level</span>`);
@@ -237,7 +238,7 @@ function headerHtml(s: GameState, t: Target) {
       + `<div class="mz">${slots}</div>${here ? `<div class="cy">${yieldChips(here.yield)}</div>` : ""}<div class="mz">Paid from orbit 🛰 (launch ⬆${cap.up}/mo) · ${layerDesc(t.level)}</div>`;
   }
   const bits = b.vision === 0 ? ["unknown ground: survey it from high orbit (your cities also see 1 block past their reach)"] : [TERRAIN_BY_ID[b.terrain].name + (b.height ? ` h${b.height}` : ""),
-    b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "underground unknown"];
+    ...(blockClimate(s, b) ? [blockClimate(s, b)] : []), b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "underground unknown"];
   const tr = TERRAIN_BY_ID[b.terrain];
   const feature = b.vision === 0 ? "" : [tr.blocker ? `${tr.blocker}.` : "", b.terrain === "ruins" && b.vision >= 2 ? `Excavating finds ${ruinFind(s.seed, t.block).text}.` : b.terrain === "ruins" ? "A deep scan shows what excavating would find." : "",
     b.owned && !b.district ? (tr.keep ?? []).filter((k) => !k.tech || s.techs.includes(k.tech)).map((k) => `${k.desc}.`).join(" ") : ""].filter(Boolean).join(" ");

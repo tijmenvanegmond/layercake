@@ -2,6 +2,7 @@
 // This file holds a new planet and the monthly tick; the rest lives in ring.ts (lookups and block helpers),
 // economy.ts (yields, power, launches, food) and actions.ts (costs, check, order, apply, preview), all re-exported here.
 import { build } from "./actions.ts";
+import { climateFor, laySea } from "./climate.ts";
 import { coreMonth } from "./core.ts";
 import { mend } from "./damage.ts";
 import { BODIES, EVENTS, EVENTS_EVERY, POP, SCAN, START_ORBIT, START_STOCK } from "./data.ts";
@@ -16,7 +17,7 @@ export * from "./core.ts";
 export * from "./damage.ts";
 
 /** A fresh planet, still unseen: the colony ship is in orbit. Terrain is seeded by class but hidden by fog. */
-export function newGame(seed: number, size: number, planetClass: string): GameState {
+export function newGame(seed: number, size: number, planetClass: string, sun?: number): GameState {
   const cls = CLASS_BY_ID[planetClass];
   if (!cls) throw new Error(`unknown planet class ${planetClass}`);
   const body = BODIES[cls.body ?? "planet"];
@@ -32,8 +33,11 @@ export function newGame(seed: number, size: number, planetClass: string): GameSt
   });
   // every planet gets at least one decent landing site
   if (!blocks.some((b) => b.terrain === "plains" || b.terrain === "fertile")) Object.assign(blocks[Math.floor(r() * n)], { terrain: "plains", height: 1 });
-  const orbit = blocks.map(emptyOrbit);
-  return { seed, planetClass, phase: "orbit", scansLeft: SCAN.sweeps, blocks, orbit, stock: { ...START_STOCK },
+  // the sea goes over the ground (climate.ts): its own stream, so the terrain draws above stay as they were
+  const climate = climateFor(seed, planetClass, sun);
+  const wet = laySea(blocks, climate, rng((seed ^ 0x51a) >>> 0));
+  const orbit = wet.map(emptyOrbit);
+  return { seed, planetClass, phase: "orbit", scansLeft: SCAN.sweeps, blocks: wet, orbit, ...(climate ? { climate } : {}), stock: { ...START_STOCK },
     orbitStock: { ...START_ORBIT }, lifts: [], queue: [], techs: [], tick: 0, pops: 0,
     log: [], nextEvent: EVENTS_EVERY.max };
 }

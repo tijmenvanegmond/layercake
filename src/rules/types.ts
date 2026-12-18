@@ -90,6 +90,10 @@ export interface BuildingDef {
   happy?: number;
   /** Only on blocks of these terrains, until `anyTerrainTech` is known. */
   terrain?: string[];
+  /** Runs on wind (climate.ts windOf): its output goes with how thick the air is; nothing on an airless world. */
+  wind?: boolean;
+  /** Runs on the tide: only on water next to land, +1 power per shore beside it (climate.ts). */
+  tidal?: boolean;
   anyTerrainTech?: string;
   /** Taps the planet's molten core (core.ts): output scales with the heat left, and each lit one drains it. */
   core?: boolean;
@@ -365,6 +369,14 @@ export interface EventDef {
 export interface LogEntry { tick: number; text: string; kind: "good" | "bad" | "info" }
 
 export type Zone = "hot" | "temperate" | "cold";
+/** How thick a world's air is (climate.ts): it shifts the temperature and drives the wind. */
+export type Atmo = "none" | "thin" | "normal" | "thick" | "crushing";
+/** A world's climate band at one height (climate.ts bandOf). */
+export type Band = "scorched" | "hot" | "mild" | "cold" | "frozen";
+/** A world's climate (climate.ts, Tijmen 2026-12-17): `temp` in degrees at height 1 (each level up is CLIMATE.lapse
+ *  colder), how thick the air is, and the sea level: blocks lower than `sea` are under water. Rings, belts and hand-built
+ *  test states have none and behave as before. */
+export interface Climate { temp: number; atmo: Atmo; sea: number }
 export interface PlanetClassDef {
   id: string;
   name: string;
@@ -421,6 +433,8 @@ export interface SystemPlanet {
   seed: number;
   /** A moon's planet (its index in the system). */
   parent?: number;
+  /** Sunlight here, 1 = a yellow star at 1 AU (luminosity / orbit squared): it sets the world's temperature (climate.ts). */
+  sun?: number;
 }
 
 export interface StarSystem {
@@ -466,6 +480,8 @@ export interface Block {
   damage?: number;
   /** The colony's month (GameState.tick) this block last took damage: repairs wait DAMAGE.calm months after it. */
   hitAt?: number;
+  /** Under the sea or an ice shelf (climate.ts): the ground it covers, which Reclaim brings back. */
+  under?: string;
 }
 
 /** 0 = unknown, 1 = seen from orbit (terrain, height), 2 = surveyed (deposit too). */
@@ -535,6 +551,8 @@ export interface GameState {
   flare?: number;
   /** Last month ended with blocks shed for want of power (so the log says so once, not every month). */
   browned?: boolean;
+  /** Sea level, temperature and air (climate.ts); undefined on rings and belts: no climate. */
+  climate?: Climate;
   /** Heat left in the planet's molten core (core.ts); undefined = untouched (full). Shared planets keep it in step. */
   core?: number;
   /** Heat this colony's taps drew this month, for syncing a shared core (cleared by the sync). */

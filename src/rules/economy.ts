@@ -1,10 +1,11 @@
 // A colony's economy: synergies, yields, staffing, power, launches and food. economy() is memoised per state.
-import { AUTO_LIFT, CITY, DEPOT, HAPPY, LANDER, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SKY_LINKS, SYNERGIES, TERRAIN_BONUSES, LEVELS } from "./data.ts";
+import { AUTO_LIFT, CLIMATE, CITY, DEPOT, HAPPY, LANDER, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SKY_LINKS, SYNERGIES, TERRAIN_BONUSES, LEVELS } from "./data.ts";
 import { actionName, baseYield, bodyOf, BUILDING_BY_ID, buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, hasBuilding, isCliff, isOrbital, matches, ORBITAL_BY_ID, orbitals, techSum, TERRAIN_BY_ID, waitingFor, focusMult, isHub, levelOf } from "./ring.ts";
+import { bandAt, shoresOf, windOf } from "./climate.ts";
 import { coreRichness, fadeOf, heatOf, tapFactor } from "./core.ts";
 import { intactOf, repairPlan } from "./damage.ts";
 import { OUTPUTS, RESOURCES } from "./types.ts";
-import type { Block, Effect, TerrainBonusDef, GameState, Layer, Lift, Mult, Plan, OrbitSynergyDef, Resource, SkyLinkDef, Stock, SynergyDef, Yield } from "./types.ts";
+import type { Block, Climate, Effect, TerrainBonusDef, GameState, Layer, Lift, Mult, Plan, OrbitSynergyDef, Resource, SkyLinkDef, Stock, SynergyDef, Yield } from "./types.ts";
 
 export interface ActiveSynergy { synergy: SynergyDef; a: number; b: number }
 
@@ -192,7 +193,8 @@ function orbitIndex(orbit: (string | null)[][]): (p: OrbitPos) => number {
 
 /** Raw yield of each block (district + building + terrain bonus + synergies), then each orbit slot
  *  (end 0 levels, then end 1 levels), before staffing and shortages. */
-export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], techs: string[] = [], syn = activeSynergies(blocks, techs), heat = 1, rich = 1): { add: Yield; mult: Mult; sources: string[] }[] {
+export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], techs: string[] = [], syn = activeSynergies(blocks, techs), heat = 1, rich = 1, climate?: Climate): { add: Yield; mult: Mult; sources: string[] }[] {
+  const wind = windOf(climate);
   const out = [...blocks, ...orbit.flat()].map(() => ({ add: {} as Yield, mult: {} as Mult, sources: [] as string[] }));
   const apply = (i: number, e: Effect | undefined, why: string) => {
     if (!e) return;
@@ -210,7 +212,10 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], tech
       const bd = BUILDING_BY_ID[id], k = bd.core ? tapFactor(heat, techs, rich) : 1;
       // a Core Tap goes with the core (core.ts): more from a hot, rich one, less as it cools, nothing from a dead one
       if (k !== 1) apply(i, { add: scaleYield(bd.effect.add ?? {}, k) }, `${bd.name} at ${Math.round(k * 100)}%: the core is ${heat <= 0 ? "cold" : heat < fadeOf(techs) ? "cooling" : "hot"}`);
+      else if (bd.wind && wind !== 1) apply(i, { add: scaleYield(bd.effect.add ?? {}, wind) }, `${bd.name} ×${wind}: ${climate ? CLIMATE.atmo[climate.atmo].name.toLowerCase() : ""}`);
       else apply(i, bd.effect, `${bd.name}: ${bd.desc}`);
+      // the tide works on a shore (climate.ts)
+      if (bd.tidal) { const sh = shoresOf(blocks, i); if (sh) apply(i, { add: { energy: 2 * sh } }, `Tide on ${sh} shore${sh > 1 ? "s" : ""}: +${2 * sh} power`); }
     }
     if (b.district === "city" && b.focus && FOCUS_BY_ID[b.focus]) {
       const f = FOCUS_BY_ID[b.focus], k = focusMult(b);
@@ -226,8 +231,11 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], tech
       if (tb.tech && !techs.includes(tb.tech)) continue;
       if (tb.district !== b.district || (tb.terrain && tb.terrain !== b.terrain) || (tb.deposit && tb.deposit !== b.deposit)
         || (tb.building && !hasBuilding(b, tb.building))) continue;
-      for (let k = 0, levels = bonusLevels(tb, b.height); k < levels; k++) apply(i, tb.effect, tb.desc);
+      const e = tb.building && BUILDING_BY_ID[tb.building]?.wind && wind !== 1 ? { add: scaleYield(tb.effect.add ?? {}, wind) } : tb.effect;
+      for (let k = 0, levels = bonusLevels(tb, b.height); k < levels; k++) apply(i, e, tb.desc);
     }
+    // a generator on scorched ground runs on the heat (climate.ts)
+    if (climate && b.district === "energy" && bandAt(climate, Math.max(b.height, climate.sea)) === "scorched") apply(i, { add: { energy: CLIMATE.thermal } }, `Scorched ground: +${CLIMATE.thermal} power from the heat`);
   });
   // a hub (isHub) takes more from the synergies that land on it (gains only)
   const hub = (k: number, e: Effect | undefined) => (e && k < blocks.length && isHub(blocks[k]) ? boosted(e, 1 + LEVELS.hubBoost) : e);
@@ -254,11 +262,12 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], tech
 const bonusLevels = (tb: TerrainBonusDef, height: number) => (tb.minHeight === undefined ? 1 : height < tb.minHeight ? 0 : tb.perLevel ? height - tb.minHeight + 1 : 1);
 /** What a building's height bonuses add on this block as it stands (a Wind Turbine's wind, an Observatory's thin air).
  *  Null if its yield doesn't depend on height. */
-export function heightBonus(b: Block, building: string, techs: readonly string[]): Yield | null {
+export function heightBonus(b: Block, building: string, techs: readonly string[], climate?: Climate): Yield | null {
   const bonuses = TERRAIN_BONUSES.filter((tb) => tb.building === building && tb.district === b.district && tb.minHeight !== undefined && (!tb.tech || techs.includes(tb.tech)));
   if (!bonuses.length) return null;
   const add: Yield = {};
-  for (const tb of bonuses) for (const [k, v] of Object.entries(tb.effect.add ?? {}) as [keyof Yield, number][]) add[k] = (add[k] ?? 0) + v * bonusLevels(tb, b.height);
+  const w = BUILDING_BY_ID[building]?.wind ? windOf(climate) : 1;
+  for (const tb of bonuses) for (const [k, v] of Object.entries(tb.effect.add ?? {}) as [keyof Yield, number][]) add[k] = (add[k] ?? 0) + v * w * bonusLevels(tb, b.height);
   return add;
 }
 
@@ -407,7 +416,7 @@ function economyOf(state: GameState): Economy {
   // blocks enemy troops hold produce nothing for you (and their cities house none of your workers)
   const mine = state.blocks.some((b) => b.holder) ? state.blocks.map((b) => (b.holder ? { ...b, district: null, building: null, building2: null, building3: null, focus: undefined } : b)) : state.blocks;
   const syn = activeSynergies(mine, state.techs);
-  const raw = rawYields(mine, state.orbit, state.techs, syn, heatOf(state), coreRichness(state));
+  const raw = rawYields(mine, state.orbit, state.techs, syn, heatOf(state), coreRichness(state), state.climate);
   const n = state.blocks.length;
   const orbitStock = state.orbitStock ?? zero();
   /** Housing (positive workers) and jobs; a dark block offers no jobs and houses half. */

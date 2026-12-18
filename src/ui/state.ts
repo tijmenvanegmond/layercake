@@ -3,6 +3,7 @@
 import { colonyOn, gameOver, newEmpire, newFaction, rivalOn, spawnRivals, withColony } from "../rules/empire.ts";
 import type { Outcome } from "../rules/empire.ts";
 import { colonyView } from "../rules/logistics.ts";
+import { keptClimate, withSun } from "../rules/climate.ts";
 import { musterSite } from "../rules/ground.ts";
 import { groupLoose } from "../rules/navy.ts";
 import type { Empire } from "../rules/empire.ts";
@@ -21,7 +22,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 30;
+export const SAVE_VERSION = 31;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -251,6 +252,19 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
     return { ...s, version: 30, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
       rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
   },
+  // v30 -> v31: climate (climate.ts). Every body learns its sunlight; every colony gets its world's air and warmth, but
+  // keeps its sea where it was (level 1) and liquid, so no land that was dry floods and no sea freezes or boils away.
+  30: (s) => {
+    const galaxy = { ...s.empire.galaxy, systems: s.empire.galaxy.systems.map(withSun) };
+    const colony = (c: any) => {
+      if (!c.state?.blocks || c.state.climate) return c;
+      const p = planetOf(galaxy, c.planet);
+      const climate = keptClimate(c.state.seed, c.state.planetClass, p?.sun);
+      return climate ? { ...c, state: { ...c.state, climate } } : c;
+    };
+    return { ...s, version: 31, empire: { ...s.empire, galaxy, colonies: s.empire.colonies.map(colony),
+      rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
+  },
 };
 function minersV28(f: any, auto: boolean, month: number): any {
   return { ...f, miners: (f.miners ?? []).map((m: any) => {
@@ -371,7 +385,7 @@ function load(): Save | null {
 
 const firstRocky = (x: StarSystem) => x.planets.find((p) => p.kind === "rocky")!;
 /** A stand-in planet so views always have a GameState before any ship has gone anywhere. */
-const placeholder = (x: StarSystem) => { const p = firstRocky(x); return newGame(p.seed, p.size, p.planetClass); };
+const placeholder = (x: StarSystem) => { const p = firstRocky(x); return newGame(p.seed, p.size, p.planetClass, p.sun); };
 
 /** Can this body be looked at as a ring (gas giants and belts have no ground to show)? */
 export const viewable = (p: SystemPlanet | undefined) => !!p && p.kind !== "gas" && p.kind !== "belt" && !!CLASS_BY_ID[p.planetClass];
@@ -379,7 +393,7 @@ export const viewable = (p: SystemPlanet | undefined) => !!p && p.kind !== "gas"
 const wild = new Map<number, GameState>();
 function wildView(e: Empire, id: number): GameState {
   let s = wild.get(id);
-  if (!s) { const p = planetOf(e.galaxy, id)!; s = newGame(p.seed, p.size, p.planetClass); wild.set(id, s); }
+  if (!s) { const p = planetOf(e.galaxy, id)!; s = newGame(p.seed, p.size, p.planetClass, p.sun); wild.set(id, s); }
   return s;
 }
 

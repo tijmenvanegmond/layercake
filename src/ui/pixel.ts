@@ -4,7 +4,8 @@
 // synergy arcs and orbit. Animation frames tick 6 times a second of unpaused play; each block animates in its own short
 // bursts (blockFrame), so the ring never moves all at once.
 import { buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, isLandingSite, isTap, levelOf, maxLevelOf, slotsOf, TERRAIN_BY_ID } from "../rules/engine.ts";
-import type { Block } from "../rules/types.ts";
+import type { Block, Climate } from "../rules/types.ts";
+import { bandAt } from "../rules/climate.ts";
 import { ui } from "./state.ts";
 import { $, svg } from "./util.ts";
 import { ringDetail } from "./camera.ts";
@@ -29,7 +30,8 @@ const P = {
   ore: "#e0905a", cry: "#c890ff", oil: "#14121a",
   plains: "#b8a060", plains2: "#8e7a48", fertile: "#6aa844", fertile2: "#4a7a30", mountain: "#9a90a0", mountain2: "#6e6678",
   water: "#3a80c8", water2: "#2a5c98", foam: "#a8d8ff", ore_t: "#b0603e", ore2: "#80483a", geo: "#d0802e", geothermal2: "#8a5028",
-  volcano: "#6a3a2e", volcano2: "#4a2a24", jungle: "#3a7a38", jungle2: "#2a5a2a", ice: "#d8eef8", ice2: "#a0c8e0", swamp: "#4e6034", swamp2: "#2e4a3a",
+  volcano: "#6a3a2e", volcano2: "#4a2a24", jungle: "#3a7a38", jungle2: "#2a5a2a", ice: "#d8eef8", ice2: "#a0c8e0", seabed: "#c8b888", seabed2: "#9a8a62",
+  salt_flat: "#e4dcc8", salt_flat2: "#b4aa94", swamp: "#4e6034", swamp2: "#2e4a3a",
   crater: "#7a6a58", crater2: "#5a4c40", ruins: "#a89a78", ruins2: "#7a6c58",
   toxic_marsh: "#6a7a24", toxic_marsh2: "#3e4a1c", tox: "#b8e030", tox2: "#7aa020", crystal_spires: "#8a78a8", crystal_spires2: "#5e4e78",
   chasm: "#2a2234", chasm2: "#3a3048", wreck: "#8a7a64", wreck2: "#6a5c4c", hull: "#8a90a0", hull2: "#5a6070",
@@ -174,7 +176,7 @@ const NO_SITES: Sites = { open: [], closed: [] };
  *  `tethers`: blocks with a space elevator overhead (its foot stands in the building slot, its cable runs up out of the strip).
  *  `heat`: what is left of the molten core (core.ts): the mantle dims as it cools and goes dark once it is dead.
  *  `sites`: closed ground (nothing can be built on it) is hatched and darker. */
-export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet", heat = 1, glows: Glow[] = [], sites: Sites = NO_SITES): Uint8ClampedArray {
+export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet", heat = 1, glows: Glow[] = [], sites: Sites = NO_SITES, climate?: Climate): Uint8ClampedArray {
   const n = blocks.length, W = n * TILE, buf = new Uint8ClampedArray(W * H * 4);
   const unlit = new Set(dark), closed = new Set(sites.closed), mending = new Set(sites.mending ?? []);
   let f = 1, dim = 1, x0 = 0, out = false;
@@ -233,14 +235,23 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     out = unlit.has(i);
     dim = (colony && !b.owned ? 0.72 : 1) * (out ? 0.55 : 1) * (closed.has(i) ? 0.72 : 1);
     const seen = b.vision >= 1;
-    const s = surfaceRow(seen ? b.height : 1);
+    // the sea (climate.ts): a block under it has its own ground (`g`) low down and the water's surface (`s`) up at the
+    // sea level, so the waterline runs level round the whole ring; an ice shelf is that water frozen at the top
+    const wet = seen && (b.terrain === "water" || b.terrain === "shelf");
+    const g = surfaceRow(seen ? b.height : 1), s = wet && climate ? Math.max(g, surfaceRow(climate.sea)) : g;
+    const band = seen && climate ? bandAt(climate, Math.max(b.height, climate.sea)) : "mild";
     // ---- strata: molten mantle (rows 0-2), crust, deposit seam (rows 4-6), deep rock, rock bands, clay, soil, topsoil
-    const terr = seen ? b.terrain : "fog";
+    const terr = seen ? (wet ? "seabed" : b.terrain) : "fog";
     const topCol = P[(terr === "ore" ? "ore_t" : terr === "geothermal" ? "geo" : terr) as keyof typeof P] ?? TERRAIN_BY_ID[b.terrain]?.color ?? P.plains;
     const soilCol = P[(terr + "2") as keyof typeof P] ?? P.plains2;
     const X = (x: number) => i * TILE + x; // column round the whole ring, so patterns run on across blocks
     for (let x = 0; x < TILE; x++) for (let r = 0; r < s; r++) {
       const k = hash(i * 977 + x * 31 + r * 7);
+      if (r >= g) { // open water over the sea bed, lighter near the top; an ice shelf's top rows are ice
+        const fromTop = s - 1 - r, ice = b.terrain === "shelf" && fromTop < 2;
+        px(x, r, ice ? (fromTop === 0 ? P.ice : P.ice2) : fromTop < 2 ? P.water : (X(x) + r + (bf >> 2)) % 7 === 0 ? P.water : P.water2);
+        continue;
+      }
       if (r < 4 && (body === "moon" || heat <= 0)) { px(x, r, k < 0.5 ? P.deep2 : P.crust); continue; } // a small moon's core is cold, and so is a dead one
       if (r < 3) { // the mantle glows on its own: slow bright currents, dark cracks
         const flow = Math.sin(X(x) * 0.31 + frame * 0.35 + r * 1.7) + Math.sin(X(x) * 0.13 - frame * 0.2);
@@ -257,8 +268,8 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       const wob = Math.round(Math.sin(X(x) * 0.4) * 0.8), rr = r + wob;
       let col: string;
       if (rr < 11) col = k < 0.5 ? P.deep1 : P.deep2;
-      else if (r < s - 4) { const band = Math.floor(rr / 3); col = rr % 3 === 0 ? P.rock3 : band % 2 ? P.rock1 : P.rock2; if (k < 0.05) col = P.pebble; }
-      else col = r < s - 2 ? P.clay : r < s - 1 ? soilCol : topCol;
+      else if (r < g - 4) { const band = Math.floor(rr / 3); col = rr % 3 === 0 ? P.rock3 : band % 2 ? P.rock1 : P.rock2; if (k < 0.05) col = P.pebble; }
+      else col = r < g - 2 ? P.clay : r < g - 1 ? soilCol : topCol;
       px(x, r, col);
     }
     // a ring habitat stands on its hull: plates and ribs under a few rows of made soil, running lights on the outer skin
@@ -296,6 +307,14 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     // ---- terrain features
     const t = b.terrain, built = !!b.district;
     if (t === "water") for (let x = 0; x < TILE; x++) { px(x, s - 1, (x + bf) % 6 === 0 ? P.foam : P.water); if ((x + bf) % 5 === 0) px(x, s - 2, P.water); }
+    if (t === "shelf") { for (let x = 0; x < TILE; x++) if (hash(X(x) * 3) < 0.2) px(x, s - 1, P.ice2); if (!built) glow((bf * 5) % 16, s - 1, "#ffffff", bf % 5 === 0); }
+    if (t === "salt_flat" && !built) for (let x = 0; x < TILE; x++) if (hash(X(x) * 11) < 0.25) px(x, s - 1, P.salt_flat2);
+    // the climate shows on the ground: frost on frozen land, a cracked crust and shimmer on scorched land
+    if (!wet && band === "frozen") for (let x = 0; x < TILE; x++) if ((X(x) + i) % 3) px(x, s - 1, (X(x) % 5) ? P.white : P.ice2);
+    if (!wet && band === "scorched") {
+      for (let x = 0; x < TILE; x++) if (hash(X(x) * 17) < 0.2) px(x, s - 1, P.crack);
+      if (!built && !out) { const sx = (bf * 3 + i * 5) % 16; px(sx, s + 1 + (bf % 2), "#c8a070"); }
+    }
     if (t === "geothermal" && !built) for (const x of [4, 11]) { px(x, s - 1, P.dark); puff(x, s, "steam", x); }
     if (t === "geothermal" && built) puff(1, s, "steam", 1);
     if (t === "mountain" && !built) for (let x = 3; x < 13; x++) for (let r = 0; r < 5 - Math.abs(x - 8) / 1.2; r++) px(x, s + r, r > 2 ? "#e8e8f0" : x < 8 ? P.mountain : P.mountain2);
@@ -619,7 +638,7 @@ export function drawCore(frame: number, heat: number, body: string, taps: { i: n
 
 // ------------------------------------------------------------------ canvas
 let canvas: HTMLCanvasElement | null = null, warp: Warp | null = null, coreCv: HTMLCanvasElement | null = null;
-let current: { taps: { i: number; lit: boolean }[]; blocks: Block[]; colony: boolean; army: Soldier[]; dark: number[]; tethers: number[]; body: string; heat: number; glows: Glow[]; sites: Sites; key: string; ver: number } | null = null;
+let current: { taps: { i: number; lit: boolean }[]; blocks: Block[]; colony: boolean; army: Soldier[]; dark: number[]; tethers: number[]; body: string; heat: number; glows: Glow[]; sites: Sites; climate?: Climate; key: string; ver: number } | null = null;
 let ver = 0;
 let shown = "";
 /** Seconds of unpaused play: animations hold still while paused and never restart on a re-render. */
@@ -641,11 +660,11 @@ function ensureCanvas() {
 const active = () => ui.view === "planet" && ui.art.pixel;
 
 /** Called by renderPlanet with the blocks to show (the ghost preview included). Redraws only if they changed. */
-export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet", heat = 1, glows: Glow[] = [], sites: Sites = NO_SITES) {
-  const key = JSON.stringify(blocks) + colony + JSON.stringify(army) + dark.join(",") + "|" + tethers.join(",") + body + warpGeo.inv + "|" + heat
+export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet", heat = 1, glows: Glow[] = [], sites: Sites = NO_SITES, climate?: Climate) {
+  const key = JSON.stringify(blocks) + colony + JSON.stringify(army) + dark.join(",") + "|" + tethers.join(",") + body + warpGeo.inv + "|" + heat + "|" + JSON.stringify(climate ?? null)
     + "|" + glows.map((g) => `${g.seam}${g.mode}${g.good}${g.bad}`).join(",") + "|" + sites.closed.join(",") + "|" + (sites.mending ?? []).join(",");
   const taps = blocks.flatMap((b, i) => (b.vision >= 1 && isTap(b) ? [{ i, lit: !dark.includes(i) }] : []));
-  if (current?.key !== key) current = { taps, blocks, colony, army, dark, tethers, body, heat, glows, sites, key, ver: ++ver };
+  if (current?.key !== key) current = { taps, blocks, colony, army, dark, tethers, body, heat, glows, sites, climate, key, ver: ++ver };
   draw();
 }
 
@@ -680,7 +699,7 @@ function draw() {
     coreCv!.getContext("2d")!.putImageData(new ImageData(drawCore(frame, current.heat, current.body, current.taps, current.blocks.length), CORE_PX, CORE_PX), 0, 0);
   }
   warp!.resize(size);
-  warp!.draw(drawStrip(current.blocks, frame, light, current.colony, current.army, current.dark, current.tethers, current.body, current.heat, current.glows, current.sites), current.blocks.length, H);
+  warp!.draw(drawStrip(current.blocks, frame, light, current.colony, current.army, current.dark, current.tethers, current.body, current.heat, current.glows, current.sites, current.climate), current.blocks.length, H);
 }
 
 // ------------------------------------------------------------------ one block, straight
@@ -696,7 +715,7 @@ export function tileArt(i: number): string {
   if (tiles.size > 64) tiles.clear();
   const n = current.blocks.length, W = n * TILE;
   // the sun straight over this block, so the picture is never in the planet's night
-  const strip = drawStrip(current.blocks, 0, Math.PI + (2 * Math.PI * i) / n, current.colony, current.army, current.dark, current.tethers, current.body, current.heat, [], current.sites);
+  const strip = drawStrip(current.blocks, 0, Math.PI + (2 * Math.PI * i) / n, current.colony, current.army, current.dark, current.tethers, current.body, current.heat, [], current.sites, current.climate);
   let top = H;
   for (let y = 0; y < H && top === H; y++) for (let x = 0; x < TILE; x++) if (strip[(y * W + i * TILE + x) * 4 + 3]) { top = y; break; }
   const h = Math.max(1, H - Math.max(0, top - 2)), y0 = H - h, img = new ImageData(TILE, h);

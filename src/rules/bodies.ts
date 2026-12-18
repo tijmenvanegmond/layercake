@@ -265,7 +265,7 @@ export function ringBody(g: Galaxy, at: number, seed: number): SystemPlanet {
 }
 /** The ring's colony, ready to live in: fully charted (you built it) and settled on its best ground with RING.pops. */
 export function ringColony(p: SystemPlanet, techs: string[]): GameState {
-  const g = newGame(p.seed, p.size, p.planetClass);
+  const g = newGame(p.seed, p.size, p.planetClass, p.sun);
   let s: GameState = { ...g, techs, blocks: g.blocks.map((b) => ({ ...b, vision: 2 as const })), scansLeft: 0 };
   const r = rng(p.seed);
   const sites = s.blocks.map((_, i) => i).filter((i) => !check(s, { kind: "land", block: i }));

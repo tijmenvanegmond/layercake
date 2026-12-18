@@ -187,7 +187,7 @@ function dropDown(e: Empire, by: string, l: Lander, en: { owner: string; target:
         blocks: enemy ? found.state.blocks.map((b, i) => (i === block ? { ...b, ...structure(src), holder: undefined, taken: true, takenAt: found.state.tick } : b)) : found.state.blocks }, block, units, troops)));
       if (!enemy) { next = syncPlanets(next, l.planet); if (mine || owner === "player") news.push({ tick: month, text: mine ? `${landed} of your troops landed on ${p.name}${lost ? ` (${lost} shot down)` : ""}` : `${sideName(by)} landed ${landed} troops on ${p.name}!`, kind: mine ? "good" : "bad" }); return { e: next }; }
     } else {
-      const state = beachhead(newGame(p.seed, p.size, p.planetClass), target.state, owner, block, units, techsOf(next, by), troops);
+      const state = beachhead(newGame(p.seed, p.size, p.planetClass, p.sun), target.state, owner, block, units, techsOf(next, by), troops);
       next = addColony(next, by, { planet: l.planet, state });
     }
     // the defender's own view loses the block at once (as in a fight)

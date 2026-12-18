@@ -3,7 +3,7 @@
 // synergies, techs, terrain actions), with Stellaris jobs/modifiers turned into direct per-tick yields.
 import type {
   Body, BodyDef, BuildingDef, CityFocusDef, DepositDef, RuinFindDef, TroopDef, EventDef, OrbitalDef, OrbitSynergyDef, SkyLinkDef, DigDef, DistrictDef, PlanetClassDef, Resource, StarDef, Stock, SynergyDef, TechBranchDef, TechDef,
-  TerrainActionDef, TerrainBonusDef, TerrainDef,
+  TerrainActionDef, TerrainBonusDef, TerrainDef, Atmo, Band, Zone,
 } from "./types.ts";
 
 export const MAX_HEIGHT = 3;
@@ -48,6 +48,10 @@ export const TERRAIN: TerrainDef[] = [
   { id: "chasm", name: "Chasm", color: "#3e3448", heights: [0], deposits: { minerals: 0.5, crystals: 0.1 },
     blocker: "A chasm: a cliff to both sides. Deep Core Sensors mine its walls; Deep Excavation fills it in",
     keep: [{ effect: { add: { minerals: 3 } }, desc: "Deep Core Sensors: kept chasm +3 minerals (exposed strata)", tech: "deep_core" }] },
+  // Climate ground (climate.ts): never rolled, only made by a world's climate. Salt flats are old sea beds on a world
+  // too hot for water; an ice shelf is a frozen sea, flat ground at the waterline that melts back into sea if warmed.
+  { id: "salt_flat", name: "Salt Flats", color: "#d8cfb8", heights: [0], deposits: { crystals: 0.25, minerals: 0.1 } },
+  { id: "shelf", name: "Ice Shelf", color: "#dcecf4", heights: [0], deposits: { oil: 0.15 } },
   { id: "wreck", name: "Crashed Starship", color: "#8a8e9a", heights: [1, 2], deposits: { minerals: 0.2 },
     blocker: "A crashed starship from before your time. Salvage Rigs strip it for alloys and research",
     keep: [{ effect: { add: { research: 1 } }, desc: "Kept wreck: +1 research (studying its drives)" }] },
@@ -61,20 +65,20 @@ export const DEPOSITS: DepositDef[] = [
 ];
 
 export const DISTRICTS: DistrictDef[] = [
-  { id: "city", name: "City", short: "Ci", color: "#d9d4c7", terrain: ["plains", "fertile", "mountain", "water"], cost: 150,
+  { id: "city", name: "City", short: "Ci", color: "#d9d4c7", terrain: ["plains", "fertile", "mountain", "water", "salt_flat", "shelf"], cost: 150,
     yield: { workers: 4, energy: -1 } },
-  { id: "industry", name: "Industrial", short: "In", color: "#c0563f", terrain: ["plains", "fertile", "ore", "water"], cost: 150,
+  { id: "industry", name: "Industrial", short: "In", color: "#c0563f", terrain: ["plains", "fertile", "ore", "water", "salt_flat", "shelf"], cost: 150,
     yield: { workers: -2, minerals: -2, energy: -1, alloys: 2 } },
   { id: "farm", name: "Agricultural", short: "Ag", color: "#79b84a", terrain: ["plains", "fertile", "water"], cost: 100,
     yield: { workers: -2, food: 4 } },
-  { id: "mine", name: "Mining", short: "Mi", color: "#9a8fa6", terrain: ["mountain", "ore", "crater", "volcano"], anyDeposit: true, cost: 100,
+  { id: "mine", name: "Mining", short: "Mi", color: "#9a8fa6", terrain: ["mountain", "ore", "crater", "volcano", "salt_flat"], anyDeposit: true, cost: 100,
     yield: { workers: -2, minerals: 4, energy: -1 } },
-  { id: "energy", name: "Generator", short: "En", color: "#e8c33a", terrain: ["plains", "mountain", "geothermal", "volcano"], cost: 100,
+  { id: "energy", name: "Generator", short: "En", color: "#e8c33a", terrain: ["plains", "mountain", "geothermal", "volcano", "water", "salt_flat", "shelf"], cost: 100,
     yield: { workers: -2, energy: 4 } },
   // Military (Tijmen 2026-12-10): barracks, bunkers, flak, domes and the orbital cannon go here and nowhere else.
   // A bare one comes with a base garrison of 4 infantry (Tijmen 2026-12-11: drafted at once when it is built), holds
   // that many more, raises infantry like a city of its level, and takes the enemy a month longer.
-  { id: "military", name: "Military", short: "Mil", color: "#8a6a5a", terrain: ["plains", "fertile", "mountain", "ore", "crater"], cost: 100,
+  { id: "military", name: "Military", short: "Mil", color: "#8a6a5a", terrain: ["plains", "fertile", "mountain", "ore", "crater", "salt_flat", "shelf"], cost: 100,
     yield: { workers: -1, energy: -1 }, garrison: 4, fort: 1, slots: [0, 1, 2, 3] }, // a slot per level (Tijmen 2026-12-13)
 ];
 
@@ -107,8 +111,11 @@ export const BUILDINGS: BuildingDef[] = [
     effect: { mult: { energy: 0.5 } }, desc: "+50% power here" },
   // Tijmen 2026-12-16: "windmills (higher up the more energy)", then "it should've been a wind turbine". Needs no fuel and
   // no power of its own; on a peak it beats a Power Plant, at sea level it's barely worth the slot. Goes in fields too.
-  { id: "wind_turbine", name: "Wind Turbine", short: "Wnd", districts: ["energy", "farm"], cost: 80,
-    effect: { add: { energy: 1 } }, desc: "+1 power, +1 more per height level: the higher, the windier" },
+  { id: "wind_turbine", name: "Wind Turbine", short: "Wnd", districts: ["energy", "farm"], cost: 80, wind: true,
+    effect: { add: { energy: 1 } }, desc: "+1 power, +1 more per height level: the higher, the windier. Thicker air, more wind" },
+  // Climate (2026-12-18): power from the tide on a generator out at sea, the more shore beside it the better
+  { id: "tidal", name: "Tidal Generator", short: "Tid", districts: ["energy"], cost: 80, terrain: ["water"], tidal: true,
+    effect: { add: { energy: 1 } }, desc: "+1 power, +2 more for each shore beside it" },
   { id: "vertical_farm", name: "Vertical Farm", short: "VFm", districts: ["city"], cost: 150, tech: "vertical_farms",
     effect: { add: { food: 3, energy: -1 } }, desc: "+3 food in the city" },
   // planet tapping (core.ts): a bore down to the molten core. Big output, but it drains the planet's core for everyone on it
@@ -405,7 +412,7 @@ export const TECHS: TechDef[] = [
 
 export const TERRAIN_ACTIONS: TerrainActionDef[] = [
   { id: "reclaim", name: "Reclaim", from: "water", to: "fertile", tech: "land_reclamation", cost: 80, minerals: 0, height: 1,
-    desc: "Water to fertile soil at height 1" },
+    desc: "Shallow sea (one level deep) to dry ground at the waterline" },
   { id: "clear_jungle", name: "Clear jungle", from: "jungle", to: "plains", cost: 30, minerals: 30, months: 6, clear: true,
     desc: "Fell the jungle into open plains (+30 minerals of timber). Slow: 6 months" },
   { id: "drain", name: "Drain swamp", from: "swamp", to: "plains", cost: 50, minerals: 0, height: 1, months: 5, clear: true,
@@ -1128,6 +1135,47 @@ export const CORE = {
   dead: { volcano: "mountain", geothermal: "plains" } as Record<string, string>,
   /** Rivals stop putting up new taps below this much heat. */
   aiStop: 0.6,
+};
+
+/** Climate (climate.ts, Tijmen 2026-12-17/18): every planet and moon has a temperature, an atmosphere and a sea level.
+ *  Temperature (degrees at height 1) = `base` - `perDoubling` x log2(distance), distance = 1 / sqrt(sunlight), plus the
+ *  air's shift and the class's own (`classShift`); each height level up is `lapse` colder. A block's band (`bands`, by
+ *  its own temperature) decides what can be built there: no cities on `noCity` ground, no fields on `noFarm` ground.
+ *  The sea: blocks lower than the sea level are water; at height 0 hotter than `boil` the seas are gone (old sea beds
+ *  are salt flats, sea level 0), colder than `freeze` (or on an airless world) they are an ice shelf. Generators on
+ *  scorched ground run on the heat (+`thermal`). Wind buildings make `wind` x their power. */
+export const CLIMATE = {
+  base: 20, perDoubling: 40, lapse: 8,
+  boil: 85, freeze: -5,
+  bands: [{ id: "scorched", min: 55 }, { id: "hot", min: 32 }, { id: "mild", min: 5 }, { id: "cold", min: -15 }, { id: "frozen", min: -Infinity }] as { id: Band; min: number }[],
+  bandName: { scorched: "Scorched", hot: "Hot", mild: "Mild", cold: "Cold", frozen: "Frozen" } as Record<Band, string>,
+  noCity: ["scorched"] as Band[],
+  noFarm: ["scorched", "frozen"] as Band[],
+  thermal: 2,
+  /** Open dry ground every new world keeps at least this much of (an island rises if the sea took it all). */
+  island: 3,
+  atmo: {
+    none: { name: "No air", temp: -20, wind: 0 },
+    thin: { name: "Thin air", temp: -10, wind: 0.5 },
+    normal: { name: "Breathable air", temp: 0, wind: 1 },
+    thick: { name: "Thick air", temp: 15, wind: 1.5 },
+    crushing: { name: "Crushing air", temp: 40, wind: 2 },
+  } as Record<Atmo, { name: string; temp: number; wind: number }>,
+  /** Odds of each kind of air per class (moons and planets); classes left out get normal air. */
+  classAtmo: {
+    continental: { normal: 4, thick: 1, thin: 1 }, ocean: { normal: 3, thick: 2 }, tropical: { thick: 3, normal: 2 },
+    desert: { thin: 3, normal: 2, crushing: 1 }, volcanic: { thick: 3, crushing: 2, thin: 1 },
+    arctic: { thin: 2, normal: 3 }, barren: { none: 3, thin: 2 },
+    rock_moon: { none: 4, thin: 1 }, ice_moon: { none: 2, thin: 2 }, lava_moon: { thin: 2, none: 1, thick: 1 },
+  } as Record<string, Partial<Record<Atmo, number>>>,
+  /** Degrees each class adds on top of its sunlight (a tidal moon is kneaded hot by its giant). */
+  classShift: { lava_moon: 45, volcanic: 8, arctic: -8, ice_moon: -10 } as Record<string, number>,
+  /** Sea level by class (1 elsewhere: today's sea, water at height 0). */
+  classSea: { ocean: 2, desert: 0 } as Record<string, number>,
+  /** Where no sunlight is known (tests, the old one-planet game): distance by zone. */
+  zoneDistance: { hot: 0.6, temperate: 1, cold: 1.8 } as Record<Zone, number>,
+  /** Migrated saves (v30 -> v31) keep their sea level 1 and liquid seas: their temperature is held inside these. */
+  keepLiquid: [-12, 76] as const,
 };
 
 export const MIN_BLOCKS = 12;

@@ -43,6 +43,19 @@ How each system is built and the calls Tijmen made along the way (dates are when
 - Trade (src/rules/trade.ts): credits are a per-faction ledger, markets price orbital goods by supply and demand, trade routes are lane routes with `trade.side` to a foreign depot under a pact; outbound trips are Flights of kind "trade" settled for all factions at once in settleTrades(), and the way home is ordinary freight.
 - Bodies (src/rules/bodies.ts, Tijmen 2026-12-10): moons (settled like planets, 6-10 blocks, cheap launches), asteroid belts (system map only, never entered: mining ships built at a shipyard (Yard kind "miner"), Empire/Rival.miners, berths = size shared by all; see Mining ships below) and ring habitats (built at a shipyard, extended two segments at a time with the "extend" action on a block you pick (one new segment after it, one after its lane partner: extendSlots; the AI grows next to its first city), no mining; drawn inside out via util rad and warpGeo.inv = ringInv(n) (bigger rings draw bigger: rim at 290 for 6 segments up to 490 at 26+, instead of ringZoom); two orbit layers (2026-12-16, readying rings for stellar constructs): low orbit is drawn as the inner orbit in the hollow over the ground, high as the outer orbit past the rim (util orbitRadius/layerAt/layerName, RING_INNER/RING_OUTER, data RING_LAYERS names them; the rules are the same layers, so no save change), no elevators (BodyDef.hull, fitsLayer), flat ground via BodyDef.flat: no uplift tremors or new veins on them) are SystemPlanet kinds listed after a system's planets; PlanetClassDef.body picks their BODIES rules.
 
+## Climate: sea level and temperature (climate.ts)
+
+Every planet and moon has a temperature, an atmosphere and a sea level (`GameState.climate`); rings and belts have none.
+Temperature comes from sunlight (`SystemPlanet.sun` = luminosity / orbit²), the air and the class, and each height level
+up is `CLIMATE.lapse` colder, so a block's band (scorched, hot, mild, cold, frozen) depends on its height: hot worlds build
+on their peaks, cold worlds low down. Scorched ground takes no cities or fields, frozen no fields. Blocks lower than the
+sea level are water (laid over the ground at `newGame`, the covered terrain kept in `block.under`); too hot at height 0
+and the seas boil off into salt flats, too cold (or airless) and they freeze into a buildable ice shelf. Land from the
+sea is the existing Reclaim action, on shallow sea only (one level under), raised to the waterline. No dikes (Tijmen
+2026-12-18). Wind buildings scale with the air, Tidal Generators need a shore, generators on scorched ground get heat
+power. A newcomer on a shared world copies the world's climate and ground (`sameWorld`). Saves from before (v30) keep
+sea level 1 and liquid seas (`keptClimate`). Not yet: warming load from industry and taps, rising and melting seas.
+
 ## Fleets and space war
 
 - Fleets (src/rules/navy.ts, UI src/ui/navy.ts): every warship has Warship.fleet, Empire/Rival.navy holds named fleets with an order (hold, patrol, guard, blockade; rivals "ai") and a stance (withdraw pulls back to repair, hold fights on); new ships join the nearest fleet with reinforce; navyMonth runs after warMonth, and rivals' repairing fleets sit out their war plans (besidesRepairs).
