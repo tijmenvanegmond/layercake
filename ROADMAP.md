@@ -531,6 +531,13 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Taken cities: a fifth of their people die or flee (was half), their share of the food store comes along; on victory the troops fill the garrison and the rest board their ships again (so they stop eating the new colony bare). Farms are staffed first and keep working under unrest.
 - Armies eat: from the depot first (so freighters supply a front), then the store; out of food, stacks lose a tenth a month. Pods bring 6 months of rations. Food shipping between systems is the other thread's.
 
+## Ships hold orbit zones; bridgeheads (2026-12-18)
+- Tijmen: "ships should occupy the orbitals next to them, and you should be able to build inside that area too, to establish army bridgeheads, ships should all be of 1 class in planet view and move through orbits, sometimes to the ground".
+- My calls (reversible): a ship holds its slot and one either side, in its own layer; enemy orbitals in slots you hold (and they don't) are switched off. Armed platforms hold their own slot, so you shoot them down first.
+- Building in your zone = a Bridgehead (80 alloys, 60 minerals from a depot, 3 months, only while you hold its slot): a forward station that fights like a platform. Once up, troop ships over that planet wait there safe and drops on the 5 blocks under it lose nothing, Shield Domes or not. Rivals build them over the worlds they invade.
+- "1 class": read as one size: every ship on the planet view is drawn the same length; the art tells them apart.
+- Ships walk along low orbit a few slots a month, come down and climb where they are, and glide on screen. "To the ground": the bridgehead's tether marks where troops come down; ships landing themselves is left for a follow-up.
+
 ## The colony ship flies before it lands (2026-12-18)
 - Tijmen: "how about a real colony ship fase, it flies around and scans, you can move it", then "scans cost battery energy?".
 - My calls (all reversible): the ship flies along its orbit in game months (2 blocks low, 3 high) and the clock runs while it does; high orbit surveys the surface a block either side, low orbit scans deep right under it. Every block a sweep shows for the first time costs battery (1 high, 2 low); survey satellites stay, for 10 battery each. Battery 30, +1 a month in Earth-like sunlight (0.5x to 3x by the world's sunlight). It lands on the block under it; the Land tool elsewhere flies there and comes down on arrival. Rivals still land at once.

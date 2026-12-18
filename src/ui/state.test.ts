@@ -351,12 +351,25 @@ test("a version 31 save loads: every body learns its sunlight, colonies get thei
   assert.deepEqual(st.blocks.map((b) => b.terrain), before.map((b: any) => b.terrain), "no ground floods or dries");
 });
 
-test("a version 32 save loads: a colony ship in orbit flies now, its satellites kept as battery; the old count goes", () => {
+test("a version 32 save loads: no bridgeheads on any side", () => {
+  let e = newEmpire(6);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const old = JSON.parse(JSON.stringify({ version: 32, empire: e, colony: a }));
+  delete old.empire.bridgeheads;
+  for (const r of old.empire.rivals) delete r.bridgeheads;
+  const s = migrate(old)!;
+  assert.equal(s.version, SAVE_VERSION);
+  assert.deepEqual(s.empire.bridgeheads, []);
+  assert.ok(s.empire.rivals.every((r) => Array.isArray(r.bridgeheads) && !r.bridgeheads.length));
+});
+
+test("a version 33 save loads: a colony ship in orbit flies now, its satellites kept as battery; the old count goes", () => {
   let e = newEmpire(6);
   const [a, b] = rockyPlanets(e);
   e = landFirst(fly(sendShip(e, a)), a);
   e = fly(sendShip({ ...e, ships: e.ships + 1 }, b));
-  const old = JSON.parse(JSON.stringify({ version: 32, empire: e, colony: a }));
+  const old = JSON.parse(JSON.stringify({ version: 33, empire: e, colony: a }));
   old.empire.colonies = old.empire.colonies.map((x: any) => { const { ship: _s, ...st } = x.state; return { ...x, state: { ...st, scansLeft: x.state.phase === "orbit" ? 2 : 0 } }; });
   const s = migrate(old)!;
   assert.equal(s.version, SAVE_VERSION);

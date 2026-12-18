@@ -226,6 +226,8 @@ test("a hostile, armed rival masses its fleet and demands tribute for a year, th
   e = tickEmpire(e);
   assert.ok(e.rivals[0].warships.every((w) => w.to === sysOf(a)), "striking your system");
   e = months(e, fleetTime(e.galaxy, theirs, sysOf(a)));
+  // they come in where the lane does and walk along low orbit to seal the ring (Tijmen 2026-12-18 "move through orbits")
+  e = months(e, 2);
   assert.equal(colonyOn(e, a)!.state.blockaded, true);
 });
 

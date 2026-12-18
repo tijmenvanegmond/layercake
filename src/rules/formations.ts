@@ -22,6 +22,7 @@ import { classOf, flying, layerOf, overPlanet, platformsOf, unitAttack } from ".
 import type { Unit, Warship } from "./war.ts";
 import { fleetPower } from "./navy.ts";
 import { ringSize, slotOf } from "./berths.ts";
+import { bridgeUnits } from "./zones.ts";
 
 /** Blocks a unit covers (and slots it fires across) either side of its slot. */
 export const coverRange = (u: Unit): number => (u.platform ? FORM.platformCover : classOf(u).cover[layerOf(u)]);
@@ -124,7 +125,7 @@ export function highPosts(e: Empire, planet: number): Post[] {
     if (!ws.length) continue;
     const sideAt = new Map<number, string>();
     const foes: Unit[] = sides(e).filter((o) => o !== id && atWarWith(e, id, o))
-      .flatMap((o): Unit[] => [...shipsOf(e, o), ...platformsOf(sideOf(e, o))].filter((u) => !flying(u) && overPlanet(u) === planet && slotOf(u) !== undefined && slotOf(u)! < n)
+      .flatMap((o): Unit[] => [...shipsOf(e, o), ...platformsOf(sideOf(e, o)), ...bridgeUnits(factionOf(e, o)!)].filter((u) => !flying(u) && overPlanet(u) === planet && slotOf(u) !== undefined && slotOf(u)! < n)
         .map((u) => { if (!sideAt.has(slotOf(u)!)) sideAt.set(slotOf(u)!, o); return u; }));
     const groups = new Map<number, Warship[]>();
     for (const w of ws) groups.set(w.fleet ?? -1, [...(groups.get(w.fleet ?? -1) ?? []), w]);
@@ -135,6 +136,12 @@ export function highPosts(e: Empire, planet: number): Post[] {
       if (fid >= 0 && factionOf(e, id)?.navy.find((f) => f.id === fid)?.stance === "blockade") {
         // Blockade stance: spread evenly round the ring and hold there, covering as much of it as the ships can
         out.push(...spread(n, ships, lead).map(({ w, to }) => ({ side: id, id: w.id, fleet: w.fleet, from: w.slot!, to, role: "blockade" as const })));
+        continue;
+      }
+      // aimed at a tile in high orbit (aimFleet): the stack goes to the slot over it and holds there
+      const aim = fid >= 0 ? factionOf(e, id)?.navy.find((f) => f.id === fid)?.aim : undefined;
+      if (aim?.high && aim.planet === planet && aim.block < n) {
+        out.push(...ships.map((w) => ({ side: id, id: w.id, fleet: w.fleet, from: w.slot!, to: aim.block, role: "hold" as const })));
         continue;
       }
       const reach = Math.max(1, Math.min(...ships.map(coverRange)));

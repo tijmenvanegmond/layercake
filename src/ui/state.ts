@@ -22,7 +22,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 33;
+export const SAVE_VERSION = 34;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -267,10 +267,13 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
     return { ...s, version: 32, empire: { ...s.empire, galaxy, colonies: s.empire.colonies.map(colony),
       rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
   },
-  // v32 -> v33: the colony ship flies round its world before landing (flight.ts). A ship in orbit becomes one over
+  // v32 -> v33: bridgeheads (zones.ts): every side starts with none. Warships keep their slots; the occupied orbitals
+  // are worked out the next month.
+  32: (s) => ({ ...s, version: 33, empire: allFields(s.empire) }),
+  // v33 -> v34: the colony ship flies round its world before landing (flight.ts). A ship in orbit becomes one over
   // block 0 with its battery full (a satellite left is worth one satellite's charge more, so none are lost); the old
   // satellite count goes everywhere.
-  32: (s) => {
+  33: (s) => {
     const colony = (c: any) => {
       if (!c.state?.blocks) return c;
       const { scansLeft, ...st } = c.state;
@@ -278,7 +281,7 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
       const ship = newShip(planetOf(s.empire.galaxy, c.planet)?.sun);
       return { ...c, state: { ...st, ship: { ...ship, battery: Math.max(ship.battery, (scansLeft ?? 0) * FLIGHT.satellite) } } };
     };
-    return { ...s, version: 33, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
+    return { ...s, version: 34, empire: { ...s.empire, colonies: s.empire.colonies.map(colony),
       rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) } };
   },
 };
