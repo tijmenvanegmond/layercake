@@ -34,7 +34,9 @@ const DEFENCES = ["bunker", "artillery_park", "flak_battery", "war_factory", "ba
 
 /** One month of decisions (no tick): place what the economy lacks, research, and expand when out of room. With
  *  `armed` (at war or arming), it first fortifies: a defence or barracks building on a free slot, one at a time. */
-export function aiMonth(s: GameState, armed = false): GameState {
+/** `plan`: whether it weighs everything it could build this month (aiBuild). Left out, every third month; a rival's turn
+ *  passes it for the colonies it has in focus (rivals.ts), true, and false for the rest. */
+export function aiMonth(s: GameState, armed = false, plan?: boolean): GameState {
   if (s.phase !== "colony") return aiLand(s);
   // a levy while at war (or arming) drafts more infantry; in peace, or once it breeds unrest, they go back to work
   const unrest = s.unrest ?? 0;
@@ -73,7 +75,7 @@ export function aiMonth(s: GameState, armed = false): GameState {
   // housing, food, power and the goods the economy lacks: the best value for minerals on the whole ring (aiBuild)
   s = aiSwitch(s);
   const e = economy(s);
-  s = aiBuild(s, e, armed);
+  if (plan !== false) s = aiBuild(s, e, armed, plan);
   const rich = { ...s, stock: { ...s.stock, minerals: 1e9 } };
   // room: free land for a district it has a use for (a ring full of farm sites is full when food piles up)
   const w = needs(s, e);
@@ -261,15 +263,16 @@ export function aiRank(s: GameState, e: Economy = economy(s), armed = false) {
   const more = score(options(s, armed, 4, top).filter((x) => !had.has(JSON.stringify(x.a))));
   return [...first, ...more].sort((x, y) => y.score - x.score);
 }
+/** Colonies a rival weighs its options on in a month (aiFocus). */
+const AI_FOCUS = 1;
 /** Longest a colony saving up for something goes without weighing its options again (months). */
 const AI_REST = 6;
 /** Every third month, while its builders aren't all busy: of everything it could build, the best worth for its price (up
  *  to one order more than it has builders, on different blocks). If the best is out of reach today but within three years at its income, it saves up for it
  *  instead of buying something worse. */
-export function aiBuild(s: GameState, e: Economy = economy(s), armed = false): GameState {
-  // nothing on the list costs less than this: don't weigh options it couldn't pay for anyway
+export function aiBuild(s: GameState, e: Economy = economy(s), armed = false, focus = false): GameState {
+  if (!(focus || (s.tick + s.seed) % 3 === 0) || !wantsToPlan(s, e)) return s;
   const enough = builders(s) + 1;
-  if (s.queue.length >= enough || (s.tick + s.seed) % 3 || (s.tick < (s.aiRest ?? 0) && !(pinched(e) && !s.aiRestPinched)) || (freeSurface(s, "minerals") < 100 && freeSurface(s, "alloys") + s.orbitStock.alloys < 30)) return s;
   const busy = new Set<number>();
   for (const { a } of aiRank(s, e, armed)) {
     const at = "block" in a ? a.block : -1;
@@ -282,6 +285,20 @@ export function aiBuild(s: GameState, e: Economy = economy(s), armed = false): G
     }
   }
   return busy.size ? s : rest(s, AI_REST, e); // nothing worth building (a grown colony, mostly)
+}
+/** Whether weighing its options could buy anything: a free builder, not resting (unless it ran short since), and goods
+ *  to pay with (nothing on the list costs less than that). */
+export function wantsToPlan(s: GameState, e: Economy = economy(s)): boolean {
+  return s.phase === "colony" && s.queue.length < builders(s) + 1 && !(s.tick < (s.aiRest ?? 0) && !(pinched(e) && !s.aiRestPinched))
+    && !(freeSurface(s, "minerals") < 100 && freeSurface(s, "alloys") + s.orbitStock.alloys < 30);
+}
+/** The colonies a rival weighs its options on this month, like a player looking at a few worlds at a time: the ones short
+ *  of power or a good first, then the rest by turns (so the month's cost no longer grows with its colony count). */
+export function aiFocus(states: GameState[], month: number, budget = AI_FOCUS): Set<number> {
+  const n = states.length, want = states.map((s, i) => ({ i, e: s.phase === "colony" ? economy(s) : null })).filter((x) => x.e && wantsToPlan(states[x.i], x.e));
+  const turn = (i: number) => (i - month % Math.max(1, n) + n) % Math.max(1, n);
+  want.sort((a, b) => Number(pinched(b.e!)) - Number(pinched(a.e!)) || turn(a.i) - turn(b.i));
+  return new Set(want.slice(0, budget).map((x) => x.i));
 }
 /** Short of power or a good: a resting colony looks again at once. */
 const pinched = (e: Economy) => e.power.load < e.power.demand - 0.01 || (e.power.charge <= 0 && e.power.net < 0) || e.shortages.length > 0;

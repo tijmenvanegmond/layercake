@@ -1,5 +1,5 @@
 // Rival empires: each takes its turn through the player's rules (asEmpire), plus diplomacy and pacts.
-import { aiExport, aiMonth, aiShipyard, aiTrade } from "./ai.ts";
+import { aiExport, aiFocus, aiMonth, aiShipyard, aiTrade } from "./ai.ts";
 import { CITY, COLONY_SHIP, DIPLOMACY, GROUND, LANDER, MARKET, RING, SURVEY_SHIP, WAR, WARSHIP } from "./data.ts";
 import { check, economy, isLandingSite, LIFTABLE, order, techSum, tick } from "./engine.ts";
 import { addStock, addTroops, empireTechs, landed, newFaction, othersOn, r2, rivalName, shipsLeft, systemsOf } from "./factions.ts";
@@ -61,9 +61,11 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
   const arming = rivalArming(r);
   for (const k of LIFTABLE) want[k] = (saving ? COLONY_SHIP.cost[k] ?? 0 : 0) + (SURVEY_SHIP.cost[k] ?? 0) + (arming ? (WARSHIP.cost[k] ?? 0) + 6 * (WARSHIP.upkeep[k] ?? 0) * WAR_FLEET : 0)
     + (r.war ? GROUND.troopShip.cost[k] ?? 0 : 0);
-  const plan = (s: GameState, first: boolean) => {
+  // like a player, it weighs what to build on a few colonies a month (the neediest first, then by turns)
+  const focus = aiFocus(r.colonies.map((c) => c.state), month);
+  const plan = (s: GameState, first: boolean, k: number) => {
     const armed = !!r.war || arming;
-    if (!first || s.phase !== "colony") return aiExport(aiMonth(s, armed));
+    if (!first || s.phase !== "colony") return aiExport(aiMonth(s, armed, focus.has(k)));
     // ships come from a shipyard in orbit: the first colony puts one up before anything else
     s = aiShipyard(s);
     s = aiExport(s); // launches lift what its ships and builds wait for by themselves
@@ -80,9 +82,9 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
     const keep = (net < AI_SAVE_FROM ? 0 : Math.max(0, (want.minerals ?? 0) - s.orbitStock.minerals))
       + (grown || city >= 0 || net < 3 ? 0 : s.blocks.some(isLandingSite) ? LANDER.unpackCost : CITY.upgradeCost[COLONY_SHIP.minCityLevel]);
     const held = Math.min(keep, s.stock.minerals);
-    return addStock(aiMonth(addStock(s, "minerals", -held), armed), "minerals", held);
+    return addStock(aiMonth(addStock(s, "minerals", -held), armed, focus.has(k)), "minerals", held);
   };
-  let colonies = r.colonies.map((c, k) => ({ ...c, state: plan(c.state, k === 0) }));
+  let colonies = r.colonies.map((c, k) => ({ ...c, state: plan(c.state, k === 0, k) }));
   r = { ...r, credits: r2(r.credits + powerSales(colonies)) };
   colonies = colonies.map((c) => ({ ...c, state: tick(c.state) }));
   if (r.pact) colonies = colonies.map((c) => (landed(c) ? { ...c, state: addStock(c.state, "research", DIPLOMACY.pactResearch) } : c));

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { aiBuild, aiExport, aiLand, aiMonth, aiRank, aiShipyard, aiSwitch, aiTrade, needs } from "./ai.ts";
+import { aiBuild, aiExport, aiFocus, aiLand, aiMonth, aiRank, aiShipyard, aiSwitch, aiTrade, needs } from "./ai.ts";
 import { MARKET } from "./data.ts";
 import { check, apply, countOrbital, economy, launchCapacity, newGame, tick } from "./engine.ts";
 import { colonyOn } from "./empire.ts";
@@ -95,6 +95,19 @@ test("aiBuild: a colony that finds nothing to buy rests (doesn't weigh its optio
   const hungry = { ...s, tick: 3, aiRest: 6, stock: { ...s.stock, food: 0 }, pops: 40 };
   assert.ok(economy(hungry).shortages.includes("food"));
   assert.ok(aiBuild(hungry).queue.length > 0);
+});
+
+test("aiFocus: a rival plans one colony a month, the one running short first, then the rest by turns", () => {
+  const s = { ...colony(), queue: [], tick: 0, seed: 0, stock: { ...colony().stock, minerals: 5000, alloys: 500 } };
+  const hungry = { ...s, stock: { ...s.stock, food: 0 }, pops: 40 };
+  assert.deepEqual([...aiFocus([s, s, hungry], 0)], [2]);
+  assert.deepEqual([...aiFocus([s, s, s], 0)], [0]);
+  assert.deepEqual([...aiFocus([s, s, s], 1)], [1]);
+  // a resting colony and one with every builder busy wait their turn without taking it
+  assert.deepEqual([...aiFocus([{ ...s, aiRest: 6 }, s], 0)], [1]);
+  // planning in focus doesn't wait for the third month; out of focus it plans nothing
+  assert.ok(aiMonth({ ...s, tick: 1 }, false, true).queue.length > 0);
+  assert.equal(aiMonth(s, false, false).queue.filter((o) => o.action.kind !== "research").length, aiMonth({ ...s, tick: 1 }).queue.filter((o) => o.action.kind !== "research").length);
 });
 
 test("rivals put wind turbines on their highest generators", () => {
