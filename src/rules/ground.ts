@@ -338,10 +338,10 @@ export function checkMove(s: GameState, id: number, to: number): string | null {
 export function orderMove(s: GameState, id: number, to: number): GameState {
   const x = stacksOf(s).find((y) => y.id === id);
   if (!x) return s;
-  if (to === x.block) return tidy({ ...s, stacks: stacksOf(s).map((y) => (y.id === id ? { ...y, to: undefined, push: undefined } : y)) });
+  if (to === x.block) return tidy({ ...s, stacks: stacksOf(s).map((y) => (y.id === id ? { ...y, to: undefined, push: undefined, embark: undefined } : y)) });
   const why = checkMove(s, id, to);
   if (why) throw new Error(why);
-  return { ...s, stacks: stacksOf(s).map((y) => (y.id === id ? { ...y, to, push: y.to === to ? y.push : undefined } : y)) };
+  return { ...s, stacks: stacksOf(s).map((y) => (y.id === id ? { ...y, to, push: y.to === to ? y.push : undefined, embark: undefined } : y)) };
 }
 /** Where a muster from the garrison forms: your city nearest an enemy (or any of your blocks). */
 export function musterSite(s: GameState): number {

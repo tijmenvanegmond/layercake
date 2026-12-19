@@ -6,13 +6,13 @@ import { BOMBARDS } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
 import { checkDetach, checkScrap, checkTransfer, detachShip, scrapShip, shipName, transferShip, checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
 import type { Order, Stance } from "../rules/navy.ts";
-import { buildMiner, buildRing, cancelYard, moveYard, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, recallFromBelt, sendMiner, board, boardGarrison, checkBoardGarrison, checkUnload, unload } from "../rules/empire.ts";
+import { buildMiner, buildRing, cancelYard, moveYard, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, recallFromBelt, sendMiner, board, boardGarrison, callTransports, checkBoardGarrison, checkCallTransports, checkLandFleet, checkUnload, landFleet, seatsOver, unload } from "../rules/empire.ts";
 import { attackFleet, commandTo, pickArmy, pickCiv, pickFleet, pickGarrison, pickMiner, pickShip, refreshPlan, showForces } from "./command.ts";
 import { minerName } from "./mining.ts";
 import { focusOn } from "./camera.ts";
 import { civByKey, pickedProbe } from "./fleet.ts";
 import { systemXY } from "./galaxy.ts";
-import { flying, overPlanet } from "../rules/war.ts";
+import { aboard, flying, overPlanet } from "../rules/war.ts";
 import type { Warship } from "../rules/war.ts";
 import { buildWarship, checkBuildWarship, checkDeclare, checkDrop, enemyOn, checkPeace, checkTribute, declareWar, payTribute, dropOdds, offerPeace, orderDrop } from "../rules/empire.ts";
 import { addRoute, buildShip, colonyOn, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID } from "../rules/empire.ts";
@@ -42,7 +42,7 @@ import { holderName } from "./war.ts";
 import { jobName, slipNote } from "./slipways.ts";
 import { economy } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
-import { $, CX, CY, galaxySvg, layerAt, RES_SHORT, signed, svg, sysSvg } from "./util.ts";
+import { $, CX, CY, galaxySvg, layerAt, ORBIT_R0, ORBIT_STEP, RES_SHORT, signed, svg, sysSvg } from "./util.ts";
 import { playTouchdown } from "./arcade.ts";
 
 // ------------------------------------------------------------------ tooltip
@@ -265,9 +265,20 @@ svg.addEventListener("contextmenu", (e) => {
   e.preventDefault();
   // a ground stack picked: right-click a block to send it there (its own block: stop)
   const picked = !ui.tool && ui.drop === null ? pickedStack() : null;
+  const m0 = svg.getScreenCTM(), p0 = m0 ? new DOMPoint(e.clientX, e.clientY).matrixTransform(m0.inverse()) : null;
+  const inOrbit = !!p0 && Math.hypot(p0.x - CX, p0.y - CY) >= ORBIT_R0 - ORBIT_STEP / 2;
   if (picked) {
     const t = targetOf(e);
-    if (t && t.level === undefined) {
+    // right-click orbit: the nearest transports with seats come, and the troops board when they get here
+    if (ui.colony !== null && (t ? t.level !== undefined : inOrbit)) {
+      const why = checkCallTransports(ui.empire, ui.colony, picked.id);
+      if (why) { sfx.error(); toast(why, "bad"); }
+      else {
+        const before = seatsOver(ui.empire, "player", ui.colony) >= 1;
+        ui.empire = callTransports(ui.empire, ui.colony, picked.id); ui.stack = null; save(); sfx.orbit();
+        toast(before ? "⬆ Troops aboard the transports overhead" : "⬆ Transports on their way: the troops board when they arrive", "good");
+      }
+    } else if (t && t.level === undefined) {
       const why = checkMove(ui.state, picked.id, t.block);
       if (why) { reject(t, why); sfx.error(); }
       else { ui.state = orderMove(ui.state, picked.id, t.block); save(); sfx.click(); }
@@ -276,6 +287,19 @@ svg.addEventListener("contextmenu", (e) => {
   }
   // nothing else armed, a fleet or army picked: right-click the planet to send it here (a fleet into the orbit layer
   // under the mouse, high orbit when on the ground)
+  // a fleet with troops aboard picked: right-click a block to land them there (your land: unload; enemy land: a drop)
+  const ground = targetOf(e);
+  if (!ui.tool && ui.drop === null && !ui.menu && ui.colony !== null && ui.fleet !== null && ground && ground.level === undefined
+    && ui.empire.warships.some((w) => w.fleet === ui.fleet && aboard(w) > 0)) {
+    const why = checkLandFleet(ui.empire, ui.fleet, ui.colony, ground.block);
+    if (why) { reject(ground, why); sfx.error(); }
+    else {
+      const here = !enemyOn(ui.empire, "player", ui.colony) && ui.empire.warships.filter((w) => w.fleet === ui.fleet && aboard(w) > 0).every((w) => !flying(w) && overPlanet(w) === ui.colony);
+      ui.empire = landFleet(ui.empire, ui.fleet, ui.colony, ground.block); save(); sfx.build();
+      toast(here ? `⬇ Troops landed on block ${ground.block + 1}` : `⬇ Troops land on block ${ground.block + 1} once the fleet is over it`, "good");
+    }
+    closeMenu(); render(); return;
+  }
   if (!ui.tool && ui.drop === null && !ui.menu && ui.colony !== null && (ui.fleet !== null || ui.army !== null)) {
     const m = svg.getScreenCTM(), p = m ? new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()) : null;
     const layer: Layer = layerAt(p ? Math.hypot(p.x - CX, p.y - CY) : 0);

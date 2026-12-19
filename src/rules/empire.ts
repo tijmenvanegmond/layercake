@@ -12,6 +12,7 @@ import { generateGalaxy, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import { bombardment, groundWar, landings } from "./invasions.ts";
 import { berth, skyFire } from "./berths.ts";
+import { embarkMonth, landOrders } from "./armies.ts";
 import { zonesMonth } from "./zones.ts";
 import { dispatch, newHull, withNearby } from "./logistics.ts";
 import { besidesRepairs, navyMonth } from "./navy.ts";
@@ -67,7 +68,7 @@ export function tickEmpire(e: Empire): Empire {
   // spare power (batteries full) is sold for credits
   const credits = r2(e.credits + powerSales(e.colonies));
   let next: Empire = { ...e, month, credits, colonies: e.colonies.map((c) => (landed(c) || c.state.ship ? { ...c, state: tick(c.state) } : c)) };
-  next = landings(next, news);
+  next = landings(embarkMonth(landOrders(next), news), news);
   next = researchMonth(next, news, month);
   next = withNearby(shipyards(arrivals(dispatch(withNearby(next)), news), news));
   next = probesMonth(next, news);

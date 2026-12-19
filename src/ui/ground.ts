@@ -90,7 +90,7 @@ export function stacksSvg(planet: number, s: GameState): string {
   for (const b of new Set(list.filter((y) => y.by === "player").map((y) => y.x.block))) {
     const here = list.filter((y) => y.by === "player" && y.x.block === b), sel = here.some((y) => y.x.id === ui.stack);
     const pick = sel && here.length > 1 ? here[(here.findIndex((y) => y.x.id === ui.stack) + 1) % here.length] : here[0];
-    out += `<path class="ghit${sel ? " sel" : ""}" data-i="${b}" data-stack="${pick.x.id}" d="${wedge(n, b, [top(s, b) - 4, top(s, b) + 34])}"><title>${esc(`Your troops on block ${b + 1}: ${here.map((y) => mixOf(y.x)).join("; ")}. ${sel ? "Right-click a block to send them" : "Click to pick"}`)}</title></path>`;
+    out += `<path class="ghit${sel ? " sel" : ""}" data-i="${b}" data-stack="${pick.x.id}" d="${wedge(n, b, [top(s, b) - 4, top(s, b) + 34])}"><title>${esc(`Your troops on block ${b + 1}: ${here.map((y) => mixOf(y.x)).join("; ")}. ${sel ? "Right-click a block to send them, orbit to call transports" : "Click to pick"}`)}</title></path>`;
   }
   // chips: one per stack, stacked outward when several stand on a block
   const seen = new Map<number, number>();
@@ -99,7 +99,7 @@ export function stacksSvg(planet: number, s: GameState): string {
     const a = ang(n, x.block), r = top(s, x.block) + 66 + k * 20, [cx, cy] = xy(r, a);
     const mine = by === "player", sel = mine && x.id === ui.stack, color = colorOf(by), count = heads(x);
     const w = 18 + String(count).length * 7;
-    const tip = `${nameOf(by)} troops on block ${x.block + 1}: ${mixOf(x)} (strength ${Math.round(strength(x))})${x.to !== undefined ? `, headed for block ${x.to + 1}` : ""}${mine ? (sel ? ". Right-click a block to send them" : ". Click to pick") : ""}`;
+    const tip = `${nameOf(by)} troops on block ${x.block + 1}: ${mixOf(x)} (strength ${Math.round(strength(x))})${x.to !== undefined ? `, headed for block ${x.to + 1}` : ""}${mine ? (sel ? ". Right-click a block to send them, orbit to call transports" : ". Click to pick") : ""}`;
     out += `<g class="gstack${mine ? " mine" : " foe"}${sel ? " sel" : ""}" ${mine ? `data-stack="${x.id}"` : ""} transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)})"><title>${esc(tip)}</title>`
       + `<rect x="${-w / 2}" y="-8" width="${w}" height="16" rx="2" stroke="${color}"/>`
       // a pixel helmet

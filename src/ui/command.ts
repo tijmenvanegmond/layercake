@@ -231,7 +231,7 @@ function forceRows(c: Ctx): ORow[] {
   const out: ORow[] = [];
   for (const f of navy()) {
     const ms = shipsOf(ws(), f.id), open = ui.fleet === f.id;
-    const row = `<button class="orow ${open ? "on" : ""} ${f.repairing ? "hurt" : ""}" data-fleetcard="${f.id}" title="${open ? "Close" : `Pick ${esc(f.name)}: right-click the maps to give it orders`}">`
+    const row = `<button class="orow ${open ? "on" : ""} ${f.repairing ? "hurt" : ""}" data-fleetcard="${f.id}" title="${open ? "Close" : `Pick ${esc(f.name)}: right-click the maps to give it orders${ms.some((w) => aboard(w) > 0) ? ", a block on the ring to land its troops" : ""}`}">`
       + `<span class="on">${esc(f.name)}${ms.some((w) => aboard(w) > 0) ? " 🪖" : ""}</span><span class="os">⚔${ms.length} ◆${fleetPower(ms)}</span>`
       + `<span class="ol">${statusLine(f)}</span>${hullPips(hullShare(ms))}</button>`;
     const parked = ms.filter((w) => !flying(w)), moving = ms.filter(flying);
@@ -259,7 +259,7 @@ function forceRows(c: Ctx): ORow[] {
   }
   for (const col of ui.empire.colonies) for (const x of col.state.stacks ?? []) {
     const on = ui.colony === col.planet && ui.stack === x.id;
-    out.push({ kind: "armies", near: near(c, [col.planet]), picked: on, html: openRow(`<button class="orow army ${on ? "on" : ""}" data-stackpick="${x.id}" data-gp="${col.planet}" title="${on ? "Close" : "Pick these troops on the ring: right-click a block to send them"}">`
+    out.push({ kind: "armies", near: near(c, [col.planet]), picked: on, html: openRow(`<button class="orow army ${on ? "on" : ""}" data-stackpick="${x.id}" data-gp="${col.planet}" title="${on ? "Close" : "Pick these troops on the ring: right-click a block to send them, or orbit to call transports up"}">`
       + `<span class="on">Troops · ${esc(pname(col.planet))}</span><span class="os">🪖${pods(x)}</span><span class="ol"><span class="st ${x.to !== undefined ? "warn" : "dim"}">${x.to !== undefined ? `➜ block ${x.to + 1}` : "Holding"}</span> <span class="where">${esc(stackDoing(col.planet, x).replace(/^holding /, ""))}</span></span></button>`, on ? stackBody(col.planet, x) : "") });
   }
   const arms = armies();
