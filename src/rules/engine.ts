@@ -2,7 +2,7 @@
 // This file holds a new planet and the monthly tick; the rest lives in ring.ts (lookups and block helpers),
 // economy.ts (yields, power, launches, food) and actions.ts (costs, check, order, apply, preview), all re-exported here.
 import { build, check, effect } from "./actions.ts";
-import { flightMonth, newShip } from "./flight.ts";
+import { aloft, flightMonth, newShip } from "./flight.ts";
 import { climateFor, climateMonth, laySea } from "./climate.ts";
 import { coreMonth } from "./core.ts";
 import { mend } from "./damage.ts";
@@ -47,7 +47,7 @@ export function newGame(seed: number, size: number, planetClass: string, sun?: n
 /** The colony ship touching down where it flew to land, if it still can (else it holds there, with the reason logged). */
 function touchdown(s: GameState, block: number): GameState {
   const why = check(s, { kind: "land", block });
-  return why ? logged({ ...s, ship: { ...s.ship!, to: null, land: false } }, { tick: s.tick, text: `The colony ship can't land on block ${block + 1}: ${why}`, kind: "bad" })
+  return why ? logged({ ...s, ship: { ...aloft(s.ship!), to: null, land: false } }, { tick: s.tick, text: `The colony ship can't land on block ${block + 1}: ${why}`, kind: "bad" })
     : effect(s, { kind: "land", block });
 }
 

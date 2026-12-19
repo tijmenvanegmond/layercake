@@ -510,6 +510,8 @@ export interface ColonyShip {
   low: boolean;
   /** Touch down on `to` once there. */
   land: boolean;
+  /** Coming down on `at` to land: months left until it touches down (FLIGHT.descent; absent while it flies or holds). */
+  descent?: number;
   battery: number;
   /** Battery it recharges a month here (more near the star). */
   charge: number;

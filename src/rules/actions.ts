@@ -271,7 +271,7 @@ export function check(state: GameState, a: Action): string | null {
   if (a.kind === "research") {
     return techBlocked(state.techs, a.id) ?? afford(state, a);
   }
-  if (a.kind === "altitude") return state.phase === "orbit" && state.ship ? (state.ship.low === a.low ? "Already there" : null) : "No colony ship in orbit";
+  if (a.kind === "altitude") return state.phase === "orbit" && state.ship ? (state.ship.descent !== undefined ? "Coming down to land" : state.ship.low === a.low ? "Already there" : null) : "No colony ship in orbit";
   if (a.kind === "fly") return checkFly(state, a.block, a.land) ?? (a.land ? landBlocked(state, a.block) : null);
   if (a.kind === "orbital" || a.kind === "deorbit") {
     if (state.phase !== "colony") return "Land first";

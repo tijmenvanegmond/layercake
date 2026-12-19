@@ -19,7 +19,7 @@ import { lightStep, orbUrl } from "./orbs.ts";
 import { baseOf } from "./camera.ts";
 import { cityPops } from "../rules/pops.ts";
 import { STARS } from "../rules/data.ts";
-import { buildingsOn, districtName, activeSynergies, linkKey, orbitSynergies, siteOf, heatOf, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, speedOf, sweepOf, TERRAIN_BY_ID, territory, economy, wayRound } from "../rules/engine.ts";
+import { buildingsOn, districtName, activeSynergies, linkKey, orbitSynergies, siteOf, heatOf, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, descended, speedOf, sweepOf, TERRAIN_BY_ID, territory, economy, wayRound } from "../rules/engine.ts";
 import type { Scan } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { glowsOf, glowSvg, orbitGlowSvg } from "./links.ts";
@@ -379,9 +379,22 @@ function shipPos(n: number, sh: ColonyShip): { f: number; dir: number } {
   const dir = wayRound(n, sh.at, sh.to), left = ringDist(n, sh.at, sh.to);
   return { f: sh.at + dir * Math.min(speedOf(sh), left) * (clockRuns() && ui.speed ? clock.phase : 0), dir };
 }
+/** How far the colony ship has come down toward its landing block (flight.ts descent), eased, 0 to 1, now. */
+const downNow = (sh: ColonyShip) => { const d = descended(sh, clockRuns() && ui.speed ? clock.phase : 0); return d * d * (3 - 2 * d); };
+/** Where a ship is drawn now: along its orbit, or partway down to the ground when it is coming in to land. */
+function shipXY(n: number, o: Orbiter): [number, number] {
+  const layer = o.sh.low ? 0 : 1, top = layerR(layer);
+  if (o.sh.descent === undefined) return xy(top, ang(n, shipPos(n, o.sh).f));
+  const len = SHIP_ART[o.art][0].length * orbitScale(n), ground = bands(ui.state.blocks[o.sh.at].height).district[0] + len / 2;
+  return xy(top + (ground - top) * downNow(o.sh), ang(n, o.sh.at));
+}
 function orbiterSprite(n: number, o: Orbiter): string {
-  const p = shipPos(n, o.sh), layer = o.sh.low ? 0 : 1, a = ang(n, p.f), [x, y] = xy(layerR(layer), a);
-  return shipSprite(o.art, holderColor("player"), x, y, o.art === "probe" ? orbitScale(n) * 0.8 : orbitScale(n), spriteA(a, layer), p.dir < 0);
+  const p = shipPos(n, o.sh), layer = o.sh.low ? 0 : 1, a = ang(n, p.f), [x, y] = shipXY(n, o), sc = o.art === "probe" ? orbitScale(n) * 0.8 : orbitScale(n);
+  if (o.sh.descent === undefined) return shipSprite(o.art, holderColor("player"), x, y, sc, spriteA(a, layer), p.dir < 0);
+  // coming down (Tijmen 2026-12-19: "make the landing sequence real time"): the ship itself turns tail to the ground
+  // and lowers onto its block on its engine as the months pass; it is a Landing Site only once the rules land it
+  const art = SHIP_ART[o.art], w = art[0].length * sc, h = art.length * sc;
+  return `<image class="osprite descending" href="${spriteUrl(art, holderColor("player"))}" x="${(x - w / 2).toFixed(1)}" y="${(y - h / 2).toFixed(1)}" width="${w}" height="${h}" transform="rotate(${(Number(upright(a)) - 90).toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)})"/>`;
 }
 /** The colony ship and your drones in orbit: the colony ship's (or the picked drone's) course, dashed along its orbit
  *  with a mark where it stops (gold where it will land), and the ships, moved every frame by glideColonyShip. */
@@ -394,9 +407,12 @@ function colonyShipSvg(n: number): string {
       out += `<path class="ship-path${sh.land ? " land" : ""}" d="M${pt(R, a0)} A${rad(R).toFixed(1)},${rad(R).toFixed(1)} 0 ${Math.abs(a1 - a0) > Math.PI ? 1 : 0} ${dir > 0 ? 1 : 0} ${pt(R, a1)}"/>`;
     }
     if ((o.art === "colony" || picked) && sh.to !== null) { const [x, y] = xy(R, ang(n, sh.to)); out += `<circle class="ship-goal${sh.land ? " land" : ""}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="9"/>`; }
-    const months = sh.to === null ? 0 : Math.ceil(ringDist(n, sh.at, sh.to) / speedOf(sh)), full = o.art === "colony" ? FLIGHT.battery : DRONE.battery;
-    const tip = `${o.name} in ${layerName(layer).toLowerCase()}, battery ${Math.floor(sh.battery)}/${full}${sh.to !== null ? `, ${sh.land ? "landing on" : "flying to"} block ${sh.to + 1} in ${months} month${months === 1 ? "" : "s"}` : ""} · click to pick`;
-    const [x, y] = xy(layerR(layer), ang(n, shipPos(n, sh).f));
+    const mo = (m: number) => `${m} month${m === 1 ? "" : "s"}`, full = o.art === "colony" ? FLIGHT.battery : DRONE.battery;
+    const months = sh.to === null ? 0 : Math.ceil(ringDist(n, sh.at, sh.to) / speedOf(sh)) + (sh.land ? FLIGHT.descent[layer] : 0);
+    const going = sh.descent !== undefined ? `, coming down on block ${sh.at + 1}: lands in ${mo(sh.descent)}`
+      : sh.to !== null ? `, ${sh.land ? "landing on" : "flying to"} block ${sh.to + 1} in ${mo(months)}` : "";
+    const tip = `${o.name} in ${layerName(layer).toLowerCase()}, battery ${Math.floor(sh.battery)}/${full}${going} · click to pick`;
+    const [x, y] = shipXY(n, o);
     out += `<g class="oship mine orbiter${picked ? " picked" : ""}" data-orbiter="${o.key}" data-civ="${o.civ}">`
       + `<circle class="${picked ? "oship-sel" : "oship-hit"}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="14"/>${orbiterSprite(n, o)}<title>${tip}</title></g>`;
   }
@@ -413,7 +429,7 @@ export function glideColonyShip() {
     tmp.innerHTML = orbiterSprite(n, o);
     const next = tmp.firstElementChild;
     if (next) for (const k of ["x", "y", "transform", "href"]) { const v = next.getAttribute(k); if (v !== null && img.getAttribute(k) !== v) img.setAttribute(k, v); }
-    if (ring) { const [x, y] = xy(layerR(o.sh.low ? 0 : 1), ang(n, shipPos(n, o.sh).f)); ring.setAttribute("cx", x.toFixed(1)); ring.setAttribute("cy", y.toFixed(1)); }
+    if (ring) { const [x, y] = shipXY(n, o); ring.setAttribute("cx", x.toFixed(1)); ring.setAttribute("cy", y.toFixed(1)); }
   }
 }
 

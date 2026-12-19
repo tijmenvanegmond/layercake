@@ -1043,6 +1043,9 @@ export const FLIGHT = {
   charge: 1,
   sunMin: 0.5,
   sunMax: 3,
+  /** Months the ship takes to come down once it is over the block it lands on, from low / high orbit (Tijmen
+   *  2026-12-19: "make the landing sequence real time"): it lands as the clock runs, not in a cutscene. */
+  descent: [1, 2] as const,
 };
 /** Cities claim land: a city of level L holds every block within L + baseReach steps (and scans one further, see SCAN).
  *  A step across a cliff counts as cliffSteps.

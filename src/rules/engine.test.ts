@@ -4,7 +4,7 @@ import { droneScans } from "./probes.ts";
 import { flakShare, garrisonCap, stepCost } from "./ground.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildingsOn, districtName, isLandingSite, activeSynergies, linkChange, builders, buildEtas, moveOrder, popNews, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, siteOf, ruinFind, scanOf, scansOf, goalReached, hoverOver, newShip, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, orbitLinkChange, preview, skyLinkChange, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
+import { buildingsOn, districtName, isLandingSite, activeSynergies, linkChange, builders, buildEtas, moveOrder, popNews, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, siteOf, ruinFind, scanOf, scansOf, goalReached, hoverOver, descended, newShip, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, orbitLinkChange, preview, skyLinkChange, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
 import { BASE_YIELD, LANDER, POP, POWER, EVENTS, AUTO_LIFT, BUILD_TIME, BUILDERS, CITY_FOCI, LEVELS, LAUNCH, REFUND, BUILDINGS, CITY, DEPOSITS, ORBIT_COST_STEP, TETHER, ORBIT_SYNERGIES, ORBITALS, FLIGHT, DIG, DISTRICTS, MAX_BLOCKS, MAX_HEIGHT, MIN_BLOCKS, PLANET_CLASSES, RUIN_FINDS, SPRAWL, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
 import type { Block, GameState } from "./types.ts";
 
@@ -133,14 +133,20 @@ test("the colony ship flies round its orbit, sweeping the ground under it on bat
   assert.deepEqual([s.ship!.at, s.blocks[11].vision, s.blocks[10].vision], [10, 0, 0]);
   // the sun recharges it, more near the star
   assert.ok(newShip(2).charge > newShip(1).charge && newShip(0.1).charge === FLIGHT.charge * FLIGHT.sunMin);
-  // land: only over the block, or fly there to land; touchdown on arrival
+  // land: only over the block, or fly there to land; once there it comes down as the clock runs, then touches down
   s = { ...s, ship: { ...s.ship!, low: false, battery: FLIGHT.battery, charge: 1 } };
   const site = s.blocks.findIndex((b, i) => b.vision > 0 && i !== 10 && !check(hoverOver(s, i), { kind: "land", block: i }));
   assert.match(check(s, { kind: "land", block: site })!, /Fly the colony ship/);
   const wet = s.blocks.findIndex((b) => b.vision > 0 && b.terrain === "water");
   if (wet >= 0) assert.match(check(s, { kind: "fly", block: wet, land: true })!, /water/);
   s = apply(s, { kind: "fly", block: site, land: true });
-  for (let m = 0; m < 8 && s.phase === "orbit"; m++) s = tick(s);
+  for (let m = 0; m < 8 && s.ship!.descent === undefined; m++) s = tick(s);
+  assert.deepEqual([s.phase, s.ship!.at, s.ship!.descent, descended(s.ship!)], ["orbit", site, FLIGHT.descent[1], 0], "over the site: it starts down");
+  assert.match(check(s, { kind: "altitude", low: true })!, /Coming down/);
+  s = tick(s);
+  assert.deepEqual([s.phase, s.ship!.descent, descended(s.ship!, 0.5)], ["orbit", 1, 0.75], "still on the way down: not landed yet");
+  assert.ok(!s.blocks[site].lander);
+  s = tick(s);
   assert.equal(s.phase, "colony");
   assert.equal(s.ship, undefined, "the ship stands on the ground now");
   assert.deepEqual([s.blocks[site].district, s.blocks[site].lander], ["city", true]);

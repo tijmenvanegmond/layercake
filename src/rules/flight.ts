@@ -43,21 +43,40 @@ export function checkFly(s: GameState, block: number, land = false): string | nu
   if (s.phase !== "orbit" || !s.ship) return "No colony ship in orbit";
   if (!s.blocks[block]) return "No such block";
   if (!land && s.ship.at === block && s.ship.to === null) return "Already over this block";
+  if (land && s.ship.descent !== undefined && s.ship.at === block) return "Already coming down here";
   return null;
 }
+/** The ship back in its orbit, no longer coming down. */
+export function aloft(sh: ColonyShip): ColonyShip {
+  const out = { ...sh };
+  delete out.descent;
+  return out;
+}
+/** Fly to a block (and land there): a ship coming down climbs back and goes. */
 export const fly = (s: GameState, block: number, land = false): GameState =>
-  ({ ...s, ship: { ...s.ship!, to: block === s.ship!.at && !land ? null : block, land } });
+  ({ ...s, ship: { ...aloft(s.ship!), to: block === s.ship!.at && !land ? null : block, land } });
 export const altitude = (s: GameState, low: boolean): GameState => ({ ...s, ship: { ...s.ship!, low } });
+/** How far down the ship is, 0 (in its orbit) to 1 (on the ground), `phase` (0-1) into the month. */
+export function descended(sh: ColonyShip, phase = 0): number {
+  if (sh.descent === undefined) return 0;
+  const months = FLIGHT.descent[layerOf(sh)];
+  return Math.min(1, Math.max(0, (months - sh.descent + phase) / months));
+}
 
 /** The ship over block k at once (rivals and built ring habitats land where they like, without the flight). */
 export const hoverOver = (s: GameState, k: number): GameState => (s.ship ? { ...s, ship: { ...s.ship, at: k, to: null } } : s);
 
 /** A month in orbit: the battery recharges, the ship sweeps where it is, then flies up to its speed toward its target,
- *  sweeping each block it passes over. Arrived with `land` set: `touchdown` lands it (actions.ts, passed in so this
- *  module needs nothing of the build rules). */
+ *  sweeping each block it passes over. Arrived with `land` set, it starts coming down (FLIGHT.descent months, no
+ *  sweeping on the way), and once down `touchdown` lands it (actions.ts, passed in so this module needs nothing of the
+ *  build rules). */
 export function flightMonth(s: GameState, touchdown: (s: GameState, block: number) => GameState): GameState {
   const n = s.blocks.length, blocks = s.blocks.map((b) => ({ ...b }));
   let sh: ColonyShip = { ...s.ship!, battery: Math.min(FLIGHT.battery, s.ship!.battery + s.ship!.charge) };
+  if (sh.descent !== undefined) {
+    const down: GameState = { ...s, ship: { ...sh, descent: sh.descent - 1 } };
+    return sh.descent <= 1 ? touchdown(down, sh.at) : down;
+  }
   sh = { ...sh, battery: sweep(blocks, s.techs, sh, sh.at) };
   for (let k = 0; k < speedOf(sh) && sh.to !== null && sh.at !== sh.to; k++) {
     const at = (sh.at + wayRound(n, sh.at, sh.to) + n) % n;
@@ -65,6 +84,5 @@ export function flightMonth(s: GameState, touchdown: (s: GameState, block: numbe
     sh = { ...sh, battery: sweep(blocks, s.techs, sh, at) };
   }
   const there = sh.to !== null && sh.at === sh.to;
-  const next: GameState = { ...s, blocks, ship: there && !sh.land ? { ...sh, to: null } : sh };
-  return there && sh.land ? touchdown(next, sh.at) : next;
+  return { ...s, blocks, ship: there ? { ...sh, to: null, ...(sh.land ? { descent: FLIGHT.descent[layerOf(sh)] } : {}) } : sh };
 }

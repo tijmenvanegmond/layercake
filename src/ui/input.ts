@@ -44,7 +44,6 @@ import { jobName, slipNote } from "./slipways.ts";
 import { economy } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
 import { $, CX, CY, galaxySvg, layerAt, RES_SHORT, signed, svg, sysSvg } from "./util.ts";
-import { playTouchdown } from "./arcade.ts";
 
 // ------------------------------------------------------------------ tooltip
 export function toolName(t: NonNullable<Tool>) {
@@ -64,8 +63,10 @@ export function tipHtml(): string {
     if (why) return `<b class="neg">✗ ${toolName(ui.tool)}</b><div>${why}</div>`;
     if (a.kind === "scan") return `<b class="pos">✓ ${toolName(ui.tool)}</b><div>${revealText(a)}</div><div class="zero">click to scan</div>`;
     if (a.kind === "fly" && ui.state.ship) {
-      const sh = ui.state.ship, mo = Math.max(1, Math.ceil(ringDist(ui.state.blocks.length, sh.at, a.block) / speedOf(sh)));
-      return `<b class="pos">✓ ${a.land ? "Fly there and land" : "Fly there"}</b><div>${mo} month${mo === 1 ? "" : "s"}, ${sh.low ? "deep scanning right under it" : "surveying the surface it passes"} (${sweepCost(sh)}🔋 a new block)</div><div class="zero">click (or right-click) to go</div>`;
+      const sh = ui.state.ship, there = a.block === sh.at, fly = there ? 0 : Math.max(1, Math.ceil(ringDist(ui.state.blocks.length, sh.at, a.block) / speedOf(sh)));
+      const down = a.land ? FLIGHT.descent[sh.low ? 0 : 1] : 0, mo = fly + down;
+      const how = there && a.land ? "coming down from " + (sh.low ? "low" : "high") + " orbit" : `${sh.low ? "deep scanning right under it" : "surveying the surface it passes"} (${sweepCost(sh)}🔋 a new block)${down ? `, then ${down} to come down` : ""}`;
+      return `<b class="pos">✓ ${a.land ? (there ? "Land here" : "Fly there and land") : "Fly there"}</b><div>${mo} month${mo === 1 ? "" : "s"}, ${how}</div><div class="zero">click (or right-click) to go</div>`;
     }
     if (a.kind === "extend") return `<b class="pos">✓ ${toolName(ui.tool)}</b><div>New segments after block ${a.block + 1} and block ${mateOf(ui.state.blocks.length, a.block) + 1}</div><div class="zero">click to order it</div>`;
     const p = ui.state.phase === "colony" ? preview(ui.state, a) : null;
@@ -192,14 +193,6 @@ export function targetOf(e: Event): Target | null {
   return null;
 }
 export function doAction(a: Action) {
-  // the colony ship comes down on its block first (Tijmen 2026-12-17: "make colony ships actually land"), then lands
-  if (a.kind === "land" && !check(ui.state, a) && ui.view === "planet") {
-    const planet = ui.colony;
-    ui.tool = null;
-    playTouchdown(a.block, "#ffd36b", () => { if (ui.colony === planet && ui.state.phase === "orbit") { act(a); render(); } });
-    render();
-    return;
-  }
   act(a);
 }
 function act(a: Action) {
