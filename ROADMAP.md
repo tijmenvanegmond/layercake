@@ -553,3 +553,8 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 
 ## Streamlined panels (2026-12-18)
 - Tijmen: "the UI, its too much info and text especially the right-panel. Too much options for fleets and armies, its gonna need a lot of streamlining the experience across the 3 screens". Layout only (the ship and battle rework is a separate thread): every open Forces row is a line of numbers, a row of three to five main verbs, and ⋯ for the rare ones; sentences went into tooltips (invasion, garrison, shared planets, freight launches, yard locks); the left list is one line per entry, and its ships in flight went (Forces has them).
+
+## Colony ship look and cheap unpacking (2026-12-19)
+- Tijmen: "colony ships should look like their old build sprite, everywhere even landed. Colony ships should unpack to a lvl 2 city for cheap".
+- The colony ship is the build menu's rocket in every view: laid on its side in orbit and on the maps (white hull, blue porthole, red fins, a band in the side's colour), standing nose up as the Landing Site.
+- My call (reversible): unpacking gives a level 2 city for 120 minerals in 2 months (an ordinary level 2 is 250 and 4 months). It still keeps the reactor and hydroponics. Rivals unpack it the same way.

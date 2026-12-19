@@ -168,7 +168,7 @@ test("landing: survey satellites (on the ship's battery) reveal terrain, then la
   assert.ok(s.blocks.filter((b) => b.owned).length >= 1, "the landing city claims its neighbours unless a cliff is in the way");
 });
 
-test("a landed colony ship is a Landing Site: the ship's kit, then one upgrade unpacks it into a city of level 3", () => {
+test("a landed colony ship is a Landing Site: the ship's kit, then one cheap upgrade unpacks it into a city of level 2", () => {
   let o = newGame(3, 16, "continental");
   o = apply(o, { kind: "scan", block: 5 });
   const site = o.blocks.findIndex((_, i) => !check(hoverOver(o, i), { kind: "land", block: i }));
@@ -183,17 +183,18 @@ test("a landed colony ship is a Landing Site: the ship's kit, then one upgrade u
   assert.equal((y(s).food ?? 0) - (y(city).food ?? 0), LANDER.effect.add.food);
   assert.equal((y(s).energy ?? 0) - (y(city).energy ?? 0), LANDER.effect.add.energy);
   assert.equal(defenceOf(s.blocks[0]).fort - defenceOf(city.blocks[0]).fort, LANDER.fort);
-  // one upgrade: straight to level 3 (level 2 skipped), cheaper and quicker than the two levels
+  // one upgrade: to level 2, cheaper and quicker than an ordinary level 2
   assert.deepEqual(costOf(s, { kind: "upgrade", block: 0 }).surface, { minerals: LANDER.unpackCost });
-  assert.ok(LANDER.unpackCost < CITY.upgradeCost[2] + CITY.upgradeCost[3]);
+  assert.ok(LANDER.unpackCost < CITY.upgradeCost[2]);
   assert.equal(buildTime(s, { kind: "upgrade", block: 0 }), LANDER.unpackMonths);
+  assert.ok(LANDER.unpackMonths < buildTime(city, { kind: "upgrade", block: 0 }));
   assert.match(check(s, { kind: "focus", id: CITY_FOCI[0].id, block: 0 })!, /level 2/);
   s = apply(s, { kind: "upgrade", block: 0 });
-  assert.deepEqual([s.blocks[0].level, isLandingSite(s.blocks[0]), districtName(s.blocks[0]), slotsOf(s.blocks[0]), s.blocks[0].border], [LANDER.unpackTo, false, "City", 2, LANDER.unpackTo + CITY.baseReach]);
+  assert.deepEqual([s.blocks[0].level, isLandingSite(s.blocks[0]), districtName(s.blocks[0]), slotsOf(s.blocks[0]), s.blocks[0].border], [LANDER.unpackTo, false, "City", 1, LANDER.unpackTo + CITY.baseReach]);
   assert.equal(s.stock.minerals, 5000 - LANDER.unpackCost);
   assert.equal(check(s, { kind: "focus", id: CITY_FOCI[0].id, block: 0 }), null);
   // the city keeps the reactor and hydroponics; the hull (its fort) is cut up for it; the next level is an ordinary one
-  const grown = apply(apply(city, { kind: "upgrade", block: 0 }), { kind: "upgrade", block: 0 });
+  const grown = apply(city, { kind: "upgrade", block: 0 });
   assert.equal((y(s).food ?? 0) - (y(grown).food ?? 0), LANDER.effect.add.food);
   assert.equal(defenceOf(s.blocks[0]).fort, defenceOf(grown.blocks[0]).fort);
   assert.deepEqual(costOf(s, { kind: "upgrade", block: 0 }).surface, costOf(grown, { kind: "upgrade", block: 0 }).surface);

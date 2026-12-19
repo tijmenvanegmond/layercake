@@ -479,21 +479,21 @@ export const COLONY_SHIP = {
   buildMonths: 6,
 };
 /** The colony ship once it has landed (Tijmen 2026-12-17, "make colony ships actually land and be a special starting
- *  city that upgrades to a lvl 3 city"): it stands on its block as a Landing Site, a level 1 city that keeps the ship's
- *  kit (reactor, hydroponics, armoured hull), until its one upgrade unpacks it into a city of level `unpackTo` (level 2 is
- *  skipped) for `unpackCost` minerals, less than the two levels it skips (250 + 450). The city keeps the reactor and the
- *  hydroponics for good; the hull is cut up for it (its fort goes). */
+ *  city"): it stands on its block as a Landing Site, a level 1 city that keeps the ship's kit (reactor, hydroponics,
+ *  armoured hull), until its one upgrade unpacks it into a city of level `unpackTo` for `unpackCost` minerals. Tijmen
+ *  2026-12-19: "unpack to a lvl 2 city for cheap" (was level 3 for 500): about half a level 2 upgrade (250), in 2 months.
+ *  The city keeps the reactor and the hydroponics for good; the hull is cut up for it (its fort goes). */
 export const LANDER = {
   name: "Landing Site",
   effect: { add: { energy: 3, food: 2 } },
   desc: "The colony ship's reactor and hydroponics: +3 power, +2 food",
   /** The hull, until it is unpacked: months longer to take. */
   fort: 1,
-  unpackTo: 3,
-  unpackCost: 500,
-  /** Months the unpacking takes (two levels would take 9). */
-  unpackMonths: 6,
-  perk: "A level 3 city at once: +4 housing, +2 reach, second slot, a focus; keeps the reactor and hydroponics, the hull goes",
+  unpackTo: 2,
+  unpackCost: 120,
+  /** Months the unpacking takes (an ordinary level 2 takes 4). */
+  unpackMonths: 2,
+  perk: "Unpacks into a level 2 city, cheap: +2 housing, +1 reach, a focus; keeps the reactor and hydroponics, the hull goes",
 };
 /** Flight times in months: a base, plus distance from the star (in AU) to fly in and out of a system, plus each FTL lane hop. */
 export const TRAVEL = { base: 1, perAU: 0.6, perHop: 4 };

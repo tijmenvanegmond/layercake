@@ -429,19 +429,21 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       // a little shuttle hopping between the towers
       if (level >= 2 && !out) { const p = bf % 8; glow(x + p, s + 3 + level * 2 + (p % 2), P.lit, true); }
     }
-    /** A Landing Site: the colony ship standing on its legs, nose up, its beacon blinking, a hydroponics bed and a
-     *  prefab hut beside it, and its reactor glowing in the engine bell. */
+    /** A Landing Site: the colony ship (the build menu's rocket, as in orbit) standing nose up on its fins, porthole
+     *  lit at night, beacon blinking, its engine still warm, and a hydroponics bed at its foot. */
     function lander(x: number) {
       const ship = [
-        "...ee...",
-        "..eSSe..",
-        "..eccS..",
-        "..eSSS..",
-        "..eSsS..",
-        ".peSsSp.",
-        ".eeSsSS.",
-        "ee.kk.SS",
-        "e..kk..S",
+        "...kk...",
+        "..keek..",
+        "..keek..",
+        "..kcck..",
+        "..kcck..",
+        "..keek..",
+        "..kehk..",
+        ".kkehkk.",
+        "krkehkrk",
+        "krkehkrk",
+        "kk.kk.kk",
         "k..YY..k",
       ];
       ship.forEach((line, k) => { const r = ship.length - 1 - k; for (let c = 0; c < 8; c++) {
@@ -449,11 +451,10 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
         if (ch === ".") continue;
         if (ch === "c") glow(x + c, s + r, P.glass, night);
         else if (ch === "Y") glow(x + c, s + r, (bf + c) % 3 ? P.lava : P.lit, true);
-        else if (ch === "p") px(x + c, s + r, tint(P.blue, 1.1));
-        else px(x + c, s + r, ch === "e" ? P.white : ch === "s" ? P.steel : ch === "S" ? P.steel2 : P.dark);
+        else px(x + c, s + r, ch === "e" ? P.white : ch === "h" ? P.grey : ch === "r" ? P.red : P.dark);
       } });
       glow(x + 3, s + ship.length, P.red, cf % 2 === 0); glow(x + 4, s + ship.length, P.red, cf % 2 === 0);
-      // scorched ground under the engines, and the hydroponics bed at its foot
+      // scorched ground under the engine, and the hydroponics bed at its foot
       for (let c = 2; c < 6; c++) px(x + c, s - 1, P.dark);
       for (const c of [-2, -1]) { px(x + c, s, (bf + c) % 3 ? P.crop : P.crop2); px(x + c, s + 1, P.crop2); }
     }

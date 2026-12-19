@@ -436,18 +436,18 @@ export const SHIP_ART: Record<string, string[]> = {
     "..kCccckmmmkCkkkk.....",
     "...kCccccCkkk.........",
     "....kkkkkk............"],
-  // the colony ship (flight.ts): a stout ark with a green hydroponics dome on top, solar wings and a big engine bell
+  // the colony ship (flight.ts): the build menu's rocket laid on its side (Tijmen 2026-12-19: "colony ships should look
+  // like their old build sprite, everywhere"): white hull, blue porthole, red fins, a band in the side's colour, flame aft
   colony: [
-    ".....kkkkk.......",
-    "....knnNnnk......",
-    "...knNnnNnNk.....",
-    ".kkkkkkkkkkkkkk..",
-    "kfkCcchhsscccCkk.",
-    "FfkCccwwhhsccccCk",
-    "kfkCcchhsscccCkk.",
-    ".kkkkkkkkkkkkkk..",
-    "...kbBkbBkbBk....",
-    "...kkkkkkkkkk...."],
+    "..kkk..........",
+    ".krrk..........",
+    ".krrkkkkkkkk...",
+    "fkkkkCheeeeekk.",
+    "FfokkCheebgeeek",
+    "fkkkkCheeeeekk.",
+    ".krrkkkkkkkk...",
+    ".krrk..........",
+    "..kkk.........."],
   // a troop transport: a boxy hull with a rack of drop pods underneath
   transport: [
     "..kkkkkkkk..",

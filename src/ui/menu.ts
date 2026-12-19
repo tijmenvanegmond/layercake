@@ -184,7 +184,7 @@ function itemHtml(s: GameState, a: Action, k: number, why: string | null) {
 function levelTrack(b: Block, s: GameState): string {
   const L = levelOf(b), max = maxOf(b);
   return Array.from({ length: max }, (_, k) => k + 1).map((lv) => {
-    // a Landing Site skips level 2: its unpacking goes straight to LANDER.unpackTo
+    // a Landing Site unpacks straight to LANDER.unpackTo (any level between is skipped)
     const text = lv === 1 ? (isLandingSite(b) ? `${LANDER.name}: ${LANDER.desc}` : b.district === "city" ? "A town: 4 housing" : "The district as built")
       : isLandingSite(b) && lv < nextLevel(b) ? "Skipped: the ship unpacks straight past it" : isLandingSite(b) && lv === nextLevel(b) ? LANDER.perk : levelPerk(b.district!, lv);
     const lock = b.district === "city" && lv > L && lv >= LEVELS.techLevel && !s.techs.includes(LEVELS.tech) ? " 🔒" : "";
