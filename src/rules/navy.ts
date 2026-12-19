@@ -19,14 +19,15 @@
 //   runs low (FLEET.withdrawHull); "passive" pulls back from any armed enemy; "blockade" (Tijmen 2026-12-17) spreads its ships evenly round high orbit
 //   instead of keeping one stack (formations.ts) and holds there, pulling back like evasive. A fleet that pulled back repairs there
 //   and goes back to its orders at FLEET.repairedAt. Rivals' fleets are evasive.
-// - A fleet can carry an army (Fleet.army): it unloads into high orbit over its target once the fleet is in that
-//   system, and is lost with the fleet.
+// - Transports (Tijmen 2026-12-18: troop ships are real ships) are ships of the fleet like any other: an army flies
+//   with whatever fleet its transports are in (armies.ts). New transports form a fleet of their own where they are
+//   built (they don't join the fleet taking reinforcements).
 import { FLEET, WAR } from "./data.ts";
 import { pathBetween, pid, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import type { Colony, Empire, Faction, Rival } from "./empire.ts";
-import type { Layer, LogEntry, Troops } from "./types.ts";
-import { anchorIn, classOf, shiftLayer, fleetTime, flying, maxHp, layerOf, over, overPlanet, platformsOf } from "./war.ts";
+import type { Layer, LogEntry } from "./types.ts";
+import { aboard, anchorIn, classOf, isTransport, shiftLayer, fleetTime, flying, maxHp, layerOf, over, overPlanet, platformsOf } from "./war.ts";
 import type { Unit, Warship } from "./war.ts";
 import { berth } from "./berths.ts";
 import type { Bombard } from "./berths.ts";
@@ -58,8 +59,6 @@ export interface Fleet {
   aim?: { planet: number; block: number; high?: boolean };
   /** What its ships in low orbit bomb (berths.ts; default military targets). */
   bombard?: Bombard;
-  /** An army aboard (troop transports flying with the fleet), and the planet it unloads over. */
-  army?: { units: number; troops: Troops; to: number };
 }
 /** A fleet's stance (saves before v19 said "hold" for aggressive and "withdraw" for evasive). */
 export function stanceOf(f: Fleet): Stance {
@@ -73,9 +72,9 @@ const landedIn = (cols: readonly Colony[]) => cols.filter((c) => c.state.phase =
 const ORD = ["th", "st", "nd", "rd"];
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ORD[n % 10] ?? "th"}`;
 /** A name not yet taken: "1st Fleet", "2nd Fleet", ... */
-export function fleetName(navy: readonly Fleet[]): string {
+export function fleetName(navy: readonly Fleet[], kind = "Fleet"): string {
   const taken = new Set(navy.map((f) => f.name));
-  for (let n = 1; ; n++) if (!taken.has(`${ordinal(n)} Fleet`)) return `${ordinal(n)} Fleet`;
+  for (let n = 1; ; n++) if (!taken.has(`${ordinal(n)} ${kind}`)) return `${ordinal(n)} ${kind}`;
 }
 const nextFleetId = (navy: readonly Fleet[]) => navy.reduce((m, f) => Math.max(m, f.id), 0) + 1;
 
@@ -272,7 +271,7 @@ export function returnToBase(e: Empire, id: number): Empire {
 export function fleetsBeside(e: Empire, id: number): Fleet[] {
   const ms = members(e.warships, id);
   if (!isParked(ms)) return [];
-  return e.navy.filter((f) => f.id !== id && !f.army && (() => { const o = members(e.warships, f.id); return isParked(o) && o[0].at === ms[0].at; })());
+  return e.navy.filter((f) => f.id !== id && (() => { const o = members(e.warships, f.id); return isParked(o) && o[0].at === ms[0].at; })());
 }
 /** Merge every fleet parked beside this one into it. */
 export function mergeHere(e: Empire, id: number): Empire {
@@ -285,7 +284,6 @@ export function mergeHere(e: Empire, id: number): Empire {
 export function checkMerge(e: Empire, into: number, from: number): string | null {
   if (into === from) return "Same fleet";
   if (!fleetIn(e, into) || !fleetIn(e, from)) return "No such fleet";
-  if (fleetIn(e, from)!.army) return "It carries an army: let it unload first";
   return null;
 }
 /** Put every ship of `from` into `into`; ships not parked with it fly over to join. */
@@ -337,11 +335,11 @@ export function detachShip(e: Empire, ship: number): Empire {
   return { ...e, navy: [...e.navy, { id: nid, name: fleetName(e.navy), order: { kind: "hold" }, stance: f ? stanceOf(f) : "evasive" }],
     warships: e.warships.map((x) => (x.id === ship ? clean({ ...x, fleet: nid, joining: undefined }) : x)) };
 }
-/** Fleets a parked ship can move into: your other fleets parked in its system (none carrying an army). */
+/** Fleets a parked ship can move into: your other fleets parked in its system. */
 export function fleetsForShip(e: Empire, ship: number): Fleet[] {
   const w = shipIn(e, ship);
   if (!w || flying(w)) return [];
-  return e.navy.filter((f) => f.id !== w.fleet && !f.army && (() => { const o = members(e.warships, f.id); return isParked(o) && o[0].at === w.at; })());
+  return e.navy.filter((f) => f.id !== w.fleet && (() => { const o = members(e.warships, f.id); return isParked(o) && o[0].at === w.at; })());
 }
 /** Why a ship can't move into fleet `into`, or null. */
 export function checkTransfer(e: Empire, ship: number, into: number): string | null {
@@ -349,8 +347,6 @@ export function checkTransfer(e: Empire, ship: number, into: number): string | n
   if (!w) return "No such ship";
   if (w.fleet === into) return "It is in that fleet already";
   if (!fleetsForShip(e, ship).some((f) => f.id === into)) return "That fleet isn't parked in this system";
-  const from = w.fleet === undefined ? undefined : fleetIn(e, w.fleet);
-  if (from?.army && members(e.warships, from.id).length < 2) return "It is the last ship carrying an army";
   return null;
 }
 /** A parked ship moves into another fleet parked in the same system: it takes that fleet's orbit spot. */
@@ -365,8 +361,7 @@ export function transferShip(e: Empire, ship: number, into: number): Empire {
 export function checkScrap(e: Empire, ship: number): string | null {
   const w = shipIn(e, ship);
   if (!w) return "No such ship";
-  const f = w.fleet === undefined ? undefined : fleetIn(e, w.fleet);
-  if (f?.army && members(e.warships, f.id).length < 2) return "It is the last ship carrying an army";
+  if (aboard(w) > 0) return "Troops are aboard: unload them first";
   return null;
 }
 /** Scrap a ship: it is gone, and so is its upkeep (no refund). A fleet left with no ships is struck off. */
@@ -396,21 +391,27 @@ function organise(g: Galaxy, side: NavySide, ai: boolean, stance: Stance): NavyS
   const fresh = new Map<string, number>();
   for (let k = 0; k < ws.length; k++) {
     const w = ws[k];
+    // a rival's transports run their own errands (rivals.ts): never in a fleet
+    if (ai && isTransport(w)) { if (w.fleet !== undefined) { const { fleet: _f, joining: _j, ...rest } = w; ws[k] = rest; } continue; }
     if (w.fleet !== undefined && navy.some((f) => f.id === w.fleet)) continue;
     // ships found together stay together
     const key = `${w.at}-${flying(w) ? `f${w.to}-${w.arrive}` : `${w.planet ?? ""}-${layerOf(w)}`}`;
     const mate = fresh.get(key);
     if (mate !== undefined) { ws[k] = { ...w, fleet: mate }; continue; }
-    const take = navy.filter((f) => f.reinforce && members(ws, f.id).length)
+    // transports don't go off to the war fleet taking reinforcements: they stay where they were built, for the troops
+    const take = isTransport(w) ? undefined : navy.filter((f) => f.reinforce && members(ws, f.id).length)
       .map((f) => ({ f, d: hopsTo(w.at, leadOf(ws, f.id)!.at) })).filter((x) => x.d < Infinity).sort((a, b) => a.d - b.d || a.f.id - b.f.id)[0];
     if (take) { ws[k] = { ...w, fleet: take.f.id, joining: true }; continue; }
+    // a new transport joins the transports parked where it is
+    const pool = isTransport(w) && !flying(w) ? navy.find((f) => { const ms = members(ws, f.id); return ms.length > 0 && ms.every((m) => isTransport(m) && !flying(m) && m.at === w.at && overPlanet(m) === overPlanet(w)); }) : undefined;
+    if (pool) { ws[k] = { ...w, fleet: pool.id }; continue; }
     // a rival's ship joins its fleet parked in the same system
     const here = ai && !flying(w) ? navy.find((f) => f.order.kind === "ai" && !f.repairing && members(ws, f.id).some((m) => !flying(m) && m.at === w.at)) : undefined;
     if (here) { ws[k] = { ...w, fleet: here.id }; continue; }
     const id = nextFleetId(navy);
     // your first fleet takes the reinforcements (until you pick another)
-    const first = !ai && !navy.some((f) => f.reinforce);
-    navy = [...navy, { id, name: fleetName(navy), order: ai ? { kind: "ai" } : { kind: "hold" }, stance, ...(first ? { reinforce: true } : {}) }];
+    const first = !ai && !navy.some((f) => f.reinforce) && !isTransport(w);
+    navy = [...navy, { id, name: fleetName(navy, isTransport(w) ? "Transports" : "Fleet"), order: ai ? { kind: "ai" } : { kind: "hold" }, stance, ...(first ? { reinforce: true } : {}) }];
     fresh.set(key, id);
     ws[k] = { ...w, fleet: id };
   }
@@ -570,11 +571,12 @@ export function navyMonth(e: Empire, news: LogEntry[]): Empire {
   return { ...me, rivals };
 }
 
-/** Run a rival's war plans (which move whole stacks) without touching its fleets that are repairing. */
+/** Run a rival's war plans (which move whole stacks) without touching its fleets that are repairing, or its transports. */
 export function besidesRepairs(r: Rival, plan: (r: Rival) => Rival): Rival {
   const resting = new Set(r.navy.filter((f) => f.repairing).map((f) => f.id));
-  if (!resting.size) return plan(r);
-  const aside = r.warships.filter((w) => w.fleet !== undefined && resting.has(w.fleet));
+  // transports aren't part of the war plans either: they carry the troops on their own errands (rivals.ts)
+  const aside = r.warships.filter((w) => isTransport(w) || (w.fleet !== undefined && resting.has(w.fleet)));
+  if (!aside.length) return plan(r);
   const out = plan({ ...r, warships: r.warships.filter((w) => !aside.includes(w)) });
   return { ...out, warships: [...out.warships, ...aside] };
 }

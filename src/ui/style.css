@@ -503,9 +503,6 @@ button.share.on { border-image-source: var(--f-good); }
 .pip.occupied .osprite { opacity: .45; filter: grayscale(1); }
 .zoc { fill: none; stroke-width: 7; stroke-opacity: .35; pointer-events: stroke; }
 .zoc.contested { stroke: #fff; stroke-dasharray: 4 4; stroke-opacity: .45; }
-.bh-tether { stroke-width: 2; stroke-dasharray: 2 4; opacity: .7; pointer-events: none; }
-.bridgehead .bh-hit { fill: transparent; }
-.bridgehead.building .osprite { opacity: .55; }
 .pip-lbl.up { fill: #ffd36b; }
 .oship .osprite { filter: drop-shadow(0 0 2px #000); }
 .oship .ostack { font: 700 13px "Pixelify Sans", monospace; text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: #000; stroke-width: 3px; }
@@ -874,3 +871,12 @@ table.over-stats td:last-child { text-align: right; color: var(--gold); font-var
 .minejobs button small { float: right; }
 .terrbar { display: flex; height: 8px; margin: 6px 0 2px; border: 1px solid #0008; }
 .terrbar span { display: block; }
+
+/* the colony ship's battery (flight.ts) */
+.shipbar { position: relative; height: 16px; margin: 4px 0 2px; background: #1a1f36; border: 2px solid #3a4470; }
+.shipbar i { position: absolute; left: 0; top: 0; bottom: 0; background: #5fd38a; opacity: .45; }
+.shipbar span { position: relative; z-index: 1; padding-left: 4px; font-size: 12px; line-height: 12px; }
+.ship-path { fill: none; stroke: #b9d4ff; stroke-opacity: .55; stroke-width: 3; stroke-dasharray: 6 6; pointer-events: none; }
+.ship-path.land, .ship-goal.land { stroke: #ffd36b; }
+.ship-goal { fill: none; stroke: #b9d4ff; stroke-width: 3; pointer-events: none; }
+.scan-arc.ship-sweep { stroke-dasharray: none; stroke-opacity: .45; }

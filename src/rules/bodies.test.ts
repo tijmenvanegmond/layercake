@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { BELT, BODIES, DEBRIS, RING, SHIP_CLASSES } from "./data.ts";
 import { beltYield, minerIncome, ringColony } from "./bodies.ts";
 import { addDebris, driftDebris, goodsIn, takeDebris, wreckOf } from "./debris.ts";
-import { apply, check, economy, extendCost, extendSlots, launchCapacity, mateOf, newGame, order, tick } from "./engine.ts";
-import { buildMiner, buildRing, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, checkInvade, checkSend, colonyOn, dropTargets, invade, minersAt, newEmpire, recallFromBelt, sendMiner, tickEmpire, withColony } from "./empire.ts";
+import { apply, check, hoverOver, economy, extendCost, extendSlots, launchCapacity, mateOf, newGame, order, tick } from "./engine.ts";
+import { buildMiner, buildRing, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, checkSend, colonyOn, dropTargets, landersOf, minersAt, newEmpire, recallFromBelt, sendMiner, tickEmpire, withColony } from "./empire.ts";
 import type { Empire } from "./empire.ts";
 import { pid, planetOf, sysOf } from "./galaxy.ts";
 import { generateSystem } from "./system.ts";
-import { build, commandGround, dropAll, richColony, withShipyard } from "./testkit.ts";
+import { build, commandGround, dropAll, richColony, troopsOver, withShipyard } from "./testkit.ts";
 import { newWarship } from "./war.ts";
 import type { GameState, SystemPlanet } from "./types.ts";
 
@@ -189,7 +189,8 @@ test("ring habitats grow two segments where you pick, and every block keeps its 
   const p = { seed: 4, size: 6, planetClass: "ring_habitat" };
   let s0 = apply(newGame(p.seed, p.size, p.planetClass), { kind: "scan", block: 0 });
   s0 = { ...s0, blocks: s0.blocks.map((b) => ({ ...b, vision: 2 as const })) };
-  s0 = apply(s0, { kind: "land", block: s0.blocks.findIndex((_, i) => !check(s0, { kind: "land", block: i })) });
+  const site = s0.blocks.findIndex((_, i) => !check(hoverOver(s0, i), { kind: "land", block: i }));
+  s0 = apply(hoverOver(s0, site), { kind: "land", block: site });
   s0 = { ...s0, stock: { ...s0.stock, minerals: 9000, alloys: 9000 }, orbit: s0.orbit.map((o, i) => (i === 1 ? ["solar", null, null] : i === 4 ? [null, null, "solar"] : o)) };
   s0 = { ...s0, blocks: s0.blocks.map((b, i) => ({ ...b, growth: 100 + i })) }; // a tag to follow each block by
   const n = s0.blocks.length, tag = (s: GameState, i: number) => s.blocks[i].growth;
@@ -226,16 +227,16 @@ function enemyRing() {
 }
 
 test("ring habitats are invaded from the inside: pods come over the rim onto its inner face, by the same rules as a planet", () => {
-  let { e, a, target } = enemyRing();
+  let { e, target } = enemyRing();
   assert.equal(planetOf(e.galaxy, target)!.kind, "ring");
   assert.equal(e.rivals[0].colonies.find((c) => c.planet === target)!.state.blockaded, true, "your low orbit holds the ring");
-  assert.equal(checkInvade(e, a, target), null);
   assert.ok(dropTargets(e, target).length > 0, "its land takes pods (no docks needed)");
   let landed = false, m = 0;
   for (; m < 120 && e.rivals[0].colonies.some((c) => c.planet === target); m++) {
-    if (!e.yards.length && !checkInvade(e, a, target)) e = invade(e, a, target);
+    // a transport's worth of troops arrives every few months (how they get there: armies.ts, tested in navy.test.ts)
+    if (m % 3 === 0 && !landersOf(e).length) e = troopsOver(e, target, 10);
     e = tickEmpire(commandGround(e));
-    if (e.landers.some((l) => l.units >= 10)) e = dropAll(e);
+    if (landersOf(e).some((l) => l.units >= 10)) e = dropAll(e);
     landed ||= (e.drops ?? []).some((d) => d.planet === target && d.by === "player");
   }
   assert.ok(landed, "your pods came down on the ring");

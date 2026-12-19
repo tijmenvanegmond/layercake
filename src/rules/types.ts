@@ -180,6 +180,8 @@ export interface CityFocusDef {
   credits?: number;
   /** Happiness this focus adds to its colony while lit, as on BuildingDef. */
   happy?: number;
+  /** A military focus: the city takes military district buildings and recruits armies (RECRUIT). */
+  military?: boolean;
   /** Ground war, as on BuildingDef: more infantry, months more to take the block, share of landings shot down. */
   garrison?: number;
   fort?: number;
@@ -498,6 +500,21 @@ export interface Block {
   drowned?: boolean;
 }
 
+/** The colony ship flying round a world before it lands (flight.ts). */
+export interface ColonyShip {
+  /** The block it is over. */
+  at: number;
+  /** Where it is flying to, or null when it holds over `at`. */
+  to: number | null;
+  /** In low orbit (slower, scans deep right under it) rather than high (surveys the surface either side). */
+  low: boolean;
+  /** Touch down on `to` once there. */
+  land: boolean;
+  battery: number;
+  /** Battery it recharges a month here (more near the star). */
+  charge: number;
+}
+
 /** 0 = unknown, 1 = seen from orbit (terrain, height), 2 = surveyed (deposit too). */
 export type Vision = 0 | 1 | 2;
 
@@ -506,7 +523,10 @@ export interface GameState {
   planetClass: string;
   /** "orbit": scanning and choosing a landing site. "colony": the game proper. */
   phase: "orbit" | "colony";
-  scansLeft: number;
+  /** The colony ship in orbit (phase "orbit" only, see FLIGHT): gone once it lands. */
+  ship?: ColonyShip;
+  /** Survey drones built in its orbit slots this month, waiting to join the empire's drones (probes.ts). */
+  drones?: { block: number; low: boolean }[];
   blocks: Block[];
   /** Orbital structures in two layers over each block: orbit[block][layer] (0 low, 1 high), null when empty.
    *  Higher layers cost more and take longer. Block i and block i + n/2 share one lane. */
@@ -546,6 +566,9 @@ export interface GameState {
    *  never attacks. Troops that land, or are mustered from it, stand on the ring as `stacks` and move by orders. */
   units?: number;
   stacks?: Stack[];
+  /** Armies in training (ground.ts recruit, Tijmen 2026-12-18): one per military district or Military City, `left`
+   *  months to go; at 0 it waits for pops to draft. */
+  training?: { block: number; left: number }[];
   /** A colony that began as a troop landing (ground.ts), not a colony ship: if it falls, the invasion failed (the news
    *  says the landing force was wiped out, never that a colony fell), even if it took cities on the way. */
   beachhead?: boolean;
@@ -616,6 +639,10 @@ export type Action =
   | { kind: "dig"; block: number }
   | { kind: "scan"; block: number }
   | { kind: "land"; block: number }
+  /** The colony ship in orbit: fly to `block` (and touch down there with `land`). */
+  | { kind: "fly"; block: number; land?: boolean }
+  /** The colony ship in orbit: drop to low orbit (deep scans) or climb to high (surface surveys). */
+  | { kind: "altitude"; low: boolean }
   | { kind: "upgrade"; block: number }
   /** Give a city of level LEVELS.slot2 a focus (or change it). */
   | { kind: "focus"; id: string; block: number }

@@ -4,11 +4,12 @@ import type { Campaign } from "./campaigns.ts";
 import type { Debris } from "./debris.ts";
 import { RIVALS } from "./data.ts";
 import type { ShipClass } from "./data.ts";
-import { sysOf } from "./galaxy.ts";
+import { pid, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import { cities } from "./ground.ts";
 import type { GroundEvent } from "./ground.ts";
 import type { Hull, Route } from "./logistics.ts";
+import type { Probe } from "./probes.ts";
 import type { Fleet } from "./navy.ts";
 import { knownTechs } from "./research.ts";
 import type { Research } from "./research.ts";
@@ -16,7 +17,7 @@ import { syncRing } from "./shared.ts";
 import type { View } from "./shared.ts";
 import { PLAYER } from "./trade.ts";
 import type { Deal } from "./trade.ts";
-import type { GameState, LogEntry, Resource, Stock, TroopId, Troops } from "./types.ts";
+import type { GameState, LogEntry, Resource, Stock, TroopId, Troops, Vision } from "./types.ts";
 import type { BattleRecord, Warship } from "./war.ts";
 
 export interface Colony {
@@ -26,7 +27,7 @@ export interface Colony {
 }
 /** Something in flight. Planet ids are galaxy-wide; a survey flight's `to` is planet 0 of the target system. */
 export interface Flight {
-  kind: "colony" | "survey" | "freight" | "troops" | "trade";
+  kind: "colony" | "survey" | "freight" | "trade";
   from: number;
   to: number;
   depart: number;
@@ -35,9 +36,6 @@ export interface Flight {
   /** The freighter flying it, and the route it serves (freight only; balancing trips have no route). */
   hull?: number;
   route?: number;
-  /** Troop ships: infantry aboard (and the specialists from the colony it left), landing on the enemy colony at `to`. */
-  units?: number;
-  troops?: Troops;
   /** Systems it passes through, origin to destination: where war will block or intercept it. */
   path?: number[];
   /** A trade trip to a foreign depot (kind "trade"): sell the cargo there, or buy `amount` and bring it home. */
@@ -45,13 +43,13 @@ export interface Flight {
 }
 /** A job at a colony's shipyard: a colony ship, a freighter, or a survey ship being readied for `target` (a system).
  *  `waiting` is what still has to arrive at this colony's depot; the job only progresses once it is all here. */
-export interface Yard { planet: number; left: number; kind?: "colony" | "freighter" | "survey" | "warship" | "troops" | "ring" | "miner"; target?: number; waiting?: Partial<Stock>;
+export interface Yard { planet: number; left: number; kind?: "colony" | "freighter" | "survey" | "warship" | "ring" | "miner"; target?: number; waiting?: Partial<Stock>;
   /** HULLS id of a freighter job (default: the plain freighter). */
   hull?: string;
   /** Warship class of a warship job (default frigate). */
   cls?: ShipClass;
-  /** Orbital goods taken from the depot so far, and the crew drafted for it (pops, garrison units): given back on cancel. */
-  paid?: Partial<Stock>; pops?: number; units?: number }
+  /** Orbital goods taken from the depot so far, and the crew drafted for it (pops): given back on cancel. */
+  paid?: Partial<Stock>; pops?: number }
 
 /** What you and every rival have alike, so a rule can treat any side the same (factionOf). */
 export interface Faction {
@@ -74,25 +72,22 @@ export interface Faction {
   avoid: number[];
   /** Fleets: named groups of warships with standing orders (navy.ts). */
   navy: Fleet[];
-  /** Troop ships waiting in high orbit, one force per planet (armies.ts, invasions.ts). */
-  landers: Lander[];
   /** The treasury: credits come from selling to other factions and pay for buying from them. A ledger, not cargo. */
   credits: number;
   /** Goods this side won't sell to visiting freighters. */
   embargo: Resource[];
   /** Mining ships (bodies.ts): idle, or working a belt or a debris field, hauling loads home. */
   miners: Miner[];
-  /** Invasions running on their own (campaigns.ts): troop ships gather, drop and march on an enemy colony. */
+  /** Invasions running on their own (campaigns.ts): armies are recruited, carried, dropped and march on an enemy colony. */
   campaigns: Campaign[];
-  /** Forward stations in low orbit over enemy worlds (zones.ts), built and building. */
-  bridgeheads: Bridgehead[];
+  /** Survey drones (probes.ts), and per planet what they have seen of worlds this side holds no colony on. */
+  probes: Probe[];
+  charts: Record<number, Vision[]>;
 }
-/** A bridgehead (zones.ts): over `planet`, in the low-orbit slot over block `slot`; `left` months still to build (0: done). */
-export interface Bridgehead { id: number; planet: number; slot: number; hp: number; left: number }
 /** The keys of Faction, for copying one side's holdings between shapes (rivals.ts asEmpire). */
-export const FACTION_KEYS = ["known", "colonies", "ships", "routes", "fleet", "yards", "hulls", "nextId", "warships", "avoid", "navy", "landers", "credits", "embargo", "miners", "campaigns", "bridgeheads"] as const satisfies readonly (keyof Faction)[];
+export const FACTION_KEYS = ["known", "colonies", "ships", "routes", "fleet", "yards", "hulls", "nextId", "warships", "avoid", "navy", "credits", "embargo", "miners", "campaigns", "probes", "charts"] as const satisfies readonly (keyof Faction)[];
 /** A side with nothing yet (fill in what it starts with). */
-export const newFaction = (): Faction => ({ known: [], colonies: [], ships: 0, routes: [], fleet: [], yards: [], hulls: [], nextId: 1, warships: [], avoid: [], navy: [], landers: [], credits: 0, embargo: [], miners: [], campaigns: [], bridgeheads: [] });
+export const newFaction = (): Faction => ({ known: [], colonies: [], ships: 0, routes: [], fleet: [], yards: [], hulls: [], nextId: 1, warships: [], avoid: [], navy: [], credits: 0, embargo: [], miners: [], campaigns: [], probes: [], charts: {} });
 
 /** You: your side, plus the galaxy and everything only the player has. */
 export interface Empire extends Faction {
@@ -249,13 +244,22 @@ export interface Drop {
   units: number; troops: Troops; lost: number; lostInfantry: number; lostTroops: Troops;
 }
 
-/** Troop ships waiting in high orbit over a planet (one force per side per planet, built up ship by ship). `drop` is
- *  the block they go down onto next month (-1: wherever suits, for rivals); without it they wait. */
-export interface Lander { planet: number; units: number; troops: Troops; drop?: number }
+/** An army in orbit: the troops aboard one side's transports parked over a planet (armies.ts), summed. `drop` is the
+ *  block they go down onto next month (-1: wherever suits, for rivals); without it they wait. `ships`: the transports. */
+export interface Lander { planet: number; units: number; troops: Troops; drop?: number; ships: number[] }
 
 export const shipsOf = (e: Empire, id: string) => factionOf(e, id)?.warships ?? [];
-export const landersOf = (e: Empire, id = PLAYER) => factionOf(e, id)?.landers ?? [];
-export const setLanders = (e: Empire, id: string, ls: Lander[]): Empire => patchFaction(e, id, () => ({ landers: ls }));
+/** Each side's armies in orbit, one per planet: its loaded transports parked there (Tijmen 2026-12-18: real ships). */
+export function landersOf(e: Empire, id = PLAYER): Lander[] {
+  const out = new Map<number, Lander>();
+  for (const w of shipsOf(e, id)) {
+    if (!w.load || w.to !== undefined) continue;
+    const planet = w.planet ?? pid(w.at, 0);
+    const l = out.get(planet) ?? { planet, units: 0, troops: {}, ships: [] };
+    out.set(planet, { ...l, units: r2(l.units + w.load.units), troops: addTroops(l.troops, w.load.troops), drop: l.drop ?? w.drop, ships: [...l.ships, w.id] });
+  }
+  return [...out.values()].filter((l) => l.units + Object.values(l.troops).reduce((t, v) => t + (v ?? 0), 0) > 0).sort((a, b) => a.planet - b.planet);
+}
 export const addTroops = (a: Troops, b: Troops): Troops => {
   const o = { ...a };
   for (const [k, v] of Object.entries(b) as [TroopId, number][]) o[k] = (o[k] ?? 0) + v;

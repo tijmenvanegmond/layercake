@@ -2,10 +2,13 @@
 // borders follow. Pure. See shared.ts for how several factions share a ring.
 //
 // - Units: every city and military district raises GROUND.raise infantry a month per level for its colony's garrison,
-//   up to GROUND.cap per city level (+ Barracks, military districts, a Citadel); a new military district musters its
-//   base garrison at once (actions.ts), drafting POP.infantry pops per unit (POP.specialist per
-//   specialist), never below POP.reserve pops. A levy doubles the rate and keeps POP.levy.cap times the garrison.
-//   Buildings with `trains` add armor, engineers, commandos and artillery (TROOPS).
+//   up to GROUND.cap per city level (+ Barracks, military districts, a Military City); a new city or military district
+//   (and a city's new level) musters its base garrison at once (actions.ts), drafting POP.infantry pops per unit
+//   (POP.specialist per specialist), never below POP.reserve pops. A levy doubles the rate and keeps POP.levy.cap times
+//   the garrison. Buildings with `trains` add armor, engineers, commandos and artillery (TROOPS).
+// - Armies (Tijmen 2026-12-18): a military district or Military City recruits one (recruit): RECRUIT.months later its
+//   infantry, drafted then, stand on its block as a stack with the colony's specialists. Transports carry them off the
+//   ring (armies.ts).
 // - Artillery shells enemy troops a block or two away every month, before anyone moves (shellsOf; GROUND.artillery).
 // - The garrison defends: it fights for every block the colony holds and never attacks. Troops that land, or are
 //   mustered out of the garrison, stand on the ring as stacks (Tijmen 2026-12-10: drop pods land on a tile and you move
@@ -20,8 +23,8 @@
 //   defender's cities and Flak Batteries shoot some down on the way in (flakLosses); commandos can't be hit.
 // - A colony with no city and no strength left falls: its blocks go to the side that beat it.
 import { sameWorld } from "./climate.ts";
-import { BUILDINGS, CITY, CLIFF, DAMAGE, DISTRICTS, GROUND, LEVELS, POP, TROOPS } from "./data.ts";
-import { buildingsOn, defenceOf, economy, FOCUS_BY_ID, focusMult, levelOf, neighbours, ringDist, settle, structure, synergiesOf, TERRAIN_BY_ID, wound } from "./engine.ts";
+import { BUILDINGS, CITY, CLIFF, DAMAGE, DISTRICTS, GROUND, LEVELS, POP, RECRUIT, TROOPS } from "./data.ts";
+import { buildingsOn, defenceOf, economy, FOCUS_BY_ID, focusMult, isMilitary, levelOf, logged, neighbours, ringDist, settle, structure, synergiesOf, techSum, TERRAIN_BY_ID, wound } from "./engine.ts";
 import type { Block, BuildingDef, DistrictDef, GameState, Stack, TroopId, Troops } from "./types.ts";
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -95,6 +98,7 @@ export const dropShare = (defender: GameState, passing: number, coverAttack: num
  *  (POP.infantry per unit, POP.specialist per specialist), never below POP.reserve. */
 export function raise(s: GameState): GameState {
   if (s.phase !== "colony") return s;
+  s = train(s);
   const units = s.units ?? 0, cap = garrisonCap(s);
   // no recruits while the colony's food runs out within half a year: drafting its last farmers deepens the famine
   const food = economy(s).net.food;
@@ -110,6 +114,49 @@ export function raise(s: GameState): GameState {
     if (have < max && draftable(s) >= POP.specialist) s = draft({ ...s, troops: { ...s.troops, [k]: have + 1 } }, POP.specialist);
   }
   return s;
+}
+
+/** Infantry an army recruited on block `b` brings: RECRUIT.units, times a military district's level output, plus Ground Forces. */
+export const recruitSize = (s: GameState, b: Block) =>
+  Math.round(RECRUIT.units * (b.district === "military" ? LEVELS.output[levelOf(b)] ?? 1 : 1)) + techSum(s.techs, "troopUnits");
+/** The army training on block `block`, if any. */
+export const trainingOn = (s: GameState, block: number) => (s.training ?? []).find((t) => t.block === block);
+/** Why block `block` can't recruit an army now, or null. */
+export function checkRecruit(s: GameState, block: number): string | null {
+  const b = s.blocks[block];
+  if (s.phase !== "colony" || !b || !own(b)) return "Only on your own land";
+  if (!isMilitary(b)) return "Armies are recruited at a military district or a Military City";
+  if (trainingOn(s, block)) return "Already training an army here";
+  if ((b.damage ?? 0) >= DAMAGE.noBuild) return "Too damaged: repair it first";
+  const pops = recruitSize(s, b) * POP.infantry;
+  if (draftable(s) < pops) return `Needs ${r2(pops)} pops to spare (keeps ${POP.reserve})`;
+  for (const [k, v] of Object.entries(RECRUIT.cost)) if (s.stock[k as keyof typeof s.stock] < (v ?? 0)) return `Needs ${v} ${k}`;
+  return null;
+}
+/** Start training an army on block `block`: paid now, its infantry are drafted when it is ready (RECRUIT.months). */
+export function recruit(s: GameState, block: number): GameState {
+  const why = checkRecruit(s, block);
+  if (why) throw new Error(why);
+  const stock = { ...s.stock };
+  for (const [k, v] of Object.entries(RECRUIT.cost)) stock[k as keyof typeof stock] -= v ?? 0;
+  return { ...s, stock, training: [...(s.training ?? []), { block, left: RECRUIT.months }] };
+}
+/** A month of training: armies that are ready muster on their block (drafted now, with the colony's specialists);
+ *  one whose block is lost or no longer military is called off; one short of pops waits. */
+function train(s: GameState): GameState {
+  if (!s.training?.length) return s;
+  const left: { block: number; left: number }[] = [];
+  for (const t of s.training) {
+    const b = s.blocks[t.block];
+    if (!b || !own(b) || !isMilitary(b)) continue;
+    if (t.left > 1) { left.push({ ...t, left: t.left - 1 }); continue; }
+    const n = recruitSize(s, b);
+    if (draftable(s) < n * POP.infantry) { left.push({ ...t, left: 0 }); continue; }
+    const troops = { ...(s.troops ?? {}) };
+    s = addStack(draft({ ...s, troops: {} }, n * POP.infantry), t.block, n, troops);
+    s = logged(s, { tick: s.tick, text: `A new army of ${n} infantry${Object.values(troops).some((v) => v) ? " with the garrison's specialists" : ""} mustered on block ${t.block + 1}`, kind: "good" });
+  }
+  return { ...s, training: left.length ? left : undefined };
 }
 
 /** Turn the levy on (cities draft faster and keep more) or off (the extra infantry go back to work). */
@@ -228,7 +275,8 @@ export function beachhead(fresh0: GameState, enemyView: GameState, enemyBy: stri
     return own(e) ? { ...seen, ...structure(e), holder: enemyBy, owned: false } : seen;
   });
   const zero = { minerals: 0, food: 0, alloys: 0, research: 0 };
-  return settle({ ...fresh, phase: "colony", scansLeft: 0, blocks, units: 0, troops: {}, stacks: [{ id: 1, block, units, troops }], beachhead: true, techs, stock: { ...zero }, orbitStock: { ...zero } });
+  const { ship: _none, ...ground } = fresh;
+  return settle({ ...ground, phase: "colony", blocks, units: 0, troops: {}, stacks: [{ id: 1, block, units, troops }], beachhead: true, techs, stock: { ...zero }, orbitStock: { ...zero } });
 }
 
 // ------------------------------------------------------------------ ground stacks

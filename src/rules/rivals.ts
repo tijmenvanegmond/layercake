@@ -1,20 +1,22 @@
 // Rival empires: each takes its turn through the player's rules (asEmpire), plus diplomacy and pacts.
 import { aiExport, aiFocus, aiFood, aiMonth, aiShipyard, aiTrade } from "./ai.ts";
-import { CITY, COLONY_SHIP, DIPLOMACY, GROUND, LANDER, MARKET, RING, SURVEY_SHIP, WAR, WARSHIP } from "./data.ts";
-import { check, economy, isLandingSite, LIFTABLE, order, techSum, tick } from "./engine.ts";
-import { addStock, addTroops, empireTechs, landed, newFaction, othersOn, r2, rivalName, shipsLeft, systemsOf } from "./factions.ts";
+import { CITY, COLONY_SHIP, DIPLOMACY, GROUND, LANDER, MARKET, POP, RING, SHIP_CLASSES, SURVEY_SHIP, WAR, WARSHIP } from "./data.ts";
+import { holdOf } from "./armies.ts";
+import { check, economy, isLandingSite, LIFTABLE, order, tick } from "./engine.ts";
+import { addStock, landed, newFaction, othersOn, r2, rivalName, shipsLeft, systemsOf } from "./factions.ts";
 import type { Colony, Empire, Rival } from "./factions.ts";
 import { laneNeighbours, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
-import { strongEnough } from "./ground.ts";
+import { draft, draftable, garrisonCap } from "./ground.ts";
 import { breaching } from "./invasions.ts";
 import { available, dispatch, withNearby } from "./logistics.ts";
 import { newResearch } from "./research.ts";
-import { arrivals, buildRing, buildShip, lacks, buildWarship, checkBuildRing, checkBuildShip, checkBuildWarship, checkInvade, checkSend, checkSurvey, invade, sendShip, shipyards, shipyardsAt, survey, surveyable } from "./ships.ts";
+import { arrivals, buildRing, buildShip, lacks, buildWarship, checkBuildRing, checkBuildShip, checkBuildWarship, checkSend, checkSurvey, sendShip, shipyards, shipyardsAt, survey, surveyable } from "./ships.ts";
 import { PLAYER } from "./trade.ts";
-import type { GameState, LogEntry, Stock } from "./types.ts";
+import type { GameState, LogEntry, Stock, TroopId, Troops } from "./types.ts";
 import type { ShipClass } from "./data.ts";
-import { besieging, clampRel, rivalArming } from "./war.ts";
+import { aboard, armed, besieging, clampRel, flying, isTransport, overPlanet, rivalArming } from "./war.ts";
+import { sendShips } from "./navy.ts";
 
 const WAR_FLEET = 3;
 /** Rivals only hold minerals back for ships once they make at least this many a month. */
@@ -38,6 +40,39 @@ export function asEmpire(e: Empire, r: Rival): Empire {
 const backToRival = (r: Rival, x: Empire): Rival => ({ ...r, known: x.known, colonies: x.colonies, ships: x.ships, fleet: x.fleet, yards: x.yards, hulls: x.hulls, nextId: x.nextId, warships: x.warships, navy: x.navy, routes: x.routes, credits: x.credits });
 /** Credits a month from colonies: spare power sold, plus Market Cities. */
 export const powerSales = (colonies: Colony[]) => colonies.reduce((t, c) => t + (landed(c) ? economy(c.state).power.sold + economy(c.state).credits : 0), 0);
+/** A rival's transports (they stay out of its fleets and war plans): at war, empty ones over a colony of its load an
+ *  army there (the garrison above half its cap first, then drafted pops, and the colony's specialists) and loaded ones fly
+ *  to high orbit over `target`, the colony of yours its fleet besieges; empty ones elsewhere go home. */
+function rivalTransports(e: Empire, r: Rival, target: number | undefined, month: number): Rival {
+  const mine = r.warships.filter((w) => isTransport(w) && !flying(w));
+  if (!mine.length) return r;
+  const x = asEmpire(e, r), hold = holdOf(x);
+  let ws = r.warships, colonies = r.colonies;
+  const homeOf = (p: number) => colonies.find((c) => c.planet === p && c.state.phase === "colony");
+  for (const w of mine) {
+    const home = homeOf(overPlanet(w));
+    if (!aboard(w) && home && target !== undefined) {
+      const s = home.state, keep = garrisonCap(s) / 2;
+      const garrison = Math.min(hold, Math.max(0, Math.floor((s.units ?? 0) - keep)));
+      const drafted = Math.max(0, Math.min(hold - garrison, Math.floor(draftable(s) / POP.infantry)));
+      const troops = { ...(s.troops ?? {}) };
+      const seats = Math.max(0, hold - garrison - drafted), took: Troops = {};
+      let room = seats;
+      for (const [k, v] of Object.entries(troops) as [TroopId, number][]) { const n = Math.min(v ?? 0, room); if (n > 0) { took[k] = n; troops[k] = (v ?? 0) - n; room -= n; } }
+      if (garrison + drafted < hold / 2) continue; // not enough to be worth the trip yet
+      const state = draft({ ...s, units: r2((s.units ?? 0) - garrison), troops }, drafted * POP.infantry);
+      colonies = colonies.map((c) => (c === home ? { ...c, state } : c));
+      ws = ws.map((y) => (y.id === w.id ? { ...y, load: { units: garrison + drafted, troops: took } } : y));
+    }
+  }
+  const now = (id: number) => ws.find((y) => y.id === id)!;
+  const loaded = mine.filter((w) => aboard(now(w.id)) > 0 && target !== undefined && overPlanet(w) !== target);
+  for (const s of new Set(loaded.map((w) => w.at))) ws = sendShips(e.galaxy, ws, new Set(loaded.filter((w) => w.at === s).map((w) => w.id)), sysOf(target!), month, target, 1);
+  const base = colonies.find((c) => c.state.phase === "colony");
+  const strays = mine.filter((w) => !aboard(now(w.id)) && !homeOf(overPlanet(w)) && base);
+  for (const s of new Set(strays.map((w) => w.at))) ws = sendShips(e.galaxy, ws, new Set(strays.filter((w) => w.at === s).map((w) => w.id)), sysOf(base!.planet), month, base!.planet, 1);
+  return { ...r, warships: ws, colonies };
+}
 /** One rival's month. A ring habitat it finished joins the galaxy, so the galaxy comes back with it. */
 /** Its colonies, the ones with a free slipway first, then by the shortest shipyard queue: a job it orders waits its turn
  *  like yours, but it would rather start one now. */
@@ -60,7 +95,7 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
   const want: Partial<Stock> = {};
   const arming = rivalArming(r);
   for (const k of LIFTABLE) want[k] = (saving ? COLONY_SHIP.cost[k] ?? 0 : 0) + (SURVEY_SHIP.cost[k] ?? 0) + (arming ? (WARSHIP.cost[k] ?? 0) + 6 * (WARSHIP.upkeep[k] ?? 0) * WAR_FLEET : 0)
-    + (r.war ? GROUND.troopShip.cost[k] ?? 0 : 0);
+    + (r.war ? SHIP_CLASSES.transport.cost[k] ?? 0 : 0);
   // like a player, it weighs what to build on a few colonies a month (the neediest first, then by turns)
   const focus = aiFocus(r.colonies.map((c) => c.state), month);
   const plan = (s: GameState, first: boolean, k: number) => {
@@ -89,31 +124,29 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
   colonies = colonies.map((c) => ({ ...c, state: tick(c.state) }));
   if (r.pact) colonies = colonies.map((c) => (landed(c) ? { ...c, state: addStock(c.state, "research", DIPLOMACY.pactResearch) } : c));
   r = { ...r, colonies };
-  // at war, holding one of your colonies' orbits: troops first (any free shipyard), then more warships
-  const building = (k: string) => r.yards.some((y) => (y.kind ?? "colony") === k);
+  // at war, holding one of your colonies' orbits: transports first (any free shipyard), loaded at home and sent over
+  // it, then more warships (Tijmen 2026-12-18: troop ships are real ships)
+  const building = (k: string) => r.yards.some((y) => (y.kind ?? "colony") === k && (k !== "warship" || y.cls !== "transport"));
   let invading = false;
-  if (r.war && !building("troops")) {
-    // holding one of your colonies' orbits: send troops
+  if (r.war) {
     const x = asEmpire(e, r);
-    // not straight after a failed landing and not while troops are on the way. Troop ships gather in high orbit over the
-    // target until they are strong enough to go down (invasions.ts), so it sends one where a few would do (up to five
-    // ships' worth); reinforcing a foothold is always worth it
-    const ready = (r.invadeAfter ?? 0) <= month && !besieging(r, month) && !r.fleet.some((f) => f.kind === "troops");
-    const target = ready ? e.colonies.find((c) => (c.state.blockaded || breaching(e, c.planet, r.id)) && r.warships.some((w) => w.to === undefined && w.at === sysOf(c.planet))) : undefined;
-    const yard = target && byFreeYard(x).find((c) => !checkInvade(x, c.planet, target.planet));
-    const foothold = target && r.colonies.some((c) => c.planet === target.planet);
-    const inf = GROUND.troopShip.units + techSum(empireTechs(x), "troopUnits");
-    const waiting = target && r.landers.find((l) => l.planet === target.planet);
-    const load = addTroops(waiting?.troops ?? {}, (yard ? yard.state.troops : undefined) ?? {});
-    const gathered = { units: (waiting?.units ?? 0) + inf * GROUND.aiGather, troops: load };
-    if (target && yard && (foothold || strongEnough(target.state, gathered))) r = backToRival(r, invade(x, yard.planet, target.planet));
-    // a blockade it can't yet follow up: keep a shipyard free for the troop ship rather than queue more warships
-    invading = !!target && r.warships.length >= WAR.aiReady;
+    // not straight after a failed landing. Armies gather in high orbit over the target until they are strong enough to
+    // go down (invasions.ts); reinforcing a foothold is always worth it
+    const ready = (r.invadeAfter ?? 0) <= month && !besieging(r, month);
+    const target = ready ? e.colonies.find((c) => (c.state.blockaded || breaching(e, c.planet, r.id)) && r.warships.some((w) => armed(w) && w.to === undefined && w.at === sysOf(c.planet))) : undefined;
+    const fleet = r.warships.filter(isTransport).length + r.yards.filter((y) => y.kind === "warship" && y.cls === "transport").length;
+    if (target && fleet < GROUND.aiGather && !r.yards.some((y) => y.cls === "transport")) {
+      const yard = byFreeYard(x).find((c) => !checkBuildWarship(x, c.planet, "transport"));
+      if (yard) r = backToRival(r, buildWarship(x, yard.planet, "transport"));
+    }
+    r = rivalTransports(e, r, target?.planet, month);
+    // a blockade it can't yet follow up: keep a shipyard free for the transports rather than queue more warships
+    invading = !!target && fleet < GROUND.aiGather && r.warships.filter(armed).length >= WAR.aiReady;
   }
   // arming: a free shipyard with the goods builds a warship (same rules as yours), one at a time
   if (arming && !invading && !building("warship")) {
     // every third ship is a cruiser where a Drydock can build one; every sixth a battleship where a Fleet Yard can
-    const x = asEmpire(e, r), k = r.warships.length % 6;
+    const x = asEmpire(e, r), k = r.warships.filter(armed).length % 6;
     const want: ShipClass[] = k === 5 ? ["battleship", "cruiser", "frigate"] : k === 2 ? ["cruiser", "frigate"] : ["frigate"];
     const pick = want.flatMap((cls) => byFreeYard(x).filter((c) => !checkBuildWarship(x, c.planet, cls)).map((c) => ({ c, cls })))[0];
     if (pick) r = backToRival(r, buildWarship(x, pick.c.planet, pick.cls));

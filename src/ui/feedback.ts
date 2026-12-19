@@ -1,4 +1,5 @@
 // Turns state changes into juice: bursts, floating numbers, toasts and sounds.
+import { playTouchdown } from "./arcade.ts";
 import { activeSynergies, linkKey, orbitLinkKey, DEPOSIT_BY_ID, DISTRICT_BY_ID, economy, FOCUS_BY_ID, goalReached, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { RESOURCES } from "../rules/types.ts";
 import type { Action, GameState } from "../rules/types.ts";
@@ -101,6 +102,8 @@ export function feedback(before: GameState, after: GameState, a: Action) {
     synergyFeedback(before, after);
     return;
   }
+  if (a.kind === "altitude") { sfx.orbit(); return; }
+  if (a.kind === "fly") { const [x, y] = centerOf(a.block); ring(x, y, a.land ? "#ffd36b" : "#7fa8ff", 60, 3); sfx.click(); return; }
   if (a.kind === "extend") { sfx.build(); toast(`💍 The ring grew to ${after.blocks.length} segments`, "good"); logFeedback(before, after, false); return; }
   const [x, y] = actionFx(before, after, a);
   moneyFloats(before, after, x, y);
@@ -110,7 +113,7 @@ export function feedback(before: GameState, after: GameState, a: Action) {
 }
 
 /** The burst, flash and sound for an action taking effect (now, or when its construction finishes). */
-function actionFx(before: GameState, after: GameState, a: Exclude<Action, { kind: "research" } | { kind: "extend" }>): [number, number] {
+function actionFx(before: GameState, after: GameState, a: Exclude<Action, { kind: "research" } | { kind: "extend" } | { kind: "altitude" } | { kind: "fly" }>): [number, number] {
   const i = a.block, n = after.blocks.length, b = after.blocks[i];
   let [x, y] = centerOf(i);
   // whatever scanned (a sweep, a satellite, a city landing, founded or grown): the blocks it showed light up outward
@@ -172,9 +175,27 @@ function actionFx(before: GameState, after: GameState, a: Exclude<Action, { kind
   return [x, y];
 }
 
+function flightFeedback(before: GameState, after: GameState) {
+  const n = after.blocks.length;
+  if (n !== before.blocks.length) return;
+  let k = 0;
+  after.blocks.forEach((b, j) => {
+    if (b.vision <= before.blocks[j].vision) return;
+    const path = b.vision > 1 && before.blocks[j].vision > 0 ? wedge(n, j, DEPOSIT_BAND) : bandPath(j, "terrain");
+    setTimeout(() => flashPath(path, b.vision > 1 ? "#ffd36b" : "#7fa8ff"), 80 * k++);
+  });
+  if (k) sfx.scan();
+  if (after.phase === "colony") {
+    const site = after.blocks.findIndex((b, j) => b.lander && !before.blocks[j].lander);
+    if (site >= 0) playTouchdown(site, "#ffd36b", () => { feedback(before, after, { kind: "land", block: site }); });
+  } else logFeedback(before, after, true);
+}
+
 export function tickFeedback(before: GameState, after: GameState) {
   const head = before.queue?.[0];
-  if (head && head.left <= 1 && "block" in head.action && head.action.kind !== "extend" && after.queue.length < before.queue.length) actionFx(before, after, head.action);
+  // the colony ship's month in orbit: what its sweep showed lights up; arrived to land, it comes down
+  if (before.phase === "orbit" && before.ship) { flightFeedback(before, after); return; }
+  if (head && head.left <= 1 && "block" in head.action && head.action.kind !== "extend" && head.action.kind !== "fly" && after.queue.length < before.queue.length) actionFx(before, after, head.action);
   logFeedback(before, after, true);
   gainedFeedback(before, after);
   synergyFeedback(before, after);

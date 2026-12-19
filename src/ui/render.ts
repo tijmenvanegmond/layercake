@@ -5,8 +5,8 @@ import { planetOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { othersOn } from "../rules/empire.ts";
-import { AUTO_LIFT, BASE_YIELD, HAPPY, POP, BUILD_TIME, BUILDERS, CITY, DIG, GOAL, LAUNCH, ORBIT_SYNERGIES, RING, SCAN, SYNERGIES, TERRAIN_ACTIONS, DAMAGE } from "../rules/data.ts";
-import { buildingsOn, districtName, nextLevel, bodyOfClass, popGrowth, actionName, depotCapacity, depotTarget, depotUsed, drainLevel, feedReserve, planOf, shareOf, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, buildEtas, builders, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID, damageSummary } from "../rules/engine.ts";
+import { AUTO_LIFT, BASE_YIELD, HAPPY, POP, BUILD_TIME, BUILDERS, CITY, DIG, FLIGHT, GOAL, LAUNCH, ORBIT_SYNERGIES, RING, SCAN, SYNERGIES, TERRAIN_ACTIONS, DAMAGE } from "../rules/data.ts";
+import { buildingsOn, districtName, nextLevel, bodyOfClass, popGrowth, actionName, depotCapacity, depotTarget, depotUsed, drainLevel, feedReserve, planOf, shareOf, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, buildEtas, builders, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID, damageSummary, sweepOf } from "../rules/engine.ts";
 import type { Economy, Held } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { GameState, Resource } from "../rules/types.ts";
@@ -185,7 +185,7 @@ function renderTabs(eco: Economy) {
 
 export const HOTKEYS: Record<string, string> = {
   "district:city": "1", "district:farm": "2", "district:mine": "3", "district:energy": "4", "district:industry": "5", "district:military": "6",
-  upgrade: "G", dig: "D", demolish: "X", scan: "S", land: "L",
+  upgrade: "G", dig: "D", demolish: "X", land: "L", fly: "V",
 };
 export const toolKey = (t: NonNullable<Tool>) => ("id" in t ? `${t.kind}:${t.id}` : t.kind);
 
@@ -203,13 +203,25 @@ export function toolButton(t: NonNullable<Tool>, label: string, sub: string, opt
 export const costText = (c: Partial<Record<Resource, number>>) => Object.entries(c).map(([k, v]) => `${v} ${RES_SHORT[k as Resource]}`).join(" ");
 
 export function renderTools() {
-  if (ui.state.phase === "orbit") {
-    setHtml("tools", `<h3>Colony ship in orbit</h3>
-      <div class="grid">${toolButton({ kind: "scan" }, "Survey", `${ui.state.scansLeft} satellite${ui.state.scansLeft === 1 ? "" : "s"} left`)}${toolButton({ kind: "land" }, "Land", "pick the site")}</div>`);
-    return;
-  }
+  if (ui.state.phase === "orbit") { setHtml("tools", shipPanel(ui.state)); return; }
   const armed = ui.tool ? `<div class="armed">⚒ <b>${toolLabel(ui.tool)}</b> <span class="zero">Esc to stop</span></div>` : "";
   setHtml("tools", `${armed}${foodPanel(economy(ui.state))}${repairPanel(ui.state)}${queuePanel()}`);
+}
+
+/** The colony ship in orbit (flight.ts): its battery, its height, and what you can have it do. */
+function shipPanel(s: GameState): string {
+  const sh = s.ship;
+  if (!sh) return `<h3>Colony ship in orbit</h3>`;
+  const pct = Math.round((100 * sh.battery) / FLIGHT.battery), sw = sweepOf(s.techs, sh);
+  const where = sh.to === null ? `holding over block ${sh.at + 1}` : `${sh.land ? "flying down to land on" : "flying to"} block ${sh.to + 1}`;
+  const alt = (low: boolean, label: string, tip: string) => `<button data-alt="${low ? "low" : "high"}" class="${sh.low === low ? "on" : ""}" data-tip="${tip}">${label}</button>`;
+  return `<h3>Colony ship in orbit</h3>`
+    + `<div class="shipbar" data-tip="Recharges ${sh.charge}🔋 a month in this world's sunlight (more near the star)"><span>🔋 ${Math.floor(sh.battery)}/${FLIGHT.battery}</span><i style="width:${pct}%"></i></div>`
+    + `<div class="zero">${where} · +${sh.charge}🔋/mo</div>`
+    + `<div class="grid">${alt(false, "High orbit", `Surface survey ${2 * (sh.low ? FLIGHT.sweep[1] : sw.radius) + 1} blocks wide, ${FLIGHT.speed[1]} blocks a month, ${FLIGHT.cost[1]}🔋 a new block`)}`
+    + `${alt(true, "Low orbit", `Deep scan (deposits) right under the ship, ${FLIGHT.speed[0]} blocks a month, ${FLIGHT.cost[0]}🔋 a new block`)}</div>`
+    + `<div class="grid">${toolButton({ kind: "fly" }, "Fly", "click or right-click a block")}${toolButton({ kind: "land" }, "Land", "flies there, touches down")}</div>`
+    + `<div class="zero">Your survey drone scans too: click it to pick it. Right-click another planet on the system map to fly on.</div>`;
 }
 
 /** Devastation (damage.ts): shown once the colony has damaged blocks, with the auto repair switch. */
@@ -384,8 +396,9 @@ export function yieldList(y: Partial<Record<string, number>>) {
 }
 
 export const TOOL_TEXT: Record<BlockTool, [string, string]> = {
-  scan: ["Survey", `A survey satellite: shows ${2 * SCAN.survey + 1} blocks' surface.`],
-  land: ["Land", "Your first city goes here."],
+  scan: ["Satellite", `A survey satellite (${FLIGHT.satellite}🔋): shows ${2 * SCAN.survey + 1} blocks' surface.`],
+  land: ["Land", "The ship flies there and touches down: your first city."],
+  fly: ["Fly", "The colony ship flies there, scanning the ground it passes over."],
   upgrade: ["Level up", `+1 district level (max ${CITY.maxLevel}).`],
   dig: ["Dig", `Lower a block one level for ${DIG.minerals}⛏ and dig out its deposit.`],
   demolish: ["Demolish", "Half the cost back."],

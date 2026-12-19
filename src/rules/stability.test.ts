@@ -4,12 +4,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { aiLand } from "./ai.ts";
 import { check, costOf, newGame, order } from "./engine.ts";
-import { checkRaiseArmy, colonyOn, declareWar, exposedAt, isolated, landersOf, tickEmpire, TURN_FAILED, withColony } from "./empire.ts";
+import { colonyOn, declareWar, exposedAt, isolated, landersOf, tickEmpire, TURN_FAILED, withColony } from "./empire.ts";
 import type { LogEntry } from "./types.ts";
 import type { Empire } from "./empire.ts";
 import { sysOf } from "./galaxy.ts";
 import { newWarship } from "./war.ts";
-import { richColony } from "./testkit.ts";
+import { richColony, troopsOver } from "./testkit.ts";
 
 const failedTurns = (e: Empire) => e.news.filter((n) => n.text.includes(TURN_FAILED));
 
@@ -18,7 +18,7 @@ test("a rival landing on a shared planet skips blocks held by others' troops ins
   const held = { ...s, blocks: s.blocks.map((b, i) => (i % 2 === 0 ? { ...b, holder: "player" } : b)) };
   const landed = aiLand(held); // the old scan loop threw "Held by enemy troops" here
   assert.ok(landed.blocks.every((b, i) => b.holder || i % 2 === 1));
-  assert.ok(landed.scansLeft < s.scansLeft, "it still scanned the free blocks");
+  assert.equal(landed.phase, "colony", "it still scanned the free blocks and landed");
 });
 
 test("a rival whose turn throws sits that month out, and the news says so", () => {
@@ -55,9 +55,8 @@ function blockaded() {
 test("your army over a colony blockaded from low orbit doesn't sit there: it lands and joins the garrison", () => {
   const { e: e0, a } = blockaded();
   const units = colonyOn(e0, a)!.state.units ?? 0;
-  const e: Empire = { ...e0, landers: [{ planet: a, units: 12, troops: {} }] };
-  assert.ok(exposedAt(e, a), "enemy warships in low orbit threaten troop ships in high orbit too");
-  assert.match(checkRaiseArmy(e, a) ?? "", /blockade/);
+  const e: Empire = troopsOver(e0, a, 12);
+  assert.ok(exposedAt(e, a), "enemy warships in low orbit threaten transports in high orbit too");
   const next = tickEmpire(e);
   assert.equal(landersOf(next).length, 0, "no army left waiting in orbit");
   assert.ok((colonyOn(next, a)!.state.units ?? 0) >= units + 12 - 1, "it came down into the garrison");

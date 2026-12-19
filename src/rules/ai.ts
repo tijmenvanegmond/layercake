@@ -1,8 +1,8 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
 import { shiftSoon } from "./climate.ts";
-import { CITY_FOCI, CLIMATE, CORE, DISTRICTS, FREIGHTER, HAPPY, LEVELS, MARKET, ORBITALS, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
-import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, launchCapacity, levelOf, LIFTABLE, linksAt, maxLevelOf, orbitLinkChange, order, planOf, setLift, setPlan, setPower, slotsOf } from "./engine.ts";
+import { CITY_FOCI, CLIMATE, CORE, DISTRICTS, FLIGHT, FREIGHTER, HAPPY, LEVELS, MARKET, ORBITALS, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
+import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, hoverOver, launchCapacity, levelOf, LIFTABLE, linksAt, maxLevelOf, orbitLinkChange, order, planOf, setLift, setPlan, setPower } from "./engine.ts";
 import type { Economy } from "./engine.ts";
 import type { Action, Block, GameState, Mult, Output, Resource, Yield } from "./types.ts";
 import { demobilise } from "./ground.ts";
@@ -13,19 +13,20 @@ import type { Route } from "./logistics.ts";
 import { hostOf, market, PLAYER, spare, tariff } from "./trade.ts";
 import type { Empire } from "./empire.ts";
 
-/** Scan the ring evenly, then land where the first city's border reaches the most land. */
+/** Scan the ring evenly with the ship's survey satellites, then land where the first city's border reaches the most
+ *  land (a rival's ship doesn't fly round first: it is over its site at once). */
 export function aiLand(s: GameState): GameState {
   const n = s.blocks.length;
   // survey evenly round the ring, then wherever is still unknown (held or already surveyed blocks are skipped)
   const order = [0, 1, 2].map((k) => Math.floor((k * n) / 3)).concat(s.blocks.map((_, k) => k));
   for (const block of order) {
-    if (s.phase !== "orbit" || s.scansLeft <= 0) break;
+    if (s.phase !== "orbit" || (s.ship?.battery ?? 0) < FLIGHT.satellite) break;
     if (!check(s, { kind: "scan", block })) s = apply(s, { kind: "scan", block });
   }
-  const reach = (k: number) => (check(s, { kind: "land", block: k }) ? -1 : apply(s, { kind: "land", block: k }).blocks.filter((b) => b.owned).length);
+  const reach = (k: number) => { const o = hoverOver(s, k); return check(o, { kind: "land", block: k }) ? -1 : apply(o, { kind: "land", block: k }).blocks.filter((b) => b.owned).length; };
   const sites = s.blocks.map((_, k) => reach(k));
   const best = sites.indexOf(Math.max(...sites));
-  return best >= 0 && sites[best] >= 0 ? apply(s, { kind: "land", block: best }) : s;
+  return best >= 0 && sites[best] >= 0 ? apply(hoverOver(s, best), { kind: "land", block: best }) : s;
 }
 
 /** Military districts a rival lays down for them at most. */
@@ -222,7 +223,7 @@ function options(s: GameState, armed: boolean, sites = 1, keys?: Set<string>, on
     // no new Core Taps once the core has cooled this far (the ones standing keep drawing it down)
     if (free >= 0) for (const id of ECONOMY_BUILDINGS) if (BUILDING_BY_ID[id].districts.includes(b.district) && (id !== "core_tap" || (heatOf(s) >= CORE.aiStop && !wary)))
       site({ kind: "building", id, block: k }, id, k, { ...b, [SLOTS[free]]: id });
-    if (b.district === "city" && slotsOf(b) > 1 && !b.focus) for (const f of CITY_FOCI) if (f.id !== "citadel" || armed) site({ kind: "focus", id: f.id, block: k }, f.id, k, { ...b, focus: f.id });
+    if (b.district === "city" && levelOf(b) >= LEVELS.focus && !b.focus) for (const f of CITY_FOCI) if (f.id !== "citadel" || armed) site({ kind: "focus", id: f.id, block: k }, f.id, k, { ...b, focus: f.id });
   });
   for (const g of ground.sort((x, y) => y.v - x.v)) add(g.a, g.key);
   // orbitals too: the slots where they would make the most orbit links first

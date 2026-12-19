@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { aiBuild, aiExport, aiFocus, aiFood, aiLand, aiMonth, aiRank, aiShipyard, aiSwitch, aiTrade, needs } from "./ai.ts";
-import { MARKET } from "./data.ts";
-import { check, apply, countOrbital, economy, launchCapacity, newGame, planOf, setPlan, tick } from "./engine.ts";
+import { FLIGHT, MARKET } from "./data.ts";
+import { check, apply, countOrbital, economy, hoverOver, launchCapacity, newGame, planOf, setPlan, tick } from "./engine.ts";
 import { colonyOn } from "./empire.ts";
 import type { Route } from "./logistics.ts";
 import { flatRing, richColony } from "./testkit.ts";
@@ -16,9 +16,9 @@ test("aiLand: scans, then lands where the first city's border takes the most lan
   assert.deepEqual(aiLand(newGame(42, 20, "continental")), s);
   // no other site it could have picked (with what it scanned) would have held more land
   let scanned = newGame(42, 20, "continental");
-  for (let k = 0; scanned.scansLeft > 0; k++) scanned = apply(scanned, { kind: "scan", block: Math.floor((k * 20) / 3) % 20 });
+  for (let k = 0; scanned.ship!.battery >= FLIGHT.satellite; k++) scanned = apply(scanned, { kind: "scan", block: Math.floor((k * 20) / 3) % 20 });
   const held = s.blocks.filter((b) => b.owned).length;
-  for (let k = 0; k < 20; k++) if (!check(scanned, { kind: "land", block: k })) assert.ok(apply(scanned, { kind: "land", block: k }).blocks.filter((b) => b.owned).length <= held);
+  for (let k = 0; k < 20; k++) { const o = hoverOver(scanned, k); if (!check(o, { kind: "land", block: k })) assert.ok(apply(o, { kind: "land", block: k }).blocks.filter((b) => b.owned).length <= held); }
 });
 
 test("aiMonth never changes the state it is given", () => {

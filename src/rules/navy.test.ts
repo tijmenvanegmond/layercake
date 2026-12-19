@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FLEET, WARSHIP } from "./data.ts";
-import { buildWarship, checkDisband, checkMoveArmy, checkRaiseArmy, colonyOn, disbandArmy, landersOf, moveArmy, raiseArmy, tickEmpire } from "./empire.ts";
+import { FLEET, RECRUIT, WARSHIP } from "./data.ts";
+import { board, buildWarship, checkBoard, checkUnload, colonyOn, landersOf, tickEmpire, unload, withColony } from "./empire.ts";
+import { checkRecruit, recruit } from "./ground.ts";
 import type { Empire, Rival } from "./empire.ts";
 import { laneNeighbours, pathBetween, sysOf } from "./galaxy.ts";
 import { checkDetach, checkMerge, checkOrder, checkScrap, checkTransfer, detachShip, fleetsForShip, scrapShip, shipName, transferShip, checkReturn, checkSendFleet, checkSplit, fleetPower, fleetStatus, fleetUpkeep, groupLoose, members, mergeFleets, mergeHere, orderFleet, plannedLegs, queueFleet, renameFleet, returnToBase, sendFleet, setStance, splitFleet, stanceOf } from "./navy.ts";
@@ -10,7 +11,7 @@ import { pid } from "./galaxy.ts";
 import { fleetTime, newWarship } from "./war.ts";
 import { navSegs, orbitRadius } from "./nav.ts";
 import type { Warship } from "./war.ts";
-import { build, richColony } from "./testkit.ts";
+import { build, richColony, withMilitary } from "./testkit.ts";
 
 const months = (e: Empire, n: number) => { for (let k = 0; k < n; k++) e = tickEmpire(e); return e; };
 const withRival = (e: Empire, patch: Partial<Rival>): Empire => ({ ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, met: true, ...patch } : r)) });
@@ -82,12 +83,10 @@ test("one ship: detach into a fleet of its own, move into a fleet beside, scrap"
   // a ship under way can't leave its fleet
   const flyingShip = { ...e, warships: e.warships.map((w) => (w.id === s2 ? { ...w, to: w.at, depart: 0, arrive: 5 } : w)) };
   assert.match(checkDetach(flyingShip, s2)!, /under way/);
-  // scrapping: the ship and its upkeep are gone; the last ship carrying an army stays
+  // scrapping: the ship and its upkeep are gone
   e = scrapShip(e, s3);
   assert.equal(members(e.warships, id).length, 2);
   e = scrapShip(e, s2);
-  const armed = { ...e, navy: e.navy.map((f) => ({ ...f, army: { units: 5, troops: {}, to: a } })) };
-  assert.match(checkScrap(armed, s1)!, /army/);
   e = scrapShip(e, s1);
   assert.equal(e.navy.length, 0, "the empty fleet is struck off");
 });
@@ -288,41 +287,46 @@ test("fleet panel: power, upkeep, return to base, merge everything here", () => 
   void two;
 });
 
-test("armies: raised at home, moved alone or aboard an escort, stood down into the garrison", () => {
+test("armies: recruited at a military district, carried by transports, unloaded onto a block or into the garrison", () => {
   let { e, a } = richColony();
   e = allKnown(e);
   const [, next] = line(e, sysOf(a));
-  assert.equal(checkRaiseArmy(e, a), null);
-  e = build(raiseArmy(e, a));
-  for (let k = 0; k < 3 && !landersOf(e).length; k++) e = tickEmpire(e);
-  assert.equal(landersOf(e).length, 1, "it waits in high orbit over the colony");
-  const units = landersOf(e)[0].units;
-  e = months(e, 2);
-  assert.equal(landersOf(e)[0].units, units, "and keeps waiting (no war, nothing happens)");
-  // alone: a troop flight
+  const m = withMilitary(colonyOn(e, a)!.state);
+  e = withColony(e, a, m.s);
+  // recruit: paid now, drafted and standing on the district RECRUIT.months later
+  assert.match(checkRecruit(colonyOn(e, a)!.state, colonyOn(e, a)!.state.blocks.findIndex((b) => b.district === "city"))!, /military/);
+  assert.equal(checkRecruit(colonyOn(e, a)!.state, m.k), null);
+  e = withColony(e, a, recruit(colonyOn(e, a)!.state, m.k));
+  assert.match(checkRecruit(colonyOn(e, a)!.state, m.k)!, /Already/);
+  e = months(e, RECRUIT.months);
+  const army = colonyOn(e, a)!.state.stacks!.find((x) => x.block === m.k)!;
+  assert.equal(army.units, RECRUIT.units, "a new army stands on the district");
+  // no transport yet: nothing to board
+  assert.match(checkBoard(e, a, army.id)!, /No transports/);
+  e = build(buildWarship(e, a, "transport"));
+  const t = e.warships.find((w) => w.cls === "transport")!;
+  const tf = e.navy.find((f) => f.id === t.fleet)!;
+  assert.match(tf.name, /Transports/, "transports form a group of their own, not the war fleet");
+  e = board(e, a, army.id);
+  assert.equal(landersOf(e).find((l) => l.planet === a)?.units, RECRUIT.units, "the army is aboard, in orbit");
+  assert.ok(!colonyOn(e, a)!.state.stacks?.some((x) => x.id === army.id), "and off the ground");
+  assert.match(checkScrap(e, t.id)!, /aboard/);
+  // the transport group flies like any fleet, troops and all
   const dest = pid(next, 0);
-  const alone = moveArmy(e, a, dest);
-  assert.equal(landersOf(alone).length, 0);
-  assert.ok(alone.fleet.some((f) => f.kind === "troops" && f.to === dest));
-  // aboard an escort: it rides with the fleet and unloads when the fleet gets there
-  e = fleetAt(e, 2, a);
-  const id = e.navy[0].id;
-  assert.match(checkMoveArmy(e, a, dest, 999)!, /No such fleet/);
-  e = moveArmy(e, a, dest, id);
-  assert.equal(e.navy[0].army!.to, dest);
-  assert.ok(members(e.warships, id).every((w) => w.to === next));
-  assert.match(checkMerge(e, 99, id) ?? "", /fleet|army/);
-  e = arrived(e, id);
-  assert.equal(e.navy[0].army, undefined, "unloaded");
-  assert.equal(landersOf(e).find((l) => l.planet === dest)?.units, units);
-  // back home and down into the garrison
-  e = arrived(moveArmy(e, dest, a, id), id);
-  assert.ok(landersOf(e).some((l) => l.planet === a));
-  assert.equal(checkDisband(e, dest), "No army waiting there");
-  const g0 = colonyOn(e, a)!.state.units ?? 0;
-  e = disbandArmy(e, a);
+  e = arrived(sendFleet(e, tf.id, next, dest), tf.id);
+  assert.equal(landersOf(e).find((l) => l.planet === dest)?.units, RECRUIT.units);
+  assert.match(checkUnload(e, dest, null)!, /colony of yours/);
+  // back home: down onto a block as a stack, then up again and into the garrison
+  e = arrived(sendFleet(e, tf.id, sysOf(a), a), tf.id);
+  const land = colonyOn(e, a)!.state.blocks.findIndex((b) => b.owned && !b.holder && b.terrain !== "water");
+  e = unload(e, a, land);
   assert.equal(landersOf(e).length, 0);
-  assert.ok((colonyOn(e, a)!.state.units ?? 0) >= g0 + units - 1e-9);
+  const down = colonyOn(e, a)!.state.stacks!.find((x) => x.block === land)!;
+  assert.equal(down.units, RECRUIT.units);
+  e = board(e, a, down.id);
+  const g0 = colonyOn(e, a)!.state.units ?? 0;
+  e = unload(e, a, null);
+  assert.ok((colonyOn(e, a)!.state.units ?? 0) >= g0 + RECRUIT.units - 1e-9, "into the garrison");
 });
 
 // ------------------------------------------------------------------ system navigation

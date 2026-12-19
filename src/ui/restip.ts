@@ -155,7 +155,7 @@ function middleTip(): string {
   const eco = s.phase === "colony" && !ui.foreign ? economy(s) : null;
   return `<div class="th"><span>${name}</span><span>${cls.name}</span></div>`
     + `<div class="tr"><span>${ring ? "Segments" : "Blocks"}</span><span>${s.blocks.length}</span></div>`
-    + (s.phase === "orbit" && !ui.foreign ? `<div class="tr"><span>Survey satellites left</span><span>${s.scansLeft}</span></div>` : "")
+    + (s.phase === "orbit" && s.ship && !ui.foreign ? `<div class="tr"><span>Colony ship battery</span><span>${Math.floor(s.ship.battery)}🔋</span></div>` : "")
     + (eco ? `<div class="tr"><span>Synergies active</span><span>${eco.synergies.length + eco.orbitSynergies.length}</span></div>` : "")
     + (s.climate ? `<div class="tsep"></div>${climateTip(s.climate)}` : "")
     + (s.phase === "colony" && !ui.foreign && coreMax(s) ? `<div class="tsep"></div>${coreTip()}` : "");

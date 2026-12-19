@@ -154,7 +154,10 @@ export const CITY_FOCI: CityFocusDef[] = [
     effect: { add: { research: 3, energy: -1 } } },
   { id: "market", name: "Market City", short: "Mkt", color: "#e8c95a", desc: "+3 credits a month; +2 next to a farm, +1 next to industry; +5 happiness",
     effect: {}, credits: 3, happy: 5 },
-  { id: "citadel", name: "Citadel", short: "Cit", color: "#b08070", desc: "+4 infantry, 2 months more to take, flak; +2 infantry next to a military district",
+  // Tijmen 2026-12-18 ("specialize cities at lvl 2 -> military => build military buildings too"): the Citadel became the
+  // Military City. It takes military buildings in its slots and recruits armies like a military district (id kept for saves).
+  { id: "citadel", name: "Military City", short: "Mil", color: "#b08070", military: true,
+    desc: "Takes military buildings and recruits armies like a military district; +4 infantry, 2 months more to take, flak; +2 infantry next to a military district",
     effect: { add: { workers: -1 } }, garrison: 4, fort: 2, flak: 0.04 },
 ];
 /** District levels (Tijmen 2026-12-11: "a level system which adds extras instead of a separate unlock for 2 buildings";
@@ -171,8 +174,10 @@ export const LEVELS = {
   pops: [0, 0, 0, 6],
   /** Non-city districts: their own yield (jobs and upkeep too) times this at level L. A Military district's garrison too. */
   output: [0, 1, 1.5, 1.5],
-  /** The level that brings the second building slot (and a city's focus). */
+  /** The level that brings the second building slot. */
   slot2: 3,
+  /** The city level that picks a focus (Tijmen 2026-12-18: specialise at level 2). */
+  focus: 2,
   /** Hub level (districts at hub, cities at cityHub): synergies landing on the block count hubBoost more (gains only),
    *  and it takes hubFort months longer to take. */
   hub: 3, cityHub: 4, hubBoost: 0.5, hubFort: 1,
@@ -185,8 +190,8 @@ export const LEVELS = {
 };
 /** What each district level adds, for the menu (the numbers are in LEVELS and CITY). */
 export const LEVEL_PERKS: { level: number; text?: string; military?: string; city: string }[] = [
-  { level: 2, text: "+50% output (and jobs)", military: "Second building slot, +50% garrison", city: "+2 housing, +1 reach" },
-  { level: 3, text: "Second building slot; hub: synergies here +50%, a month longer to take", military: "Third building slot; hub: synergies here +50%, a month longer to take", city: "+2 housing, +1 reach, second building slot, picks a focus" },
+  { level: 2, text: "+50% output (and jobs)", military: "Second building slot, +50% garrison, recruits bigger armies", city: "+2 housing, +1 reach, picks a focus" },
+  { level: 3, text: "Second building slot; hub: synergies here +50%, a month longer to take", military: "Third building slot; hub: synergies here +50%, a month longer to take", city: "+2 housing, +1 reach, second building slot" },
   { level: 4, city: "+2 housing, +1 reach, hub: synergies here +50%, a month longer to take" },
   { level: 5, city: "+2 housing, +1 reach, its focus counts double" },
 ];
@@ -317,7 +322,7 @@ export const SYNERGIES: SynergyDef[] = [
   { id: "wholesale", name: "Wholesale", a: { focus: "market" }, b: { district: "industry" }, credits: 1,
     desc: "Market City next to industry: +1 credit" },
   { id: "bastion", name: "Bastion", a: { focus: "citadel" }, b: { district: "military" }, garrison: 2,
-    onA: { add: { workers: 1 } }, desc: "Citadel next to a military district: +2 infantry, the drill yard's noise is muffled" },
+    onA: { add: { workers: 1 } }, desc: "Military City next to a military district: +2 infantry, the drill yard's noise is muffled" },
   { id: "hum", name: "Grid hum", a: { district: "energy" }, b: { building: "park" }, bad: true,
     onB: { add: { workers: -1 } }, desc: "Generator next to a park: park -1 worker" },
 ];
@@ -574,14 +579,16 @@ export const WARSHIP = {
  *  three times the hull, hit harder, slow, and need a Drydock (shipyard level 2). Battleships (2026-12-12) are the
  *  siege ships: eight frigates of hull, very slow, and the heaviest bombs (a ship bombs for its attack); they need a
  *  Fleet Yard (level 3). `yard`: the shipyard size a class needs. A fleet flies at its slowest ship. */
-export type ShipClass = "frigate" | "cruiser" | "battleship";
-export const SHIP_CLASS_IDS: ShipClass[] = ["frigate", "cruiser", "battleship"];
+export type ShipClass = "frigate" | "cruiser" | "battleship" | "transport";
+export const SHIP_CLASS_IDS: ShipClass[] = ["frigate", "cruiser", "battleship", "transport"];
 export interface ShipClassDef {
   id: ShipClass; name: string; cost: Partial<Stock>; buildMonths: number; hp: number; attack: number; perHop: number;
   upkeep: Partial<Stock>; repair: number; desc: string; yard: number;
   /** Blocks it covers either side of its slot, [low orbit, high orbit]: it blockades
    *  them, meets the drop pods over them, and fires at enemies within that many slots (formations.ts). */
   cover: [number, number];
+  /** Troop transports (armies.ts): seats aboard, one per soldier (Ground Forces adds TechDef.mods.troopUnits). */
+  hold?: number;
 }
 export const SHIP_CLASSES: Record<ShipClass, ShipClassDef> = {
   frigate: { id: "frigate", name: "Frigate", cost: WARSHIP.cost, buildMonths: WARSHIP.buildMonths, hp: WARSHIP.hp, attack: WARSHIP.attack, perHop: 1.5,
@@ -590,6 +597,10 @@ export const SHIP_CLASSES: Record<ShipClass, ShipClassDef> = {
     upkeep: { alloys: 2 }, repair: 8, desc: "Line ship: heavy hull and guns, slow. Needs a Drydock", yard: 2, cover: [2, 4] },
   battleship: { id: "battleship", name: "Battleship", cost: { alloys: 320, minerals: 160 }, buildMonths: 12, hp: 240, attack: 55, perHop: 4.5,
     upkeep: { alloys: 4.5 }, repair: 12, desc: "Siege ship: a wall of hull and the heaviest bombs, very slow. Needs a Fleet Yard", yard: 3, cover: [3, 5] },
+  // Tijmen 2026-12-18 ("make troop ships real ships"): a transport is a ship like any other. It joins a fleet, flies,
+  // parks and can be shot down with whoever is aboard; empty, it comes back for the next army. No guns.
+  transport: { id: "transport", name: "Transport", cost: { alloys: 30, minerals: 40 }, buildMonths: 2, hp: 40, attack: 0, perHop: 2,
+    upkeep: { alloys: 0.25 }, repair: 5, desc: "Carries an army: troops board it from the ground and drop or land from it. No guns: keep an escort", yard: 1, cover: [0, 0], hold: 10 },
 };
 /** Warships in orbit slots (berths.ts, Tijmen 2026-12-11): in low orbit each ship holds a slot, covers a few blocks
  *  either side of it (ShipClassDef.cover: drop cover, pods), and bombs the block right under it: `wear` damage
@@ -598,16 +609,10 @@ export const BERTH = { wear: 1 };
 /** Fleets in high orbit (formations.ts, 2026-12-17). `speed`: a ship moves one slot a month per this many blocks of
  *  the ring (at least `minSpeed`). `warn`: months ahead a fleet sees an enemy fleet coming and goes to meet it where it comes in. `platformCover`: blocks a defence platform covers either side of its own. */
 export const FORM = { speed: 5, minSpeed: 2, warn: 2, platformCover: 2 };
-/** Zones of control (zones.ts, Tijmen 2026-12-18 "ships should occupy the orbitals next to them"): every warship, armed
- *  platform and bridgehead parked over a planet holds its own orbit slot and `reach` slots either side of it, in its own
+/** Zones of control (zones.ts, Tijmen 2026-12-18 "ships should occupy the orbitals next to them"): every warship and armed
+ *  platform parked over a planet holds its own orbit slot and `reach` slots either side of it, in its own
  *  layer. An orbital in a slot an enemy holds (and its own side doesn't) is occupied: it is switched off. */
 export const ZONE = { reach: 1 };
-/** Bridgeheads (zones.ts, Tijmen 2026-12-18 "build inside that area too, to establish army bridgeheads"): a forward
- *  station you build in a low-orbit slot you hold over an enemy world, paid from one of your depots. It fights like a
- *  platform (`hp`, `attack`) and holds its zone. Once built, troop ships over that planet dock at it (no losses waiting),
- *  and drops onto the blocks within `cover` of it lose nothing to flak or passing ships and may come down under Shield
- *  Domes. It mends `repair` hull a month out of battle and packs up once there is no enemy colony left there. */
-export const BRIDGEHEAD = { cost: { alloys: 80, minerals: 60 } as Partial<Stock>, months: 3, hp: 80, attack: 6, cover: 2, repair: 5 };
 /** Devastation (damage.ts, Tijmen 2026-12-17): each block carries damage 0..`ruin`. A damaged block's district and
  *  buildings give (and use) that much less; at `ruin` it is a ruin that gives nothing, and damage that reaches `ruin`
  *  knocks down one structure (a building, else a district level) and settles back to `afterFall`. Nothing can be built
@@ -785,18 +790,26 @@ export const HAPPY = {
  *  flight at once. `maxShot`: it waits rather than drop while more than this share of the pods would be shot down. */
 export const CAMPAIGN = { odds: 1.5, pipeline: 2, maxShot: 0.5 };
 
+/** Armies (Tijmen 2026-12-18: "you recruit armies at military districts"): a military district (or a Military City)
+ *  trains one army at a time: `months` after the order, `units` infantry (times the district's LEVELS.output, plus Ground
+ *  Forces' troopUnits) drafted from the pops stand on its block as a stack, with the colony's trained specialists. Paid
+ *  from the surface when ordered. Transports (SHIP_CLASSES.transport) carry them off the planet. */
+export const RECRUIT = { units: 10, months: 3, cost: { minerals: 40, food: 20 } as Partial<Stock> };
+
 export const GROUND = {
-  /** Units a month each city raises per level, up to `cap` per level (for its own side of the ring). */
+  /** Units a month each city raises per level, up to `cap` per level (for its own side of the ring). A city's first
+   *  `cap` per level is its base garrison, drafted at once when it is built or grows a level (Tijmen 2026-12-18). */
   raise: 0.25,
   cap: 3,
+  /** Every city has its own flak cannon (Tijmen 2026-12-18): it fires up at enemy warships in low orbit within `arc`
+   *  slots, `attack` per city level (and shoots down pods: `flak` below). */
+  cityGun: { attack: 2, arc: 1 },
   /** In a month of fighting, each side loses this share of the other side's units (simultaneous). */
   attrition: 0.2,
-  /** A troop ship: built at a shipyard from orbital goods, it lands `units` on an enemy colony whose orbit you hold. */
   /** Armies eat (Tijmen 2026-12-18): a troop ship's pods come down with this many months of the troops' food, and while a
    *  colony's food runs out (depot and store), each of its stacks on the ring loses this share of its strength a month. */
   rations: 6,
   hunger: 0.1,
-  troopShip: { cost: { alloys: 30, food: 40, minerals: 50 } as Partial<Stock>, buildMonths: 3, units: 10 },
   /** Months of winning to take one block: 1, +1 across a cliff, + the city's level for a city. */
   cliffExtra: 1,
   /** City defences shoot down landing troops: this share per city level the defender holds on the ring, up to flakMax. */
@@ -819,8 +832,6 @@ export const GROUND = {
   coverMax: 0.75,
   /** Your warships in low orbit (with no enemy there) bombard: the ground loses this much strength per point of attack. */
   bombard: 0.02,
-  /** Troop ships waiting in high orbit with enemy warships or platforms there (and none of yours) lose this share a month. */
-  exposed: 1 / 3,
   /** Ground stacks (Tijmen 2026-12-10): months to walk one block (+cliffExtra up a cliff, +rough over a feature that
    *  takes no landing; engineers ignore both), +water over open sea (wading, landing craft: engineers too). */
   walk: 1,
@@ -1007,9 +1018,32 @@ export const YARD_QUEUE = 4;
 /** Scanning: a scan over a block sees every block within its radius. Two kinds, set by the satellite's orbit:
  *  a survey (high orbit) is wide (`survey`) but only shows the surface (terrain and height); a deep scan (low orbit) is
  *  narrow (`deep`) but shows what lies underground too. Research widens both (TechMods surveyScan / deepScan).
- *  A colony ship arrives carrying `sweeps` survey satellites to scan with before landing. Cities also see the surface
- *  `cityBeyond` blocks past their full reach, so a border never waits on fog. Held land is always seen deep. */
-export const SCAN = { sweeps: 3, survey: 3, deep: 1, cityBeyond: 1 };
+ *  Cities also see the surface `cityBeyond` blocks past their full reach, so a border never waits on fog. Held land is
+ *  always seen deep. */
+export const SCAN = { survey: 3, deep: 1, cityBeyond: 1 };
+/** The colony ship in orbit before it lands (Tijmen 2026-12-18: "a real colony ship phase, it flies around and scans,
+ *  you can move it"; "scans cost battery energy?"). It flies along its orbit `speed` blocks a month (low orbit, high
+ *  orbit) and sweeps the ground under it as it goes: from high orbit the surface `sweep[1]` blocks either side, from
+ *  low orbit deep (deposits too) right under it (`sweep[0]`); Wide-Field Optics and Deep Core Sensors widen both.
+ *  Every block a sweep shows for the first time draws `cost` battery (low, high); with the battery flat it flies on
+ *  blind. A survey satellite (radius SCAN.survey, anywhere on the ring) draws `satellite`. The battery holds `battery`
+ *  and recharges `charge` a month in sunlight like Earth's, scaled by the world's sunlight (`sunMin`..`sunMax`), so
+ *  ships near the star scan more. It lands on the block under it. */
+/** Survey drones (probes.ts; Tijmen 2026-12-18: "survey satellites should just be little spaceships, and move between
+ *  planets"): small ships that fly and sweep like the colony ship (FLIGHT speeds, sweeps and costs) on a battery of
+ *  `battery`, and fly on to other planets. Every colony ship carries `carried`; a Survey Drone built in an orbit slot
+ *  launches one more. */
+export const DRONE = { battery: 20, carried: 1 };
+export const FLIGHT = {
+  speed: [2, 3] as const,
+  sweep: [0, 1] as const,
+  cost: [2, 1] as const,
+  satellite: 10,
+  battery: 30,
+  charge: 1,
+  sunMin: 0.5,
+  sunMax: 3,
+};
 /** Cities claim land: a city of level L holds every block within L + baseReach steps (and scans one further, see SCAN).
  *  A step across a cliff counts as cliffSteps.
  *  Upgrading to level L costs upgradeCost[L] minerals; every level above 1 adds perLevel to the city's yield. */
@@ -1069,8 +1103,8 @@ export const ORBITALS: OrbitalDef[] = [
     desc: "Also builds cruisers" },
   { id: "shipyard3", kind: "shipyard", level: 3, from: "shipyard2", name: "Fleet Yard", short: "Yrd", cost: { minerals: 100, alloys: 100 }, effect: { add: { energy: -2 } }, layers: [0, 1], yard: { jobs: 2, size: 3 }, tech: "war_siege",
     desc: "Works on two ships at once, and builds battleships" },
-  { id: "satellite", kind: "satellite", level: 1, name: "Survey Satellite", short: "Sat", cost: { minerals: 100 }, scanner: true, layers: [1, 0], oneShot: true,
-    effect: {}, desc: "High orbit: a wide survey of the surface. Low orbit: a narrow deep scan that shows what lies underground. Then deorbits" },
+  { id: "satellite", kind: "satellite", level: 1, name: "Survey Drone", short: "Drn", cost: { minerals: 100 }, scanner: true, layers: [1, 0], oneShot: true,
+    effect: {}, desc: "A little survey ship: it flies round the orbit scanning (high: the surface, low: underground) and can fly on to other worlds" },
   { id: "solar", kind: "solar", level: 1, name: "Solar Array", short: "Sol", cost: { alloys: 30 }, effect: { add: { energy: 4 } }, layers: [1, 0], desc: "+4 power to the colony below" },
   { id: "solar2", kind: "solar", level: 2, from: "solar", name: "Solar Wing", short: "Sol", cost: { alloys: 40 }, effect: { add: { energy: 9 } }, layers: [1, 0], desc: "+9 power" },
   { id: "solar3", kind: "solar", level: 3, from: "solar2", name: "Solar Crown", short: "Sol", cost: { alloys: 60 }, effect: { add: { energy: 15 } }, layers: [1, 0], tech: "orbital_logistics", desc: "+15 power" },

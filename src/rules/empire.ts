@@ -4,7 +4,6 @@
 // This file holds a new game and the monthly tick; the rest lives in factions.ts (shapes, sides, shared planets),
 // ships.ts (flights, yards, surveys, miners), armies.ts, rivals.ts and invasions.ts, all re-exported here.
 import { aiLand } from "./ai.ts";
-import { unloadArmies } from "./armies.ts";
 import { campaignMonth } from "./campaigns.ts";
 import { COLONY_SHIP, HAPPY, MARKET, RIVALS, SHARED } from "./data.ts";
 import { newGame, popNews, tick } from "./engine.ts";
@@ -24,10 +23,11 @@ import { newResearch, researchMonth } from "./research.ts";
 import { diplomacy, powerSales, rivalTurn } from "./rivals.ts";
 import { borders } from "./shared.ts";
 import { arrivals, bodiesMonth, shipyards } from "./ships.ts";
+import { droneScans, probesMonth } from "./probes.ts";
 import { settleTrades } from "./trade.ts";
 import type { GameState, LogEntry } from "./types.ts";
-import { clampRel, rivalWar, warMonth } from "./war.ts";
-export { checkDeclare, checkMove, checkPeace, checkStation, checkTribute, declareWar, payTribute, tributeOf, warReady, fleetTime, moveFleet, offerPeace, over, station, stationed } from "./war.ts";
+import { armed, clampRel, rivalWar, warMonth } from "./war.ts";
+export { aboard, armed, isTransport, checkDeclare, checkMove, checkPeace, checkStation, checkTribute, declareWar, payTribute, tributeOf, warReady, fleetTime, moveFleet, offerPeace, over, station, stationed } from "./war.ts";
 export { addRoute, available, checkRoute, removeRoute, routeThroughput, setPriority, systemOrbit } from "./logistics.ts";
 export { hops, travelTime } from "./galaxy.ts";
 export * from "./factions.ts";
@@ -39,6 +39,7 @@ export * from "./berths.ts";
 export * from "./zones.ts";
 export * from "./formations.ts";
 export * from "./campaigns.ts";
+export * from "./probes.ts";
 
 export function newEmpire(seed: number): Empire {
   const galaxy = generateGalaxy(seed);
@@ -67,10 +68,13 @@ export function tickEmpire(e: Empire): Empire {
   const news: LogEntry[] = [];
   // spare power (batteries full) is sold for credits
   const credits = r2(e.credits + powerSales(e.colonies));
-  let next: Empire = { ...e, month, credits, colonies: e.colonies.map((c) => (landed(c) ? { ...c, state: tick(c.state) } : c)) };
+  let next: Empire = { ...e, month, credits, colonies: e.colonies.map((c) => (landed(c) || c.state.ship ? { ...c, state: tick(c.state) } : c)) };
   next = landings(next, news);
   next = researchMonth(next, news, month);
   next = withNearby(shipyards(arrivals(dispatch(withNearby(next)), news), news));
+  next = probesMonth(next, news);
+  // a rival's survey drones scan where they go up, at once (only your drones fly round)
+  next = { ...next, rivals: next.rivals.map((r) => (r.colonies.some((c) => c.state.drones?.length) ? { ...r, colonies: r.colonies.map((c) => (c.state.drones?.length ? { ...c, state: droneScans(c.state) } : c)) } : r)) };
   next = bodiesMonth(next, month, news);
   // a faction that is gone (no colony, no colony ship) stays gone: it plays no more turns
   const rivals: Rival[] = [];
@@ -84,9 +88,10 @@ export function tickEmpire(e: Empire): Empire {
   next = { ...next, rivals, galaxy };
   next = withNearby(settleTrades(next, news));
   next = diplomacy(next, news);
-  next = { ...next, rivals: next.rivals.map((r) => (gone(r) ? r : isolated(r, month, news, () => besidesRepairs(r, (x) => rivalWar(next, x, news))))) };
+  // your transports don't count as a fleet to the rivals' war plans
+  const unarmedOut = { ...next, warships: next.warships.filter(armed) };
+  next = { ...next, rivals: next.rivals.map((r) => (gone(r) ? r : isolated(r, month, news, () => besidesRepairs(r, (x) => rivalWar(unarmedOut, x, news))))) };
   next = warMonth(next, news);
-  next = unloadArmies(next, news);
   next = navyMonth(next, news);
   next = berth(next, true);
   next = zonesMonth(next, news);

@@ -36,6 +36,10 @@ export const maxLevelOf = (b: Block) => (b.district === "city" ? CITY.maxLevel :
 export const isHub = (b: Block) => !!b.district && levelOf(b) >= (b.district === "city" ? LEVELS.cityHub : LEVELS.hub);
 /** Building slots on a block's district (1, or 2 from level LEVELS.slot2; a Military district one per level). */
 export const slotsOf = (b: Block) => (b.district ? DISTRICT_BY_ID[b.district]?.slots?.[levelOf(b)] ?? (levelOf(b) >= LEVELS.slot2 ? 2 : 1) : 0);
+/** A military district, or a city with a military focus (Military City): it takes military buildings and recruits armies. */
+export const isMilitary = (b: Block) => b.district === "military" || (b.district === "city" && !!b.focus && !!FOCUS_BY_ID[b.focus]?.military);
+/** Can building `bd` go on this block's district (a Military City takes the military district's buildings too)? */
+export const fitsDistrict = (bd: { districts: string[] }, b: Block) => !!b.district && (bd.districts.includes(b.district) || (isMilitary(b) && bd.districts.includes("military")));
 /** How many times a city's focus counts (LEVELS.perkFocus at the top level). */
 export const focusMult = (b: Block) => (b.district === "city" && levelOf(b) >= LEVELS.perk ? LEVELS.perkFocus : 1);
 /** What a district's next level (or level `to`) adds, in words. */
@@ -183,7 +187,6 @@ export const scansPending = (s: GameState) =>
 /** The scan an action would make, if any: a colony ship's survey satellite, a survey satellite going up, or a city landing, founded or grown. */
 export function scanOf(s: GameState, a: Action): Scan | null {
   if (a.kind === "scan") return satelliteScan(s.techs, a.block, 1);
-  if (a.kind === "orbital") return ORBITAL_BY_ID[a.id]?.scanner ? satelliteScan(s.techs, a.block, a.layer) : null;
   const b = s.blocks[a.kind === "land" || a.kind === "district" || a.kind === "upgrade" ? a.block : -1];
   if (!b) return null;
   if (a.kind === "land" || (a.kind === "district" && a.id === "city")) return cityScan({ ...b, district: "city", level: 1 }, a.block);
@@ -282,7 +285,7 @@ export function actionName(a: Action): string {
     case "district": return `${DISTRICT_BY_ID[a.id].name} district`;
     case "building": return BUILDING_BY_ID[a.id].name;
     case "terrain": return TERRAIN_ACTION_BY_ID[a.id].name;
-    case "orbital": return ORBITAL_BY_ID[a.id].scanner ? (a.layer ? "Survey (wide, surface)" : "Deep scan (narrow, underground)") : ORBITAL_BY_ID[a.id].name;
+    case "orbital": return ORBITAL_BY_ID[a.id].scanner ? `Survey drone (${a.layer ? "high orbit, surface" : "low orbit, underground"})` : ORBITAL_BY_ID[a.id].name;
     case "deorbit": return "Scrap";
     case "research": return TECH_BY_ID[a.id].name;
     case "upgrade": return "Level up";
@@ -291,6 +294,8 @@ export function actionName(a: Action): string {
     case "demolish": return "Demolish";
     case "scan": return "Survey satellite";
     case "land": return "Landing";
+    case "fly": return a.land ? "Fly there and land" : "Fly there";
+    case "altitude": return a.low ? "Low orbit (deep scan)" : "High orbit (survey)";
     case "extend": return "Ring extension";
   }
 }

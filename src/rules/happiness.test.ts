@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { HAPPY } from "./data.ts";
-import { check, economy, settle } from "./engine.ts";
+import { check, economy, hoverOver, settle } from "./engine.ts";
 import type { Empire } from "./empire.ts";
 import { colonyOn, othersOn, sendShip, tickEmpire, withColony } from "./empire.ts";
 import { sysOf } from "./galaxy.ts";
@@ -16,7 +16,7 @@ import { fly, richColony } from "./testkit.ts";
 function colony(spec: string[], pops: number, food = 500): GameState {
   const blocks: Block[] = spec.map((d) => ({ terrain: "plains", height: 1, deposit: "none", district: d === "-" ? null : d, building: null,
     level: d === "city" ? 1 : 0, border: d === "city" ? 9 : 0, growth: 0, owned: true, vision: 2 as const }));
-  return { seed: 0, planetClass: "barren", phase: "colony", scansLeft: 0, blocks, techs: [], tick: HAPPY.pioneer.months, log: [], nextEvent: 1e9,
+  return { seed: 0, planetClass: "barren", phase: "colony", blocks, techs: [], tick: HAPPY.pioneer.months, log: [], nextEvent: 1e9,
     orbit: blocks.map(() => [null, null]), lifts: [], queue: [], pops,
     stock: { minerals: 500, food, alloys: 0, research: 0 }, orbitStock: { minerals: 0, food: 0, alloys: 0, research: 0 } };
 }
@@ -159,8 +159,8 @@ function sideBySide(): { e: Empire; planet: number } {
   e = fly(sendShip(e, planet));
   let s = colonyOn(e, planet)!.state;
   s = { ...s, blocks: s.blocks.map((b) => ({ ...b, vision: Math.max(b.vision, 1) as 0 | 1 | 2 })) };
-  const site = s.blocks.findIndex((_, k) => !check(s, { kind: "land", block: k }));
-  e = withColony(e, planet, settle({ ...s, phase: "colony", scansLeft: 0, blocks: s.blocks.map((b, k) => (k === site ? { ...b, district: "city", level: 3, border: 3 } : b)) }));
+  const site = s.blocks.findIndex((_, k) => !check(hoverOver(s, k), { kind: "land", block: k }));
+  e = withColony(e, planet, settle({ ...s, phase: "colony", blocks: s.blocks.map((b, k) => (k === site ? { ...b, district: "city", level: 3, border: 3 } : b)) }));
   return { e, planet };
 }
 
