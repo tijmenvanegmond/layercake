@@ -12,7 +12,7 @@ import { minerName } from "./mining.ts";
 import { focusOn } from "./camera.ts";
 import { civByKey, pickedProbe } from "./fleet.ts";
 import { systemXY } from "./galaxy.ts";
-import { aboard, flying, overPlanet } from "../rules/war.ts";
+import { aboard, overPlanet } from "../rules/war.ts";
 import type { Warship } from "../rules/war.ts";
 import { buildWarship, checkBuildWarship, checkDeclare, checkDrop, enemyOn, checkPeace, checkTribute, declareWar, payTribute, dropOdds, offerPeace, orderDrop } from "../rules/empire.ts";
 import { addRoute, buildShip, colonyOn, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID } from "../rules/empire.ts";
@@ -929,12 +929,6 @@ function zoomTo(what: string) {
   const known = (s: number) => ui.empire.known.includes(s);
   const onGalaxy = (xy: [number, number], s: number) => { ui.view = "galaxy"; ui.gsel = s; focusOn("galaxy", xy, 2.2); };
   const warship = (w: Warship, ship: boolean) => {
-    if (flying(w)) {
-      // inside one system (or crossing a known one at either end): its map; between systems: the galaxy
-      if (w.to === w.at && known(w.at)) { if (ui.view !== "system" || ui.at !== w.at) showSystem(w.at); focusOn("system", [CX, CY], 1); }
-      else onGalaxy(alongPath(w.path?.length ? w.path : [w.at, w.to!], w.depart ?? ui.empire.month, w.arrive ?? ui.empire.month), w.to!);
-      return;
-    }
     const p = overPlanet(w), k = idxOf(p);
     if (ship && known(w.at) && (colonyOn(ui.empire, p) || viewable(ui.empire.galaxy.systems[w.at].planets[k]))) {
       if (ui.view !== "planet" || ui.colony !== p) viewColony(p);

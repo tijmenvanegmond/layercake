@@ -11,7 +11,7 @@ import type { Empire } from "./factions.ts";
 import { atWarWith, factionOf, patchFaction, shipsOf, sideName, sideOf, sides } from "./factions.ts";
 import { planetOf } from "./galaxy.ts";
 import type { Block, BuildingDef, GameState, LogEntry } from "./types.ts";
-import { flying, layerOf, overPlanet } from "./war.ts";
+import { layerOf, overPlanet } from "./war.ts";
 import type { Unit, Warship } from "./war.ts";
 
 export type Bombard = "off" | "military" | "all";
@@ -26,7 +26,7 @@ export function ringSize(e: Empire, planet: number): number {
 export const slotOf = (u: Unit): number | undefined => (u.platform ? u.platform.block : u.slot);
 /** Units of `us` in low orbit over `planet` whose cover reaches block `i` (formations.ts). */
 export const reaching = <U extends Unit>(us: readonly U[], planet: number, n: number, i: number) =>
-  us.filter((u) => !flying(u) && overPlanet(u) === planet && layerOf(u) === 0 && slotOf(u) !== undefined && covers(n, slotOf(u)!, coverRange(u), i));
+  us.filter((u) => overPlanet(u) === planet && layerOf(u) === 0 && slotOf(u) !== undefined && covers(n, slotOf(u)!, coverRange(u), i));
 
 type Gun = NonNullable<BuildingDef["skyGuns"]> & { id: string; owner: string };
 /** Blocks of `planet` held by sides at war with `by`, and the ground guns on them. */
@@ -56,7 +56,7 @@ export interface GunShot { owner: string; block: number; gun: string; attack: nu
 /** Which of `by`'s warships over `planet` each enemy ground gun fires at this month: every gun picks the weakest ship
  *  it reaches, counting what the guns before it already hit (skyFire applies these; the planet view draws them). */
 export function gunShots(e: Empire, by: string, planet: number): GunShot[] {
-  const here = shipsOf(e, by).filter((w) => !flying(w) && w.slot !== undefined && overPlanet(w) === planet);
+  const here = shipsOf(e, by).filter((w) => w.slot !== undefined && overPlanet(w) === planet);
   if (!here.length) return [];
   const n = ringSize(e, planet), { guns } = enemyGround(e, by, planet), hit = new Map<number, number>(), out: GunShot[] = [];
   for (const [i, gs] of guns) for (const g of gs) {
@@ -75,10 +75,10 @@ export function gunShots(e: Empire, by: string, planet: number): GunShot[] {
  *  slot goes up to high orbit. In high orbit a fleet new there stacks on one slot (no cap): where it came in (war.ts
  *  seats arrivals), else the first free one out of reach of enemy plasma; `monthly` (the month's tick), every ship in high
  *  orbit then takes a step toward its post (formations.ts: pincer, intercept or spread out). Orbitals don't take a slot from ships (Tijmen 2026-12-12): a ship parks
- *  in front of an orbital in the same slot, so only other ships count. Ships under way hold no slot. */
+ *  in front of an orbital in the same slot, so only other ships count. A ship spooling up for a jump keeps its slot until it is gone. */
 export function berth(e: Empire, monthly = false): Empire {
   const all = sides(e).flatMap((id) => shipsOf(e, id).map((w) => ({ id, w })));
-  const parked = all.filter(({ w }) => !flying(w));
+  const parked = all;
   const planets = [...new Set(parked.map(({ w }) => overPlanet(w)))];
   const placed = new Map<string, Map<number, Warship>>(); // side -> ship id -> ship after
   const put = (id: string, w: Warship) => { if (!placed.has(id)) placed.set(id, new Map()); placed.get(id)!.set(w.id, w); };
@@ -169,8 +169,6 @@ export function berth(e: Empire, monthly = false): Empire {
     }
     for (const [id, m] of seated) for (const w of m.values()) put(id, w);
   }
-  // ships under way let go of their slot
-  for (const { id, w } of all) if ((w.slot !== undefined || w.goal !== undefined) && flying(w)) { const { slot: _s, goal: _g, ...rest } = w; put(id, rest); }
   // then, once a month, each high-orbit ship takes a step toward its post (a ship that came in this month holds where it came in)
   const mid = applyPlaced(e, placed);
   if (!monthly) return mid;
@@ -178,7 +176,7 @@ export function berth(e: Empire, monthly = false): Empire {
   const move = (side: string, w: Warship) => { if (!moved.has(side)) moved.set(side, new Map()); moved.get(side)!.set(w.id, w); };
   // ships in low orbit walk a step toward the slot they head for (Tijmen 2026-12-18 "move through orbits")
   for (const id of sides(mid)) for (const w of shipsOf(mid, id)) {
-    if (flying(w) || layerOf(w) !== 0 || w.goal === undefined || w.goal < 0 || w.slot === undefined) continue;
+    if (layerOf(w) !== 0 || w.goal === undefined || w.goal < 0 || w.slot === undefined) continue;
     const n = ringSize(mid, overPlanet(w));
     if (n) move(id, headFor({ ...w, slot: stepToward(n, w.slot, w.goal, speedOf(n)) }, w.goal));
   }
@@ -218,7 +216,7 @@ const applyPlaced = (e: Empire, placed: Map<string, Map<number, Warship>>) => {
 export function skyFire(e: Empire, news: LogEntry[] = []): Empire {
   let next = e;
   for (const by of sides(e)) {
-    const ws = shipsOf(e, by).filter((w) => !flying(w) && w.slot !== undefined);
+    const ws = shipsOf(e, by).filter((w) => w.slot !== undefined);
     if (!ws.length) continue;
     const hit = new Map<number, number>();
     for (const planet of new Set(ws.map(overPlanet))) for (const g of gunShots(e, by, planet)) hit.set(g.ship, (hit.get(g.ship) ?? 0) + g.attack);

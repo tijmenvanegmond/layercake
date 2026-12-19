@@ -15,7 +15,7 @@ import type { Fleet, FleetStatus, Stance } from "../rules/navy.ts";
 import { FLEET, LAYERS, SHIP_CLASSES } from "../rules/data.ts";
 import type { ShipClass } from "../rules/data.ts";
 import type { Layer, Troops } from "../rules/types.ts";
-import { aboard, classOf, overPlanet, layerOf, flying, maxHp } from "../rules/war.ts";
+import { aboard, classOf, overPlanet, layerOf, jumping, maxHp } from "../rules/war.ts";
 import type { Warship } from "../rules/war.ts";
 import { systemXY } from "./galaxy.ts";
 import { planetPos } from "./system.ts";
@@ -56,7 +56,7 @@ export function armies(): ArmyRow[] {
   // in flight: one row per fleet carrying troops
   const moving = new Map<number, ArmyRow>();
   for (const w of ws()) {
-    if (!flying(w) || !w.load || aboard(w) <= 0) continue;
+    if (!jumping(w) || !w.load || aboard(w) <= 0) continue;
     const k = w.fleet ?? -w.id, r = moving.get(k) ?? { kind: "flying", planet: w.dest ?? pid(w.to!, 0), units: 0, troops: {}, fleet: fleetById(w.fleet ?? null) ?? undefined, arrive: w.arrive };
     r.units += w.load.units;
     for (const [t, v] of Object.entries(w.load.troops)) r.troops[t as keyof Troops] = (r.troops[t as keyof Troops] ?? 0) + (v ?? 0);
@@ -234,8 +234,7 @@ function forceRows(c: Ctx): ORow[] {
     const row = `<button class="orow ${open ? "on" : ""} ${f.repairing ? "hurt" : ""}" data-fleetcard="${f.id}" title="${open ? "Close" : `Pick ${esc(f.name)}: right-click the maps to give it orders${ms.some((w) => aboard(w) > 0) ? ", a block on the ring to land its troops" : ""}`}">`
       + `<span class="on">${esc(f.name)}${ms.some((w) => aboard(w) > 0) ? " 🪖" : ""}</span><span class="os">⚔${ms.length} ◆${fleetPower(ms)}</span>`
       + `<span class="ol">${statusLine(f)}</span>${hullPips(hullShare(ms))}</button>`;
-    const parked = ms.filter((w) => !flying(w)), moving = ms.filter(flying);
-    out.push({ kind: "fleets", html: openRow(row, open ? fleetBody(f) : ""), near: near(c, parked.map(overPlanet), moving.flatMap((w) => [w.at, w.to!])), picked: open });
+    out.push({ kind: "fleets", html: openRow(row, open ? fleetBody(f) : ""), near: near(c, ms.map(overPlanet), ms.filter(jumping).map((w) => w.to!)), picked: open });
   }
   // other sides' warships over the planet (or in the system) in view, by side and layer: you can't order them
   if (c) for (const r of ui.empire.rivals) for (const l of [1, 0] as Layer[]) {
@@ -329,7 +328,7 @@ function fleetBody(f: Fleet) {
   const mix = fleetMix(ships).map(([c, n]) => `${n}× ${SHIP_CLASSES[c as ShipClass].name}`).join(", ");
   const stance = stanceOf(f), beside = fleetsBeside(ui.empire, f.id), split = checkSplit(ui.empire, f.id), ret = checkReturn(ui.empire, f.id);
   const legs = plannedLegs(ui.empire, f.id);
-  const where = lead ? (flying(lead) ? `${sname(lead.at)} → ${sname(lead.to!)}` : `${pname(overPlanet(lead))} ${LAYERS[layerOf(lead)].short.toLowerCase()}`) : "";
+  const where = lead ? (jumping(lead) ? `${pname(overPlanet(lead))} ⇢ ${pname(lead.dest ?? pid(lead.to!, 0))}` : `${pname(overPlanet(lead))} ${LAYERS[layerOf(lead)].short.toLowerCase()}`) : "";
   const others = navy().filter((o) => o.id !== f.id && !checkMerge(ui.empire, o.id, f.id));
   let html = `<div class="row ptitle"><span class="ships" title="${esc(mix)}">${ships.map((w) => `<button data-shippick="${w.id}" class="${w.hp < maxHp(w) ? "hurt" : ""} ${ui.ship === w.id ? "on" : ""}" title="${esc(shipName(w))}: hull ${w.hp}/${maxHp(w)}${w.joining ? ", on its way to join" : ""}">${SHIP_ICON[classOf(w).id] ?? "▸"}${w.joining ? "…" : ""}</button>`).join("")}</span>${moreBtn(`fleet:${f.id}`)}${ZOOM_BTN(`fleet:${f.id}`)}</div>`
     + `<div class="fstats"><span title="Fighting strength: each ship counts √(guns × hull left)">◆${fleetPower(ships)}</span><span title="Upkeep a month, from a depot in its system or one lane away">⚙${fleetUpkeep(ships)}</span><span class="zero">${esc(where)}</span></div>`;
@@ -364,7 +363,7 @@ const SHIP_ICON: Record<string, string> = { frigate: "▸", cruiser: "◆", batt
  *  with it alone. Orders on the maps go to its fleet: Detach first to send it alone. */
 function shipBody(w: Warship) {
   const c = classOf(w);
-  const where = flying(w) ? `${sname(w.at)} → ${sname(w.to!)} · ${months((w.arrive ?? 0) - ui.empire.month)}` : `${pname(overPlanet(w))} ${LAYERS[layerOf(w)].short.toLowerCase()}${w.slot !== undefined ? ` #${w.slot + 1}` : ""}`;
+  const where = jumping(w) ? `jump ⇢ ${pname(w.dest ?? pid(w.to!, 0))} · ${months((w.arrive ?? 0) - ui.empire.month)}` : `${pname(overPlanet(w))} ${LAYERS[layerOf(w)].short.toLowerCase()}${w.slot !== undefined ? ` #${w.slot + 1}` : ""}`;
   const detach = checkDetach(ui.empire, w.id), scrap = checkScrap(ui.empire, w.id), into = fleetsForShip(ui.empire, w.id);
   const armed = ui.scrapArm === w.id;
   return `<div class="row ptitle"><b title="${esc(c.desc)}">${SHIP_ICON[c.id] ?? "▸"} ${esc(shipName(w))}${w.joining ? "…" : ""}</b>${ZOOM_BTN(`ship:${w.id}`)}<button class="ib" data-shipclose="${w.id}" title="Back to the fleet">✕</button></div>`
@@ -430,11 +429,9 @@ export function galaxyPlan() {
   let out = "";
   const f = fleetById(ui.fleet);
   if (f) {
-    const here = spots.get(f.id);
     const lead = members(ws(), f.id)[0];
     plannedLegs(ui.empire, f.id).forEach((l, i) => {
       const pts = l.path.map(at);
-      if (i === 0 && lead && flying(lead) && here) pts.splice(0, 1, here);
       // a tick at each system passed on the way, the stop itself a ring with the ETA
       out += `<path class="plan-line" d="${d(pts)}"/>` + l.path.slice(1, -1).map((p) => `<circle class="plan-tick" cx="${at(p)[0].toFixed(1)}" cy="${at(p)[1].toFixed(1)}" r="4"/>`).join("") + `<circle class="plan-stop" cx="${pts[pts.length - 1][0].toFixed(1)}" cy="${pts[pts.length - 1][1].toFixed(1)}" r="6"/>`
         + label(at(l.to), months(l.arrive - ui.empire.month));
@@ -474,7 +471,7 @@ export function systemPlan(s: number) {
   const leg = plannedLegs(ui.empire, f.id).find((l) => l.path.includes(s) && l.path[l.path.length - 1] !== s);
   if (leg) {
     const next = leg.path[leg.path.indexOf(s) + 1], edge = jumpXY(s, next);
-    const from: [number, number] = spots.get(f.id) ?? (!flying(lead) && lead.at === s ? planetPos(idxOf(overPlanet(lead))) : [CX, CY]);
+    const from: [number, number] = spots.get(f.id) ?? (lead.at === s ? planetPos(idxOf(overPlanet(lead))) : [CX, CY]);
     out += `<path class="plan-line" d="${d([from, edge])}"/>` + label(edge, `→ ${sname(leg.to)} · ${months(leg.arrive - ui.empire.month)}`);
   }
   return out;

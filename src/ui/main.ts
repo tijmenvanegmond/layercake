@@ -1,6 +1,5 @@
 // Browser entry: wires up effects, then runs the game clock.
-import { afterShow, flushLater, showing, skipShows } from "./arcade.ts";
-import { onBattleEnd } from "./battle.ts";
+import { afterShow, showing, skipShows } from "./arcade.ts";
 import { colonyOn, gameOver } from "../rules/empire.ts";
 import type { Empire } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
@@ -24,7 +23,6 @@ import "./zoom.ts"; // wheel, pinch and drag: zoom, pan and the zoom between lev
 import { initIcons } from "./icons.ts";
 
 initIcons();
-onBattleEnd(() => { render(); flushLater(); });
 setClock(() => ui.empire.month);
 
 initFx($("fx") as unknown as SVGSVGElement, $("toasts"), $("stage"));

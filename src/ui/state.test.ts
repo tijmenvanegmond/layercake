@@ -427,3 +427,18 @@ test("a version 36 save loads: running Invade orders are dropped, the troops sta
   assert.ok(s.empire.rivals.every((r: any) => r.campaigns === undefined));
   assert.equal(s.empire.colonies[0].state.units, units);
 });
+
+test("a version 37 save loads: warships in flight are back over the planet they left, spooling up for the same jump", () => {
+  let e = newEmpire(6);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const old = JSON.parse(JSON.stringify({ version: 37, empire: e, colony: a }));
+  old.empire.warships = [{ id: 5, at: sysOf(a), hp: 30, to: 3, depart: 0, arrive: 9, path: [sysOf(a), 3], from: a, dest: 301 }, { id: 6, at: sysOf(a), hp: 30, planet: a, layer: 0 }];
+  old.empire.rivals[0].warships = [{ id: 7, at: 2, hp: 30, to: 3, depart: 0, arrive: 4, path: [2, 3] }];
+  const s = migrate(old)!;
+  assert.equal(s.version, SAVE_VERSION);
+  const em: any = s.empire;
+  assert.deepEqual(em.warships[0], { id: 5, at: sysOf(a), hp: 30, to: 3, depart: 0, arrive: 9, path: [sysOf(a), 3], dest: 301, planet: a, layer: 1 });
+  assert.deepEqual(em.warships[1], { id: 6, at: sysOf(a), hp: 30, planet: a, layer: 0 }, "parked ships untouched");
+  assert.equal(em.rivals[0].warships[0].planet, 200, "no planet it left: the system's first");
+});

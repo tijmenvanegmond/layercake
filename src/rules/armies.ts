@@ -14,14 +14,14 @@ import { addStack, garrisonCap, own, passable, stacksOf, strength } from "./grou
 import { checkDrop, enemyOn } from "./invasions.ts";
 import { ringDist, techSum } from "./engine.ts";
 import type { Block, GameState, TroopId, Troops } from "./types.ts";
-import { aboard, flying, isTransport, layerOf, overPlanet } from "./war.ts";
+import { aboard, isTransport, jumping, layerOf, overPlanet } from "./war.ts";
 import type { Warship } from "./war.ts";
 
 const SPECIALISTS: TroopId[] = ["armor", "artillery", "commando", "engineer"];
 /** Seats aboard one of `by`'s transports (Ground Forces adds some). */
 export const holdOf = (e: Empire, by = "player") => (SHIP_CLASSES.transport.hold ?? 0) + techSum(techsOf(e, by), "troopUnits");
 /** `by`'s transports parked over `planet`. */
-export const transportsOver = (e: Empire, by: string, planet: number) => shipsOf(e, by).filter((w) => isTransport(w) && !flying(w) && overPlanet(w) === planet);
+export const transportsOver = (e: Empire, by: string, planet: number) => shipsOf(e, by).filter((w) => isTransport(w) && !jumping(w) && overPlanet(w) === planet);
 /** `by`'s transports in low orbit over `planet`, settled in a slot (moving along the orbit counts when the slot it
  *  passes is close enough); with `block`, only those within GROUND.pickup slots of it: troops go up and come down
  *  from right overhead (Tijmen 2026-12-19). */
@@ -191,7 +191,7 @@ const freeTransportFleets = (e: Empire) => {
   const hold = holdOf(e);
   return e.navy.filter((f) => {
     const ms = members(e.warships, f.id);
-    return ms.length && ms.every((w) => isTransport(w) && !flying(w)) && ms.reduce((t, w) => t + hold - aboard(w), 0) >= 1;
+    return ms.length && ms.every((w) => isTransport(w) && !jumping(w)) && ms.reduce((t, w) => t + hold - aboard(w), 0) >= 1;
   });
 };
 /** Why stack `id` on `planet` can't call transports to it, or null. */
@@ -276,7 +276,7 @@ export function landFleet(e: Empire, id: number, planet: number, block: number):
 export function landOrders(e: Empire): Empire {
   let out = e;
   for (const w of e.warships) {
-    if (!isTransport(w) || flying(w) || w.drop === undefined || w.drop < 0 || !aboard(w)) continue;
+    if (!isTransport(w) || jumping(w) || w.drop === undefined || w.drop < 0 || !aboard(w)) continue;
     const planet = overPlanet(w);
     if (enemyOn(out, "player", planet)) continue; // a drop: landings() does it
     const c = colonyOn(out, planet);

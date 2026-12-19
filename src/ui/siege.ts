@@ -9,8 +9,8 @@ import { shieldOf } from "../rules/ground.ts";
 import type { Empire } from "../rules/empire.ts";
 import { sideOf, sides } from "../rules/factions.ts";
 import type { GameState } from "../rules/types.ts";
-import { flying, overPlanet } from "../rules/war.ts";
-import type { Warship } from "../rules/war.ts";
+import { overPlanet } from "../rules/war.ts";
+import type { BattleRecord, Fighter, Warship } from "../rules/war.ts";
 import { showing } from "./arcade.ts";
 import { burst, floatText, ring, sfx, shake } from "./fx.ts";
 import { ui } from "./state.ts";
@@ -77,12 +77,13 @@ function blast(p: Pt, t: number, seed: number, big = 1, out: Pt = [0, -1]): stri
 /** Unit vector from the planet's middle out through `p` (on a ring habitat: in, toward the hub). */
 const outward = (p: Pt): Pt => { const dx = p[0] - 500, dy = p[1] - 500, l = Math.hypot(dx, dy) || 1, k = geo.inv ? -1 : 1; return [(dx / l) * k, (dy / l) * k]; };
 
-/** What fires over the viewed planet, worked out once per month (the empire object) and kept. */
-type Firing = ReturnType<typeof siegeOf> & { shells: ReturnType<typeof shellingOf> };
+/** What fires over the viewed planet, worked out once per month (the empire object) and kept: the siege, artillery,
+ *  and this month's space battle there (Tijmen 2026-12-19 "battles don't pause for anim": drawn live, here). */
+type Firing = ReturnType<typeof siegeOf> & { shells: ReturnType<typeof shellingOf>; fight?: BattleRecord };
 let memo: { e: Empire; planet: number; siege: Firing } | null = null;
 function current(): Firing | null {
   if (ui.view !== "planet" || ui.colony === null) return null;
-  if (!memo || memo.e !== ui.empire || memo.planet !== ui.colony) memo = { e: ui.empire, planet: ui.colony, siege: { ...siegeOf(ui.empire, ui.colony), shells: shellingOf(ui.empire, ui.colony) } };
+  if (!memo || memo.e !== ui.empire || memo.planet !== ui.colony) memo = { e: ui.empire, planet: ui.colony, siege: { ...siegeOf(ui.empire, ui.colony), shells: shellingOf(ui.empire, ui.colony), fight: (ui.empire.battles ?? []).find((b) => b.planet === ui.colony) } };
   return memo.siege;
 }
 const shipById = (e: Empire, side: string, id: number) => (side === "player" ? e.warships : e.rivals.find((r) => r.id === side)?.warships ?? []).find((w) => w.id === id);
@@ -126,7 +127,7 @@ export function drawSiege(now: number) {
   lastDraw = now;
   const g = host();
   const s = current();
-  if (!s || showing() || (!s.bombs.length && !s.guns.length && !s.shells.length)) { if (g.childElementCount) g.innerHTML = ""; return; }
+  if (!s || showing() || (!s.bombs.length && !s.guns.length && !s.shells.length && !s.fight)) { if (g.childElementCount) g.innerHTML = ""; return; }
   const e = ui.empire, st = ui.state, n = st.blocks.length, t = now / 1000;
   let out = "";
   // bombs: each bombing ship fires a salvo every couple of seconds, shells falling to the block under it
@@ -183,7 +184,53 @@ export function drawSiege(now: number) {
     }
   }
   out += shellsSvg(s.shells, st, t);
+  if (s.fight) out += battleSvg(s.fight, n, t);
   g.innerHTML = out;
+}
+
+/** The month's space battle over the viewed planet, on a loop while the month runs: every unit fires at the enemies it
+ *  hit this month (Fighter.foes): frigates and platforms in quick bolts, cruisers in beams; a battleship's salvo arcs
+ *  out over the planet and comes down on the far side in a big blast; units the month destroys flicker. */
+function battleSvg(b: BattleRecord, n: number, t: number): string {
+  const at = (f: Fighter): Pt => xy(orbitRadius(f.layer), ang(n, f.block ?? f.slot ?? 0));
+  const sides = [{ us: b.mine, them: b.theirs, color: holderColor("player") }, { us: b.theirs, them: b.mine, color: holderColor(b.foe) }];
+  let out = "";
+  for (const { us, them, color } of sides) for (const f of us) {
+    const from = at(f);
+    // a unit going down this month: it flickers, smoking
+    if (f.dmg >= f.hp && Math.floor(t * 6 + f.id) % 2) out += sq(from[0], from[1], FIRE[2], 2) + sq(from[0] + 4, from[1] - 6, SMOKE[1], 1, 0.7);
+    for (const [k, id] of (f.foes ?? []).entries()) {
+      const foe = them.find((x) => x.id === id);
+      if (!foe) continue;
+      const to = at(foe), seed = Math.abs(f.id) * 13 + Math.abs(id) * 7 + k;
+      if (f.salvo) {
+        // the salvo: up and out over the horizon, down on the target (longer cycle, heavy shells)
+        const period = 3.4, off = hash(seed) * period, cyc = Math.floor((t - off) / period), p = (t - off) / period - cyc;
+        const mid = xy(orbitRadius(1) + 220, (ang(n, f.slot ?? 0) + ang(n, foe.block ?? foe.slot ?? 0)) / 2 + (Math.abs(ang(n, f.slot ?? 0) - ang(n, foe.block ?? foe.slot ?? 0)) > Math.PI ? Math.PI : 0));
+        const arc = (u: number): Pt => lerp(lerp(from, mid, u), lerp(mid, to, u), u);
+        if (p < 0.08) out += sq(from[0], from[1], "#ffffff", 4) + sq(from[0], from[1], color, 3);
+        if (p < 0.6) for (let j = 0; j < 3; j++) {
+          const u = p / 0.6 - j * 0.05;
+          if (u < 0) continue;
+          for (let q = 4; q >= 1; q--) { const r = arc(Math.max(0, u - q * 0.02)); out += sq(r[0], r[1], FIRE[Math.min(4, q)], 1, 1 - q * 0.2); }
+          const r = arc(u); out += sq(r[0], r[1], FIRE[1], 2) + sq(r[0], r[1], "#ffffff", 1);
+        }
+        else out += blast(to, (p - 0.6) / 0.38, seed + cyc, 2.2, outward(to));
+      } else if (f.what === "cruiser") {
+        const period = 1.6, off = hash(seed) * period, p = (((t - off) / period) % 1 + 1) % 1;
+        if (p < 0.22) {
+          const steps = Math.max(1, Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / PX));
+          for (let j = 0; j <= steps; j++) { const r = lerp(from, to, j / steps); out += sq(r[0], r[1], color, 1, 0.9); }
+          out += sq(to[0], to[1], "#ffffff", 2);
+        }
+      } else {
+        const period = 0.8, off = hash(seed) * period, p = (((t - off) / period) % 1 + 1) % 1;
+        if (p < 0.5) { const u = p / 0.5, r = lerp(from, to, u), r2 = lerp(from, to, Math.max(0, u - 0.06)); out += sq(r2[0], r2[1], color, 1, 0.6) + sq(r[0], r[1], "#ffffff", 1); }
+        else if (p < 0.62) out += sq(to[0] + (hash(seed + 1) - 0.5) * 10, to[1] + (hash(seed + 2) - 0.5) * 10, FIRE[1], 2);
+      }
+    }
+  }
+  return out;
 }
 
 /** Artillery on the ground (Tijmen 2026-12-13): each battery lobs shells in a high arc onto the block it is shelling, a
@@ -230,7 +277,7 @@ export function siegeFeedback(was: Empire, now: Empire) {
     const before = id === "player" ? was.warships : was.rivals.find((r) => r.id === id)?.warships ?? [];
     const alive = new Set((id === "player" ? now.warships : now.rivals.find((r) => r.id === id)?.warships ?? []).map((w) => w.id));
     for (const w of before) {
-      if (alive.has(w.id) || flying(w) || overPlanet(w) !== planet || w.slot === undefined) continue;
+      if (alive.has(w.id) || overPlanet(w) !== planet || w.slot === undefined) continue;
       const p = shipPt(n, w);
       setTimeout(() => { burst(p[0], p[1], "#fff3c4", 14, 40); burst(p[0], p[1], holderColor(id), 18, 70); ring(p[0], p[1], "#ffb057", 70, 4); }, booms * 200);
       booms++;

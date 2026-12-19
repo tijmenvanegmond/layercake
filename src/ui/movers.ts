@@ -8,7 +8,7 @@ import { idxOf, laneNeighbours, planetOf, sysOf } from "../rules/galaxy.ts";
 import { jumpAngle, navAt, navSegs } from "../rules/nav.ts";
 import type { NavPoint, Seg } from "../rules/nav.ts";
 import { TRAVEL } from "../rules/data.ts";
-import { layerOf, maxHp, overPlanet, tripOf } from "../rules/war.ts";
+import { layerOf, maxHp, overPlanet } from "../rules/war.ts";
 import { fleetPower } from "../rules/navy.ts";
 import type { Warship } from "../rules/war.ts";
 import { civKey, flightText, flights } from "./fleet.ts";
@@ -133,7 +133,6 @@ function parked(items: Item[]) {
   for (const sd of sides()) {
     const groups = new Map<number, Warship[]>();
     for (const w of sd.ws) {
-      if (w.to !== undefined) continue;
       if (ui.view === "system" && w.at !== ui.at) continue;
       const key = ui.view === "galaxy" ? w.at : overPlanet(w);
       groups.set(key, [...(groups.get(key) ?? []), w]);
@@ -154,32 +153,25 @@ function parked(items: Item[]) {
   }
 }
 
-/** Warships under way, one marker per group flying together. */
-function warships(items: Item[]) {
+/** Warships spooling up for a jump (Tijmen 2026-12-19): they are still parked where they are (parked() draws them);
+ *  a dotted line shows where they jump to and the months left. */
+function warships() {
   let lines = "";
-  const g = ui.empire.galaxy;
   for (const sd of sides()) {
     const groups = new Map<string, Warship[]>();
     for (const w of sd.ws) if (w.to !== undefined) { const k = `${w.fleet ?? ""}-${w.at}-${w.to}-${w.arrive}`; groups.set(k, [...(groups.get(k) ?? []), w]); }
-    for (const [gk, list] of groups) {
-      const w = list[0];
-      if (sd.id !== "player" && !known(w.at) && !known(w.to!)) continue;
-      const plan = tripOf(g, w, list), at = place(plan, w.depart ?? ui.empire.month, w.arrive ?? ui.empire.month);
-      if (!at) continue;
-      const path = w.path?.length ? w.path : [w.at, w.to!];
-      const names = fleetNames(sd, list), left = Math.max(0, (w.arrive ?? 0) - ui.empire.month);
-      const where = at.seg.sys === null ? `between ${sname(at.seg.lane![0])} and ${sname(at.seg.lane![1])}` : `crossing ${sname(at.seg.sys)}`;
-      const title = `${sd.name}${names.length ? ` (${names.join(", ")})` : ""}: ${mix(list)} ${where} → ${sname(w.to!)}, ${left} month${left === 1 ? "" : "s"} · strength ${fleetPower(list)}${attackHint(sd)}`;
-      lines += trail(path, at.seg, sd.color, at.a, "war");
-      // where your fleets are headed: an ETA tick at the end of the line (the picked fleet's comes from the command layer)
-      if (ui.view === "galaxy" && sd.id === "player" && !hasPicked(sd, list)) {
-        const [x, y] = systemXY(w.to!);
-        lines += `<g class="eta-tick"><circle cx="${f1(x)}" cy="${f1(y)}" r="15"/><text x="${f1(x)}" y="${f1(y - 19)}">${left} mo</text></g>`;
-      }
-      note(sd, list, at.xy);
-      const inner = fleetMarker({ ships: list, color: sd.color, heading: at.heading, title, attrs: efleet(sd, list), sel: hasPicked(sd, list), hostile: sd.war,
-        style: ui.view === "galaxy" ? "badge" : "full", scale: 1.6, label: ui.view === "system" && names.length ? names[0] : undefined });
-      items.push({ key: `w${sd.id}:${gk}`, xy: at.xy, inner });
+    for (const list of groups.values()) {
+      const w = list[0], to = w.to!;
+      if (sd.id !== "player" && !known(w.at)) continue;
+      const path = w.path?.length ? w.path : [w.at, to], left = Math.max(0, (w.arrive ?? 0) - ui.empire.month);
+      let pts: XY[];
+      if (ui.view === "galaxy") { if (w.at === to) continue; pts = path.map(systemXY); }
+      else if (ui.view === "system" && w.at === ui.at) pts = [planetPos(idxOf(overPlanet(w))), w.at === to && w.dest !== undefined ? planetPos(idxOf(w.dest)) : jumpXY(w.at, path[1] ?? to)];
+      else if (ui.view === "system" && to === ui.at && w.dest !== undefined) pts = [jumpXY(to, path[path.length - 2] ?? w.at), planetPos(idxOf(w.dest))];
+      else continue;
+      const end = pts[pts.length - 1];
+      lines += `<path class="flight-line war jump" d="${pts.map(([x, y], i) => `${i ? "L" : "M"}${f1(x)} ${f1(y)}`).join(" ")}" stroke="${sd.color}"/>`
+        + `<g class="eta-tick"><circle cx="${f1(end[0])}" cy="${f1(end[1])}" r="12"/><text x="${f1(end[0])}" y="${f1(end[1] - 16)}">⇢ ${left} mo</text></g>`;
     }
   }
   return lines;
@@ -266,7 +258,7 @@ export function renderMovers() {
   if (!el) return;
   spots.clear();
   const items: Item[] = [];
-  const lines = civilians(items) + warships(items) + miners(items) + orbiting(items);
+  const lines = civilians(items) + warships() + miners(items) + orbiting(items);
   parked(items);
   const sig = lines + items.map((i) => `${i.key}|${i.inner}`).join("");
   const at = (xy: XY) => `translate(${f1(xy[0])} ${f1(xy[1])})`;

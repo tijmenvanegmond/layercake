@@ -589,6 +589,10 @@ export interface ShipClassDef {
   cover: [number, number];
   /** Troop transports (armies.ts): seats aboard, one per soldier (Ground Forces adds TechDef.mods.troopUnits). */
   hold?: number;
+  /** Battleships (Tijmen 2026-12-19 "only battle ships reach past their sight line across the planet, with large
+   *  powerful salvos"): instead of firing every month within reach, it fires one salvo every this many months, that
+   *  much attack at once, at the heaviest enemy anywhere over the planet. */
+  salvo?: number;
 }
 export const SHIP_CLASSES: Record<ShipClass, ShipClassDef> = {
   frigate: { id: "frigate", name: "Frigate", cost: WARSHIP.cost, buildMonths: WARSHIP.buildMonths, hp: WARSHIP.hp, attack: WARSHIP.attack, perHop: 1.5,
@@ -596,7 +600,7 @@ export const SHIP_CLASSES: Record<ShipClass, ShipClassDef> = {
   cruiser: { id: "cruiser", name: "Cruiser", cost: { alloys: 140, minerals: 80 }, buildMonths: 7, hp: 90, attack: 25, perHop: 3,
     upkeep: { alloys: 2 }, repair: 8, desc: "Line ship: heavy hull and guns, slow. Needs a Drydock", yard: 2, cover: [2, 4] },
   battleship: { id: "battleship", name: "Battleship", cost: { alloys: 320, minerals: 160 }, buildMonths: 12, hp: 240, attack: 55, perHop: 4.5,
-    upkeep: { alloys: 4.5 }, repair: 12, desc: "Siege ship: a wall of hull and the heaviest bombs, very slow. Needs a Fleet Yard", yard: 3, cover: [3, 5] },
+    upkeep: { alloys: 4.5 }, repair: 12, desc: "Siege ship: heaviest hull and bombs, and a salvo every few months that reaches across the planet. Needs a Fleet Yard", yard: 3, cover: [3, 5], salvo: 3 },
   // Tijmen 2026-12-18 ("make troop ships real ships"): a transport is a ship like any other. It joins a fleet, flies,
   // parks and can be shot down with whoever is aboard; empty, it comes back for the next army. No guns.
   transport: { id: "transport", name: "Transport", cost: { alloys: 30, minerals: 40 }, buildMonths: 2, hp: 40, attack: 0, perHop: 2,
@@ -608,11 +612,20 @@ export const SHIP_CLASSES: Record<ShipClass, ShipClassDef> = {
 export const BERTH = { wear: 1 };
 /** Fleets in high orbit (formations.ts, 2026-12-17). `speed`: a ship moves one slot a month per this many blocks of
  *  the ring (at least `minSpeed`). `warn`: months ahead a fleet sees an enemy fleet coming and goes to meet it where it comes in. `platformCover`: blocks a defence platform covers either side of its own. */
+/** Ships always hold an orbit (Tijmen 2026-12-19). A jump goes from high orbit to high orbit round another body: the
+ *  ship spools up in its slot for the months the trip would take (at least `minSpool`), where it can still be shot, then
+ *  is there at once. A ship sees the half of the planet facing it from high orbit (`high`: blocks either side, as a
+ *  share of the ring) and `low` blocks either side from low orbit; it fires only at what it sees (battleship salvos
+ *  excepted). */
+export const JUMP = { minSpool: 1 };
+export const SIGHT = { high: 0.25, low: 2 };
 export const FORM = { speed: 5, minSpeed: 2, warn: 2, platformCover: 2 };
 /** Zones of control (zones.ts, Tijmen 2026-12-18 "ships should occupy the orbitals next to them"): every warship and armed
  *  platform parked over a planet holds its own orbit slot and `reach` slots either side of it, in its own
- *  layer. An orbital in a slot an enemy holds (and its own side doesn't) is occupied: it is switched off. */
-export const ZONE = { reach: 1 };
+ *  layer. An orbital in a slot an enemy holds (and its own side doesn't) is occupied: it is switched off. A warship
+ *  sitting right in an occupied orbital's slot for `capture` months takes it over (Tijmen 2026-12-19 "ships capture
+ *  orbitals under it"), into its side's colony on that ring. */
+export const ZONE = { reach: 1, capture: 2 };
 /** Devastation (damage.ts, Tijmen 2026-12-17): each block carries damage 0..`ruin`. A damaged block's district and
  *  buildings give (and use) that much less; at `ruin` it is a ruin that gives nothing, and damage that reaches `ruin`
  *  knocks down one structure (a building, else a district level) and settles back to `afterFall`. Nothing can be built
@@ -644,6 +657,8 @@ export const FLEET = {
 export const WAR = {
   /** Extra damage for a fleet fighting in a system where its side has a colony. */
   defence: 0.5,
+  /** Share of its attack a unit deals in a month of battle (Tijmen 2026-12-19 "battles happen over months"). */
+  pace: 0.4,
   /** Share of each good a blockaded depot loses to raiders every month. */
   raid: 0.1,
   /** Relation lost by declaring war. */

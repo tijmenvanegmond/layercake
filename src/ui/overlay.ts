@@ -1,4 +1,4 @@
-// The canvas + HUD pair a show (drop pods: arcade.ts, space battles: battle.ts) plays in, with its Skip button and keys.
+// The canvas + HUD pair a show (drop pods: arcade.ts) plays in, with its Skip button and keys.
 import { $ } from "./util.ts";
 
 /** Make the show's canvas (under the fx layer) and HUD; a click on a HUD button, Escape or Space while it runs skips it. */

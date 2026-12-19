@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ORBITALS, SHIP_CLASSES } from "./data.ts";
+import { ORBITALS, SHIP_CLASSES, WAR } from "./data.ts";
 import { apply, check, depotCapacity, launchCapacity, ORBITAL_BY_ID, upgradeOf } from "./engine.ts";
 import { buildWarship, checkBuildWarship, colonyOn, declareWar, tickEmpire, withColony } from "./empire.ts";
 import type { Empire } from "./empire.ts";
@@ -77,8 +77,8 @@ test("cruisers need a Drydock, are tougher, and slow their fleet down", () => {
   assert.ok(fleetTime(g, 0, far, [newWarship(1, 0), c]) > fleetTime(g, 0, far, [newWarship(1, 0)]));
   // in battle a cruiser outlasts a frigate and hits harder
   const r = battle([{ ...newWarship(1, 5, undefined, 1, "cruiser") }], [newWarship(2, 5)], new Set(), new Set());
-  assert.equal(r.b[0].hp, SHIP_CLASSES.frigate.hp - SHIP_CLASSES.cruiser.attack);
-  assert.equal(r.a[0].hp, SHIP_CLASSES.cruiser.hp - SHIP_CLASSES.frigate.attack);
+  assert.equal(r.b[0].hp, SHIP_CLASSES.frigate.hp - SHIP_CLASSES.cruiser.attack * WAR.pace);
+  assert.equal(r.a[0].hp, SHIP_CLASSES.cruiser.hp - SHIP_CLASSES.frigate.attack * WAR.pace);
 });
 
 test("battleships need a Fleet Yard, outlast cruisers and set the slowest pace", () => {
@@ -113,5 +113,5 @@ test("an upgraded defence platform fights with its level's guns", () => {
   const gun = rec!.mine.find((f) => f.what === "defence2")!;
   assert.equal(gun.max, ORBITAL_BY_ID.defence2.guns!.hp);
   assert.equal(gun.attack, ORBITAL_BY_ID.defence2.guns!.attack);
-  assert.equal(rec!.theirs[0].dmg, Math.min(rec!.theirs[0].hp, rec!.mine.reduce((t, f) => t + f.attack, 0) * (rec!.mineHome ? 1.5 : 1)));
+  assert.equal(rec!.theirs[0].dmg, Math.min(rec!.theirs[0].hp, rec!.mine.reduce((t, f) => t + f.attack, 0) * (rec!.mineHome ? 1.5 : 1) * WAR.pace));
 });

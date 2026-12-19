@@ -22,7 +22,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 37;
+export const SAVE_VERSION = 38;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -293,8 +293,22 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   // v36 -> v37: the one-click Invade order is gone again (Tijmen 2026-12-19 "auto invasion was a mistake"): every
   // side's campaigns are dropped; troops already recruited, aboard or on the ground stay where they are.
   36: (s) => ({ ...s, version: 37, empire: { ...withoutCampaigns(s.empire), rivals: (s.empire.rivals ?? []).map(withoutCampaigns) } }),
+  // v37 -> v38: ships always hold an orbit (Tijmen 2026-12-19): a warship in flight is back over the planet it left, in
+  // high orbit, spooling up for the same jump (it arrives when it would have)
+  37: (s) => ({ ...s, version: 38, empire: jumpsV38(s.empire) }),
 };
 const withoutCampaigns = ({ campaigns: _c, ...f }: any) => f;
+/** v37 -> v38: every side's warships in flight sit over the planet they left (`from`), high orbit, still bound for the
+ *  same place and month. */
+export function jumpsV38(empire: any): any {
+  const fix = (w: any) => {
+    if (w.to === undefined) return w;
+    const { from, ...rest } = w;
+    return { ...rest, planet: from ?? w.at * 100, layer: 1 };
+  };
+  const side = (f: any) => ({ ...f, warships: (f.warships ?? []).map(fix) });
+  return { ...side(empire), rivals: (empire.rivals ?? []).map(side) };
+}
 /** v35 -> v36: every side's armies in orbit (landers), troop flights and fleet armies become transports with the troops
  *  aboard (10 seats each), parked over where they waited (a flight: over the planet it left; a fleet's army:
  *  with the fleet); troop ship jobs become transport jobs, their drafted crew back in the colony. Bridgeheads go. */
