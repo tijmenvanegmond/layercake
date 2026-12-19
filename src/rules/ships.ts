@@ -412,7 +412,7 @@ export const gateTargets = (e: Empire, planet: number) => laneNeighbours(e.galax
 export function checkBuildGate(e: Empire, planet: number, toward: number): string | null {
   const s = sysOf(planet);
   if (!laneNeighbours(e.galaxy, s).includes(toward)) return "No FTL lane leads there";
-  if (gated(e.galaxy, s, toward)) return "That lane already has a gate";
+  if (gated(e.galaxy, s, toward)) return "There is already a gate here toward it";
   if (e.yards.some((y) => y.kind === "gate" && y.target === toward && sysOf(y.planet) === s)) return "A gate there is already being built";
   const busy = yardCheck(e, planet);
   if (busy) return busy;

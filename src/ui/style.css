@@ -755,6 +755,7 @@ table.over-stats td:last-child { text-align: right; color: var(--gold); font-var
 .jump:hover .gate-core { fill: #2c3256; }
 .jump.shut .jump-gate { stroke-dasharray: 3 3; fill: none; opacity: .7; }
 .ftl.shut { stroke-dasharray: 4 6; opacity: .45; }
+.ftl.oneway { stroke-dasharray: 10 4; opacity: .75; }
 
 /* fleet markers (src/ui/fleetart.ts): pixel ships, a strength chip, gold ring when picked, red when hostile */
 .px-ship { image-rendering: pixelated; image-rendering: crisp-edges; }

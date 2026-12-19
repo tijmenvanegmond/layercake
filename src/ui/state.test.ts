@@ -455,7 +455,6 @@ test("a version 38 save loads: every lane a side already uses gets a jump gate, 
   const s = migrate(old)!;
   assert.equal(s.version, SAVE_VERSION);
   const gates = s.empire.galaxy.gates;
-  assert.equal(gates.length, 1, "only the lane the warship came out by");
-  assert.ok((gates[0].sys === n && gates[0].toward === home) || (gates[0].sys === home && gates[0].toward === n));
-  assert.equal(gates[0].by, "player");
+  assert.deepEqual(gates.map((g) => [g.sys, g.toward]).sort(), [[home, n], [n, home]].sort(), "only the lane the warship came out by, both ways");
+  assert.ok(gates.every((g) => g.by === "player"));
 });

@@ -9,7 +9,7 @@ const put = (k: string, v: number) => (agg[k] ??= []).push(v);
 let msLate = 0, msN = 0;
 for (const seed of SEEDS) {
   let e = newEmpire(seed);
-  if (process.env.OPEN) e = { ...e, galaxy: { ...e.galaxy, gates: e.galaxy.lanes.map(([a, b]) => ({ sys: a, toward: b, by: "player" })) } };
+  if (process.env.OPEN) e = { ...e, galaxy: { ...e.galaxy, gates: e.galaxy.lanes.flatMap(([a, b]) => [{ sys: a, toward: b, by: "player" }, { sys: b, toward: a, by: "player" }]) } };
   let brown = 0, colMonths = 0;
   for (let m = 1; m <= MONTHS; m++) {
     const t = performance.now();

@@ -174,11 +174,12 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
     const at = byFreeYard(x).find((c) => !checkBuildRing(x, c.planet) && !lacks(available(x, c.planet), RING.cost));
     if (at) x = buildRing(x, at.planet);
   }
-  // jump gates (one at a time): toward the next system to survey first, else any lane out of its systems with none yet
+  // jump gates (one at a time, one-way): toward the next system to survey first, then the way back along a lane it
+  // came in by, else any lane out of its systems with none yet
   const next = surveyable(x)[0];
   if (!x.yards.some((y) => y.kind === "gate")) {
     const ways = byFreeYard(x).flatMap((c) => gateTargets(x, c.planet).filter((n) => !checkBuildGate(x, c.planet, n)).map((n) => ({ c, n })));
-    const gate = ways.find((w) => w.n === next) ?? ways[0];
+    const gate = ways.find((w) => w.n === next) ?? ways.find((w) => gated(x.galaxy, w.n, sysOf(w.c.planet))) ?? ways[0];
     if (gate) x = buildGate(x, gate.c.planet, gate.n);
   }
   const from = [...x.colonies].sort((a, b) => b.state.orbitStock.alloys - a.state.orbitStock.alloys)[0];

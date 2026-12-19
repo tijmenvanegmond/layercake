@@ -200,6 +200,6 @@ test("jump gates: with no gate nothing leaves the system; a shipyard builds one 
   e = build(e);
   assert.deepEqual(e.galaxy.gates, [{ sys: sysOf(a), toward: n, by: "player" }]);
   assert.ok(!gateTargets(e, a).includes(n));
-  assert.match(checkBuildGate(e, a, n) ?? "", /already has a gate/);
+  assert.match(checkBuildGate(e, a, n) ?? "", /already a gate here/);
   assert.equal(checkSurvey(e, a, n), null, "the lane is open now");
 });

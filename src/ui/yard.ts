@@ -77,7 +77,7 @@ function cards(k: number): Card[] {
   // a jump gate for each lane out of this system that has none yet (Tijmen 2026-12-19: no jumping to the next system without one)
   for (const n of laneNeighbours(e.galaxy, sysOf(k))) if (!gated(e.galaxy, sysOf(k), n))
     out.push({ name: `Gate to ${sysName(n)}`, art: gateIcon(), cost: GATE.cost, months: GATE.months, why: checkBuildGate(e, k, n), attrs: `data-buildgate="${k}" data-toward="${n}"`,
-      tip: `A jump gate at the jump point toward ${sysName(n)}: ships can only jump to the next system through a gate (one at either end opens the lane both ways, for everyone)` });
+      tip: `A jump gate at the jump point toward ${sysName(n)}: ships can only jump to the next system through a gate (one-way, for everyone: the way back needs a gate at the far end)` });
   if (techs.includes(RING.tech)) out.push({ name: "Ring habitat", art: "💍", cost: RING.cost, months: RING.buildMonths, why: checkBuildRing(e, k), attrs: `data-buildring="${k}"`,
     tip: `A spinning ring of ${BODIES.ring.size.min} segments round this planet, lived in from the inside. Grow it later two segments at a time` });
   return out;

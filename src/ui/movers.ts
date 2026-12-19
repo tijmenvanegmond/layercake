@@ -250,15 +250,17 @@ export function gateArt(x: number, y: number, color: string) {
   return `<g class="gate-art">${out}</g>`;
 }
 /** The system map's jump points: one per lane, on the rim toward the system it leads to; a gate where one is built
- *  (at either end of the lane opens it), else a dim marker no ship can jump through. */
+ *  (one-way: out of this system), else a dashed marker no ship can jump out through. */
 export function jumpPoints(s: number) {
   const g = ui.empire.galaxy;
   return laneNeighbours(g, s).map((n) => {
     const [x, y] = jumpXY(s, n), [lx, ly] = jumpXY(s, n, NAV.jumpR - 30), name = known(n) ? sname(n) : "?", to = known(n) ? sname(n) : "an unsurveyed system";
-    const here = gateAt(g, s, n), far = gateAt(g, n, s), open = !!(here ?? far);
+    const here = gateAt(g, s, n), far = gateAt(g, n, s), open = !!here;
     const job = ui.empire.yards.find((y) => y.kind === "gate" && y.target === n && sysOf(y.planet) === s);
     const who = (by: string) => (by === "player" ? "yours" : `the ${RIVAL_BY_ID[by]?.name ?? "rivals"}'`);
-    const state = here ? `jump gate (${who(here.by)}): ships can jump to ${to}` : far ? `the gate on the far side (${who(far.by)}) opens it: ships can jump to ${to}`
+    const back = far ? `, and back` : `; the way back needs a gate on the far side`;
+    const state = here ? `jump gate (${who(here.by)}): ships can jump to ${to}${back}`
+      : far ? `ships come in from ${to} through the gate there (${who(far.by)}), but can't jump back without a gate here (Yard)`
       : job ? `jump gate being built (${job.left} months): no ship can jump to ${to} yet` : `no jump gate: no ship can jump to ${to}. Build one at a shipyard in this system (Yard)`;
     return `<g class="jump ${known(n) ? "" : "dim"} ${open ? "open" : "shut"}" data-jump="${n}"><circle class="jump-hit" cx="${f1(x)}" cy="${f1(y)}" r="18"/>`
       + (here ? gateArt(x, y, holderColor(here.by)) : `<rect class="jump-gate" x="${f1(x - 6)}" y="${f1(y - 6)}" width="12" height="12" transform="rotate(45 ${f1(x)} ${f1(y)})"/>`)

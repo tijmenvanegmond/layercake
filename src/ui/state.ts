@@ -300,14 +300,15 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   // gets one, so nothing gets stuck
   38: (s) => ({ ...s, version: 39, empire: gatesV39(s.empire) }),
 };
-/** v38 -> v39: a gate, built by that side, on every lane a side uses: on the way of anything in flight (ships,
+/** v38 -> v39: a gate at both ends, built by that side, of every lane a side uses: on the way of anything in flight (ships,
  *  freight, drones, jumps), between its colony systems, and from where its warships are to its nearest colony system. */
 export function gatesV39(empire: any): any {
-  const g0 = empire.galaxy, open = { ...g0, gates: g0.lanes.map(([a, b]: [number, number]) => ({ sys: a, toward: b, by: "" })) };
+  const g0 = empire.galaxy, open = { ...g0, gates: g0.lanes.flatMap(([a, b]: [number, number]) => [{ sys: a, toward: b, by: "" }, { sys: b, toward: a, by: "" }]) };
   const gates: { sys: number; toward: number; by: string }[] = [];
-  const has = (a: number, b: number) => gates.some((x) => (x.sys === a && x.toward === b) || (x.sys === b && x.toward === a));
+  const has = (a: number, b: number) => gates.some((x) => x.sys === a && x.toward === b);
+  // gates are one-way: a lane in use gets one at each end, so the way back is open too
   const along = (path: number[] | undefined, by: string) => {
-    for (let i = 0; i + 1 < (path?.length ?? 0); i++) if (!has(path![i], path![i + 1])) gates.push({ sys: path![i], toward: path![i + 1], by });
+    for (let i = 0; i + 1 < (path?.length ?? 0); i++) for (const [a, b] of [[path![i], path![i + 1]], [path![i + 1], path![i]]]) if (!has(a, b)) gates.push({ sys: a, toward: b, by });
   };
   const sides = [{ ...empire, id: "player" }, ...(empire.rivals ?? [])];
   for (const f of sides) {

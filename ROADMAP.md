@@ -579,7 +579,7 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 
 ## Jump gates (2026-12-19)
 - Tijmen: "we have to build jump gate at jump points to allow jumping to the next system. A new orbit point :)".
-- A lane can only be flown through a jump gate. One gate at either end opens it both ways, for every side, and every ship uses it (warships, colony ships, drones, freight). A new galaxy has none.
+- A lane can only be flown through a jump gate. Gates are one-way (Tijmen: "you currently cant build gates back"): a gate in a system lets ships jump out toward its neighbour, and the way back needs a gate at the far end. Anyone's gate works for every side and every ship (warships, colony ships, drones, freight). A new galaxy has none.
 - A shipyard builds a gate at the jump point toward a neighbour (Yard: "Gate to ...", 60 alloys + 100 minerals, 6 months). The system map draws a pixel ring at a gated jump point and a dashed marker at a shut one; the galaxy map dots shut lanes.
-- Rivals build them one at a time, toward the system they want to survey next first. Old saves get a gate on every lane a side already uses.
+- Rivals build them one at a time, toward the system they want to survey next first. Old saves get gates at both ends of every lane a side already uses.
 - Not yet: ships parking at a jump point, or capturing or destroying a gate.

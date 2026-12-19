@@ -510,8 +510,8 @@ export const NAV = {
   /** Where an unknown planet counts as orbiting (estimates by system only). */
   typicalR: 300,
 };
-/** A jump gate, built by a shipyard at the jump point toward a neighbouring system: no ship can fly a lane without
- *  one at either end (anyone's). */
+/** A jump gate, built by a shipyard at the jump point toward a neighbouring system: ships jump out along a lane only
+ *  through one (anyone's); each way needs its own. */
 export const GATE = { cost: { alloys: 60, minerals: 100 } as Partial<Stock>, months: 6 };
 /** The galaxy: systems spaced around a ring, joined to their ring neighbours plus a few long FTL lanes across. */
 export const GALAXY = { systems: 12, chords: 3, minChordGap: 3 };

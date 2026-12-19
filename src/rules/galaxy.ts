@@ -12,8 +12,8 @@ export interface Galaxy {
   pos: { a: number; r: number }[];
   lanes: [number, number][];
   /** Jump gates (Tijmen 2026-12-19: "we have to build jump gate at jump points to allow jumping to the next system"):
-   *  one at the jump point in system `sys` toward `toward`, built by side `by`. A lane can only be flown once a gate
-   *  stands at either end of it, by anyone. */
+   *  one at the jump point in system `sys` toward `toward`, built by side `by`. Ships jump from `sys` to `toward` only
+   *  through a gate there (anyone's); coming back takes a gate at the other end. */
   gates: Gate[];
 }
 /** A jump gate at the jump point in `sys` that leads to `toward`. */
@@ -53,9 +53,10 @@ export const laneNeighbours = (g: Galaxy, s: number) => g.lanes.flatMap(([a, b])
 // ------------------------------------------------------------------ travel
 /** The gate at the jump point in `sys` toward `toward`, if one is built. */
 export const gateAt = (g: Galaxy, sys: number, toward: number) => g.gates.find((x) => x.sys === sys && x.toward === toward);
-/** Whether the lane between a and b has a gate at either end (so it can be flown, both ways). */
-export const gated = (g: Galaxy, a: number, b: number) => !!(gateAt(g, a, b) ?? gateAt(g, b, a));
-/** Whether a lane can be flown right now: only through a jump gate (`gated`), and civilian ships (freight, colony and
+/** Whether ships can jump from a to b: a gate stands in a toward b (gates are one-way, Tijmen 2026-12-19: the way
+ *  back needs a gate of its own at the far end). */
+export const gated = (g: Galaxy, a: number, b: number) => !!gateAt(g, a, b);
+/** Whether a lane can be flown right now: only through a jump gate out of a (`gated`), and civilian ships (freight, colony and
  *  survey ships) won't enter a system whose orbit an enemy fleet holds (`avoid`, see war.ts; warships pass `[]`). */
 export const laneOpen = (g: Galaxy, a: number, b: number, avoid: readonly number[] = []) => gated(g, a, b) && !avoid.includes(b);
 /** The systems on the shortest open path between two systems, both ends included (empty if none). */

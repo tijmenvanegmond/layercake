@@ -11,7 +11,7 @@ import type { Empire } from "./empire.ts";
 import type { GameState, TroopId, Troops } from "./types.ts";
 
 /** The galaxy with a jump gate on every lane (tests of other rules fly anywhere, as before gates). */
-export const allGates = (g: Galaxy): Galaxy => ({ ...g, gates: g.lanes.map(([a, b]) => ({ sys: a, toward: b, by: "player" })) });
+export const allGates = (g: Galaxy): Galaxy => ({ ...g, gates: g.lanes.flatMap(([a, b]) => [{ sys: a, toward: b, by: "player" }, { sys: b, toward: a, by: "player" }]) });
 /** A new game whose lanes all have gates. */
 export const openEmpire = (seed: number): Empire => { const e = newEmpire(seed); return { ...e, galaxy: allGates(e.galaxy) }; };
 
