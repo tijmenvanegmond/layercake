@@ -6,7 +6,7 @@ import { BOMBARDS } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
 import { checkDetach, checkScrap, checkTransfer, detachShip, scrapShip, shipName, transferShip, checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
 import type { Order, Stance } from "../rules/navy.ts";
-import { buildMiner, buildRing, cancelYard, moveYard, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, recallFromBelt, sendMiner, board, checkUnload, unload } from "../rules/empire.ts";
+import { buildMiner, buildRing, cancelYard, moveYard, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, recallFromBelt, sendMiner, board, boardGarrison, checkBoardGarrison, checkUnload, unload } from "../rules/empire.ts";
 import { attackFleet, commandTo, pickArmy, pickCiv, pickFleet, pickGarrison, pickMiner, pickShip, refreshPlan, showForces } from "./command.ts";
 import { minerName } from "./mining.ts";
 import { focusOn } from "./camera.ts";
@@ -14,7 +14,6 @@ import { civByKey, pickedProbe } from "./fleet.ts";
 import { systemXY } from "./galaxy.ts";
 import { flying, overPlanet } from "../rules/war.ts";
 import type { Warship } from "../rules/war.ts";
-import { campaignAuto, campaignOn, checkCampaign, startCampaign, stopCampaign } from "../rules/empire.ts";
 import { buildWarship, checkBuildWarship, checkDeclare, checkDrop, enemyOn, checkPeace, checkTribute, declareWar, payTribute, dropOdds, offerPeace, orderDrop } from "../rules/empire.ts";
 import { addRoute, buildShip, colonyOn, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID } from "../rules/empire.ts";
 import { openResearch } from "./research.ts";
@@ -423,6 +422,10 @@ document.addEventListener("click", (e) => {
     if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = returnToBase(ui.empire, id); save(); sfx.click(); }
   }
   else if (el.dataset.fleetstop) { ui.empire = orderFleet(ui.empire, Number(el.dataset.fleetstop), { kind: "hold" }); save(); sfx.click(); }
+  else if (el.dataset.boardg) {
+    const p = Number(el.dataset.boardg), why = checkBoardGarrison(ui.empire, p);
+    if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = boardGarrison(ui.empire, p); save(); sfx.orbit(); toast("⬆ The garrison is aboard: pick the army to send it", "good"); }
+  }
   else if (el.dataset.unload) {
     const p = Number(el.dataset.unload), why = checkUnload(ui.empire, p, null);
     if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = unload(ui.empire, p, null); ui.army = null; save(); sfx.click(); toast("🪖 The army came down into the garrison", "info"); }
@@ -610,20 +613,6 @@ document.addEventListener("click", (e) => {
     sfx.click();
   }
   else if (el.dataset.dropcancel) { ui.empire = orderDrop(ui.empire, Number(el.dataset.dropcancel), null); save(); sfx.click(); toast("Drop called off: the troops wait in high orbit", "info"); }
-  else if (el.dataset.campaign) {
-    const to = Number(el.dataset.campaign), why = checkCampaign(ui.empire, to);
-    if (why) { sfx.error(); toast(why, "bad"); }
-    else { ui.empire = startCampaign(ui.empire, to); save(); sfx.build(); toast(`⚔ Invasion of ${planetOf(ui.empire.galaxy, to)!.name} ordered: armies recruit, sail on transports, drop and march on their own`, "good"); }
-  }
-  else if (el.dataset.campauto) {
-    const [p, what] = el.dataset.campauto.split(":") as [string, "drop" | "march"], c = campaignOn(ui.empire, Number(p));
-    if (c) { ui.empire = campaignAuto(ui.empire, Number(p), what, !c[what]); save(); sfx.click(); }
-  }
-  else if (el.dataset.dropat) {
-    const [p, b] = el.dataset.dropat.split(":").map(Number), why = checkDrop(ui.empire, p, b);
-    if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = orderDrop(ui.empire, p, b); save(); sfx.build(); toast(`⬇ Dropping on block ${b + 1} next month`, "good"); }
-  }
-  else if (el.dataset.campstop) { ui.empire = stopCampaign(ui.empire, Number(el.dataset.campstop)); save(); sfx.click(); toast("Invasion called off: troops under way stay where they are", "info"); }
   else if (el.dataset.war) {
     const why = checkDeclare(ui.empire, el.dataset.war);
     if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = declareWar(ui.empire, el.dataset.war); save(); shake(6); sfx.bad(); const n = ui.empire.news.at(-1)!; toast(n.text, n.kind); }

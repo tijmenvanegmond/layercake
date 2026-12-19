@@ -22,7 +22,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 36;
+export const SAVE_VERSION = 37;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -290,7 +290,11 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   // fleets become loaded transports; troop ships on a slipway become transport jobs and their crew goes home.
   // Bridgeheads are gone again (Tijmen 2026-12-18): dropped, nothing back.
   35: (s) => ({ ...s, version: 36, empire: transportsV36(s.empire) }),
+  // v36 -> v37: the one-click Invade order is gone again (Tijmen 2026-12-19 "auto invasion was a mistake"): every
+  // side's campaigns are dropped; troops already recruited, aboard or on the ground stay where they are.
+  36: (s) => ({ ...s, version: 37, empire: { ...withoutCampaigns(s.empire), rivals: (s.empire.rivals ?? []).map(withoutCampaigns) } }),
 };
+const withoutCampaigns = ({ campaigns: _c, ...f }: any) => f;
 /** v35 -> v36: every side's armies in orbit (landers), troop flights and fleet armies become transports with the troops
  *  aboard (10 seats each), parked over where they waited (a flight: over the planet it left; a fleet's army:
  *  with the fleet); troop ship jobs become transport jobs, their drafted crew back in the colony. Bridgeheads go. */

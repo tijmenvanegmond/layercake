@@ -7,7 +7,7 @@
 import { SHIP_CLASSES } from "./data.ts";
 import { addTroops, colonyOn, landed, patchFaction, r2, shipsOf, techsOf, withColony } from "./factions.ts";
 import type { Empire } from "./factions.ts";
-import { addStack, own, passable, stacksOf, strength } from "./ground.ts";
+import { addStack, garrisonCap, own, passable, stacksOf, strength } from "./ground.ts";
 import { enemyOn } from "./invasions.ts";
 import { techSum } from "./engine.ts";
 import type { GameState, TroopId, Troops } from "./types.ts";
@@ -95,6 +95,24 @@ export function boardAll(e: Empire, planet: number): Empire {
   for (const x of stacksOf(c.state).filter((y) => y.to === undefined)) if (!checkBoard(out, planet, x.id)) out = board(out, planet, x.id);
   return out;
 }
+/** Why the garrison of your colony on `planet` can't board the transports overhead, or null. */
+export function checkBoardGarrison(e: Empire, planet: number): string | null {
+  const c = colonyOn(e, planet);
+  if (!c || !landed(c)) return "Only at a colony of yours";
+  if (Math.floor(c.state.units ?? 0) < 1 && !count(c.state.troops ?? {})) return "No troops in the garrison";
+  if (!transportsOver(e, "player", planet).length) return "No transports over this planet: build some at a shipyard, or bring a fleet with some";
+  if (seatsOver(e, "player", planet) < 1) return "The transports here are full";
+  return null;
+}
+/** The garrison of your colony on `planet` goes up to the transports overhead in one go (specialists first, then
+ *  whole infantry), as many as there are seats for; the cities raise new infantry for the garrison as usual. */
+export function boardGarrison(e: Empire, planet: number): Empire {
+  const why = checkBoardGarrison(e, planet);
+  if (why) throw new Error(why);
+  const s = colonyOn(e, planet)!.state, whole = Math.floor(s.units ?? 0);
+  const r = loadOnto(e, "player", planet, whole, s.troops ?? {});
+  return withColony(r.e, planet, { ...s, units: r2((s.units ?? 0) - whole + r.units), troops: r.troops });
+}
 /** Why the army aboard your transports over `planet` can't come down onto `block` (null: into the garrison), or null.
  *  Over a world where an enemy at war holds land, troops go down as a drop instead (invasions.ts orderDrop). */
 export function checkUnload(e: Empire, planet: number, block: number | null): string | null {
@@ -119,4 +137,23 @@ export function unload(e: Empire, planet: number, block: number | null): Empire 
 export function landTroops(s: GameState, block: number | null, units: number, troops: Troops): GameState {
   if (block !== null) return addStack(s, block, units, troops);
   return { ...s, units: r2((s.units ?? 0) + units), troops: addTroops(s.troops ?? {}, troops) };
+}
+
+/** A won invasion's stacks: infantry fill the new colony's garrison (so its cities don't draft their few people), and the
+ *  rest board the transports over the planet again (where troops eat nothing); with no seat
+ *  left they join the garrison too. */
+export function reboard(e: Empire, planet: number): Empire {
+  const c = colonyOn(e, planet);
+  if (!c || c.state.phase !== "colony" || !c.state.stacks?.length) return e;
+  const s = c.state, units = s.stacks!.reduce((t, x) => t + x.units, 0);
+  const troops = s.stacks!.reduce((t, x) => addTroops(t, x.troops), {} as Troops);
+  const stay = Math.min(units, Math.max(0, garrisonCap(s) - (s.units ?? 0)));
+  let out = withColony(e, planet, { ...s, units: r2((s.units ?? 0) + stay), stacks: undefined });
+  const rest = { units: r2(units - stay), troops };
+  if (strength(rest) < 1) return out;
+  const r = transportsOver(out, "player", planet).length ? loadOnto(out, "player", planet, rest.units, rest.troops) : { e: out, ...rest };
+  out = r.e;
+  if (strength({ units: r.units, troops: r.troops }) < 0.5) return out;
+  const cs = colonyOn(out, planet)!.state;
+  return withColony(out, planet, { ...cs, units: r2((cs.units ?? 0) + r.units), troops: addTroops(cs.troops ?? {}, r.troops) });
 }

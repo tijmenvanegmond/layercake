@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FLEET, RECRUIT, WARSHIP } from "./data.ts";
-import { board, buildWarship, checkBoard, checkUnload, colonyOn, landersOf, tickEmpire, unload, withColony } from "./empire.ts";
+import { board, boardGarrison, buildWarship, checkBoard, checkBoardGarrison, checkUnload, colonyOn, landersOf, tickEmpire, unload, withColony } from "./empire.ts";
 import { checkRecruit, recruit } from "./ground.ts";
 import type { Empire, Rival } from "./empire.ts";
 import { laneNeighbours, pathBetween, sysOf } from "./galaxy.ts";
@@ -327,6 +327,14 @@ test("armies: recruited at a military district, carried by transports, unloaded 
   const g0 = colonyOn(e, a)!.state.units ?? 0;
   e = unload(e, a, null);
   assert.ok((colonyOn(e, a)!.state.units ?? 0) >= g0 + RECRUIT.units - 1e-9, "into the garrison");
+  // the garrison boards in one go, as many as there are seats
+  assert.equal(checkBoardGarrison(e, a), null);
+  const g1 = colonyOn(e, a)!.state.units ?? 0;
+  e = boardGarrison(e, a);
+  const up = landersOf(e).find((l) => l.planet === a)!;
+  assert.ok(up.units + Object.values(up.troops).reduce((t, v) => t + (v ?? 0), 0) <= 10 && up.units >= 1, "one transport's seats filled");
+  assert.ok(Math.abs((colonyOn(e, a)!.state.units ?? 0) + up.units - g1) < 1e-6, "taken from the garrison");
+  assert.match(checkBoardGarrison(e, a) ?? "", /full|No troops/);
 });
 
 // ------------------------------------------------------------------ system navigation

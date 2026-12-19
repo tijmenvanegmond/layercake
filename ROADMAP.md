@@ -553,3 +553,8 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 
 ## Streamlined panels (2026-12-18)
 - Tijmen: "the UI, its too much info and text especially the right-panel. Too much options for fleets and armies, its gonna need a lot of streamlining the experience across the 3 screens". Layout only (the ship and battle rework is a separate thread): every open Forces row is a line of numbers, a row of three to five main verbs, and ⋯ for the rare ones; sentences went into tooltips (invasion, garrison, shared planets, freight launches, yard locks); the left list is one line per entry, and its ships in flight went (Forces has them).
+
+## Invading by hand again (2026-12-19)
+- Tijmen: "there some issues with transport management, auto invasion was a mistake, but otherwise good."
+- The one-click Invade order (campaigns) is gone: recruit at a military district, board, fly the transports over and pick the drop. Rivals invade with their own AI as before. Save v37 drops running campaigns; troops stay where they are.
+- Fewer clicks: the garrison boards the transports overhead in one go (⬆ Board on the garrison row); the army row says how many transports carry it.

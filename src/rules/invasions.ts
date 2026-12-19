@@ -3,13 +3,12 @@ import { GROUND, HAPPY, POP } from "./data.ts";
 import { neighbours, newGame, settle as settleRing, structure } from "./engine.ts";
 import { addColony, atWarWith, dropColony, landersOf, patchFaction, r2, setColony, sharedViews, shareTechs, shipsOf, sideName, sideOf, sides, syncPlanets, techsOf } from "./factions.ts";
 import type { Colony, Drop, Empire, GroundFight, Lander } from "./factions.ts";
-import { landTroops, unloadFrom } from "./armies.ts";
+import { landTroops, reboard, unloadFrom } from "./armies.ts";
 import { planetOf } from "./galaxy.ts";
 import { addStack, armyStrength, beachhead, beaten, coverOf, dropShare, dropSites, flakLosses, flakShare, freeSites, groundOrders, hitArmy, landingSite, march, raise, shell, shellsOf, strength, strongEnough } from "./ground.ts";
 import type { Layer, LogEntry, TroopId, Troops } from "./types.ts";
 import { armed, besieging, classOf, flying, layerOf, over, overPlanet, platformsOf } from "./war.ts";
 import type { Unit } from "./war.ts";
-import { autoGround, reboard } from "./campaigns.ts";
 import { bombardOf, bombStructures, fleetFor, gunShots, reaching, ringSize } from "./berths.ts";
 
 /** Warships and armed platforms of every side at war with `by`, over `planet`, in `layers`. */
@@ -248,10 +247,10 @@ export function groundWar(e: Empire, news: LogEntry[]): Empire {
     const name = planetOf(e.galaxy, planet)!.name;
     const views = () => sharedViews(next, planet).get(planet) ?? sides(next).flatMap((id) => sideOf(next, id).filter((c) => c.planet === planet).map((c) => ({ by: id, state: c.state })));
     // the guns fire first (every side's artillery at once), then rivals give their stacks orders (you give yours by
-    // hand, unless an invasion runs there: campaigns.ts), then every stack takes its step
+    // hand), then every stack takes its step
     const sh = shell(views(), war);
     if (sh.shells.length) { for (const v of sh.views) next = setColony(next, v.by, planet, v.state); next = syncPlanets(next, planet); }
-    for (const v of views()) if (v.by !== "player" || autoGround(next, planet)) { const st = groundOrders(views(), v.by, marchOn); if (st !== v.state) next = setColony(next, v.by, planet, st); }
+    for (const v of views()) if (v.by !== "player") { const st = groundOrders(views(), v.by, marchOn); if (st !== v.state) next = setColony(next, v.by, planet, st); }
     const r = march(views(), war);
     for (const v of r.views) next = setColony(next, v.by, planet, v.state);
     next = syncPlanets(next, planet);

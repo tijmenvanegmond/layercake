@@ -1,6 +1,5 @@
 // The empire's and rivals' shapes, and the helpers every part of the empire shares: who owns what, colonies, research shared between them, and keeping shared planets in sync.
 import type { Miner } from "./bodies.ts";
-import type { Campaign } from "./campaigns.ts";
 import type { Debris } from "./debris.ts";
 import { RIVALS } from "./data.ts";
 import type { ShipClass } from "./data.ts";
@@ -78,16 +77,14 @@ export interface Faction {
   embargo: Resource[];
   /** Mining ships (bodies.ts): idle, or working a belt or a debris field, hauling loads home. */
   miners: Miner[];
-  /** Invasions running on their own (campaigns.ts): armies are recruited, carried, dropped and march on an enemy colony. */
-  campaigns: Campaign[];
   /** Survey drones (probes.ts), and per planet what they have seen of worlds this side holds no colony on. */
   probes: Probe[];
   charts: Record<number, Vision[]>;
 }
 /** The keys of Faction, for copying one side's holdings between shapes (rivals.ts asEmpire). */
-export const FACTION_KEYS = ["known", "colonies", "ships", "routes", "fleet", "yards", "hulls", "nextId", "warships", "avoid", "navy", "credits", "embargo", "miners", "campaigns", "probes", "charts"] as const satisfies readonly (keyof Faction)[];
+export const FACTION_KEYS = ["known", "colonies", "ships", "routes", "fleet", "yards", "hulls", "nextId", "warships", "avoid", "navy", "credits", "embargo", "miners", "probes", "charts"] as const satisfies readonly (keyof Faction)[];
 /** A side with nothing yet (fill in what it starts with). */
-export const newFaction = (): Faction => ({ known: [], colonies: [], ships: 0, routes: [], fleet: [], yards: [], hulls: [], nextId: 1, warships: [], avoid: [], navy: [], credits: 0, embargo: [], miners: [], campaigns: [], probes: [], charts: {} });
+export const newFaction = (): Faction => ({ known: [], colonies: [], ships: 0, routes: [], fleet: [], yards: [], hulls: [], nextId: 1, warships: [], avoid: [], navy: [], credits: 0, embargo: [], miners: [], probes: [], charts: {} });
 
 /** You: your side, plus the galaxy and everything only the player has. */
 export interface Empire extends Faction {

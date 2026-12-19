@@ -709,7 +709,7 @@ export function foodUpkeep(s: GameState, pops = s.pops ?? 0): { pops: number; tr
   const specialists = all.reduce((t, x) => t + Object.values(x.troops ?? {}).reduce((u: number, v) => u + (v ?? 0), 0), 0);
   return { pops: r2(pops * POP.food), troops: r2((units * POP.infantry + specialists * POP.specialist) * POP.food) };
 }
-/** Food a colony's troops (garrison and stacks) eat a month: what logistics keeps its depot stocked for (campaigns.ts, logistics.ts). */
+/** Food a colony's troops (garrison and stacks) eat a month: what logistics keeps its depot stocked for (logistics.ts). */
 export const armyFood = (s: GameState) => foodUpkeep(s).troops;
 
 /** This month's change in pops and the food it eats: growth with room and food, starvation, or overcrowding. */
