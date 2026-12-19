@@ -1,5 +1,4 @@
 // Turns state changes into juice: bursts, floating numbers, toasts and sounds.
-import { playTouchdown } from "./arcade.ts";
 import { activeSynergies, linkKey, orbitLinkKey, DEPOSIT_BY_ID, DISTRICT_BY_ID, economy, FOCUS_BY_ID, goalReached, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { RESOURCES } from "../rules/types.ts";
 import type { Action, GameState } from "../rules/types.ts";
@@ -187,7 +186,7 @@ function flightFeedback(before: GameState, after: GameState) {
   if (k) sfx.scan();
   if (after.phase === "colony") {
     const site = after.blocks.findIndex((b, j) => b.lander && !before.blocks[j].lander);
-    if (site >= 0) playTouchdown(site, "#ffd36b", () => { feedback(before, after, { kind: "land", block: site }); });
+    if (site >= 0) feedback(before, after, { kind: "land", block: site });
   } else logFeedback(before, after, true);
 }
 

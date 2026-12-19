@@ -271,7 +271,7 @@ export function check(state: GameState, a: Action): string | null {
   if (a.kind === "research") {
     return techBlocked(state.techs, a.id) ?? afford(state, a);
   }
-  if (a.kind === "altitude") return state.phase === "orbit" && state.ship ? (state.ship.low === a.low ? "Already there" : null) : "No colony ship in orbit";
+  if (a.kind === "altitude") return state.phase === "orbit" && state.ship ? (state.ship.descent !== undefined ? "Coming down to land" : state.ship.low === a.low ? "Already there" : null) : "No colony ship in orbit";
   if (a.kind === "fly") return checkFly(state, a.block, a.land) ?? (a.land ? landBlocked(state, a.block) : null);
   if (a.kind === "orbital" || a.kind === "deorbit") {
     if (state.phase !== "colony") return "Land first";
@@ -282,6 +282,7 @@ export function check(state: GameState, a: Action): string | null {
     if (a.kind === "deorbit") return state.orbit[a.block][a.layer] ? null : "Nothing there to scrap";
     const o = ORBITAL_BY_ID[a.id];
     if (!o) return "Unknown structure";
+    if (o.retired) return o.scanner ? "Survey drones are built in the Yard now" : "No longer built";
     if (o.tech && !state.techs.includes(o.tech)) return `Needs ${TECH_BY_ID[o.tech].name}`;
     if (!o.layers.includes(a.layer)) return `${o.name} goes in ${o.layers.map((l) => LAYERS[l].name.toLowerCase()).join(" or ")}`;
     // a survey drone goes up over any block (it never takes a slot)

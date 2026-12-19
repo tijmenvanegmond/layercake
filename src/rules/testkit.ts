@@ -11,7 +11,7 @@ import type { GameState, TroopId, Troops } from "./types.ts";
 
 /** Run months until every ship (not freighters) has landed. */
 export function fly(e: Empire): Empire {
-  for (let k = 0; k < 200 && e.fleet.some((f) => f.kind !== "freight"); k++) e = tickEmpire(e);
+  for (let k = 0; k < 200 && (e.fleet.some((f) => f.kind !== "freight") || e.probes.some((d) => d.trip)); k++) e = tickEmpire(e);
   return e;
 }
 /** Run months until the shipyards are done. */

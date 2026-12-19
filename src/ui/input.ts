@@ -6,7 +6,7 @@ import { BOMBARDS } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
 import { checkDetach, checkScrap, checkTransfer, detachShip, scrapShip, shipName, transferShip, checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
 import type { Order, Stance } from "../rules/navy.ts";
-import { buildMiner, buildRing, cancelYard, moveYard, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, recallFromBelt, sendMiner, board, checkUnload, unload } from "../rules/empire.ts";
+import { buildDrone, checkBuildDrone, droneGoal, buildMiner, buildRing, cancelYard, moveYard, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, recallFromBelt, sendMiner, board, checkUnload, unload } from "../rules/empire.ts";
 import { attackFleet, commandTo, pickArmy, pickCiv, pickFleet, pickGarrison, pickMiner, pickShip, refreshPlan, showForces } from "./command.ts";
 import { minerName } from "./mining.ts";
 import { focusOn } from "./camera.ts";
@@ -33,6 +33,7 @@ import { moveHint, pickedStack } from "./ground.ts";
 import { checkProbeFly, checkProbeTo, checkRedirect, flyProbe, landed, probeHeight, redirectShip, sendProbe, withColony } from "../rules/empire.ts";
 import { elementOf } from "./target.ts";
 import type { BlockTool, GalaxyTab, SideTab, Target, Tool } from "./state.ts";
+import type { Probe } from "../rules/probes.ts";
 import { className, planetColor, planetPos, drawnR, STAR_BY_ID } from "./system.ts";
 import { toggleNav } from "./nav.ts";
 import { alerts } from "./alerts.ts";
@@ -43,8 +44,7 @@ import { holderName } from "./war.ts";
 import { jobName, slipNote } from "./slipways.ts";
 import { economy } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
-import { $, CX, CY, galaxySvg, layerAt, RES_SHORT, signed, svg, sysSvg } from "./util.ts";
-import { playTouchdown } from "./arcade.ts";
+import { $, CX, CY, galaxySvg, layerAt, orbitUnder, RES_SHORT, signed, svg, sysSvg } from "./util.ts";
 
 // ------------------------------------------------------------------ tooltip
 export function toolName(t: NonNullable<Tool>) {
@@ -64,8 +64,10 @@ export function tipHtml(): string {
     if (why) return `<b class="neg">✗ ${toolName(ui.tool)}</b><div>${why}</div>`;
     if (a.kind === "scan") return `<b class="pos">✓ ${toolName(ui.tool)}</b><div>${revealText(a)}</div><div class="zero">click to scan</div>`;
     if (a.kind === "fly" && ui.state.ship) {
-      const sh = ui.state.ship, mo = Math.max(1, Math.ceil(ringDist(ui.state.blocks.length, sh.at, a.block) / speedOf(sh)));
-      return `<b class="pos">✓ ${a.land ? "Fly there and land" : "Fly there"}</b><div>${mo} month${mo === 1 ? "" : "s"}, ${sh.low ? "deep scanning right under it" : "surveying the surface it passes"} (${sweepCost(sh)}🔋 a new block)</div><div class="zero">click (or right-click) to go</div>`;
+      const sh = ui.state.ship, there = a.block === sh.at, fly = there ? 0 : Math.max(1, Math.ceil(ringDist(ui.state.blocks.length, sh.at, a.block) / speedOf(sh)));
+      const down = a.land ? FLIGHT.descent[sh.low ? 0 : 1] : 0, mo = fly + down;
+      const how = there && a.land ? "coming down from " + (sh.low ? "low" : "high") + " orbit" : `${sh.low ? "deep scanning right under it" : "surveying the surface it passes"} (${sweepCost(sh)}🔋 a new block)${down ? `, then ${down} to come down` : ""}`;
+      return `<b class="pos">✓ ${a.land ? (there ? "Land here" : "Fly there and land") : "Fly there"}</b><div>${mo} month${mo === 1 ? "" : "s"}, ${how}</div><div class="zero">click (or right-click) to go</div>`;
     }
     if (a.kind === "extend") return `<b class="pos">✓ ${toolName(ui.tool)}</b><div>New segments after block ${a.block + 1} and block ${mateOf(ui.state.blocks.length, a.block) + 1}</div><div class="zero">click to order it</div>`;
     const p = ui.state.phase === "colony" ? preview(ui.state, a) : null;
@@ -192,14 +194,6 @@ export function targetOf(e: Event): Target | null {
   return null;
 }
 export function doAction(a: Action) {
-  // the colony ship comes down on its block first (Tijmen 2026-12-17: "make colony ships actually land"), then lands
-  if (a.kind === "land" && !check(ui.state, a) && ui.view === "planet") {
-    const planet = ui.colony;
-    ui.tool = null;
-    playTouchdown(a.block, "#ffd36b", () => { if (ui.colony === planet && ui.state.phase === "orbit") { act(a); render(); } });
-    render();
-    return;
-  }
   act(a);
 }
 function act(a: Action) {
@@ -212,11 +206,24 @@ function act(a: Action) {
   if (a.kind === "land" || a.kind === "extend") ui.tool = null;
   checkWin();
 }
+/** What right-click flies on the planet in view: the picked survey drone over it, else the colony ship in orbit. */
+function flier(): { drone: Probe | null } | null {
+  if (ui.view !== "planet" || ui.colony === null || ui.drop !== null || ui.fleet !== null || ui.army !== null || pickedStack()) return null;
+  const drone = pickedProbe();
+  if (drone && drone.planet === ui.colony && !drone.trip) return { drone };
+  return ui.state.phase === "orbit" && ui.state.ship && !ui.foreign ? { drone: null } : null;
+}
+/** The orbit spot under the mouse (svg coordinates). */
+function orbitSpot(e: MouseEvent) {
+  const m = svg.getScreenCTM(), p = m ? new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()) : null;
+  return p ? orbitUnder(p.x, p.y, ui.state.blocks.length) : null;
+}
 svg.addEventListener("mousemove", (e) => {
-  const t = targetOf(e);
-  if (!sameTarget(t, ui.hover)) { ui.hover = t; render(); }
+  const t = targetOf(e), oh = flier() ? orbitSpot(e) : null;
+  const moved = JSON.stringify(oh) !== JSON.stringify(ui.orbitHover);
+  if (!sameTarget(t, ui.hover) || moved) { ui.hover = t; ui.orbitHover = oh; render(); }
 });
-svg.addEventListener("mouseleave", () => { ui.hover = null; render(); });
+svg.addEventListener("mouseleave", () => { ui.hover = null; ui.orbitHover = null; render(); });
 svg.addEventListener("click", (e) => {
   if (goContext(e)) return;
   // a click on your colony ship or a survey drone in orbit picks it
@@ -286,18 +293,21 @@ svg.addEventListener("contextmenu", (e) => {
     render();
     return;
   }
-  // a survey drone picked over this planet: right-click a block to fly it there
-  const tgt = targetOf(e), drone = pickedProbe();
-  if (drone && tgt && drone.planet === ui.colony && !drone.trip) {
-    const why = checkProbeFly(ui.empire, drone.id, tgt.block);
-    if (why) { reject(tgt, why); sfx.error(); } else { ui.empire = flyProbe(ui.empire, drone.id, tgt.block); save(); sfx.click(); }
-    render(); return;
-  }
-  // the colony ship in orbit: right-click a block to fly there
-  if (ui.state.phase === "orbit" && !ui.foreign && tgt && ui.drop === null) {
-    const a: Action = { kind: "fly", block: tgt.block };
-    const why = check(ui.state, a);
-    if (!why) doAction(a); else if (ui.state.ship?.at !== tgt.block) { reject(tgt, why); sfx.error(); }
+  // the picked survey drone, or else the colony ship: right-click a block to fly there at its height, or a spot in
+  // either orbit to fly there in that orbit (changing height on the way)
+  const tgt = targetOf(e), f = flier(), spot = f ? orbitSpot(e) : null, block = spot?.block ?? tgt?.block;
+  if (f && block !== undefined) {
+    const to: Target = { block }, drone = f.drone;
+    if (drone) {
+      if (spot && (spot.layer === 0) !== drone.ship.low) ui.empire = probeHeight(ui.empire, drone.id, spot.layer === 0);
+      const why = block === drone.ship.at ? null : checkProbeFly(ui.empire, drone.id, block);
+      if (why) { reject(to, why); sfx.error(); } else { if (block !== drone.ship.at) ui.empire = flyProbe(ui.empire, drone.id, block); save(); sfx.click(); }
+    } else {
+      const sh = ui.state.ship!, high: Action | null = spot && (spot.layer === 0) !== sh.low ? { kind: "altitude", low: spot.layer === 0 } : null;
+      const a: Action = { kind: "fly", block }, why = (high && check(ui.state, high)) || (block === sh.at && high ? null : check(ui.state, a));
+      if (why) { if (sh.at !== block || high) { reject(to, why); sfx.error(); } }
+      else { if (high) doAction(high); if (block !== sh.at) doAction(a); }
+    }
     render(); return;
   }
   closeMenu(); ui.drop = null; ui.tool = ui.state.phase === "orbit" ? ui.tool : null; render();
@@ -462,12 +472,17 @@ document.addEventListener("click", (e) => {
     const target = Number(el.dataset.survey), from = Number(($("sv-from") as HTMLSelectElement).value);
     const why = checkSurvey(ui.empire, from, target);
     if (why) { sfx.error(); toast(why, "bad"); }
-    else { ui.empire = survey(ui.empire, from, target); save(); sfx.scan(); const f = ui.empire.fleet[ui.empire.fleet.length - 1]; toast(`🛰 Survey ship launched: reaches the system in ${f.arrive - f.depart} months`, "good"); }
+    else { ui.empire = survey(ui.empire, from, target); save(); sfx.scan(); toast(`🛰 Survey drone ${slipNote(from)}, then flies there (${travelTime(ui.empire.galaxy, from, droneGoal(ui.empire, target))} months)`, "good"); }
   }
   else if (el.dataset.planet) { if (el.dataset.yardpick !== undefined) ui.tab = "yard"; pickPlanet(Number(el.dataset.planet)); return; }
   else if (el.dataset.placeyard) { viewColony(Number(el.dataset.placeyard)); ui.tab = "colony"; pickTool({ kind: "orbital", id: "shipyard" }); }
   else if (el.dataset.colonize !== undefined && ui.selected !== null) colonize(ui.selected);
   else if (el.dataset.goto !== undefined) { viewColony(pid(ui.at, ui.selected!)); sfx.click(); }
+  else if (el.dataset.builddrone) {
+    const k = Number(el.dataset.builddrone), why = checkBuildDrone(ui.empire, k);
+    if (why) { sfx.error(); toast(why, "bad"); }
+    else { ui.empire = buildDrone(ui.empire, k); save(); sfx.click(); toast(`🛰 Survey drone ${slipNote(k)}`, "good"); }
+  }
   else if (el.dataset.buildminer) {
     const k = Number(el.dataset.buildminer), why = checkBuildMiner(ui.empire, k);
     if (why) { sfx.error(); toast(why, "bad"); }
