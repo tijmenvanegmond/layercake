@@ -30,29 +30,35 @@ test("a shipyard builds warships from orbital goods", () => {
 });
 
 test("battles over a planet: focused fire, the bigger fleet wins, defenders hit harder", () => {
+  const hit = WARSHIP.attack * WAR.pace;
   let r = battle(ships(3, 5), ships(2, 5, 10), new Set(), new Set());
-  assert.equal(r.b.length, 1, "30 damage kills one 30-hull ship");
-  assert.equal(r.a.length, 3);
-  assert.equal(r.a.reduce((t, w) => t + w.hp, 0), 3 * WARSHIP.hp - 2 * WARSHIP.attack);
-  assert.deepEqual(r.fights.map(({ system, planet, lostA, lostB }) => ({ system, planet, lostA, lostB })), [{ system: 5, planet: pid(5, 0), lostA: 0, lostB: 1 }]);
-  // the record for the orbit show: every unit's hull before and the damage it took, matching the outcome
-  assert.deepEqual(r.fights[0].b.map((f) => f.dmg >= f.hp), [true, false]);
-  assert.equal(r.fights[0].a.reduce((t, f) => t + f.dmg, 0), 2 * WARSHIP.attack);
-  r = battle(r.a, r.b, new Set(), new Set());
-  assert.equal(r.b.length, 0);
-  // two against two: the side defending a planet it has a colony on kills one, the attacker kills none
+  assert.equal(r.b.length, 2, "a month of battle deals a share of the guns: fights last months (Tijmen 2026-12-19)");
+  assert.equal(r.b.reduce((t, w) => t + w.hp, 0), 2 * WARSHIP.hp - 3 * hit, "focused on one ship");
+  assert.equal(r.a.reduce((t, w) => t + w.hp, 0), 3 * WARSHIP.hp - 2 * hit);
+  assert.deepEqual(r.fights.map(({ system, planet, lostA, lostB }) => ({ system, planet, lostA, lostB })), [{ system: 5, planet: pid(5, 0), lostA: 0, lostB: 0 }]);
+  // the record for the show: every unit's hull before and the damage it took, matching the outcome
+  assert.equal(r.fights[0].a.reduce((t, f) => t + f.dmg, 0), 2 * hit);
+  let n = 1;
+  while (r.b.length && n < 20) { r = battle(r.a, r.b, new Set(), new Set()); n++; }
+  assert.equal(r.b.length, 0, "the bigger fleet wins");
+  assert.ok(n >= 4 && r.a.length >= 2, `over months (${n}), losing little`);
+  // two against two: the side defending a planet it has a colony on wins
   r = battle(ships(2, 5), ships(2, 5, 10), new Set([pid(5, 0)]), new Set());
-  assert.equal(r.b.length, 1);
-  assert.equal(r.a.length, 2);
-  // fleets in different systems, or over different planets of one system, don't fight; flying ships don't fight
-  r = battle(ships(2, 5), [...ships(2, 6, 10), { ...newWarship(20, 5), to: 7, depart: 0, arrive: 3 }, newWarship(21, 5, pid(5, 1))], new Set(), new Set());
+  for (let k = 0; k < 20 && r.a.length && r.b.length; k++) r = battle(r.a, r.b, new Set([pid(5, 0)]), new Set());
+  assert.equal(r.b.length, 0);
+  assert.ok(r.a.length >= 1);
+  // fleets in different systems, or over different planets of one system, don't fight
+  r = battle(ships(2, 5), [...ships(2, 6, 10), newWarship(21, 5, pid(5, 1))], new Set(), new Set());
   assert.equal(r.fights.length, 0);
+  // a ship spooling up for a jump is still there, and fights
+  r = battle(ships(1, 5), [{ ...newWarship(20, 5, pid(5, 0)), to: 7, depart: 0, arrive: 3 }], new Set(), new Set());
+  assert.equal(r.fights.length, 1);
 });
 
 test("high orbit screens low orbit", () => {
   const low = newWarship(1, 5, pid(5, 0), 0), high = newWarship(2, 5, pid(5, 0), 1);
   const r = battle([{ ...low, hp: 5 }, high], ships(1, 5, 10), new Set(), new Set());
-  assert.deepEqual(r.a.map((w) => [w.id, w.hp]), [[1, 5], [2, WARSHIP.hp - WARSHIP.attack]], "the high ship takes the fire, the weak low one is safe");
+  assert.deepEqual(r.a.map((w) => [w.id, w.hp]), [[1, 5], [2, WARSHIP.hp - WARSHIP.attack * WAR.pace]], "the high ship takes the fire, the weak low one is safe");
   // fleets in high orbit hold the system against flights; fleets lower down don't
   assert.deepEqual([...heldAgainst(ships(1, 5), ships(1, 6, 10))], [6]);
   assert.deepEqual([...heldAgainst([], [newWarship(3, 6, pid(6, 0), 0)])], []);
@@ -88,31 +94,36 @@ test("defence platforms fight for their planet and keep it from being blockaded 
   e = withRival(e, { war: { since: 0 }, relation: -80, warships: [newWarship(500, sysOf(a), a, 0)] });
   e = tickEmpire(e);
   assert.ok(!colonyOn(e, a)!.state.blockaded, "the platform contests the orbit");
-  assert.equal(e.rivals[0].warships[0].hp, WARSHIP.hp - ORBITALS[ORBITALS.findIndex((o) => o.id === "defence")].guns!.attack * (1 + WAR.defence) - WARSHIP.attrition, "hit by the platform (it defends its home), and out of supply");
-  assert.equal(colonyOn(e, a)!.state.orbitDamage![`${k}-1`], WARSHIP.attack);
+  assert.equal(e.rivals[0].warships[0].hp, WARSHIP.hp - ORBITALS[ORBITALS.findIndex((o) => o.id === "defence")].guns!.attack * (1 + WAR.defence) * WAR.pace - WARSHIP.attrition, "hit by the platform (it defends its home), and out of supply");
+  assert.equal(colonyOn(e, a)!.state.orbitDamage![`${k}-1`], WARSHIP.attack * WAR.pace);
   const raider = e.rivals[0].warships[0];
-  assert.ok(raider.to !== undefined && raider.to !== sysOf(a), "outgunned by the platform, the lone raider pulls back to repair");
+  assert.ok(raider.to !== undefined && raider.to !== sysOf(a), "outgunned by the platform, the lone raider spools up to pull back and repair");
   assert.equal(e.rivals[0].navy[0].repairing, true);
-  e = months(e, 3);
-  e = months(e, 2);
+  e = months(e, raider.arrive! - e.month + 1);
+  assert.ok(!e.rivals[0].warships.some((w) => w.at === sysOf(a)), "gone: jumped away, or shot down while it spooled");
+  e = months(e, 5);
   assert.equal(colonyOn(e, a)!.state.orbitDamage![`${k}-1`] ?? 0, 0, "and the platform repairs");
   // five ships take it down, then hold the orbit
   e = withRival(e, { warships: [0, 1, 2, 3, 4].map((i) => newWarship(600 + i, sysOf(a), a, 0)) });
-  e = months(e, 3);
+  e = months(e, 6);
   assert.equal(colonyOn(e, a)!.state.orbit[k][1], null, "the platform fell");
   assert.ok(e.news.some((n) => /defence platform/.test(n.text)));
   assert.equal(colonyOn(e, a)!.state.blockaded, true);
 });
 
-test("ships move between planets and layers in a system at once", () => {
+test("ships change layer at once, and jump to another planet of the system after spooling up", () => {
   let { e, a } = richColony();
   const home = sysOf(a), other = pid(home, a % 100 === 0 ? 1 : 0);
   e = { ...e, warships: [newWarship(1, home, a, 1), newWarship(2, home, a, 1)] };
   assert.equal(checkStation(e, a, 1, a, 1), "Already there");
   assert.match(checkStation(e, a, 0, a, 1)!, /No warships/);
   assert.match(checkStation(e, a, 1, pid((home + 1) % 12, 0), 1)!, /same system/);
-  e = station(e, a, 1, other, 0);
-  assert.ok(e.warships.every((w) => w.planet === other && w.layer === 0));
+  const down = station(e, a, 1, a, 0);
+  assert.ok(down.warships.every((w) => w.planet === a && w.layer === 0), "down to low orbit at once");
+  e = station(e, a, 1, other, 1);
+  assert.ok(e.warships.every((w) => w.planet === a && w.layer === 1 && w.dest === other && w.arrive! > e.month), "spooling up in high orbit where they are");
+  e = months(e, e.warships[0].arrive! - e.month);
+  assert.ok(e.warships.every((w) => w.planet === other && w.layer === 1 && w.to === undefined));
 });
 
 test("fleets fly along lanes and park at their target", () => {
@@ -226,8 +237,10 @@ test("a hostile, armed rival masses its fleet and demands tribute for a year, th
   assert.equal(e.rivals[0].threat, undefined);
   assert.ok(besieging(e.rivals[0], e.month) && !besieging(e.rivals[0], e.month + WAR.siege), "it blockades for a while before troops go in");
   e = tickEmpire(e);
-  assert.ok(e.rivals[0].warships.every((w) => w.to === sysOf(a)), "striking your system");
-  e = months(e, fleetTime(e.galaxy, theirs, sysOf(a)));
+  assert.ok(e.rivals[0].warships.every((w) => w.to === sysOf(a)), "striking your system: spooling up at home first");
+  assert.ok(e.rivals[0].warships.every((w) => w.at === theirs && w.slot !== undefined), "still in orbit there while it spools");
+  e = months(e, e.rivals[0].warships[0].arrive! - e.month);
+  assert.ok(e.rivals[0].warships.every((w) => w.at === sysOf(a)), "then there at once");
   // they come in where the lane does and walk along low orbit to seal the ring (Tijmen 2026-12-18 "move through orbits")
   e = months(e, 2);
   assert.equal(colonyOn(e, a)!.state.blockaded, true);

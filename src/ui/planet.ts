@@ -4,12 +4,11 @@ import { idxOf, pid } from "../rules/galaxy.ts";
 import { DRONE, FLIGHT, LAYERS } from "../rules/data.ts";
 import { ORBITAL_ART, SHIP_ART, spriteUrl } from "./sprites.ts";
 import { debrisOrbit, orbitMiners } from "./mining.ts";
-import { battleShowing } from "./battle.ts";
 import { domesSvg } from "./siege.ts";
-import { atWarWith, claims, colonyOn, dropTargets, landersOf, over, RIVAL_BY_ID, rivalOn } from "../rules/empire.ts";
+import { colonyOn, dropTargets, landersOf, over, RIVAL_BY_ID, rivalOn } from "../rules/empire.ts";
 import { glide, glideAttrs } from "./glide.ts";
-import { aboard, classOf, flying, layerOf, overPlanet } from "../rules/war.ts";
-import { coverMask, highPosts, incoming } from "../rules/formations.ts";
+import { aboard, classOf, layerOf, overPlanet } from "../rules/war.ts";
+import { coverMask, highPosts, incoming, sightMask } from "../rules/formations.ts";
 import type { Role } from "../rules/formations.ts";
 import { sysOf } from "../rules/galaxy.ts";
 import { LIGHT, pixelRing } from "./pixel.ts";
@@ -311,7 +310,7 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
   const focus = ui.menu?.target.block ?? ui.hover?.block ?? null;
   // warships parked in front of orbitals (berths.ts lets them share the slot): named in the orbital's tooltip
   const inFront = new Map<string, number>();
-  if (ui.colony !== null && !battleShowing()) for (const ws of [ui.empire.warships, ...(ui.empire.known.includes(sysOf(ui.colony)) ? ui.empire.rivals.map((r) => r.warships) : [])])
+  if (ui.colony !== null) for (const ws of [ui.empire.warships, ...(ui.empire.known.includes(sysOf(ui.colony)) ? ui.empire.rivals.map((r) => r.warships) : [])])
     for (const w of over(ws, ui.colony)) if (w.slot !== undefined) inFront.set(`${w.slot}-${layerOf(w)}`, (inFront.get(`${w.slot}-${layerOf(w)}`) ?? 0) + 1);
   let out = "";
   // the two orbits: thin lines, named in the gap left of the top
@@ -325,7 +324,7 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
   const links = shown === ui.state ? eco.orbitSynergies : orbitSynergies(shown.orbit);
   if (ui.state.phase === "colony") out += orbitGlowSvg(n, eco.orbitSynergies, links, focus);
   // a battle's wreckage drifting in high orbit, under the orbitals (their slots stay clickable)
-  if (ui.colony !== null && !battleShowing()) out += debrisOrbit(ui.colony);
+  if (ui.colony !== null) out += debrisOrbit(ui.colony);
   for (let i = 0; i < n; i++) {
     const a = ang(n, i), open = openOver(ui.state, i);
     for (const layer of layers) {
@@ -359,7 +358,7 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
       out += `<path class="tether" d="M${pt(top, a)} L${pt(ORBIT_R0 + 2 * scale, a)}"/>`;
     }
   }
-  return out + orbitFleets(n, shown) + (ui.colony !== null && !battleShowing() ? orbitMiners(ui.colony) : "") + colonyShipSvg(n);
+  return out + orbitFleets(n, shown) + (ui.colony !== null ? orbitMiners(ui.colony) : "") + colonyShipSvg(n);
 }
 
 /** What flies round the planet in view (flight.ts, probes.ts): your colony ship before it lands and your survey drones,
@@ -447,15 +446,17 @@ export function shipSprite(cls: string, color: string, x: number, y: number, sca
 
 /** Warships over this planet, as pixel ships on their layer's ring (in the gaps between slots), yours first. */
 function orbitFleets(n: number, shown: GameState): string {
-  if (ui.colony === null || battleShowing()) return "";
+  if (ui.colony === null) return "";
   const planet = ui.colony;
   const sides = [{ ws: over(ui.empire.warships, planet), color: holderColor("player"), who: "Your" },
     ...ui.empire.rivals.filter((r) => ui.empire.known.includes(sysOf(planet))).map((r) => ({ ws: over(r.warships, planet), color: holderColor(r.id), who: `${RIVAL_BY_ID[r.id].name}${r.war ? " (at war)" : ""}` }))];
+  // what you see (Tijmen 2026-12-19): everything over a world of yours; elsewhere only what your ships there see
+  const seen = colonyOn(ui.empire, planet) ? null : sightMask(sides[0].ws, n);
   let out = "";
   for (const layer of [0, 1] as const) {
     let k = 0;
     for (const side of sides) {
-      const ws = side.ws.filter((w) => layerOf(w) === layer);
+      const ws = side.ws.filter((w) => layerOf(w) === layer && (side.who === "Your" || !seen || (w.slot !== undefined && w.slot < n && seen[w.slot])));
       // ships with a slot (berths.ts) sit right over their block: one a slot in low orbit, a fleet's stack in high
       const bySlot = new Map<number, typeof ws>();
       for (const w of ws) if (w.slot !== undefined && w.slot < n) bySlot.set(w.slot, [...(bySlot.get(w.slot) ?? []), w]);
@@ -482,24 +483,7 @@ function orbitFleets(n: number, shown: GameState): string {
       }
     }
   }
-  return zoneMarks(n, planet) + out + dropMarks(n, planet) + fleetMarks(n, planet);
-}
-
-/** Zones of control (zones.ts) on the orbit lines: each slot a side holds tinted its colour, contested ones striped. */
-function zoneMarks(n: number, planet: number): string {
-  const cl = claims(ui.empire, planet);
-  if (!cl.size) return "";
-  let out = "";
-  for (const [k, who] of cl) {
-    const [layer, slot] = k.split(":").map(Number), a = ang(n, slot), h = Math.PI / n - 0.004;
-    const R = layerR(layer), d = `M${pt(R, a - h)} A${rad(R).toFixed(1)},${rad(R).toFixed(1)} 0 0 1 ${pt(R, a + h)}`;
-    const ids = [...who], fight = ids.some((x) => ids.some((y) => atWarWith(ui.empire, x, y)));
-    const names = ids.map((x) => (x === "player" ? "you" : RIVAL_BY_ID[x]?.name ?? x)).join(" and ");
-    out += fight
-      ? `<path class="zoc contested" d="${d}"><title>Contested: ${names} both reach this ${layerName(layer).toLowerCase()} slot</title></path>`
-      : `<path class="zoc" d="${d}" stroke="${holderColor(ids[0])}"><title>Held by ${names}: ${ids[0] === "player" ? "enemy orbitals here are switched off" : "your orbitals here are switched off"}</title></path>`;
-  }
-  return out;
+  return out + dropMarks(n, planet) + fleetMarks(n, planet);
 }
 
 /** An arc along radius R from block-angle a0 to a1, the short way round. */
@@ -516,7 +500,7 @@ const ROLE_TEXT: Record<Role, string> = { engage: "closing on the enemy stack", 
  *  fleets about to come in. */
 function fleetMarks(n: number, planet: number): string {
   let out = "";
-  const picked = ui.fleet !== null && ui.empire.warships.some((w) => w.fleet === ui.fleet && !flying(w) && overPlanet(w) === planet);
+  const picked = ui.fleet !== null && ui.empire.warships.some((w) => w.fleet === ui.fleet && overPlanet(w) === planet);
   if (picked) for (const layer of [0, 1] as const) {
     const mine = over(ui.empire.warships, planet, layer);
     if (!mine.length) continue;

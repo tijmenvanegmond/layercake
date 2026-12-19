@@ -11,14 +11,15 @@
 //   where the lane comes in, closes on the enemy's heaviest stack until it is in reach, and once nothing is left to
 //   fight goes to meet the strongest enemy fleet coming in. A fleet on the Blockade stance spreads evenly round the
 //   ring instead and holds there. Ships move speedOf(n) slots a month.
-import { FORM } from "./data.ts";
+import { FORM, SIGHT } from "./data.ts";
+import type { Layer } from "./types.ts";
 import { ringDist } from "./engine.ts";
 import type { Empire } from "./factions.ts";
 import { atWarWith, factionOf, shipsOf, sideOf, sides } from "./factions.ts";
 import { idxOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import { jumpAngle } from "./nav.ts";
-import { classOf, flying, layerOf, overPlanet, platformsOf, unitAttack } from "./war.ts";
+import { classOf, jumping, layerOf, overPlanet, platformsOf, unitAttack } from "./war.ts";
 import type { Unit, Warship } from "./war.ts";
 import { fleetPower } from "./navy.ts";
 import { ringSize, slotOf } from "./berths.ts";
@@ -36,11 +37,23 @@ export function coverMask(units: readonly Unit[], n: number): boolean[] {
   }
   return out;
 }
-/** Can unit a fire at unit b (both over one planet with a ring of n)? Within a's cover of its slot; a unit without a
- *  slot is in reach of everything. */
+/** Blocks either side of its slot a unit sees on a ring of n (Tijmen 2026-12-19): the half of the planet facing it
+ *  from high orbit, a narrow strip from low orbit. */
+export const sightOf = (n: number, layer: Layer) => (layer === 1 ? Math.max(1, Math.floor(n * SIGHT.high)) : SIGHT.low);
+/** Which slots of a ring of n these units (all over that planet) see. A unit not yet given a slot sees them all. */
+export function sightMask(units: readonly Unit[], n: number): boolean[] {
+  const out: boolean[] = Array(n).fill(false);
+  for (const u of units) {
+    const s = slotOf(u), r = sightOf(n, layerOf(u));
+    for (let i = 0; i < n; i++) if (!out[i] && (s === undefined || covers(n, s, r, i))) out[i] = true;
+  }
+  return out;
+}
+/** Can unit a fire at unit b (both over one planet with a ring of n)? Within a's reach of its slot (its cover, and no
+ *  further than it sees); a unit without a slot is in reach of everything. */
 export const inRange = (n: number, a: Unit, b: Unit) => {
   const x = slotOf(a), y = slotOf(b);
-  return x === undefined || y === undefined || n <= 0 || ringDist(n, x, y) <= coverRange(a);
+  return x === undefined || y === undefined || n <= 0 || ringDist(n, x, y) <= Math.min(coverRange(a), sightOf(n, layerOf(a)));
 };
 
 /** Signed shortest step from slot a to slot b on a ring of n (-n/2, n/2]. */
@@ -62,11 +75,11 @@ export function entrySlot(g: Galaxy, n: number, planet: number, came: number): n
   const from = -1 - came;
   return slotFacing(n, idxOf(from) < idxOf(planet) ? -Math.PI / 2 : Math.PI / 2);
 }
-/** Where a flying ship comes from, for entrySlot: the last system before its target, else the planet it left. */
+/** Where a jumping ship comes from, for entrySlot: the last system before its target, else the planet it left. */
 export function cameFrom(w: Warship): number | undefined {
   const p = w.path;
   if (p && p.length >= 2) return p[p.length - 2];
-  return w.from !== undefined ? -1 - w.from : undefined;
+  return w.planet !== undefined ? -1 - w.planet : undefined;
 }
 
 /** Enemy fleets of `by`'s foes due over `planet` within FORM.warn months: where they come in, and the ships. */
@@ -77,7 +90,7 @@ export function incoming(e: Empire, by: string, planet: number): { side: string;
   for (const id of sides(e)) {
     if (id === by || !atWarWith(e, by, id)) continue;
     for (const w of shipsOf(e, id)) {
-      if (!flying(w) || w.dest !== planet || (w.arrive ?? 0) - e.month > FORM.warn) continue;
+      if (!jumping(w) || w.dest !== planet || (w.arrive ?? 0) - e.month > FORM.warn) continue;
       const c = cameFrom(w);
       if (c === undefined) continue;
       const slot = entrySlot(e.galaxy, n, planet, c), k = `${id}:${slot}`;
@@ -120,11 +133,11 @@ export function highPosts(e: Empire, planet: number): Post[] {
   if (!n) return [];
   const out: Post[] = [];
   for (const id of sides(e)) {
-    const ws = shipsOf(e, id).filter((w) => !flying(w) && overPlanet(w) === planet && layerOf(w) === 1 && w.slot !== undefined && w.slot < n);
+    const ws = shipsOf(e, id).filter((w) => overPlanet(w) === planet && layerOf(w) === 1 && w.slot !== undefined && w.slot < n);
     if (!ws.length) continue;
     const sideAt = new Map<number, string>();
     const foes: Unit[] = sides(e).filter((o) => o !== id && atWarWith(e, id, o))
-      .flatMap((o): Unit[] => [...shipsOf(e, o), ...platformsOf(sideOf(e, o))].filter((u) => !flying(u) && overPlanet(u) === planet && slotOf(u) !== undefined && slotOf(u)! < n)
+      .flatMap((o): Unit[] => [...shipsOf(e, o), ...platformsOf(sideOf(e, o))].filter((u) => overPlanet(u) === planet && slotOf(u) !== undefined && slotOf(u)! < n)
         .map((u) => { if (!sideAt.has(slotOf(u)!)) sideAt.set(slotOf(u)!, o); return u; }));
     const groups = new Map<number, Warship[]>();
     for (const w of ws) groups.set(w.fleet ?? -1, [...(groups.get(w.fleet ?? -1) ?? []), w]);

@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SHIP_CLASSES } from "./data.ts";
+import { SHIP_CLASSES, SIGHT, WAR } from "./data.ts";
 import { berth, colonyOn, tickEmpire } from "./empire.ts";
 import { ringDist } from "./engine.ts";
 import type { Empire, Rival } from "./empire.ts";
-import { coverMask, entrySlot, highPosts, incoming, speedOf, stepToward } from "./formations.ts";
+import { coverMask, entrySlot, highPosts, incoming, inRange, sightMask, sightOf, speedOf, stepToward } from "./formations.ts";
 import { pathBetween, sysOf } from "./galaxy.ts";
 import { groupLoose, setStance } from "./navy.ts";
 import { battle, newWarship, sieges } from "./war.ts";
@@ -133,4 +133,31 @@ test("Auto after winning: the stack goes to meet an enemy fleet where it comes i
   assert.ok(fight, "a battle where it came in");
   assert.ok(fight!.theirs.every((f) => f.slot === inc[0].slot));
   assert.ok(fight!.mine.filter((f) => f.foes?.length).every((f) => ringDist(n, f.slot!, inc[0].slot) <= SHIP_CLASSES.frigate.cover[1]));
+});
+
+test("sight: half the planet from high orbit, a strip from low; nobody fires past what it sees", () => {
+  const p = 0, n = 12;
+  assert.equal(sightOf(n, 1), Math.floor(n * SIGHT.high));
+  assert.equal(sightOf(n, 0), SIGHT.low);
+  const seen = sightMask([ship(1, p, 0, 1)], n);
+  assert.equal(seen.filter(Boolean).length, 2 * sightOf(n, 1) + 1, "about half the ring");
+  assert.ok(seen[0] && !seen[6], "not the far side");
+  // a cruiser reaches 4 slots in high orbit but sees only 3 of a ring of 12
+  const c = { ...ship(2, p, 0, 1), cls: "cruiser" as const };
+  assert.ok(SHIP_CLASSES.cruiser.cover[1] > sightOf(n, 1));
+  assert.ok(inRange(n, c, ship(3, p, 3, 1)) && !inRange(n, c, ship(4, p, 4, 1)));
+});
+
+test("battleships fire a salvo every few months, at the heaviest enemy anywhere over the planet", () => {
+  const p = 0, n = 24, every = SHIP_CLASSES.battleship.salvo!;
+  const bb = { ...ship(1, p, 0, 1), cls: "battleship" as const, hp: SHIP_CLASSES.battleship.hp };
+  // the enemy across the planet, far out of anyone's sight
+  const far = [ship(100, p, 12, 1), { ...ship(101, p, 12, 1), cls: "cruiser" as const, hp: SHIP_CLASSES.cruiser.hp }];
+  const months = [...Array(every).keys()].map((m) => battle([bb], far, new Set(), new Set(), () => n, m));
+  const fired = months.filter((r) => r.fights.length);
+  assert.equal(fired.length, 1, "one salvo every few months, nothing in between");
+  const f = fired[0].fights[0];
+  assert.ok(f.a[0].salvo, "marked for the show");
+  assert.deepEqual(f.b.filter((x) => x.dmg > 0).map((x) => x.what), ["cruiser"], "the heaviest hull takes it");
+  assert.equal(f.b.find((x) => x.what === "cruiser")!.dmg, Math.min(SHIP_CLASSES.cruiser.hp, SHIP_CLASSES.battleship.attack * WAR.pace * every), "months of fire at once");
 });

@@ -44,3 +44,26 @@ test("a warship holds its slot and one either side; enemy orbitals there are swi
   assert.equal(economy(theirs(e)).power.supply, power0);
 });
 
+
+test("a warship sitting right in an enemy orbital's slot captures it after a while, if its side has a colony on the ring", () => {
+  let { e, target } = atWar();
+  const st = theirs(e);
+  const orbit = st.orbit.map((o, i) => [o[0], i === 3 ? "solar" : null]);
+  e = setColony(e, e.rivals[0].id, target, { ...st, orbit });
+  // beside it: occupied (switched off) but never taken
+  let x: Empire = { ...e, warships: [ship(900, target, 1, 2)], colonies: [...e.colonies, { planet: target, state: { ...st, orbit: st.orbit.map(() => [null, null]) } }] };
+  for (let k = 0; k < ZONE.capture + 2; k++) x = zonesMonth({ ...x, month: x.month + 1 });
+  assert.equal(theirs(x).orbit[3][1], "solar", "a ship beside it only switches it off");
+  // right over it, with no colony of yours on the ring: nowhere to run it
+  let y = zonesMonth({ ...e, warships: [ship(900, target, 1, 3)] });
+  for (let k = 0; k < ZONE.capture + 2; k++) y = zonesMonth({ ...y, month: y.month + 1 });
+  assert.equal(theirs(y).orbit[3][1], "solar");
+  // right over it, and you share the ring: after ZONE.capture months it is yours
+  x = { ...x, warships: [ship(900, target, 1, 3)] };
+  x = zonesMonth(x);
+  assert.ok(theirs(x).seized?.["3-1"] !== undefined, "the clock starts");
+  for (let k = 0; k < ZONE.capture; k++) x = zonesMonth({ ...x, month: x.month + 1 });
+  assert.equal(theirs(x).orbit[3][1], null, "gone from theirs");
+  assert.equal(x.colonies.find((c) => c.planet === target)!.state.orbit[3][1], "solar", "and running in yours");
+  assert.equal(theirs(x).seized, undefined);
+});

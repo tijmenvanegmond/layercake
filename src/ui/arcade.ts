@@ -6,7 +6,6 @@
 // Esc, Space or the Skip button ends it. On a ring habitat (drawn inside out) the transports wait outside the rim: the pods
 // climb over the rim into the open interior, turn there, and come down onto the inner face (Tijmen 2026-12-11).
 import { ui } from "./state.ts";
-import { battleShowing, skipBattle } from "./battle.ts";
 import { surfaceRow, TILE, R0 } from "./pixel.ts";
 import { ringFace, svg } from "./util.ts";
 import { makeWarp, warpGeo } from "./warp.ts";
@@ -58,9 +57,10 @@ let last = 0;
 
 /** The block pods are coming down on right now (its new troops stay hidden until they land), or null. */
 export const landingBlock = () => (show && !show.skirmish ? show.target : null);
-/** A show is playing, a landing here or a space battle (battle.ts): the galaxy clock and the news wait for it. */
-export const showing = () => (show !== null && !show.skirmish) || battleShowing();
-/** A space battle ended: run what waited for it (unless a landing is playing now). */
+/** A landing show is playing here: the galaxy clock and the news wait for it. (Space battles don't stop the clock:
+ *  they are drawn live on the planet view, siege.ts.) */
+export const showing = () => show !== null && !show.skirmish;
+/** A show ended: run what waited for it (unless another is playing now). */
 export function flushLater() { if (!showing()) for (const fn of later.splice(0)) fn(); }
 
 function ensure() {
@@ -74,9 +74,9 @@ export function afterShow(fn: () => void) { if (showing()) later.push(fn); else 
 
 /** Stop the show now; its ending (the landing effects) still runs. */
 export function skip() { if (show) finish(); }
-/** End whatever show is up, landing and space battle both (main.ts: one that got stuck). */
+/** End whatever show is up (main.ts: one that got stuck). */
 export function skipShows() {
-  try { skipBattle(); } finally { if (show) { show = null; looping = false; hideOverlay({ canvas, hud }); flushLater(); } }
+  if (show) { show = null; looping = false; hideOverlay({ canvas, hud }); flushLater(); }
 }
 
 function finish() {

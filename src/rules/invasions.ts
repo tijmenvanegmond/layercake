@@ -7,7 +7,7 @@ import { landTroops, unloadFrom } from "./armies.ts";
 import { planetOf } from "./galaxy.ts";
 import { addStack, armyStrength, beachhead, beaten, coverOf, dropShare, dropSites, flakLosses, flakShare, freeSites, groundOrders, hitArmy, landingSite, march, raise, shell, shellsOf, strength, strongEnough } from "./ground.ts";
 import type { Layer, LogEntry, TroopId, Troops } from "./types.ts";
-import { armed, besieging, classOf, flying, layerOf, over, overPlanet, platformsOf } from "./war.ts";
+import { armed, besieging, classOf, layerOf, over, overPlanet, platformsOf } from "./war.ts";
 import type { Unit } from "./war.ts";
 import { autoGround, reboard } from "./campaigns.ts";
 import { bombardOf, bombStructures, fleetFor, gunShots, reaching, ringSize } from "./berths.ts";
@@ -15,7 +15,7 @@ import { bombardOf, bombStructures, fleetFor, gunShots, reaching, ringSize } fro
 /** Warships and armed platforms of every side at war with `by`, over `planet`, in `layers`. */
 export function hostile(e: Empire, by: string, planet: number, layers: Layer[]): Unit[] {
   return sides(e).filter((id) => atWarWith(e, by, id)).flatMap((id): Unit[] => [...shipsOf(e, id).filter(armed), ...platformsOf(sideOf(e, id))])
-    .filter((u) => !flying(u) && overPlanet(u) === planet && layers.includes(layerOf(u)));
+    .filter((u) => overPlanet(u) === planet && layers.includes(layerOf(u)));
 }
 /** The side at war with `by` that has a colony on `planet`, and that colony. */
 export function enemyOn(e: Empire, by: string, planet: number) {
@@ -190,7 +190,7 @@ function dropDown(e0: Empire, by: string, l: Lander, en: { owner: string; target
  *  per point of attack a month (specialists last), and its buildings wear down (all: district levels too). */
 /** `by`'s warships bombing `planet` this month (one each, the block under its slot), with the colony they hit; null if none. */
 function bombers(e: Empire, by: string, planet: number) {
-  const low = over(shipsOf(e, by).filter((w) => armed(w) && !flying(w) && w.slot !== undefined), planet, 0);
+  const low = over(shipsOf(e, by).filter((w) => armed(w) && w.slot !== undefined), planet, 0);
   if (!low.length || !bombarding(e, planet, by)) return null;
   const en = enemyOn(e, by, planet)!, st = en.target.state;
   const ships = low.map((w) => ({ id: w.id, cls: classOf(w).id, slot: w.slot!, attack: classOf(w).attack, mode: bombardOf(fleetFor(e, by, w)) }))
@@ -216,7 +216,7 @@ export function shellingOf(e: Empire, planet: number) {
 export function bombardment(e: Empire, news: LogEntry[] = []): Empire {
   let next = e;
   for (const by of sides(e)) {
-    const low = shipsOf(e, by).filter((w) => !flying(w) && layerOf(w) === 0 && w.slot !== undefined);
+    const low = shipsOf(e, by).filter((w) => layerOf(w) === 0 && w.slot !== undefined);
     for (const planet of new Set(low.map(overPlanet))) {
       const b = bombers(next, by, planet);
       if (!b) continue;

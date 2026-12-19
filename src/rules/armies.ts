@@ -11,14 +11,14 @@ import { addStack, own, passable, stacksOf, strength } from "./ground.ts";
 import { enemyOn } from "./invasions.ts";
 import { techSum } from "./engine.ts";
 import type { GameState, TroopId, Troops } from "./types.ts";
-import { aboard, flying, isTransport, overPlanet } from "./war.ts";
+import { aboard, isTransport, jumping, overPlanet } from "./war.ts";
 import type { Warship } from "./war.ts";
 
 const SPECIALISTS: TroopId[] = ["armor", "artillery", "commando", "engineer"];
 /** Seats aboard one of `by`'s transports (Ground Forces adds some). */
 export const holdOf = (e: Empire, by = "player") => (SHIP_CLASSES.transport.hold ?? 0) + techSum(techsOf(e, by), "troopUnits");
 /** `by`'s transports parked over `planet`. */
-export const transportsOver = (e: Empire, by: string, planet: number) => shipsOf(e, by).filter((w) => isTransport(w) && !flying(w) && overPlanet(w) === planet);
+export const transportsOver = (e: Empire, by: string, planet: number) => shipsOf(e, by).filter((w) => isTransport(w) && !jumping(w) && overPlanet(w) === planet);
 /** Free seats aboard `by`'s transports over `planet`. */
 export const seatsOver = (e: Empire, by: string, planet: number) => {
   const hold = holdOf(e, by);

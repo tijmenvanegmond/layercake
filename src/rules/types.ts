@@ -561,6 +561,9 @@ export interface GameState {
   blockaded?: boolean;
   /** Orbitals occupied by an enemy's zone of control (zones.ts), as "block-layer": switched off. */
   occupied?: string[];
+  /** Occupied orbitals with an enemy warship sitting right in their slot, and the month that began (zones.ts): after
+   *  ZONE.capture months it is that side's, if it has a colony on this ring to hold it. */
+  seized?: Record<string, number>;
   siege?: Layer;
   /** Ground war (ground.ts): this colony's garrison (raised by its cities): it defends every block the colony holds and
    *  never attacks. Troops that land, or are mustered from it, stand on the ring as `stacks` and move by orders. */

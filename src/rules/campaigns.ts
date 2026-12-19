@@ -27,7 +27,7 @@ import { bestDrop, dropOdds, enemyOn, exposedAt, orderDrop } from "./invasions.t
 import { members, sendFleet } from "./navy.ts";
 import { checkBuildWarship, buildWarship } from "./ships.ts";
 import type { LogEntry, Troops } from "./types.ts";
-import { aboard, flying, isTransport, overPlanet } from "./war.ts";
+import { aboard, isTransport, jumping, overPlanet } from "./war.ts";
 
 export interface Campaign {
   /** The enemy colony's planet. */
@@ -86,11 +86,11 @@ export function campaignStatus(e: Empire, target: number) {
   const mine = colonyOn(e, target)?.state;
   const ground = mine?.phase === "colony" ? armyStrength(mine) : 0;
   const waiting = landersOf(e).find((l) => l.planet === target);
-  const coming = e.warships.filter((w) => isTransport(w) && aboard(w) > 0 && flying(w) && w.dest === target);
+  const coming = e.warships.filter((w) => isTransport(w) && aboard(w) > 0 && jumping(w) && w.dest === target);
   const sources = troopSources(e, target);
   const training = sources.reduce((t, p) => { const s = colonyOn(e, p)!.state; return t + (s.training ?? []).reduce((u, x) => u + recruitSize(s, s.blocks[x.block]), 0); }, 0);
   const ready = sources.reduce((t, p) => t + recruits(e, p).reduce((u, x) => u + strength(x), 0), 0)
-    + e.warships.filter((w) => isTransport(w) && aboard(w) > 0 && !flying(w) && overPlanet(w) !== target).reduce((t, w) => t + aboard(w), 0);
+    + e.warships.filter((w) => isTransport(w) && aboard(w) > 0 && !jumping(w) && overPlanet(w) !== target).reduce((t, w) => t + aboard(w), 0);
   const building = sources.reduce((t, p) => t + (colonyOn(e, p)!.state.training?.length ?? 0), 0);
   const block = en ? bestDrop(e, target) : -1;
   const share = en ? dropOdds(e, target, "player", block >= 0 ? block : undefined).share : 0;
@@ -143,7 +143,7 @@ export function campaignMonth(e: Empire, news: LogEntry[]): Empire {
     for (const p of st.sources) for (const x of recruits(next, p)) if (!checkBoard(next, p, x.id)) next = board(next, p, x.id);
     // transport groups: loaded ones that sit idle away from the fight set out for it; empty ones come back to be loaded
     for (const { f, ms } of transportGroups(next)) {
-      if (ms.some(flying) || f.route?.length || f.order.kind !== "hold") continue;
+      if (ms.some(jumping) || f.route?.length || f.order.kind !== "hold") continue;
       const at = overPlanet(ms[0]), full = ms.some((w) => aboard(w) > 0);
       if (full && at !== c.target && !enemyOn(next, "player", at) && !campaignOn(next, at)) {
         next = sendFleet(next, f.id, sysOf(c.target), c.target, 1);

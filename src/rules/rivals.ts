@@ -15,8 +15,7 @@ import { arrivals, buildRing, buildShip, lacks, buildWarship, checkBuildRing, ch
 import { PLAYER } from "./trade.ts";
 import type { GameState, LogEntry, Stock, TroopId, Troops } from "./types.ts";
 import type { ShipClass } from "./data.ts";
-import { aboard, armed, besieging, clampRel, flying, isTransport, overPlanet, rivalArming } from "./war.ts";
-import { sendShips } from "./navy.ts";
+import { aboard, armed, besieging, clampRel, isTransport, jumpShips, jumping, overPlanet, rivalArming } from "./war.ts";
 
 const WAR_FLEET = 3;
 /** Rivals only hold minerals back for ships once they make at least this many a month. */
@@ -44,7 +43,7 @@ export const powerSales = (colonies: Colony[]) => colonies.reduce((t, c) => t + 
  *  army there (the garrison above half its cap first, then drafted pops, and the colony's specialists) and loaded ones fly
  *  to high orbit over `target`, the colony of yours its fleet besieges; empty ones elsewhere go home. */
 function rivalTransports(e: Empire, r: Rival, target: number | undefined, month: number): Rival {
-  const mine = r.warships.filter((w) => isTransport(w) && !flying(w));
+  const mine = r.warships.filter((w) => isTransport(w) && !jumping(w));
   if (!mine.length) return r;
   const x = asEmpire(e, r), hold = holdOf(x);
   let ws = r.warships, colonies = r.colonies;
@@ -67,10 +66,10 @@ function rivalTransports(e: Empire, r: Rival, target: number | undefined, month:
   }
   const now = (id: number) => ws.find((y) => y.id === id)!;
   const loaded = mine.filter((w) => aboard(now(w.id)) > 0 && target !== undefined && overPlanet(w) !== target);
-  for (const s of new Set(loaded.map((w) => w.at))) ws = sendShips(e.galaxy, ws, new Set(loaded.filter((w) => w.at === s).map((w) => w.id)), sysOf(target!), month, target, 1);
+  for (const s of new Set(loaded.map((w) => w.at))) ws = jumpShips(e.galaxy, ws, new Set(loaded.filter((w) => w.at === s).map((w) => w.id)), sysOf(target!), month, target, 1);
   const base = colonies.find((c) => c.state.phase === "colony");
   const strays = mine.filter((w) => !aboard(now(w.id)) && !homeOf(overPlanet(w)) && base);
-  for (const s of new Set(strays.map((w) => w.at))) ws = sendShips(e.galaxy, ws, new Set(strays.filter((w) => w.at === s).map((w) => w.id)), sysOf(base!.planet), month, base!.planet, 1);
+  for (const s of new Set(strays.map((w) => w.at))) ws = jumpShips(e.galaxy, ws, new Set(strays.filter((w) => w.at === s).map((w) => w.id)), sysOf(base!.planet), month, base!.planet, 1);
   return { ...r, warships: ws, colonies };
 }
 /** One rival's month. A ring habitat it finished joins the galaxy, so the galaxy comes back with it. */

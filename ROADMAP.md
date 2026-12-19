@@ -553,3 +553,10 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 
 ## Streamlined panels (2026-12-18)
 - Tijmen: "the UI, its too much info and text especially the right-panel. Too much options for fleets and armies, its gonna need a lot of streamlining the experience across the 3 screens". Layout only (the ship and battle rework is a separate thread): every open Forces row is a line of numbers, a row of three to five main verbs, and ⋯ for the rare ones; sentences went into tooltips (invasion, garrison, shared planets, freight launches, yard locks); the left list is one line per entry, and its ships in flight went (Forces has them).
+
+## Ships always hold an orbit, jumps, live battles (2026-12-19)
+- Tijmen: "we unify the ships, always occupying an orbit (stacks still possible), and from high orbit they can ftl jump to a different high orbit (on a different body). ships can see only half a planet at once from high orbit, ships have an engagement range, battles don't pause for anim., they happen over months, only battle ships are able to reach past their sight line across the planet, with large powerful salvos." Then he picked spool-then-jump, and asked for no orange range drawing and ships capturing the orbitals under them.
+- Jumps: a ship spools up in its high-orbit slot for as long as the old trip took (still there, still shot at), then is over the target at once. No interception on the way.
+- Sight: half the planet from high orbit, a strip from low; ships fire no further than they see. Battles deal 40% a month, so they last; battleships fire a salvo every 3 months at the heaviest enemy anywhere over the planet. The battle show that stopped the clock is gone: fights are drawn live on the planet view.
+- Capture: a warship right in an enemy orbital's slot for 2 months takes it, if its side has a colony on that ring (else it stays switched off).
+- Next (Tijmen 2026-12-19): jump points as an orbit point with Jump Gates to reach the next system, then freighters as real ships docking at depots. Warships only so far: miners, colony ships and freighters still fly as before.

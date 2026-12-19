@@ -22,7 +22,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 36;
+export const SAVE_VERSION = 37;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -290,7 +290,21 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   // fleets become loaded transports; troop ships on a slipway become transport jobs and their crew goes home.
   // Bridgeheads are gone again (Tijmen 2026-12-18): dropped, nothing back.
   35: (s) => ({ ...s, version: 36, empire: transportsV36(s.empire) }),
+  // v36 -> v37: ships always hold an orbit (Tijmen 2026-12-19): a warship in flight is back over the planet it left, in
+  // high orbit, spooling up for the same jump (it arrives when it would have)
+  36: (s) => ({ ...s, version: 37, empire: jumpsV37(s.empire) }),
 };
+/** v36 -> v37: every side's warships in flight sit over the planet they left (`from`), high orbit, still bound for the
+ *  same place and month. */
+export function jumpsV37(empire: any): any {
+  const fix = (w: any) => {
+    if (w.to === undefined) return w;
+    const { from, ...rest } = w;
+    return { ...rest, planet: from ?? w.at * 100, layer: 1 };
+  };
+  const side = (f: any) => ({ ...f, warships: (f.warships ?? []).map(fix) });
+  return { ...side(empire), rivals: (empire.rivals ?? []).map(side) };
+}
 /** v35 -> v36: every side's armies in orbit (landers), troop flights and fleet armies become transports with the troops
  *  aboard (10 seats each), parked over where they waited (a flight: over the planet it left; a fleet's army:
  *  with the fleet); troop ship jobs become transport jobs, their drafted crew back in the colony. Bridgeheads go. */
