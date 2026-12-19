@@ -33,6 +33,7 @@ import { moveHint, pickedStack } from "./ground.ts";
 import { checkProbeFly, checkProbeTo, checkRedirect, flyProbe, landed, probeHeight, redirectShip, sendProbe, withColony } from "../rules/empire.ts";
 import { elementOf } from "./target.ts";
 import type { BlockTool, GalaxyTab, SideTab, Target, Tool } from "./state.ts";
+import type { Probe } from "../rules/probes.ts";
 import { className, planetColor, planetPos, drawnR, STAR_BY_ID } from "./system.ts";
 import { toggleNav } from "./nav.ts";
 import { alerts } from "./alerts.ts";
@@ -43,7 +44,7 @@ import { holderName } from "./war.ts";
 import { jobName, slipNote } from "./slipways.ts";
 import { economy } from "../rules/engine.ts";
 import type { Economy } from "../rules/engine.ts";
-import { $, CX, CY, galaxySvg, layerAt, RES_SHORT, signed, svg, sysSvg } from "./util.ts";
+import { $, CX, CY, galaxySvg, layerAt, orbitUnder, RES_SHORT, signed, svg, sysSvg } from "./util.ts";
 
 // ------------------------------------------------------------------ tooltip
 export function toolName(t: NonNullable<Tool>) {
@@ -205,11 +206,24 @@ function act(a: Action) {
   if (a.kind === "land" || a.kind === "extend") ui.tool = null;
   checkWin();
 }
+/** What right-click flies on the planet in view: the picked survey drone over it, else the colony ship in orbit. */
+function flier(): { drone: Probe | null } | null {
+  if (ui.view !== "planet" || ui.colony === null || ui.drop !== null || ui.fleet !== null || ui.army !== null || pickedStack()) return null;
+  const drone = pickedProbe();
+  if (drone && drone.planet === ui.colony && !drone.trip) return { drone };
+  return ui.state.phase === "orbit" && ui.state.ship && !ui.foreign ? { drone: null } : null;
+}
+/** The orbit spot under the mouse (svg coordinates). */
+function orbitSpot(e: MouseEvent) {
+  const m = svg.getScreenCTM(), p = m ? new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()) : null;
+  return p ? orbitUnder(p.x, p.y, ui.state.blocks.length) : null;
+}
 svg.addEventListener("mousemove", (e) => {
-  const t = targetOf(e);
-  if (!sameTarget(t, ui.hover)) { ui.hover = t; render(); }
+  const t = targetOf(e), oh = flier() ? orbitSpot(e) : null;
+  const moved = JSON.stringify(oh) !== JSON.stringify(ui.orbitHover);
+  if (!sameTarget(t, ui.hover) || moved) { ui.hover = t; ui.orbitHover = oh; render(); }
 });
-svg.addEventListener("mouseleave", () => { ui.hover = null; render(); });
+svg.addEventListener("mouseleave", () => { ui.hover = null; ui.orbitHover = null; render(); });
 svg.addEventListener("click", (e) => {
   if (goContext(e)) return;
   // a click on your colony ship or a survey drone in orbit picks it
@@ -279,18 +293,21 @@ svg.addEventListener("contextmenu", (e) => {
     render();
     return;
   }
-  // a survey drone picked over this planet: right-click a block to fly it there
-  const tgt = targetOf(e), drone = pickedProbe();
-  if (drone && tgt && drone.planet === ui.colony && !drone.trip) {
-    const why = checkProbeFly(ui.empire, drone.id, tgt.block);
-    if (why) { reject(tgt, why); sfx.error(); } else { ui.empire = flyProbe(ui.empire, drone.id, tgt.block); save(); sfx.click(); }
-    render(); return;
-  }
-  // the colony ship in orbit: right-click a block to fly there
-  if (ui.state.phase === "orbit" && !ui.foreign && tgt && ui.drop === null) {
-    const a: Action = { kind: "fly", block: tgt.block };
-    const why = check(ui.state, a);
-    if (!why) doAction(a); else if (ui.state.ship?.at !== tgt.block) { reject(tgt, why); sfx.error(); }
+  // the picked survey drone, or else the colony ship: right-click a block to fly there at its height, or a spot in
+  // either orbit to fly there in that orbit (changing height on the way)
+  const tgt = targetOf(e), f = flier(), spot = f ? orbitSpot(e) : null, block = spot?.block ?? tgt?.block;
+  if (f && block !== undefined) {
+    const to: Target = { block }, drone = f.drone;
+    if (drone) {
+      if (spot && (spot.layer === 0) !== drone.ship.low) ui.empire = probeHeight(ui.empire, drone.id, spot.layer === 0);
+      const why = block === drone.ship.at ? null : checkProbeFly(ui.empire, drone.id, block);
+      if (why) { reject(to, why); sfx.error(); } else { if (block !== drone.ship.at) ui.empire = flyProbe(ui.empire, drone.id, block); save(); sfx.click(); }
+    } else {
+      const sh = ui.state.ship!, high: Action | null = spot && (spot.layer === 0) !== sh.low ? { kind: "altitude", low: spot.layer === 0 } : null;
+      const a: Action = { kind: "fly", block }, why = (high && check(ui.state, high)) || (block === sh.at && high ? null : check(ui.state, a));
+      if (why) { if (sh.at !== block || high) { reject(to, why); sfx.error(); } }
+      else { if (high) doAction(high); if (block !== sh.at) doAction(a); }
+    }
     render(); return;
   }
   closeMenu(); ui.drop = null; ui.tool = ui.state.phase === "orbit" ? ui.tool : null; render();

@@ -880,3 +880,8 @@ table.over-stats td:last-child { text-align: right; color: var(--gold); font-var
 .ship-path.land, .ship-goal.land { stroke: #ffd36b; }
 .ship-goal { fill: none; stroke: #b9d4ff; stroke-width: 3; pointer-events: none; }
 .scan-arc.ship-sweep { stroke-dasharray: none; stroke-opacity: .45; }
+
+/* the orbit the picked colony ship / drone flies in, and the orbit spot under the mouse it can fly to */
+.orbit-hi { fill: none; stroke: #7fa8ff; stroke-opacity: .35; stroke-width: 2; pointer-events: none; }
+.orbit-hi.hover { stroke: #ffd36b; stroke-opacity: .55; stroke-dasharray: 4 4; }
+.orbit-spot { fill: none; stroke: #ffd36b; stroke-width: 2; pointer-events: none; }

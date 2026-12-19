@@ -400,7 +400,19 @@ function orbiterSprite(n: number, o: Orbiter): string {
  *  with a mark where it stops (gold where it will land), and the ships, moved every frame by glideColonyShip. */
 function colonyShipSvg(n: number): string {
   let out = "";
-  for (const o of orbiters()) {
+  // the ship right-click flies (the picked drone, else the colony ship): its orbit lit, and the orbit spot under the
+  // mouse it can fly to (Tijmen 2026-12-19: "a little highlight for orbits when selected and hovering over a reachable orbit")
+  const list = orbiters(), active = list.find((o) => o.civ === ui.civ && o.art === "probe") ?? list.find((o) => o.art === "colony");
+  if (active && !onHull()) {
+    const own = active.sh.low ? 0 : 1, hov = ui.orbitHover;
+    out += `<circle class="orbit-hi" cx="${CX}" cy="${CY}" r="${rad(layerR(own)).toFixed(1)}"/>`;
+    if (hov) {
+      const [x, y] = xy(layerR(hov.layer), ang(n, hov.block));
+      out += (hov.layer !== own ? `<circle class="orbit-hi hover" cx="${CX}" cy="${CY}" r="${rad(layerR(hov.layer)).toFixed(1)}"/>` : "")
+        + `<circle class="orbit-spot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="7"/>`;
+    }
+  }
+  for (const o of list) {
     const sh = o.sh, layer = sh.low ? 0 : 1, R = layerR(layer), picked = ui.civ === o.civ;
     if ((o.art === "colony" || picked) && sh.to !== null && sh.to !== sh.at) {
       const dir = wayRound(n, sh.at, sh.to), a0 = ang(n, sh.at), a1 = ang(n, sh.at + dir * ringDist(n, sh.at, sh.to));

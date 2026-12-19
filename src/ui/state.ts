@@ -536,6 +536,8 @@ export const ui = {
   /** A menu choice being hovered: the planet view previews it. */
   preview: null as Action | null,
   hover: null as Target | null,
+  /** The orbit spot under the mouse on a planet view, while a colony ship or survey drone there can fly to it. */
+  orbitHover: null as { layer: 0 | 1; block: number } | null,
   pinned: null as Target | null,
   /** Picking where troops waiting over this planet (a planet id) drop: clicks on the ring choose the block. */
   drop: null as number | null,

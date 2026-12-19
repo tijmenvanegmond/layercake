@@ -92,6 +92,15 @@ export function layerAt(r: number): 0 | 1 {
   if (warpGeo.inv) return r <= ringFace() ? 0 : 1;
   return r >= ORBIT_R0 - ORBIT_STEP / 2 ? (Math.max(0, Math.min(1, Math.round((r - ORBIT_R0) / ORBIT_STEP))) as 0 | 1) : 1;
 }
+/** The orbit (and the block it is over) at a point of a planet view, or null off the orbits (on the ground, or far
+ *  out): where right-clicking flies a colony ship or a survey drone (Tijmen 2026-12-19: "right click them from 1 to the
+ *  other"). Planets only: ring habitats have no flying ships. */
+export function orbitUnder(x: number, y: number, n: number): { layer: 0 | 1; block: number } | null {
+  const r = Math.hypot(x - CX, y - CY);
+  if (warpGeo.inv || r < ORBIT_R0 - ORBIT_STEP / 2 || r > ORBIT_R0 + ORBIT_STEP * 1.5) return null;
+  const block = (((Math.round(((Math.atan2(y - CY, x - CX) - Math.PI) * n) / (2 * Math.PI)) % n) + n) % n);
+  return { layer: layerAt(r), block };
+}
 /** An orbit layer's name where you are: a ring habitat's are inner and outer, a planet's low and high. */
 export const layerName = (layer: number, short = false) =>
   warpGeo.inv ? (short ? RING_LAYERS[layer].short : RING_LAYERS[layer].name) : short ? LAYERS[layer].short : LAYERS[layer].name;
