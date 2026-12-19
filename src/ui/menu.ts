@@ -41,14 +41,10 @@ function candidates(s: GameState, t: Target): [string, Action[]][] {
     // only the clicked slot: what fits there, or its upgrade and scrapping
     const layer = t.level as Layer, here = s.orbit[block][layer];
     return [[layerName(layer), here ? upgradeAndScrap(here, block, layer)
-      : ORBITALS.filter((o) => !o.from && fitsLayer(s, o, layer)).map((o) => ({ kind: "orbital", id: o.id, block, layer }) as Action)]];
+      : ORBITALS.filter((o) => !o.from && !o.retired && fitsLayer(s, o, layer)).map((o) => ({ kind: "orbital", id: o.id, block, layer }) as Action)]];
   }
   const b = s.blocks[block];
-  // not fully scanned: a survey satellite over it, a wide survey (high orbit) only over unknown ground, else a narrow deep scan (low)
-  const sat = ORBITALS.find((o) => o.scanner)!;
-  const sats = ([1, 0] as const).filter((layer) => (layer ? b.vision === 0 : b.vision < 2)).map((layer) => ({ kind: "orbital", id: sat.id, block, layer }) as Action);
   return [
-    ["Scan", b.vision < 2 ? sats : []],
     ["Level", b.district ? [{ kind: "upgrade", block }] : []],
     ["City", [{ kind: "district", id: "city", block }]],
     ["Focus", b.district === "city" ? CITY_FOCI.map((f) => ({ kind: "focus", id: f.id, block }) as Action) : []],
@@ -184,7 +180,7 @@ function itemHtml(s: GameState, a: Action, k: number, why: string | null) {
 function levelTrack(b: Block, s: GameState): string {
   const L = levelOf(b), max = maxOf(b);
   return Array.from({ length: max }, (_, k) => k + 1).map((lv) => {
-    // a Landing Site skips level 2: its unpacking goes straight to LANDER.unpackTo
+    // a Landing Site unpacks straight to LANDER.unpackTo (any level between is skipped)
     const text = lv === 1 ? (isLandingSite(b) ? `${LANDER.name}: ${LANDER.desc}` : b.district === "city" ? "A town: 4 housing" : "The district as built")
       : isLandingSite(b) && lv < nextLevel(b) ? "Skipped: the ship unpacks straight past it" : isLandingSite(b) && lv === nextLevel(b) ? LANDER.perk : levelPerk(b.district!, lv);
     const lock = b.district === "city" && lv > L && lv >= LEVELS.techLevel && !s.techs.includes(LEVELS.tech) ? " 🔒" : "";

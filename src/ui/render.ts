@@ -212,7 +212,7 @@ function shipPanel(s: GameState): string {
   const sh = s.ship;
   if (!sh) return `<h3>Colony ship in orbit</h3>`;
   const pct = Math.round((100 * sh.battery) / FLIGHT.battery), sw = sweepOf(s.techs, sh);
-  const where = sh.to === null ? `holding over block ${sh.at + 1}` : `${sh.land ? "flying down to land on" : "flying to"} block ${sh.to + 1}`;
+  const where = sh.descent !== undefined ? `coming down on block ${sh.at + 1}: lands in ${sh.descent} mo` : sh.to === null ? `holding over block ${sh.at + 1}` : `${sh.land ? "flying down to land on" : "flying to"} block ${sh.to + 1}`;
   const alt = (low: boolean, label: string, tip: string) => `<button data-alt="${low ? "low" : "high"}" class="${sh.low === low ? "on" : ""}" data-tip="${tip}">${label}</button>`;
   return `<h3>Colony ship in orbit</h3>`
     + `<div class="shipbar" data-tip="Recharges ${sh.charge}🔋 a month in this world's sunlight (more near the star)"><span>🔋 ${Math.floor(sh.battery)}/${FLIGHT.battery}</span><i style="width:${pct}%"></i></div>`

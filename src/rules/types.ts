@@ -309,6 +309,8 @@ export interface OrbitalDef {
   grounded?: boolean;
   /** Multiplier applied to the anchor block (the block under this end of the lane). */
   anchor?: Effect;
+  /** No longer offered or orderable (orders queued before it was retired still finish). */
+  retired?: boolean;
   /** On build: scans round the block below, a survey from high orbit or a deep scan from low (see SCAN). */
   scanner?: boolean;
   /** Orbit storage it adds to the colony's depot. */
@@ -513,6 +515,8 @@ export interface ColonyShip {
   low: boolean;
   /** Touch down on `to` once there. */
   land: boolean;
+  /** Coming down on `at` to land: months left until it touches down (FLIGHT.descent; absent while it flies or holds). */
+  descent?: number;
   battery: number;
   /** Battery it recharges a month here (more near the star). */
   charge: number;

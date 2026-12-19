@@ -70,7 +70,7 @@ export function tickEmpire(e: Empire): Empire {
   let next: Empire = { ...e, month, credits, colonies: e.colonies.map((c) => (landed(c) || c.state.ship ? { ...c, state: tick(c.state) } : c)) };
   next = landings(embarkMonth(landOrders(next), news), news);
   next = researchMonth(next, news, month);
-  next = withNearby(shipyards(arrivals(dispatch(withNearby(next)), news), news));
+  next = withNearby(shipyards(arrivals(dispatch(withNearby(next)), news), news, true));
   next = probesMonth(next, news);
   // a rival's survey drones scan where they go up, at once (only your drones fly round)
   next = { ...next, rivals: next.rivals.map((r) => (r.colonies.some((c) => c.state.drones?.length) ? { ...r, colonies: r.colonies.map((c) => (c.state.drones?.length ? { ...c, state: droneScans(c.state) } : c)) } : r)) };

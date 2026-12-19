@@ -540,6 +540,8 @@ export const ui = {
   /** A menu choice being hovered: the planet view previews it. */
   preview: null as Action | null,
   hover: null as Target | null,
+  /** The orbit spot under the mouse on a planet view, while a colony ship or survey drone there can fly to it. */
+  orbitHover: null as { layer: 0 | 1; block: number } | null,
   pinned: null as Target | null,
   /** Picking where troops waiting over this planet (a planet id) drop: clicks on the ring choose the block. */
   drop: null as number | null,
@@ -668,9 +670,9 @@ export function actionFor(t: Tool, target: Target | null): Action | null {
   if (t.kind === "orbital") return { kind: "orbital", id: t.id, block: target.block, layer: (target.level ?? ORBITAL_BY_ID[t.id].layers[0]) as Layer };
   if (target.level !== undefined) return null; // block tools don't act on orbit structures
   if ("id" in t) return { kind: t.kind, id: t.id, block: target.block };
-  // landing somewhere the colony ship isn't over: it flies there first and comes down on arrival
+  // landing: the colony ship flies there if it isn't over it, then comes down as the clock runs (flight.ts descent)
   const ship = ui.state.phase === "orbit" ? ui.state.ship : undefined;
-  if (t.kind === "land" && ship && ship.at !== target.block) return { kind: "fly", block: target.block, land: true };
+  if (t.kind === "land" && ship) return { kind: "fly", block: target.block, land: true };
   return { kind: t.kind, block: target.block };
 }
 export const sameTarget = (a: Target | null, b: Target | null) => JSON.stringify(a) === JSON.stringify(b);

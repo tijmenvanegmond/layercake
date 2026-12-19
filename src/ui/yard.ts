@@ -3,7 +3,7 @@
 // lists every yard in the system so a ship is two clicks away from anywhere you can see it.
 import { BELT, BODIES, COLONY_SHIP, RING, SHIP_CLASS_IDS, SHIP_CLASSES, SURVEY_SHIP } from "../rules/data.ts";
 import type { ShipClass } from "../rules/data.ts";
-import { checkBuildFreighter, checkBuildMiner, checkBuildRing, checkBuildShip, checkBuildWarship, colonyOn, holdOf, empireTechs, HULL_BY_ID, landed, shipMonths, shipyardsAt, yardQueue, warshipMonths, yardCheck } from "../rules/empire.ts";
+import { checkBuildDrone, checkBuildFreighter, checkBuildMiner, surveyCost, checkBuildRing, checkBuildShip, checkBuildWarship, colonyOn, holdOf, empireTechs, HULL_BY_ID, landed, shipMonths, shipyardsAt, yardQueue, warshipMonths, yardCheck } from "../rules/empire.ts";
 import type { Yard } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import type { Resource, Stock } from "../rules/types.ts";
@@ -28,7 +28,7 @@ function jobInfo(y: Yard): { art: string; name: string; months: number } {
     case "freighter": { const h = HULL_BY_ID[y.hull ?? "freighter"]; return { art: "🚚", name: h.name, months: h.buildMonths }; }
     case "miner": return { art: "⛏", name: "Mining ship", months: BELT.minerMonths };
     case "ring": return { art: "💍", name: "Ring habitat", months: RING.buildMonths };
-    case "survey": return { art: "🛰", name: "Survey ship", months: SURVEY_SHIP.prepMonths };
+    case "survey": return { art: shipArt("probe", 2), name: y.target === undefined ? "Survey drone" : `Survey drone to ${e.galaxy.systems[y.target].name}`, months: SURVEY_SHIP.prepMonths };
     default: return { art: "🚀", name: "Colony ship", months: shipMonths(e) };
   }
 }
@@ -64,6 +64,8 @@ function cards(k: number): Card[] {
   for (const h of Object.values(HULL_BY_ID)) if (!h.tech || techs.includes(h.tech))
     out.push({ name: h.name, art: "🚚", cost: h.cost, months: h.buildMonths, why: checkBuildFreighter(e, k, h.id), attrs: `data-buildfreighter="${k}" data-hull="${h.id}"`,
       tip: `Carries ${h.hold} goods a trip between depots: freight routes and the system's own hauling use it` });
+  out.push({ name: "Survey drone", art: shipArt("probe", 3), cost: surveyCost(e), months: SURVEY_SHIP.prepMonths, why: checkBuildDrone(e, k), attrs: `data-builddrone="${k}"`,
+    tip: "A little survey ship: it flies round this world scanning (high orbit the surface, low orbit underground) on its battery, and can fly on to other worlds. To chart a new system, use Survey on the galaxy map" });
   out.push({ name: "Mining ship", art: "⛏", cost: BELT.miner, months: BELT.minerMonths, why: checkBuildMiner(e, k), attrs: `data-buildminer="${k}"`,
     tip: "Works an asteroid belt: assign it on the system map" });
   if (techs.includes(RING.tech)) out.push({ name: "Ring habitat", art: "💍", cost: RING.cost, months: RING.buildMonths, why: checkBuildRing(e, k), attrs: `data-buildring="${k}"`,
