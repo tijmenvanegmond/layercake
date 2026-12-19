@@ -1,17 +1,17 @@
 // Rival empires: each takes its turn through the player's rules (asEmpire), plus diplomacy and pacts.
 import { aiExport, aiFocus, aiFood, aiMonth, aiShipyard, aiTrade } from "./ai.ts";
-import { CITY, COLONY_SHIP, DIPLOMACY, GROUND, LANDER, MARKET, POP, RING, SHIP_CLASSES, SURVEY_SHIP, WAR, WARSHIP } from "./data.ts";
+import { CITY, COLONY_SHIP, DIPLOMACY, GATE, GROUND, LANDER, MARKET, POP, RING, SHIP_CLASSES, SURVEY_SHIP, WAR, WARSHIP } from "./data.ts";
 import { holdOf } from "./armies.ts";
 import { check, economy, isLandingSite, LIFTABLE, order, tick } from "./engine.ts";
 import { addStock, landed, newFaction, othersOn, r2, rivalName, shipsLeft, systemsOf } from "./factions.ts";
 import type { Colony, Empire, Rival } from "./factions.ts";
-import { laneNeighbours, planetOf, sysOf } from "./galaxy.ts";
+import { gated, laneNeighbours, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import { draft, draftable, garrisonCap } from "./ground.ts";
 import { breaching } from "./invasions.ts";
 import { available, dispatch, withNearby } from "./logistics.ts";
 import { newResearch } from "./research.ts";
-import { arrivals, buildRing, buildShip, lacks, buildWarship, checkBuildRing, checkBuildShip, checkBuildWarship, checkSend, checkSurvey, sendShip, shipyards, shipyardsAt, survey, surveyable } from "./ships.ts";
+import { arrivals, buildGate, buildRing, buildShip, checkBuildGate, gateTargets, lacks, buildWarship, checkBuildRing, checkBuildShip, checkBuildWarship, checkSend, checkSurvey, sendShip, shipyards, shipyardsAt, survey, surveyable } from "./ships.ts";
 import { PLAYER } from "./trade.ts";
 import type { GameState, LogEntry, Stock, TroopId, Troops } from "./types.ts";
 import type { ShipClass } from "./data.ts";
@@ -83,7 +83,7 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
   // its ships fly and its yards build by the same rules as yours (its own news stays private)
   const theirNews: LogEntry[] = [];
   const settled = new Set(r.colonies.map((c) => c.planet));
-  const built = shipyards(arrivals(dispatch(withNearby(asEmpire(e, r))), theirNews), theirNews);
+  const built = shipyards(arrivals(dispatch(withNearby(asEmpire(e, r))), theirNews), theirNews, false, r.id);
   if (built.galaxy !== e.galaxy) e = { ...e, galaxy: built.galaxy };
   r = backToRival(r, withNearby(built));
   for (const c of r.colonies) if (!settled.has(c.planet) && e.known.includes(sysOf(c.planet))) news.push({ tick: month, text: `The ${rivalName(r)} settled ${planetOf(e.galaxy, c.planet)!.name}`, kind: "bad" });
@@ -93,7 +93,8 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
   // ships are built in orbit: the first colony lifts what the next ship (and a survey craft) needs, keeping those goods back on the ground
   const want: Partial<Stock> = {};
   const arming = rivalArming(r);
-  for (const k of LIFTABLE) want[k] = (saving ? COLONY_SHIP.cost[k] ?? 0 : 0) + (SURVEY_SHIP.cost[k] ?? 0) + (arming ? (WARSHIP.cost[k] ?? 0) + 6 * (WARSHIP.upkeep[k] ?? 0) * WAR_FLEET : 0)
+  const gating = r.colonies.some((c) => laneNeighbours(e.galaxy, sysOf(c.planet)).some((n) => !gated(e.galaxy, sysOf(c.planet), n)));
+  for (const k of LIFTABLE) want[k] = (saving ? COLONY_SHIP.cost[k] ?? 0 : 0) + (SURVEY_SHIP.cost[k] ?? 0) + (gating ? GATE.cost[k] ?? 0 : 0) + (arming ? (WARSHIP.cost[k] ?? 0) + 6 * (WARSHIP.upkeep[k] ?? 0) * WAR_FLEET : 0)
     + (r.war ? SHIP_CLASSES.transport.cost[k] ?? 0 : 0);
   // like a player, it weighs what to build on a few colonies a month (the neediest first, then by turns)
   const focus = aiFocus(r.colonies.map((c) => c.state), month);
@@ -173,7 +174,13 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
     const at = byFreeYard(x).find((c) => !checkBuildRing(x, c.planet) && !lacks(available(x, c.planet), RING.cost));
     if (at) x = buildRing(x, at.planet);
   }
+  // jump gates (one at a time): toward the next system to survey first, else any lane out of its systems with none yet
   const next = surveyable(x)[0];
+  if (!x.yards.some((y) => y.kind === "gate")) {
+    const ways = byFreeYard(x).flatMap((c) => gateTargets(x, c.planet).filter((n) => !checkBuildGate(x, c.planet, n)).map((n) => ({ c, n })));
+    const gate = ways.find((w) => w.n === next) ?? ways[0];
+    if (gate) x = buildGate(x, gate.c.planet, gate.n);
+  }
   const from = [...x.colonies].sort((a, b) => b.state.orbitStock.alloys - a.state.orbitStock.alloys)[0];
   if (next !== undefined && from && !checkSurvey(x, from.planet, next)) x = survey(x, from.planet, next);
   return { rival: backToRival(r, x), galaxy: e.galaxy };

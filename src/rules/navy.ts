@@ -139,7 +139,7 @@ export function checkOrder(e: Empire, id: number, order: Order): string | null {
     if (!them.length) return "That fleet is gone";
     if (!e.known.includes(them[0].at) && !(them[0].to !== undefined && e.known.includes(them[0].to))) return "You can't see that fleet";
     const there = them[0].to ?? them[0].at, from = headedTo(e.warships, id);
-    if (there !== from && !pathBetween(e.galaxy, from, there).length) return "No lane leads there";
+    if (there !== from && !pathBetween(e.galaxy, from, there).length) return "No jump gate on the way there";
   }
   if (order.kind === "blockade") {
     if (!planetOf(e.galaxy, order.planet) || !reach(sysOf(order.planet))) return "Survey that system first";
@@ -164,7 +164,7 @@ export function checkSendFleet(e: Empire, id: number, to: number, queue = false)
   if (!ms.length) return "No such fleet";
   if (!e.known.includes(to)) return "Survey that system first";
   const from = queue ? endOf(e, id) : headedTo(e.warships, id);
-  if (from !== to && !pathBetween(e.galaxy, from, to).length) return "No lane leads there";
+  if (from !== to && !pathBetween(e.galaxy, from, to).length) return "No jump gate on the way there";
   return null;
 }
 /** Jump a fleet to a system (to park over `planet`, default your colony there, in `layer`): it spools up and then

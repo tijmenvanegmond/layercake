@@ -3,17 +3,18 @@ import assert from "node:assert/strict";
 import { apply } from "./engine.ts";
 import { COLONY_SHIP, FREIGHTER, GALAXY, POP, TRAVEL, YARD_QUEUE } from "./data.ts";
 import { generateGalaxy, laneNeighbours, pid, sysOf } from "./galaxy.ts";
-import { hops, travelTime, buildShip, buildFreighter, cancelYard, checkBuildFreighter, moveYard, shipMonths, yardQueue, shipyardsAt, checkBuildShip, checkPact, checkSend, checkSurvey, colonyOn, droneGoal, newEmpire, sendShip, setPact, shipInOrbit, shipsLeft, survey, surveyable, tickEmpire, withColony } from "./empire.ts";
-import { build, fly, landFirst, richColony, rockyPlanets } from "./testkit.ts";
+import { hops, travelTime, buildGate, checkBuildGate, gateTargets, buildShip, buildFreighter, cancelYard, checkBuildFreighter, moveYard, shipMonths, yardQueue, shipyardsAt, checkBuildShip, checkPact, checkSend, checkSurvey, colonyOn, droneGoal, sendShip, setPact, shipInOrbit, shipsLeft, survey, surveyable, tickEmpire, withColony } from "./empire.ts";
+import { build, fly, landFirst, richColony, rockyPlanets, openEmpire } from "./testkit.ts";
+import type { Empire } from "./empire.ts";
 
 test("a new empire has a system and no colonies", () => {
-  const e = newEmpire(5);
+  const e = openEmpire(5);
   assert.equal(e.colonies.length, 0);
   assert.ok(e.galaxy.systems[0].planets.length > 0);
 });
 
 test("the colony ship can be redirected until it lands", () => {
-  let e = newEmpire(1);
+  let e = openEmpire(1);
   const [a, b] = rockyPlanets(e);
   e = sendShip(e, a);
   assert.equal(e.colonies.length, 0, "in flight first");
@@ -32,7 +33,7 @@ test("the colony ship can be redirected until it lands", () => {
 
 test("gas giants can't be settled", () => {
   for (let seed = 1; seed < 50; seed++) {
-    const e = newEmpire(seed);
+    const e = openEmpire(seed);
     const g = e.galaxy.systems[0].planets.findIndex((p) => p.kind === "gas");
     if (g >= 0) { assert.match(checkSend(e, g)!, /Gas giants/); return; }
   }
@@ -40,7 +41,7 @@ test("gas giants can't be settled", () => {
 });
 
 test("tickEmpire advances landed colonies only", () => {
-  let e = newEmpire(1);
+  let e = openEmpire(1);
   const [a] = rockyPlanets(e);
   e = fly(sendShip(e, a));
   const orbiting = tickEmpire(e);
@@ -136,7 +137,7 @@ test("galaxies are seeded rings of systems with every system reachable", () => {
 });
 
 test("rivals start landed far around the ring and expand on their own", () => {
-  let e = newEmpire(3);
+  let e = openEmpire(3);
   assert.equal(e.rivals.length, 2);
   for (const r of e.rivals) {
     assert.ok(r.colonies[0].planet >= 100, "not in your home system");
@@ -149,7 +150,7 @@ test("rivals start landed far around the ring and expand on their own", () => {
 });
 
 test("contact, pacts and their research, and rival planets can be shared", () => {
-  let e = newEmpire(3);
+  let e = openEmpire(3);
   const r = e.rivals[0], home = sysOf(r.colonies[0].planet);
   assert.equal(checkPact(e, r.id), "You haven't met them");
   e = { ...e, known: [...e.known, home] };
@@ -177,7 +178,7 @@ test("colonies near a rival cause border friction", () => {
 });
 
 test("travel: flights take longer across lanes than inside a system", () => {
-  const e = newEmpire(4);
+  const e = openEmpire(4);
   const [a, b] = rockyPlanets(e);
   const inside = travelTime(e.galaxy, a, b);
   const far = e.galaxy.systems.findIndex((_, s) => hops(e.galaxy, 0, s) === 2);
@@ -186,3 +187,19 @@ test("travel: flights take longer across lanes than inside a system", () => {
   assert.equal(hops(e.galaxy, 0, 0), 0);
 });
 
+
+test("jump gates: with no gate nothing leaves the system; a shipyard builds one toward a neighbour, then drones go", () => {
+  const { e: open, a } = richColony();
+  let e: Empire = { ...open, galaxy: { ...open.galaxy, gates: [] } };
+  const [n] = gateTargets(e, a);
+  assert.ok(n !== undefined, "a lane out with no gate");
+  assert.match(checkSurvey(e, a, n) ?? "", /jump gate/);
+  assert.equal(checkBuildGate(e, a, n), null);
+  e = buildGate(e, a, n);
+  assert.match(checkBuildGate(e, a, n) ?? "", /already being built/);
+  e = build(e);
+  assert.deepEqual(e.galaxy.gates, [{ sys: sysOf(a), toward: n, by: "player" }]);
+  assert.ok(!gateTargets(e, a).includes(n));
+  assert.match(checkBuildGate(e, a, n) ?? "", /already has a gate/);
+  assert.equal(checkSurvey(e, a, n), null, "the lane is open now");
+});

@@ -1,11 +1,12 @@
 // The shipyard panel: one place to build every ship a colony's orbit can make, and what its slipways are working on.
 // The planet view's Yard tab and the system map (pick one of your colonies) show the same panel, and the system map
 // lists every yard in the system so a ship is two clicks away from anywhere you can see it.
-import { BELT, BODIES, COLONY_SHIP, RING, SHIP_CLASS_IDS, SHIP_CLASSES, SURVEY_SHIP } from "../rules/data.ts";
+import { BELT, BODIES, COLONY_SHIP, GATE, RING, SHIP_CLASS_IDS, SHIP_CLASSES, SURVEY_SHIP } from "../rules/data.ts";
 import type { ShipClass } from "../rules/data.ts";
-import { checkBuildDrone, checkBuildFreighter, checkBuildMiner, surveyCost, checkBuildRing, checkBuildShip, checkBuildWarship, colonyOn, holdOf, empireTechs, HULL_BY_ID, landed, shipMonths, shipyardsAt, yardQueue, warshipMonths, yardCheck } from "../rules/empire.ts";
+import { checkBuildDrone, checkBuildGate, checkBuildFreighter, checkBuildMiner, surveyCost, checkBuildRing, checkBuildShip, checkBuildWarship, colonyOn, holdOf, empireTechs, HULL_BY_ID, landed, shipMonths, shipyardsAt, yardQueue, warshipMonths, yardCheck } from "../rules/empire.ts";
 import type { Yard } from "../rules/empire.ts";
-import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
+import { gated, idxOf, laneNeighbours, planetOf, sysOf } from "../rules/galaxy.ts";
+import { gateArt } from "./movers.ts";
 import type { Resource, Stock } from "../rules/types.ts";
 import { SHIP_ART, spriteUrl } from "./sprites.ts";
 import { ui } from "./state.ts";
@@ -20,6 +21,10 @@ const shipArt = (cls: string, scale = 3) => {
   return `<img class="sprite" alt="" src="${spriteUrl(art, YOU)}" style="width:${art[0].length * scale}px;height:${art.length * scale}px">`;
 };
 
+const sysName = (s: number) => (ui.empire.known.includes(s) ? ui.empire.galaxy.systems[s].name : "unknown system");
+/** A jump gate as a small pixel icon (the ring the system map draws at a jump point). */
+const gateIcon = () => `<svg class="gate-icon" viewBox="0 0 28 28" width="28" height="28">${gateArt(14, 14, YOU)}</svg>`;
+
 /** What a slipway job is, for its row: art, name, and how many months it takes in all (for the progress bar). */
 function jobInfo(y: Yard): { art: string; name: string; months: number } {
   const e = ui.empire;
@@ -29,6 +34,7 @@ function jobInfo(y: Yard): { art: string; name: string; months: number } {
     case "miner": return { art: "⛏", name: "Mining ship", months: BELT.minerMonths };
     case "ring": return { art: "💍", name: "Ring habitat", months: RING.buildMonths };
     case "survey": return { art: shipArt("probe", 2), name: y.target === undefined ? "Survey drone" : `Survey drone to ${e.galaxy.systems[y.target].name}`, months: SURVEY_SHIP.prepMonths };
+    case "gate": return { art: gateIcon(), name: `Jump gate to ${sysName(y.target!)}`, months: GATE.months };
     default: return { art: "🚀", name: "Colony ship", months: shipMonths(e) };
   }
 }
@@ -68,6 +74,10 @@ function cards(k: number): Card[] {
     tip: "A little survey ship: it flies round this world scanning (high orbit the surface, low orbit underground) on its battery, and can fly on to other worlds. To chart a new system, use Survey on the galaxy map" });
   out.push({ name: "Mining ship", art: "⛏", cost: BELT.miner, months: BELT.minerMonths, why: checkBuildMiner(e, k), attrs: `data-buildminer="${k}"`,
     tip: "Works an asteroid belt: assign it on the system map" });
+  // a jump gate for each lane out of this system that has none yet (Tijmen 2026-12-19: no jumping to the next system without one)
+  for (const n of laneNeighbours(e.galaxy, sysOf(k))) if (!gated(e.galaxy, sysOf(k), n))
+    out.push({ name: `Gate to ${sysName(n)}`, art: gateIcon(), cost: GATE.cost, months: GATE.months, why: checkBuildGate(e, k, n), attrs: `data-buildgate="${k}" data-toward="${n}"`,
+      tip: `A jump gate at the jump point toward ${sysName(n)}: ships can only jump to the next system through a gate (one at either end opens the lane both ways, for everyone)` });
   if (techs.includes(RING.tech)) out.push({ name: "Ring habitat", art: "💍", cost: RING.cost, months: RING.buildMonths, why: checkBuildRing(e, k), attrs: `data-buildring="${k}"`,
     tip: `A spinning ring of ${BODIES.ring.size.min} segments round this planet, lived in from the inside. Grow it later two segments at a time` });
   return out;

@@ -4,7 +4,8 @@
 import { LAYERS, NAV } from "../rules/data.ts";
 import { RIVAL_BY_ID } from "../rules/empire.ts";
 import type { Flight } from "../rules/empire.ts";
-import { idxOf, laneNeighbours, planetOf, sysOf } from "../rules/galaxy.ts";
+import { gateAt, idxOf, laneNeighbours, planetOf, sysOf } from "../rules/galaxy.ts";
+import { holderColor } from "./war.ts";
 import { jumpAngle, navAt, navSegs } from "../rules/nav.ts";
 import type { NavPoint, Seg } from "../rules/nav.ts";
 import { TRAVEL } from "../rules/data.ts";
@@ -239,14 +240,30 @@ function orbiting(items: Item[]) {
   return lines;
 }
 
-/** The system map's jump points: one per lane, on the rim toward the system it leads to. */
+/** A jump gate drawn in pixels: a ring of 16 squares round the jump point, in its builder's colour, dark inside. */
+export function gateArt(x: number, y: number, color: string) {
+  let out = `<circle class="gate-core" cx="${f1(x)}" cy="${f1(y)}" r="7"/>`;
+  for (let k = 0; k < 16; k++) {
+    const a = (k / 16) * 2 * Math.PI, px = Math.round(x + Math.cos(a) * 11 - 2), py = Math.round(y + Math.sin(a) * 11 - 2);
+    out += `<rect x="${px}" y="${py}" width="4" height="4" fill="${k % 4 === 0 ? "#fff3d6" : color}"/>`;
+  }
+  return `<g class="gate-art">${out}</g>`;
+}
+/** The system map's jump points: one per lane, on the rim toward the system it leads to; a gate where one is built
+ *  (at either end of the lane opens it), else a dim marker no ship can jump through. */
 export function jumpPoints(s: number) {
-  return laneNeighbours(ui.empire.galaxy, s).map((n) => {
-    const [x, y] = jumpXY(s, n), [lx, ly] = jumpXY(s, n, NAV.jumpR - 26), name = known(n) ? sname(n) : "?";
-    return `<g class="jump ${known(n) ? "" : "dim"}" data-jump="${n}"><circle class="jump-hit" cx="${f1(x)}" cy="${f1(y)}" r="18"/>`
-      + `<rect class="jump-gate" x="${f1(x - 6)}" y="${f1(y - 6)}" width="12" height="12" transform="rotate(45 ${f1(x)} ${f1(y)})"/>`
+  const g = ui.empire.galaxy;
+  return laneNeighbours(g, s).map((n) => {
+    const [x, y] = jumpXY(s, n), [lx, ly] = jumpXY(s, n, NAV.jumpR - 30), name = known(n) ? sname(n) : "?", to = known(n) ? sname(n) : "an unsurveyed system";
+    const here = gateAt(g, s, n), far = gateAt(g, n, s), open = !!(here ?? far);
+    const job = ui.empire.yards.find((y) => y.kind === "gate" && y.target === n && sysOf(y.planet) === s);
+    const who = (by: string) => (by === "player" ? "yours" : `the ${RIVAL_BY_ID[by]?.name ?? "rivals"}'`);
+    const state = here ? `jump gate (${who(here.by)}): ships can jump to ${to}` : far ? `the gate on the far side (${who(far.by)}) opens it: ships can jump to ${to}`
+      : job ? `jump gate being built (${job.left} months): no ship can jump to ${to} yet` : `no jump gate: no ship can jump to ${to}. Build one at a shipyard in this system (Yard)`;
+    return `<g class="jump ${known(n) ? "" : "dim"} ${open ? "open" : "shut"}" data-jump="${n}"><circle class="jump-hit" cx="${f1(x)}" cy="${f1(y)}" r="18"/>`
+      + (here ? gateArt(x, y, holderColor(here.by)) : `<rect class="jump-gate" x="${f1(x - 6)}" y="${f1(y - 6)}" width="12" height="12" transform="rotate(45 ${f1(x)} ${f1(y)})"/>`)
       + `<text class="jump-name" x="${f1(lx)}" y="${f1(ly + 4)}">${name}</text>`
-      + `<title>Jump point to ${known(n) ? sname(n) : "an unsurveyed system"}${ui.fleet !== null || ui.army !== null ? ": right-click to send the picked fleet or army there" : ": click twice to go through"}</title></g>`;
+      + `<title>Jump point, ${state}${open ? (ui.fleet !== null || ui.army !== null ? ". Right-click to send the picked fleet or army there" : ". Click twice to go through") : ""}</title></g>`;
   }).join("");
 }
 

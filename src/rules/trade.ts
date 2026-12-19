@@ -109,7 +109,7 @@ export function checkTrade(e: Empire, r: Omit<Route, "id" | "priority">): string
   if (!LIFTABLE.includes(r.resource)) return "Unknown cargo";
   if (r.trade!.side === "sell" ? !(r.rule.kind === "fixed" && FREIGHT.amounts.includes(r.rule.amount))
     : r.rule.kind === "fixed" ? !FREIGHT.amounts.includes(r.rule.amount) : !FREIGHT.keepLevels.includes(r.rule.level)) return "Unknown rule";
-  if (!pathBetween(e.galaxy, sysOf(r.from), sysOf(r.to)).length) return "No open lane to them";
+  if (!pathBetween(e.galaxy, sysOf(r.from), sysOf(r.to)).length) return "No jump gate on the way to them";
   return null;
 }
 /** What keeps a trade route from flying this month (for the dispatcher and the route status), or null. */

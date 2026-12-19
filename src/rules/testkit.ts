@@ -3,11 +3,17 @@ import { COLONY_SHIP, FLIGHT } from "./data.ts";
 import { apply, check, economy, hoverOver, settle } from "./engine.ts";
 import { atWarWith, bestDrop, colonyOn, factionOf, holdOf, landersOf, newEmpire, orderDrop, othersOn, patchFaction, sendShip, tickEmpire, withColony } from "./empire.ts";
 import { sysOf } from "./galaxy.ts";
+import type { Galaxy } from "./galaxy.ts";
 import { newWarship } from "./war.ts";
 import type { Warship } from "./war.ts";
 import { groundOrders } from "./ground.ts";
 import type { Empire } from "./empire.ts";
 import type { GameState, TroopId, Troops } from "./types.ts";
+
+/** The galaxy with a jump gate on every lane (tests of other rules fly anywhere, as before gates). */
+export const allGates = (g: Galaxy): Galaxy => ({ ...g, gates: g.lanes.map(([a, b]) => ({ sys: a, toward: b, by: "player" })) });
+/** A new game whose lanes all have gates. */
+export const openEmpire = (seed: number): Empire => { const e = newEmpire(seed); return { ...e, galaxy: allGates(e.galaxy) }; };
 
 /** Run months until every ship (not freighters) has landed. */
 export function fly(e: Empire): Empire {
@@ -32,7 +38,7 @@ export function landFirst(e: Empire, planet: number): Empire {
 
 /** Land on a, grow its city and fill its stock, ready to build a ship. */
 export function richColony(seed = 1) {
-  let e = newEmpire(seed);
+  let e = openEmpire(seed);
   const [a, b] = rockyPlanets(e);
   e = landFirst(fly(sendShip(e, a)), a);
   const s = colonyOn(e, a)!.state;

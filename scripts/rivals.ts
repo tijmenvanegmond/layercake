@@ -9,6 +9,7 @@ const put = (k: string, v: number) => (agg[k] ??= []).push(v);
 let msLate = 0, msN = 0;
 for (const seed of SEEDS) {
   let e = newEmpire(seed);
+  if (process.env.OPEN) e = { ...e, galaxy: { ...e.galaxy, gates: e.galaxy.lanes.map(([a, b]) => ({ sys: a, toward: b, by: "player" })) } };
   let brown = 0, colMonths = 0;
   for (let m = 1; m <= MONTHS; m++) {
     const t = performance.now();
@@ -23,7 +24,7 @@ for (const seed of SEEDS) {
     const blocks = cs.flatMap((c) => c.state.blocks.filter((b) => b.owned && !b.holder && b.district));
     const ds = blocks.filter((b) => b.district !== "city"), cities = blocks.filter((b) => b.district === "city");
     const orb = cs.flatMap((c) => c.state.orbit.flatMap((o) => o));
-    put("colonies", cs.length); put("moons", kinds.filter((k) => k === "moon").length); put("rings", kinds.filter((k) => k === "ring").length);
+    put("colonies", cs.length); put("systems", new Set(cs.map((c) => Math.floor(c.planet / 100))).size); put("gates built", e.galaxy.gates.filter((g) => g.by === r.id).length); put("moons", kinds.filter((k) => k === "moon").length); put("rings", kinds.filter((k) => k === "ring").length);
     put("shared planets", cs.filter((c) => e.rivals.some((x) => x !== r && x.colonies.some((y) => y.planet === c.planet))).length);
     put("pops", Math.round(cs.reduce((t, c) => t + (c.state.pops ?? 0), 0)));
     put("alloys/mo", Math.round(cs.reduce((t, c) => t + economy(c.state).net.alloys + economy(c.state).orbitNet.alloys, 0)));

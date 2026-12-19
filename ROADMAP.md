@@ -576,3 +576,10 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Sight: half the planet from high orbit, a strip from low; ships fire no further than they see. Battles deal 40% a month, so they last; battleships fire a salvo every 3 months at the heaviest enemy anywhere over the planet. The battle show that stopped the clock is gone: fights are drawn live on the planet view.
 - Capture: a warship right in an enemy orbital's slot for 2 months takes it, if its side has a colony on that ring (else it stays switched off).
 - Next (Tijmen 2026-12-19): jump points as an orbit point with Jump Gates to reach the next system, then freighters as real ships docking at depots. Warships only so far: miners, colony ships and freighters still fly as before.
+
+## Jump gates (2026-12-19)
+- Tijmen: "we have to build jump gate at jump points to allow jumping to the next system. A new orbit point :)".
+- A lane can only be flown through a jump gate. One gate at either end opens it both ways, for every side, and every ship uses it (warships, colony ships, drones, freight). A new galaxy has none.
+- A shipyard builds a gate at the jump point toward a neighbour (Yard: "Gate to ...", 60 alloys + 100 minerals, 6 months). The system map draws a pixel ring at a gated jump point and a dashed marker at a shut one; the galaxy map dots shut lanes.
+- Rivals build them one at a time, toward the system they want to survey next first. Old saves get a gate on every lane a side already uses.
+- Not yet: ships parking at a jump point, or capturing or destroying a gate.

@@ -2,15 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DRONE, FLIGHT } from "./data.ts";
 import { newGame } from "./engine.ts";
-import { buildDrone, checkBuildDrone, checkProbeTo, checkRedirect, colonyOn, droneGoal, flyProbe, newEmpire, probeHeight, redirectShip, sendProbe, sendShip, survey, surveyable, tickEmpire } from "./empire.ts";
+import { buildDrone, checkBuildDrone, checkProbeTo, checkRedirect, colonyOn, droneGoal, flyProbe, probeHeight, redirectShip, sendProbe, sendShip, survey, surveyable, tickEmpire } from "./empire.ts";
 import type { Empire } from "./empire.ts";
 import { pid } from "./galaxy.ts";
-import { build, fly, richColony, rockyPlanets } from "./testkit.ts";
+import { build, fly, richColony, rockyPlanets, openEmpire } from "./testkit.ts";
 
 const months = (e: Empire, n: number) => { for (let k = 0; k < n; k++) e = tickEmpire(e); return e; };
 
 test("a colony ship arrives with its survey drones, which fly round, sweep on battery, and fly on to other worlds", () => {
-  let e = newEmpire(4);
+  let e = openEmpire(4);
   const [a, b] = rockyPlanets(e);
   e = fly(sendShip(e, a));
   assert.equal(e.probes.length, DRONE.carried);
@@ -37,7 +37,7 @@ test("a colony ship arrives with its survey drones, which fly round, sweep on ba
 });
 
 test("a colony ship in orbit flies on to another world, keeping what it scanned on the chart", () => {
-  let e = newEmpire(4);
+  let e = openEmpire(4);
   const [a, b] = rockyPlanets(e);
   e = fly(sendShip(e, a));
   e = months(e, 2); // its sweeps

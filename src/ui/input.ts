@@ -6,7 +6,7 @@ import { BOMBARDS } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
 import { checkDetach, checkScrap, checkTransfer, detachShip, scrapShip, shipName, transferShip, checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
 import type { Order, Stance } from "../rules/navy.ts";
-import { buildDrone, checkBuildDrone, droneGoal, buildMiner, buildRing, cancelYard, moveYard, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, recallFromBelt, sendMiner, checkBoard, boardGarrison, callTransports, checkBoardGarrison, checkCallTransports, checkLandFleet, checkUnload, landFleet, unload } from "../rules/empire.ts";
+import { buildDrone, buildGate, checkBuildGate, checkBuildDrone, droneGoal, buildMiner, buildRing, cancelYard, moveYard, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, recallFromBelt, sendMiner, checkBoard, boardGarrison, callTransports, checkBoardGarrison, checkCallTransports, checkLandFleet, checkUnload, landFleet, unload } from "../rules/empire.ts";
 import { attackFleet, carriersOf, commandTo, pickArmy, pickCiv, pickFleet, pickGarrison, pickMiner, pickShip, refreshPlan, showForces } from "./command.ts";
 import { minerName } from "./mining.ts";
 import { focusOn } from "./camera.ts";
@@ -528,6 +528,11 @@ document.addEventListener("click", (e) => {
     const k = Number(el.dataset.builddrone), why = checkBuildDrone(ui.empire, k);
     if (why) { sfx.error(); toast(why, "bad"); }
     else { ui.empire = buildDrone(ui.empire, k); save(); sfx.click(); toast(`🛰 Survey drone ${slipNote(k)}`, "good"); }
+  }
+  else if (el.dataset.buildgate) {
+    const k = Number(el.dataset.buildgate), n = Number(el.dataset.toward), why = checkBuildGate(ui.empire, k, n);
+    if (why) { sfx.error(); toast(why, "bad"); }
+    else { ui.empire = buildGate(ui.empire, k, n); save(); sfx.build(); toast(`Jump gate ${slipNote(k)}`, "good"); }
   }
   else if (el.dataset.buildminer) {
     const k = Number(el.dataset.buildminer), why = checkBuildMiner(ui.empire, k);

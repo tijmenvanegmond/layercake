@@ -152,7 +152,7 @@ export function checkMove(e: Empire, from: number, to: number): string | null {
   if (from === to) return "Already there";
   if (!stationed(e.warships, from).length) return "No warships parked there";
   if (!e.known.includes(to)) return "Survey that system first";
-  if (!pathBetween(e.galaxy, from, to).length) return "No lane leads there";
+  if (!pathBetween(e.galaxy, from, to).length) return "No jump gate on the way there";
   return null;
 }
 /** Every warship parked at `from` jumps to `to` (as one stack), to park over `planet` (default: your colony there,

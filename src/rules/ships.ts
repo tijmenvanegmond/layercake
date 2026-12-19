@@ -3,12 +3,12 @@ import { sameWorld } from "./climate.ts";
 import { aiMiners, bestJob, minerTime, checkJob, idleMiner, mineMonth, minersOn, orderMiner, ringBody, ringColony } from "./bodies.ts";
 import type { Job } from "./bodies.ts";
 import { driftDebris } from "./debris.ts";
-import { BELT, BODIES, COLONY_SHIP, DIPLOMACY, DRONE, HULLS, POP, RING, SHIP_CLASSES, SURVEY_SHIP, YARD_QUEUE } from "./data.ts";
+import { BELT, BODIES, COLONY_SHIP, DIPLOMACY, DRONE, GATE, HULLS, POP, RING, SHIP_CLASSES, SURVEY_SHIP, YARD_QUEUE } from "./data.ts";
 import type { ShipClass } from "./data.ts";
 import { bodyOfClass, newGame, ORBITAL_BY_ID, orbitals, TECH_BY_ID, techMult, techSum, yardsBlocked } from "./engine.ts";
 import { allSides, colonyOn, empireTechs, gone, HOME, landed, othersOn, playerSide, rivalName, shipInOrbit, shipsLeft, sideName, systemsOf, withColony } from "./factions.ts";
 import type { Colony, Empire, Flight, Rival, Yard } from "./factions.ts";
-import { laneNeighbours, pathBetween, pid, planetOf, sysOf, travelTime } from "./galaxy.ts";
+import { gateAt, gated, laneNeighbours, pathBetween, pid, planetOf, sysOf, travelTime } from "./galaxy.ts";
 import { draft, draftable } from "./ground.ts";
 import { available, deliver, newHull } from "./logistics.ts";
 import { freeLand, syncRing } from "./shared.ts";
@@ -42,6 +42,8 @@ export function checkSend(e: Empire, planet: number): string | null {
   if (here) return landed(here) ? "You already have a colony here" : "Your ship is already here";
   if (e.fleet.some((f) => f.kind === "colony" && f.to === planet)) return "Your ship is already on its way here";
   if (shipsLeft(e) <= 0 && !shipInOrbit(e)) return "No colony ship ready: build one at a colony with a grown city";
+  const from = shipsLeft(e) > 0 ? launchSite(e, planet) : shipInOrbit(e)!.planet;
+  if (!pathBetween(e.galaxy, sysOf(from), sysOf(planet)).length) return "No jump gate on the way: build one at a shipyard";
   return null;
 }
 
@@ -230,7 +232,7 @@ export function buildWarship(e: Empire, planet: number, cls: ShipClass = "frigat
 /** Shipyards work a month; finished ships join the spare pool. */
 /** `drones`: your side, whose survey jobs are survey drones (probes.ts) that fly on to their system and stay; a
  *  rival's (they don't fly drones) are survey ships that chart the system on arrival and are gone. */
-export function shipyards(e: Empire, news: LogEntry[], drones = false): Empire {
+export function shipyards(e: Empire, news: LogEntry[], drones = false, by = "player"): Empire {
   if (!e.yards.length) return e;
   // goods still on their way: take what has arrived at this depot; no work until it is all here
   // each colony's slipways work the first jobs (in order) that have all their goods; the rest wait their turn
@@ -269,6 +271,11 @@ export function shipyards(e: Empire, news: LogEntry[], drones = false): Empire {
       galaxy = { ...galaxy, systems: galaxy.systems.map((x, i) => (i === sysOf(y.planet) ? { ...x, planets: [...x.planets, body] } : x)) };
       colonies = [...colonies, { planet: pid(sysOf(y.planet), k), state: ringColony(body, empireTechs(e)) }];
       news.push({ tick: e.month, text: `${body.name} is finished: its first settlers moved in`, kind: "good" });
+    }
+    else if (y.kind === "gate") {
+      const sys = sysOf(y.planet), toward = y.target!;
+      if (!gateAt(galaxy, sys, toward)) galaxy = { ...galaxy, gates: [...galaxy.gates, { sys, toward, by }] };
+      news.push({ tick: e.month, text: `Jump gate to ${galaxy.systems[toward].name} is open: ships can jump there`, kind: "good" });
     }
     else if (y.kind === "miner") { miners.push({ id: id++, at: y.planet, auto: true, hold: {} }); news.push({ tick: e.month, text: `Mining ship ready at ${name}: on auto it finds its own belt or debris. Pick it on the system map to give it orders`, kind: "good" }); }
     else if (y.kind === "warship") { warships.push(newWarship(id++, sysOf(y.planet), y.planet, planetOf(galaxy, y.planet)?.kind === "ring" ? 0 : 1, y.cls)); news.push({ tick: e.month, text: `New ${SHIP_CLASSES[y.cls ?? "frigate"].name.toLowerCase()} at ${name}`, kind: "good" }); }
@@ -398,6 +405,27 @@ export function pay(e: Empire, job: Yard, cost: Partial<Stock>): Empire {
 }
 export const lacks = (stock: Stock, cost: Partial<Stock>) => (Object.entries(cost) as [Resource, number][]).find(([k, v]) => stock[k] < v);
 
+// ------------------------------------------------------------------ jump gates
+/** The systems this colony's system has an FTL lane to but no gate on it yet (where its shipyard could put one up). */
+export const gateTargets = (e: Empire, planet: number) => laneNeighbours(e.galaxy, sysOf(planet)).filter((n) => !gated(e.galaxy, sysOf(planet), n));
+/** Why this colony's shipyard can't build a jump gate toward system `toward`, or null. */
+export function checkBuildGate(e: Empire, planet: number, toward: number): string | null {
+  const s = sysOf(planet);
+  if (!laneNeighbours(e.galaxy, s).includes(toward)) return "No FTL lane leads there";
+  if (gated(e.galaxy, s, toward)) return "That lane already has a gate";
+  if (e.yards.some((y) => y.kind === "gate" && y.target === toward && sysOf(y.planet) === s)) return "A gate there is already being built";
+  const busy = yardCheck(e, planet);
+  if (busy) return busy;
+  const short = lacks(available(e, planet), GATE.cost);
+  return short ? `Needs ${short[1]} ${short[0]} in orbit` : null;
+}
+/** Order a jump gate at the jump point toward `toward`, from this colony's shipyard (paid from orbit like a ship). */
+export function buildGate(e: Empire, planet: number, toward: number): Empire {
+  const why = checkBuildGate(e, planet, toward);
+  if (why) throw new Error(why);
+  return pay(e, { planet, left: GATE.months, kind: "gate", target: toward }, GATE.cost);
+}
+
 // ------------------------------------------------------------------ surveying the galaxy
 /** Systems you could survey next: unknown, and on an FTL lane from a system you know. */
 export const surveyable = (e: Empire) => [...new Set(e.known.flatMap((s) => laneNeighbours(e.galaxy, s)))].filter((s) => !e.known.includes(s));
@@ -410,6 +438,7 @@ export function checkSurvey(e: Empire, from: number, system: number): string | n
   if (e.fleet.some((f) => f.kind === "survey" && sysOf(f.to) === system) || e.probes.some((d) => d.trip && sysOf(d.trip.to) === system)
     || e.yards.some((y) => y.kind === "survey" && y.target === system)) return "A survey drone is already on its way";
   if (!surveyable(e).includes(system)) return "No FTL lane from a system you know";
+  if (!pathBetween(e.galaxy, sysOf(from), system).length) return "No jump gate on the way: build one at a shipyard";
   const busy = yardCheck(e, from);
   if (busy) return busy;
   const short = lacks(available(e, from), surveyCost(e));

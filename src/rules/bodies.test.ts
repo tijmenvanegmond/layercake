@@ -4,11 +4,11 @@ import { BELT, BODIES, DEBRIS, RING, SHIP_CLASSES } from "./data.ts";
 import { beltYield, minerIncome, ringColony } from "./bodies.ts";
 import { addDebris, driftDebris, goodsIn, takeDebris, wreckOf } from "./debris.ts";
 import { apply, check, hoverOver, economy, extendCost, extendSlots, launchCapacity, mateOf, newGame, order, tick } from "./engine.ts";
-import { buildMiner, buildRing, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, checkSend, colonyOn, dropTargets, landersOf, minersAt, newEmpire, recallFromBelt, sendMiner, tickEmpire, withColony } from "./empire.ts";
+import { buildMiner, buildRing, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, checkSend, colonyOn, dropTargets, landersOf, minersAt, recallFromBelt, sendMiner, tickEmpire, withColony } from "./empire.ts";
 import type { Empire } from "./empire.ts";
 import { pid, planetOf, sysOf } from "./galaxy.ts";
 import { generateSystem } from "./system.ts";
-import { build, commandGround, dropAll, richColony, troopsOver, withShipyard } from "./testkit.ts";
+import { build, commandGround, dropAll, richColony, troopsOver, withShipyard, openEmpire } from "./testkit.ts";
 import { newWarship } from "./war.ts";
 import type { GameState, SystemPlanet } from "./types.ts";
 
@@ -29,7 +29,7 @@ test("moons and belts: seeded, listed after the planets, which stay exactly as b
 });
 
 test("moons are settled like planets, with cheap launches; belts can't be settled", () => {
-  const e = { ...newEmpire(3), known: Array.from({ length: 12 }, (_, i) => i) };
+  const e = { ...openEmpire(3), known: Array.from({ length: 12 }, (_, i) => i) };
   const all = e.galaxy.systems.flatMap((s, si) => s.planets.map((p, k) => ({ p, id: pid(si, k) })));
   const moon = all.find((x) => x.p.kind === "moon")!, belt = all.find((x) => x.p.kind === "belt")!;
   assert.equal(checkSend(e, moon.id), null);
@@ -148,7 +148,7 @@ test("mining ships in a system an enemy fleet holds are caught, and leave a litt
 });
 
 test("rivals put mining ships on belts in systems they hold", () => {
-  let e = newEmpire(2);
+  let e = openEmpire(2);
   const home = Math.floor(e.rivals[0].colonies[0].planet / 100);
   ({ e } = addBelt(e, home, 6, 9));
   e = { ...e, rivals: e.rivals.map((x, i) => (i === 0 ? { ...x, colonies: x.colonies.map((c) => ({ ...c, state: { ...c.state, orbitStock: { ...c.state.orbitStock, alloys: 500, minerals: 500 } } })) } : x)) };
@@ -260,7 +260,7 @@ test("rivals invade your ring habitats too", () => {
 });
 
 test("a grown rival builds ring habitats: the finished ring joins the galaxy and is lived in", () => {
-  let e = newEmpire(2);
+  let e = openEmpire(2);
   const r0 = e.rivals[0], home = r0.colonies[0];
   const lots = { minerals: 5000, food: 500, alloys: 5000, research: 0 };
   // four colonies' worth (copies of its home), Habitat Rings known, goods in orbit
