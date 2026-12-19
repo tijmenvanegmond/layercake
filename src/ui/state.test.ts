@@ -380,3 +380,17 @@ test("a version 33 save loads: a colony ship in orbit flies now, its satellites 
   assert.ok(s.empire.colonies.every((x) => !("scansLeft" in x.state)));
   assert.deepEqual([s.empire.probes, s.empire.charts], [[], {}]);
 });
+
+test("a version 34 save from before survey drones loads: every side gets no drones and no charts", () => {
+  let e = newEmpire(6);
+  const [a] = rockyPlanets(e);
+  e = fly(sendShip(e, a));
+  const old = JSON.parse(JSON.stringify({ version: 34, empire: e, colony: a }));
+  delete old.empire.probes; delete old.empire.charts;
+  for (const r of old.empire.rivals) { delete r.probes; delete r.charts; }
+  const s = migrate(old)!;
+  assert.equal(s.version, SAVE_VERSION);
+  assert.deepEqual([s.empire.probes, s.empire.charts], [[], {}]);
+  assert.ok(s.empire.rivals.every((r) => Array.isArray(r.probes) && typeof r.charts === "object"));
+  assert.ok(s.empire.colonies[0].state.ship, "the colony ship in orbit is kept");
+});
