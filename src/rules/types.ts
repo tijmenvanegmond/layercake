@@ -109,7 +109,10 @@ export interface Stack { id: number; block: number; units: number; troops: Troop
   /** Split off by hand (Tijmen 2026-12-13): never merged with another stack on its block until you merge them. */
   apart?: boolean;
   /** The way it last stepped round the ring (1: up the block numbers, -1: down), for which way it faces on screen. */
-  face?: 1 | -1 }
+  face?: 1 | -1;
+  /** Waiting to go up (armies.ts callTransports, Tijmen 2026-12-19 "right click a army into orbit, transports get
+   *  there"): it boards the first transports with seats over its planet. */
+  embark?: boolean }
 export interface TroopDef {
   id: TroopId | "infantry";
   name: string;

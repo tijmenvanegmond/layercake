@@ -783,12 +783,6 @@ export const HAPPY = {
   ai: { unhappy: 45, levyOff: 0.4 },
 };
 
-/** Invasion campaigns (campaigns.ts; Tijmen 2026-12-18 "invading is a bit too tedious, managing armies is a drag"):
- *  one order on an enemy colony, and troop ships gather, drop and march on their own.
- *  `odds`: the force (after the pods expected shot down) it gathers against the defenders' strength before the first drop
- *  (and keeps topped up with reinforcements while the ground war lasts). `pipeline`: troop ships on the slipway or in
- *  flight at once. `maxShot`: it waits rather than drop while more than this share of the pods would be shot down. */
-export const CAMPAIGN = { odds: 1.5, pipeline: 2, maxShot: 0.5 };
 
 /** Armies (Tijmen 2026-12-18: "you recruit armies at military districts"): a military district (or a Military City)
  *  trains one army at a time: `months` after the order, `units` infantry (times the district's LEVELS.output, plus Ground
@@ -810,6 +804,9 @@ export const GROUND = {
    *  colony's food runs out (depot and store), each of its stacks on the ring loses this share of its strength a month. */
   rations: 6,
   hunger: 0.1,
+  /** Transports pick troops up and set them down from low orbit right over them (Tijmen 2026-12-19): a transport
+   *  in a low slot this many blocks from the troops' block or less. */
+  pickup: 2,
   /** Months of winning to take one block: 1, +1 across a cliff, + the city's level for a city. */
   cliffExtra: 1,
   /** City defences shoot down landing troops: this share per city level the defender holds on the ring, up to flakMax. */

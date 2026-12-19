@@ -1,7 +1,7 @@
 // Ground stacks on the ring in view (Tijmen 2026-12-10: pods land on a tile and you move the troops from there).
 // Draws every side's stacks as chips over their blocks, your orders as paths along the ring, and the panel rows to
 // muster, pick, stop and stand down. The rules are ../rules/ground.ts (march, orderMove, muster, standDown).
-import { checkBoard, othersOn, colonyOn, RIVAL_BY_ID, seatsOver, shellingOf, transportsOver } from "../rules/empire.ts";
+import { checkBoard, checkCallTransports, othersOn, colonyOn, RIVAL_BY_ID, seatsLow, shellingOf } from "../rules/empire.ts";
 import { armyStrength, checkMove, checkMuster, fightMods, musterSite, routeOf, splitPart, stackAt, stacksOf, stepCost, strength, walkCost } from "../rules/ground.ts";
 import type { GameState, Stack, Troops } from "../rules/types.ts";
 import { ui } from "./state.ts";
@@ -90,7 +90,7 @@ export function stacksSvg(planet: number, s: GameState): string {
   for (const b of new Set(list.filter((y) => y.by === "player").map((y) => y.x.block))) {
     const here = list.filter((y) => y.by === "player" && y.x.block === b), sel = here.some((y) => y.x.id === ui.stack);
     const pick = sel && here.length > 1 ? here[(here.findIndex((y) => y.x.id === ui.stack) + 1) % here.length] : here[0];
-    out += `<path class="ghit${sel ? " sel" : ""}" data-i="${b}" data-stack="${pick.x.id}" d="${wedge(n, b, [top(s, b) - 4, top(s, b) + 34])}"><title>${esc(`Your troops on block ${b + 1}: ${here.map((y) => mixOf(y.x)).join("; ")}. ${sel ? "Right-click a block to send them" : "Click to pick"}`)}</title></path>`;
+    out += `<path class="ghit${sel ? " sel" : ""}" data-i="${b}" data-stack="${pick.x.id}" d="${wedge(n, b, [top(s, b) - 4, top(s, b) + 34])}"><title>${esc(`Your troops on block ${b + 1}: ${here.map((y) => mixOf(y.x)).join("; ")}. ${sel ? "Right-click a block to send them, orbit to call transports" : "Click to pick"}`)}</title></path>`;
   }
   // chips: one per stack, stacked outward when several stand on a block
   const seen = new Map<number, number>();
@@ -99,7 +99,7 @@ export function stacksSvg(planet: number, s: GameState): string {
     const a = ang(n, x.block), r = top(s, x.block) + 66 + k * 20, [cx, cy] = xy(r, a);
     const mine = by === "player", sel = mine && x.id === ui.stack, color = colorOf(by), count = heads(x);
     const w = 18 + String(count).length * 7;
-    const tip = `${nameOf(by)} troops on block ${x.block + 1}: ${mixOf(x)} (strength ${Math.round(strength(x))})${x.to !== undefined ? `, headed for block ${x.to + 1}` : ""}${mine ? (sel ? ". Right-click a block to send them" : ". Click to pick") : ""}`;
+    const tip = `${nameOf(by)} troops on block ${x.block + 1}: ${mixOf(x)} (strength ${Math.round(strength(x))})${x.to !== undefined ? `, headed for block ${x.to + 1}` : ""}${mine ? (sel ? ". Right-click a block to send them, orbit to call transports" : ". Click to pick") : ""}`;
     out += `<g class="gstack${mine ? " mine" : " foe"}${sel ? " sel" : ""}" ${mine ? `data-stack="${x.id}"` : ""} transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)})"><title>${esc(tip)}</title>`
       + `<rect x="${-w / 2}" y="-8" width="${w}" height="16" rx="2" stroke="${color}"/>`
       // a pixel helmet
@@ -147,7 +147,7 @@ export function stackBody(k: number, x: Stack): string {
   return `<div class="fmix">${heads(x)} · ${stackDoing(k, x)}</div><div class="row fverbs">`
     + (x.to !== undefined ? `<button data-stackstop="${x.id}" data-gp="${k}" title="Stop where it stands">■</button>` : "")
     + (home ? `<button data-standdown="${x.id}" data-gp="${k}" title="Stand down: back into the garrison (defends every block you hold, never attacks)">⌂</button>` : "")
-    + (home && transportsOver(ui.empire, "player", k).length ? (() => { const why = checkBoard(ui.empire, k, x.id); return `<button data-board="${x.id}" data-gp="${k}" ${why ? `disabled title="${why}"` : `title="Board the transports overhead (${Math.floor(seatsOver(ui.empire, "player", k))} seats free): then pick the army and right-click where they go"`}>⬆</button>`; })() : "")
+    + (!s.blocks[x.block].holder ? (() => { const why = checkCallTransports(ui.empire, k, x.id), now = !checkBoard(ui.empire, k, x.id); return `<button data-board="${x.id}" data-gp="${k}" ${why ? `disabled title="${why}"` : `title="${now ? `Board the transports in low orbit over them (${seatsLow(ui.empire, k, x.block)} seats free)` : "Call transports down to low orbit over them: they board when they get here"}. Or right-click orbit with the army picked"`}>⬆</button>`; })() : "")
     + (splitPart(x, "half") ? `<button data-split="half" data-sid="${x.id}" data-gp="${k}" title="Split in two: half of every kind of troop forms a stack of its own here">½ Split</button>` : "")
     + (splitPart(x, "guns") ? `<button data-split="guns" data-sid="${x.id}" data-gp="${k}" title="Detach the guns with a quarter of the infantry as escort">✂ Guns</button>` : "")
     + (stackAt(s, x.block).length > 1 && stackAt(s, x.block)[0].id === x.id ? `<button data-merge="${x.block}" data-gp="${k}" title="Merge your stacks on block ${x.block + 1} into one">⇉</button>` : "")

@@ -4,7 +4,6 @@
 // This file holds a new game and the monthly tick; the rest lives in factions.ts (shapes, sides, shared planets),
 // ships.ts (flights, yards, surveys, miners), armies.ts, rivals.ts and invasions.ts, all re-exported here.
 import { aiLand } from "./ai.ts";
-import { campaignMonth } from "./campaigns.ts";
 import { COLONY_SHIP, HAPPY, MARKET, RIVALS, SHARED } from "./data.ts";
 import { newGame, popNews, tick } from "./engine.ts";
 import { deserted, newFaction, dropColony, gone, HOME, landed, r2, RIVAL_BY_ID, rivalName, setColony, sharedViews, sideName, sideOf, sides, syncPlanets } from "./factions.ts";
@@ -13,6 +12,7 @@ import { generateGalaxy, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import { bombardment, groundWar, landings } from "./invasions.ts";
 import { berth, skyFire } from "./berths.ts";
+import { embarkMonth, landOrders } from "./armies.ts";
 import { zonesMonth } from "./zones.ts";
 import { dispatch, newHull, withNearby } from "./logistics.ts";
 import { besidesRepairs, navyMonth } from "./navy.ts";
@@ -38,7 +38,6 @@ export * from "./invasions.ts";
 export * from "./berths.ts";
 export * from "./zones.ts";
 export * from "./formations.ts";
-export * from "./campaigns.ts";
 export * from "./probes.ts";
 
 export function newEmpire(seed: number): Empire {
@@ -69,7 +68,7 @@ export function tickEmpire(e: Empire): Empire {
   // spare power (batteries full) is sold for credits
   const credits = r2(e.credits + powerSales(e.colonies));
   let next: Empire = { ...e, month, credits, colonies: e.colonies.map((c) => (landed(c) || c.state.ship ? { ...c, state: tick(c.state) } : c)) };
-  next = landings(next, news);
+  next = landings(embarkMonth(landOrders(next), news), news);
   next = researchMonth(next, news, month);
   next = withNearby(shipyards(arrivals(dispatch(withNearby(next)), news), news, true));
   next = probesMonth(next, news);
@@ -99,7 +98,6 @@ export function tickEmpire(e: Empire): Empire {
   next = bombardment(next, news);
   next = syncPlanets(next);
   next = groundWar(next, news);
-  next = campaignMonth(next, news);
   next = migration(next, news);
   next = moods(next);
   next = abandonment(next, news);
