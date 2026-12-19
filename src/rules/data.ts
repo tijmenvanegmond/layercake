@@ -804,6 +804,9 @@ export const GROUND = {
    *  colony's food runs out (depot and store), each of its stacks on the ring loses this share of its strength a month. */
   rations: 6,
   hunger: 0.1,
+  /** Transports pick troops up and set them down from low orbit right over them (Tijmen 2026-12-19): a transport
+   *  in a low slot this many blocks from the troops' block or less. */
+  pickup: 2,
   /** Months of winning to take one block: 1, +1 across a cliff, + the city's level for a city. */
   cliffExtra: 1,
   /** City defences shoot down landing troops: this share per city level the defender holds on the ring, up to flakMax. */

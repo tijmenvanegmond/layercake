@@ -104,7 +104,8 @@ export function landings(e: Empire, news: LogEntry[]): Empire {
     for (const l of landersOf(next, by)) {
       const en = enemyOn(next, by, l.planet);
       if (!en) {
-        if (l.drop !== undefined) next = setDrop(next, by, l.planet, undefined);
+        // (your landing order over your own land stays: the transports carry it down there, armies.ts landOrders)
+        if (l.drop !== undefined && !mine) next = setDrop(next, by, l.planet, undefined);
         // over a colony of its own: a rival's army comes down into the garrison; yours does when enemy warships are
         // over it and none of yours (Tijmen 2026-12-11: troops shouldn't idle in orbit through a blockade)
         const home = sideOf(next, by).find((c) => c.planet === l.planet && c.state.phase === "colony");

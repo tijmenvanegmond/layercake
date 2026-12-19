@@ -6,7 +6,7 @@ import { BOMBARDS } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
 import { checkDetach, checkScrap, checkTransfer, detachShip, scrapShip, shipName, transferShip, checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
 import type { Order, Stance } from "../rules/navy.ts";
-import { buildMiner, buildRing, cancelYard, moveYard, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, recallFromBelt, sendMiner, board, boardGarrison, callTransports, checkBoardGarrison, checkCallTransports, checkLandFleet, checkUnload, landFleet, seatsOver, unload } from "../rules/empire.ts";
+import { buildMiner, buildRing, cancelYard, moveYard, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, recallFromBelt, sendMiner, checkBoard, boardGarrison, callTransports, checkBoardGarrison, checkCallTransports, checkLandFleet, checkUnload, landFleet, unload } from "../rules/empire.ts";
 import { attackFleet, commandTo, pickArmy, pickCiv, pickFleet, pickGarrison, pickMiner, pickShip, refreshPlan, showForces } from "./command.ts";
 import { minerName } from "./mining.ts";
 import { focusOn } from "./camera.ts";
@@ -238,7 +238,12 @@ svg.addEventListener("click", (e) => {
     // picking where troops aboard transports land on your own colony
     const why = checkUnload(ui.empire, ui.drop, t.block);
     if (why) { reject(t, why); sfx.error(); }
-    else { ui.empire = unload(ui.empire, ui.drop, t.block); ui.drop = null; ui.army = null; save(); sfx.build(); toast(`⬇ Troops unloaded on block ${t.block + 1}`, "good"); }
+    else {
+      const p = ui.drop;
+      ui.empire = unload(ui.empire, p, t.block); ui.drop = null; ui.army = null; save(); sfx.build();
+      const now = !ui.empire.warships.some((w) => w.drop === t.block && aboard(w) > 0 && overPlanet(w) === p);
+      toast(now ? `⬇ Troops unloaded on block ${t.block + 1}` : `⬇ Troops land on block ${t.block + 1} once the transports are in low orbit over it`, "good");
+    }
     render(); return;
   }
   if (ui.drop !== null && ui.drop === ui.colony && t.level === undefined) {
@@ -274,9 +279,9 @@ svg.addEventListener("contextmenu", (e) => {
       const why = checkCallTransports(ui.empire, ui.colony, picked.id);
       if (why) { sfx.error(); toast(why, "bad"); }
       else {
-        const before = seatsOver(ui.empire, "player", ui.colony) >= 1;
+        const before = !checkBoard(ui.empire, ui.colony, picked.id);
         ui.empire = callTransports(ui.empire, ui.colony, picked.id); ui.stack = null; save(); sfx.orbit();
-        toast(before ? "⬆ Troops aboard the transports overhead" : "⬆ Transports on their way: the troops board when they arrive", "good");
+        toast(before ? "⬆ Troops aboard the transports overhead" : "⬆ Transports on their way down to low orbit over the troops: they board when they get there", "good");
       }
     } else if (t && t.level === undefined) {
       const why = checkMove(ui.state, picked.id, t.block);
@@ -294,9 +299,9 @@ svg.addEventListener("contextmenu", (e) => {
     const why = checkLandFleet(ui.empire, ui.fleet, ui.colony, ground.block);
     if (why) { reject(ground, why); sfx.error(); }
     else {
-      const here = !enemyOn(ui.empire, "player", ui.colony) && ui.empire.warships.filter((w) => w.fleet === ui.fleet && aboard(w) > 0).every((w) => !flying(w) && overPlanet(w) === ui.colony);
       ui.empire = landFleet(ui.empire, ui.fleet, ui.colony, ground.block); save(); sfx.build();
-      toast(here ? `⬇ Troops landed on block ${ground.block + 1}` : `⬇ Troops land on block ${ground.block + 1} once the fleet is over it`, "good");
+      const here = !ui.empire.warships.some((w) => w.fleet === ui.fleet && aboard(w) > 0);
+      toast(here ? `⬇ Troops landed on block ${ground.block + 1}` : `⬇ Troops land on block ${ground.block + 1} once the fleet is in low orbit over it`, "good");
     }
     closeMenu(); render(); return;
   }
@@ -618,7 +623,7 @@ document.addEventListener("click", (e) => {
       else if (el.dataset.stackstop) { const id = Number(el.dataset.stackstop), x = st.stacks?.find((y) => y.id === id); if (x) put(orderMove(st, id, x.block)); sfx.click(); }
       else if (el.dataset.split) { const id = Number(el.dataset.sid), next = splitStack(st, id, el.dataset.split as "half" | "guns"); put(next); ui.stack = Math.max(...(next.stacks ?? []).map((y) => y.id)); sfx.click(); toast("🪖 Split: the new stack is picked, right-click a block to send it", "good"); }
       else if (el.dataset.merge) { put(mergeStacks(st, Number(el.dataset.merge))); ui.stack = colonyOn(ui.empire, k)!.state.stacks?.find((y) => y.block === Number(el.dataset.merge))?.id ?? null; sfx.click(); }
-      else if (el.dataset.board) { const id = Number(el.dataset.board); ui.empire = board(ui.empire, k, id); save(); if (ui.stack === id) ui.stack = null; sfx.orbit(); toast("⬆ Troops aboard the transports: pick the army to send it", "good"); }
+      else if (el.dataset.board) { const id = Number(el.dataset.board), now = !checkBoard(ui.empire, k, id); ui.empire = callTransports(ui.empire, k, id); save(); if (ui.stack === id) ui.stack = null; sfx.orbit(); toast(now ? "⬆ Troops aboard the transports: pick the army to send it" : "⬆ Transports on their way down to low orbit over the troops: they board when they get there", "good"); }
       else if (el.dataset.standdown) { put(standDown(st, Number(el.dataset.standdown))); if (ui.stack === Number(el.dataset.standdown)) ui.stack = null; sfx.click(); }
     }
   }

@@ -5,7 +5,7 @@ import { armyStrength, checkRecruit, dirOf, draftable, fronts, garrisonCap, recr
 import type { Resource } from "../rules/types.ts";
 import { RES_SHORT } from "./util.ts";
 import type { Troops } from "../rules/types.ts";
-import { atWarWith, bombarding, checkBoardGarrison, seatsOver, transportsOver, dropOdds, exposedAt, landersOf, checkTribute, colonyOn, othersOn, over, RIVAL_BY_ID, rivalOn, stationed } from "../rules/empire.ts";
+import { atWarWith, bombarding, checkBoardGarrison, seatsLow, transportsOver, dropOdds, exposedAt, landersOf, checkTribute, colonyOn, othersOn, over, RIVAL_BY_ID, rivalOn, stationed } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { aboard, classOf, layerOf, maxHp, overPlanet } from "../rules/war.ts";
@@ -99,7 +99,7 @@ export function garrisonBody(k: number) {
   let html = `<div class="fstats" title="${tip}"><span>🪖${units(s.units ?? 0)}/${units(garrisonCap(s))}${mix(s.troops)}</span><span>◆${Math.round(armyStrength(s))}</span>${spare < 1 ? `<span class="neg">no pops to draft</span>` : ""}</div>`;
   html += `<div class="row fverbs"><button data-levy="${s.levy ? "off" : "on"}" data-levyat="${k}" class="${s.levy ? "on" : ""}" title="${s.levy ? `Levy on. Click to stand it down: infantry over the normal cap go home and work again` : `Call a levy: cities raise infantry ${POP.levy.raise}x as fast and keep ${POP.levy.cap}x the garrison, drafting more of your pops`}">📯 Levy</button>`
     + (transportsOver(ui.empire, "player", k).length
-      ? (() => { const why = checkBoardGarrison(ui.empire, k); return `<button data-boardg="${k}" ${why ? `disabled title="${why}"` : `title="Board the garrison onto the transports overhead (${seatsOver(ui.empire, "player", k)} seats free): then pick the army and right-click where it goes"`}>⬆ Board</button>`; })()
+      ? (() => { const why = checkBoardGarrison(ui.empire, k); return `<button data-boardg="${k}" ${why ? `disabled title="${why}"` : `title="Board the garrison onto the transports in low orbit (${seatsLow(ui.empire, k)} seats free): then pick the army and right-click where it goes"`}>⬆ Board</button>`; })()
       : `<button data-goyard title="Transports carry armies to other worlds: build them at the shipyard">⛴ Transports ›</button>`) + `</div>`;
   html += recruitRows(k) + musterRow(k);
   const chips = othersOn(ui.empire, k).map((o) => {

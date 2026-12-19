@@ -270,7 +270,7 @@ function forceRows(c: Ctx): ORow[] {
         : enemyColony(a.planet) ? `<span class="st warn">Ready to drop</span>` : `<span class="st dim">Waiting</span>`;
       const open = ui.army === a.planet;
       out.push({ kind: "armies", near: near(c, [a.planet]), picked: open, html: openRow(`<button class="orow army ${open ? "on" : ""}" data-armycard="${a.planet}" title="${open ? "Close" : "Pick this army: right-click a planet or system to send it"}">`
-        + `<span class="on">Army aboard · ${esc(pname(a.planet))}</span><span class="os">🪖${n}</span><span class="ol">${st} <span class="where">${a.lander!.ships.length} transport${a.lander!.ships.length > 1 ? "s" : ""}, high orbit</span></span></button>`, open ? armyBody(a) : "") });
+        + `<span class="on">Army aboard · ${esc(pname(a.planet))}</span><span class="os">🪖${n}</span><span class="ol">${st} <span class="where">${a.lander!.ships.length} transport${a.lander!.ships.length > 1 ? "s" : ""}, ${ui.empire.warships.some((w) => a.lander!.ships.includes(w.id) && w.layer === 0) ? "low" : "high"} orbit</span></span></button>`, open ? armyBody(a) : "") });
     } else {
       const ms = a.fleet ? members(ws(), a.fleet.id) : [];
       const body = `<span class="on">Army aboard</span><span class="os">🪖${n}</span><span class="ol"><span class="st">➤ ${a.fleet ? esc(a.fleet.name) : "Transport"}</span> <span class="where">${esc(pname(a.planet))} · ${months((a.arrive ?? 0) - ui.empire.month)}</span></span>`;

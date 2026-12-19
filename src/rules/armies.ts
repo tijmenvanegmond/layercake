@@ -4,17 +4,17 @@
 // warships and can be shot down with whoever is aboard. A stack on your land boards the transports parked over its
 // planet; loaded transports over a world of yours unload onto a block (or into the garrison), and over an enemy colony
 // they drop the troops in pods (invasions.ts). Empty transports stay where they are, ready for the next army.
-import { SHIP_CLASSES } from "./data.ts";
+import { GROUND, SHIP_CLASSES } from "./data.ts";
 import { addTroops, colonyOn, landed, patchFaction, r2, shipsOf, techsOf, withColony } from "./factions.ts";
 import type { Empire } from "./factions.ts";
 import { planetOf, sysOf, travelTime } from "./galaxy.ts";
-import { members, sendFleet } from "./navy.ts";
+import { aimFleet, members, sendFleet } from "./navy.ts";
 import type { LogEntry } from "./types.ts";
 import { addStack, garrisonCap, own, passable, stacksOf, strength } from "./ground.ts";
 import { checkDrop, enemyOn } from "./invasions.ts";
-import { techSum } from "./engine.ts";
+import { ringDist, techSum } from "./engine.ts";
 import type { GameState, TroopId, Troops } from "./types.ts";
-import { aboard, flying, isTransport, overPlanet } from "./war.ts";
+import { aboard, flying, isTransport, layerOf, overPlanet } from "./war.ts";
 import type { Warship } from "./war.ts";
 
 const SPECIALISTS: TroopId[] = ["armor", "artillery", "commando", "engineer"];
@@ -22,17 +22,27 @@ const SPECIALISTS: TroopId[] = ["armor", "artillery", "commando", "engineer"];
 export const holdOf = (e: Empire, by = "player") => (SHIP_CLASSES.transport.hold ?? 0) + techSum(techsOf(e, by), "troopUnits");
 /** `by`'s transports parked over `planet`. */
 export const transportsOver = (e: Empire, by: string, planet: number) => shipsOf(e, by).filter((w) => isTransport(w) && !flying(w) && overPlanet(w) === planet);
-/** Free seats aboard `by`'s transports over `planet`. */
-export const seatsOver = (e: Empire, by: string, planet: number) => {
-  const hold = holdOf(e, by);
-  return Math.max(0, Math.floor(transportsOver(e, by, planet).reduce((t, w) => t + hold - aboard(w), 0)));
+/** `by`'s transports in low orbit over `planet`, settled in a slot (moving along the orbit counts when the slot it
+ *  passes is close enough); with `block`, only those within GROUND.pickup slots of it: troops go up and come down
+ *  from right overhead (Tijmen 2026-12-19). */
+export const transportsLow = (e: Empire, by: string, planet: number, block?: number) => {
+  const n = colonyOn(e, planet)?.state.blocks.length ?? 0;
+  return transportsOver(e, by, planet).filter((w) => layerOf(w) === 0 && w.slot !== undefined && (block === undefined || ringDist(n, w.slot, block) <= GROUND.pickup));
 };
+const seatsIn = (e: Empire, by: string, ws: readonly Warship[]) => {
+  const hold = holdOf(e, by);
+  return Math.max(0, Math.floor(ws.reduce((t, w) => t + hold - aboard(w), 0)));
+};
+/** Free seats aboard `by`'s transports over `planet` (any layer). */
+export const seatsOver = (e: Empire, by: string, planet: number) => seatsIn(e, by, transportsOver(e, by, planet));
+/** Free seats aboard your transports in low orbit over `planet` (with `block`: right over it). */
+export const seatsLow = (e: Empire, planet: number, block?: number) => seatsIn(e, "player", transportsLow(e, "player", planet, block));
 const count = (t: Troops) => Object.values(t).reduce((s, v) => s + (v ?? 0), 0);
 
 /** Put troops aboard `by`'s transports over `planet` (specialists first, then infantry), as many as there are seats for.
  *  Returns the empire and whatever didn't fit. */
-export function loadOnto(e: Empire, by: string, planet: number, units: number, troops: Troops): { e: Empire; units: number; troops: Troops } {
-  const hold = holdOf(e, by), ships = new Set(transportsOver(e, by, planet).map((w) => w.id));
+export function loadOnto(e: Empire, by: string, planet: number, units: number, troops: Troops, only?: readonly Warship[]): { e: Empire; units: number; troops: Troops } {
+  const hold = holdOf(e, by), ships = new Set((only ?? transportsOver(e, by, planet)).map((w) => w.id));
   let infantry = units;
   const left: Troops = { ...troops };
   const warships = shipsOf(e, by).map((w): Warship => {
@@ -76,8 +86,8 @@ export function checkBoard(e: Empire, planet: number, id: number): string | null
   const h = stackHere(e, planet, id);
   if (!h) return "No such troops";
   if (!own(h.s.blocks[h.x.block])) return "Troops board from your own land";
-  if (!transportsOver(e, "player", planet).length) return "No transports over this planet: build some at a shipyard, or bring a fleet with some";
-  if (seatsOver(e, "player", planet) < 1) return "The transports here are full";
+  if (!transportsLow(e, "player", planet, h.x.block).length) return "No transports in low orbit over these troops: right-click orbit to call them";
+  if (seatsLow(e, planet, h.x.block) < 1) return "The transports over them are full";
   return null;
 }
 /** Stack `id` on `planet` goes up to the transports parked overhead (as many as there are seats for; the rest stay). */
@@ -85,17 +95,18 @@ export function board(e: Empire, planet: number, id: number): Empire {
   const why = checkBoard(e, planet, id);
   if (why) throw new Error(why);
   const { s, x } = stackHere(e, planet, id)!;
-  const r = loadOnto(e, "player", planet, x.units, x.troops);
+  const r = loadOnto(e, "player", planet, x.units, x.troops, transportsLow(e, "player", planet, x.block));
   const rest = strength({ units: r.units, troops: r.troops }) >= 0.5 ? { ...x, units: r.units, troops: r.troops } : null;
   const stacks = stacksOf(s).flatMap((y) => (y.id !== id ? [y] : rest ? [rest] : []));
   return withColony(r.e, planet, { ...s, stacks: stacks.length ? stacks : undefined });
 }
-/** Every stack standing still on your land at `planet` boards the transports overhead (nearest to full first). */
+/** Every stack standing still on your land at `planet` goes up: it boards the transports right over it, or calls
+ *  some down to it (callTransports). */
 export function boardAll(e: Empire, planet: number): Empire {
   const c = colonyOn(e, planet);
   if (!c) return e;
   let out = e;
-  for (const x of stacksOf(c.state).filter((y) => y.to === undefined)) if (!checkBoard(out, planet, x.id)) out = board(out, planet, x.id);
+  for (const x of stacksOf(c.state).filter((y) => y.to === undefined && !y.embark)) if (!checkCallTransports(out, planet, x.id)) out = callTransports(out, planet, x.id);
   return out;
 }
 /** Why the garrison of your colony on `planet` can't board the transports overhead, or null. */
@@ -103,17 +114,17 @@ export function checkBoardGarrison(e: Empire, planet: number): string | null {
   const c = colonyOn(e, planet);
   if (!c || !landed(c)) return "Only at a colony of yours";
   if (Math.floor(c.state.units ?? 0) < 1 && !count(c.state.troops ?? {})) return "No troops in the garrison";
-  if (!transportsOver(e, "player", planet).length) return "No transports over this planet: build some at a shipyard, or bring a fleet with some";
-  if (seatsOver(e, "player", planet) < 1) return "The transports here are full";
+  if (!transportsLow(e, "player", planet).length) return "No transports in low orbit here: bring some down to low orbit";
+  if (seatsLow(e, planet) < 1) return "The transports in low orbit are full";
   return null;
 }
-/** The garrison of your colony on `planet` goes up to the transports overhead in one go (specialists first, then
+/** The garrison of your colony on `planet` goes up to the transports in low orbit in one go (specialists first, then
  *  whole infantry), as many as there are seats for; the cities raise new infantry for the garrison as usual. */
 export function boardGarrison(e: Empire, planet: number): Empire {
   const why = checkBoardGarrison(e, planet);
   if (why) throw new Error(why);
   const s = colonyOn(e, planet)!.state, whole = Math.floor(s.units ?? 0);
-  const r = loadOnto(e, "player", planet, whole, s.troops ?? {});
+  const r = loadOnto(e, "player", planet, whole, s.troops ?? {}, transportsLow(e, "player", planet));
   return withColony(r.e, planet, { ...s, units: r2((s.units ?? 0) - whole + r.units), troops: r.troops });
 }
 /** Why the army aboard your transports over `planet` can't come down onto `block` (null: into the garrison), or null.
@@ -123,17 +134,26 @@ export function checkUnload(e: Empire, planet: number, block: number | null): st
   if (enemyOn(e, "player", planet)) return "An enemy holds land here: drop them instead";
   const c = colonyOn(e, planet);
   if (!c || !landed(c)) return "Only over a colony of yours";
-  if (block === null) return null;
-  const b = c.state.blocks[block];
-  if (!b || !own(b)) return "They land on your own land";
-  if (!passable(b)) return "Not on open water";
+  if (block !== null) {
+    const b = c.state.blocks[block];
+    if (!b || !own(b)) return "They land on your own land";
+    if (!passable(b)) return "Not on open water";
+  }
+  if (block === null && !transportsLow(e, "player", planet).some((w) => aboard(w) > 0)) return "Bring the transports down to low orbit first";
   return null;
 }
-/** The army aboard your transports over `planet` lands on `block` as a stack (null: joins the garrison). */
+/** The army aboard your transports over `planet` lands on `block` as a stack: each fleet comes down to low orbit over
+ *  it (landFleet; at once if it is there). Null: the ones in low orbit anywhere come down into the garrison. */
 export function unload(e: Empire, planet: number, block: number | null): Empire {
   const why = checkUnload(e, planet, block);
   if (why) throw new Error(why);
-  const r = unloadFrom(e, "player", planet);
+  if (block !== null) {
+    let out = e;
+    const fleets = new Set(transportsOver(e, "player", planet).filter((w) => aboard(w) > 0 && w.fleet !== undefined).map((w) => w.fleet!));
+    for (const f of fleets) if (!checkLandFleet(out, f, planet, block)) out = landFleet(out, f, planet, block);
+    return out;
+  }
+  const r = unloadFrom(e, "player", planet, new Set(transportsLow(e, "player", planet).map((w) => w.id)));
   return withColony(r.e, planet, landTroops(colonyOn(r.e, planet)!.state, block, r.units, r.troops));
 }
 /** Troops come down on a block of a colony (a stack there), or into its garrison (block null). */
@@ -171,28 +191,31 @@ const freeTransportFleets = (e: Empire) => {
     return ms.length && ms.every((w) => isTransport(w) && !flying(w)) && ms.reduce((t, w) => t + hold - aboard(w), 0) >= 1;
   });
 };
-/** Why stack `id` on `planet` can't call transports up to it, or null. */
+/** Why stack `id` on `planet` can't call transports to it, or null. */
 export function checkCallTransports(e: Empire, planet: number, id: number): string | null {
   const h = stackHere(e, planet, id);
   if (!h) return "No such troops";
   if (!own(h.s.blocks[h.x.block])) return "Troops go up from your own land";
-  if (seatsOver(e, "player", planet) >= 1) return null;
+  if (seatsLow(e, planet, h.x.block) >= 1) return null;
   if (!freeTransportFleets(e).some((f) => travelTime(e.galaxy, overPlanet(members(e.warships, f.id)[0]), planet) < Infinity)) return "No transports with seats free: build some at a shipyard";
   return null;
 }
-/** Stack `id` on `planet` goes up: aboard at once if transports with seats are overhead, else the nearest group of
- *  transports with seats flies over to high orbit here and the stack boards when it arrives (Stack.embark). */
+/** Stack `id` on `planet` goes up: aboard at once if transports with seats are in low orbit right over it, else the
+ *  nearest group of transports with seats comes down to low orbit over its block (Tijmen 2026-12-19: "the transport
+ *  ships need to move to low orbit above the tile to pick up units") and the stack boards once they are there
+ *  (Stack.embark). */
 export function callTransports(e: Empire, planet: number, id: number): Empire {
   const why = checkCallTransports(e, planet, id);
   if (why) throw new Error(why);
-  if (seatsOver(e, "player", planet) >= 1) return board(e, planet, id);
+  const x0 = stackHere(e, planet, id)!.x;
+  if (seatsLow(e, planet, x0.block) >= 1) return board(e, planet, id);
   const f = freeTransportFleets(e).map((x) => ({ x, t: travelTime(e.galaxy, overPlanet(members(e.warships, x.id)[0]), planet) }))
     .filter((y) => y.t < Infinity).sort((a, b) => a.t - b.t || a.x.id - b.x.id)[0].x;
-  const out = sendFleet(e, f.id, sysOf(planet), planet, 1);
+  const out = aimFleet(e, f.id, planet, x0.block, 0);
   const s = colonyOn(out, planet)!.state;
   return withColony(out, planet, { ...s, stacks: stacksOf(s).map((x) => (x.id === id ? { ...x, embark: true, to: undefined } : x)) });
 }
-/** A month: stacks waiting to go up board the transports over their planet once there are seats. */
+/** A month: stacks waiting to go up board the transports once some with seats are in low orbit right over them. */
 export function embarkMonth(e: Empire, news: LogEntry[]): Empire {
   let out = e;
   for (const c of e.colonies) {
@@ -224,24 +247,29 @@ export function checkLandFleet(e: Empire, id: number, planet: number, block: num
   if (!passable(b)) return "Not on open water";
   return null;
 }
-/** Fleet `id` lands its troops on block `block` of `planet`: over it already and on your own land, at once; else its
- *  loaded transports get the order (Warship.drop) and the fleet flies to high orbit there, and they come down the
- *  month after it arrives (a drop on enemy land, landings in invasions.ts; an unload on yours, landOrders). */
+/** Fleet `id` lands its troops on block `block` of `planet`. On your own land they come down from low orbit right
+ *  over it: at once if they are there already, else the fleet comes down to low orbit over the block with the order
+ *  (Warship.drop) and they unload once they are over it (landOrders). On enemy land it is a drop from high orbit, the
+ *  month after the fleet gets there (landings in invasions.ts). */
 export function landFleet(e: Empire, id: number, planet: number, block: number): Empire {
   const why = checkLandFleet(e, id, planet, block);
   if (why) throw new Error(why);
-  const ships = loadedIn(e, id), here = ships.every((w) => overPlanet(w) === planet);
-  if (here && !enemyOn(e, "player", planet)) {
-    const r = unloadFrom(e, "player", planet, new Set(ships.map((w) => w.id)));
-    return withColony(r.e, planet, landTroops(colonyOn(r.e, planet)!.state, block, r.units, r.troops));
+  const ships = loadedIn(e, id), ids = new Set(ships.map((w) => w.id));
+  if (!enemyOn(e, "player", planet)) {
+    const low = new Set(transportsLow(e, "player", planet, block).filter((w) => ids.has(w.id)).map((w) => w.id));
+    if (low.size === ids.size) {
+      const r = unloadFrom(e, "player", planet, low);
+      return withColony(r.e, planet, landTroops(colonyOn(r.e, planet)!.state, block, r.units, r.troops));
+    }
+    const out = patchFaction(e, "player", (f) => ({ warships: f.warships.map((w) => (ids.has(w.id) ? { ...w, drop: block } : w)) }));
+    return aimFleet(out, id, planet, block, 0);
   }
-  const ids = new Set(ships.map((w) => w.id));
   let out = patchFaction(e, "player", (f) => ({ warships: f.warships.map((w) => (ids.has(w.id) ? { ...w, drop: block } : w)) }));
-  if (!here) out = sendFleet(out, id, sysOf(planet), planet, 1);
+  if (!ships.every((w) => overPlanet(w) === planet)) out = sendFleet(out, id, sysOf(planet), planet, 1);
   return out;
 }
-/** A month: your loaded transports parked over a colony of yours with a landing order come down on that block (into
- *  the garrison if the block is no longer yours). */
+/** A month: your loaded transports with a landing order over a colony of yours set their troops down once they are in
+ *  low orbit right over the block (into the garrison if the block is no longer yours). */
 export function landOrders(e: Empire): Empire {
   let out = e;
   for (const w of e.warships) {
@@ -250,6 +278,7 @@ export function landOrders(e: Empire): Empire {
     if (enemyOn(out, "player", planet)) continue; // a drop: landings() does it
     const c = colonyOn(out, planet);
     if (!c || !landed(c)) continue;
+    if (!transportsLow(out, "player", planet, w.drop).some((x) => x.id === w.id)) continue;
     const b = c.state.blocks[w.drop], ok = !!b && own(b) && passable(b);
     const r = unloadFrom(out, "player", planet, new Set([w.id]));
     out = withColony(r.e, planet, landTroops(colonyOn(r.e, planet)!.state, ok ? w.drop : null, r.units, r.troops));
