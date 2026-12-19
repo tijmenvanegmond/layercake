@@ -42,7 +42,7 @@ export interface Flight {
 }
 /** A job at a colony's shipyard: a colony ship, a freighter, or a survey ship being readied for `target` (a system).
  *  `waiting` is what still has to arrive at this colony's depot; the job only progresses once it is all here. */
-export interface Yard { planet: number; left: number; kind?: "colony" | "freighter" | "survey" | "warship" | "ring" | "miner"; target?: number; waiting?: Partial<Stock>;
+export interface Yard { planet: number; left: number; kind?: "colony" | "freighter" | "survey" | "warship" | "ring" | "miner" | "gate"; target?: number; waiting?: Partial<Stock>;
   /** HULLS id of a freighter job (default: the plain freighter). */
   hull?: string;
   /** Warship class of a warship job (default frigate). */

@@ -70,7 +70,7 @@ export function checkRoute(e: Empire, r: Omit<Route, "id" | "priority">): string
   if (sysOf(r.from) === sysOf(r.to)) return "Inside a system, freighters haul between depots by themselves";
   if (!LIFTABLE.includes(r.resource)) return "Unknown cargo";
   if (r.rule.kind === "fixed" ? !FREIGHT.amounts.includes(r.rule.amount) : !FREIGHT.keepLevels.includes(r.rule.level)) return "Unknown rule";
-  if (!pathBetween(e.galaxy, sysOf(r.from), sysOf(r.to)).length) return "No open lane between them";
+  if (!pathBetween(e.galaxy, sysOf(r.from), sysOf(r.to)).length) return "No jump gate on the way: build one at a shipyard";
   if (e.routes.filter((x) => x.from === r.from).length >= FREIGHT.perColony) return `At most ${FREIGHT.perColony} routes out of one colony`;
   if (e.routes.some((x) => x.from === r.from && x.to === r.to && x.resource === r.resource && x.trade?.side === r.trade?.side)) return "That route already exists";
   return null;
@@ -107,6 +107,7 @@ export function routeStatus(e: Empire, r: Route): { text: string; stalled: boole
   const want = wanted(e, r);
   if (want < 1) return { text: "destination stocked", stalled: false };
   if (landedAt(e, r.from)?.state.blockaded || landedAt(e, r.to)?.state.blockaded) return { text: "blockaded by an enemy fleet", stalled: true };
+  if (!pathBetween(e.galaxy, sysOf(r.from), sysOf(r.to)).length) return { text: "no jump gate on the way", stalled: true };
   if (!pathBetween(e.galaxy, sysOf(r.from), sysOf(r.to), e.avoid).length) return { text: "every lane there is blockaded", stalled: true };
   const from = landedAt(e, r.from);
   if (!from || (r.trade?.side !== "buy" && from.state.orbitStock[r.resource] < 1)) return { text: `nothing to carry at ${planetOf(e.galaxy, r.from)?.name}`, stalled: true };

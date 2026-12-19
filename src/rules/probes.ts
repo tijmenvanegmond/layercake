@@ -53,6 +53,7 @@ export function checkProbeTo(e: Empire, id: number, p: number): string | null {
   if (pl.kind === "gas") return "Gas giants have no surface to scan";
   if (BODIES[bodyOfClass(pl.planetClass)].settle) return "Nothing there to scan";
   if (d.trip ? d.trip.to === p : d.planet === p) return "Already there";
+  if (!pathBetween(e.galaxy, sysOf(d.trip ? d.trip.to : d.planet), sysOf(p)).length) return "No jump gate on the way there";
   return null;
 }
 /** Send a drone on to planet p: it arrives in high orbit over block 0. */

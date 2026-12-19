@@ -1,15 +1,30 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NAV } from "./data.ts";
-import { generateGalaxy, hops, laneNeighbours, pathBetween, pid } from "./galaxy.ts";
+import { gated, generateGalaxy, hops, laneNeighbours, pathBetween, pid } from "./galaxy.ts";
+import { allGates } from "./testkit.ts";
 import { navAt, navMonths, navSegs, orbitRadius, paceOf } from "./nav.ts";
 
-const g = generateGalaxy(5);
+const g = allGates(generateGalaxy(5));
 
 test("galaxy: the same seed makes the same galaxy, and every system is reachable", () => {
-  assert.deepEqual(generateGalaxy(5), g);
+  assert.deepEqual(allGates(generateGalaxy(5)), g);
   assert.notDeepEqual(generateGalaxy(6).lanes, g.lanes);
   for (let s = 1; s < g.systems.length; s++) assert.ok(pathBetween(g, 0, s).length, `system ${s}`);
+});
+
+test("jump gates: a new galaxy has none, so no lane can be flown; a gate is one-way, the way back needs its own", () => {
+  const shut = generateGalaxy(5), [a, b] = shut.lanes[0];
+  assert.deepEqual(shut.gates, []);
+  assert.deepEqual(pathBetween(shut, a, b), []);
+  const one = { ...shut, gates: [{ sys: a, toward: b, by: "player" }] };
+  assert.ok(gated(one, a, b) && !gated(one, b, a));
+  assert.deepEqual(pathBetween(one, a, b), [a, b]);
+  assert.deepEqual(pathBetween(one, b, a), [], "no way back yet");
+  const both = { ...one, gates: [...one.gates, { sys: b, toward: a, by: "osk" }] };
+  assert.deepEqual(pathBetween(both, b, a), [b, a], "anyone's gate at the far end opens the way back");
+  const [c] = laneNeighbours(one, b).filter((x) => x !== a);
+  assert.deepEqual(pathBetween(one, a, c), [], "the next lane on needs its own gate");
 });
 
 test("pathBetween: ends at both systems, follows lanes, and routes round systems to avoid", () => {
