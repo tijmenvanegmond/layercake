@@ -545,3 +545,6 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Troop ships are gone; Transports are a ship class (30 alloys, 40 minerals, 2 months, no guns, 10 seats). Stacks board them from your land, unload onto a block or into the garrison, and drop over enemy worlds. They fly in fleets (escort them with warships), get shot last in battle, and the troops aboard go down with them.
 - Cities muster a full garrison when founded and at each level, and every city fires a flak cannon of its own. City foci at L2; Citadel is now the Military City (military buildings, recruiting).
 - Invade orders and rivals use the same: recruit, board, sail, drop. Bridgeheads removed (save v34 drops them).
+
+## Streamlined panels (2026-12-18)
+- Tijmen: "the UI, its too much info and text especially the right-panel. Too much options for fleets and armies, its gonna need a lot of streamlining the experience across the 3 screens". Layout only (the ship and battle rework is a separate thread): every open Forces row is a line of numbers, a row of three to five main verbs, and ⋯ for the rare ones; sentences went into tooltips (invasion, garrison, shared planets, freight launches, yard locks); the left list is one line per entry, and its ships in flight went (Forces has them).

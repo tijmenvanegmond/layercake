@@ -297,45 +297,48 @@ function forceRows(c: Ctx): ORow[] {
 }
 
 /** Bombing orders: what the fleet's ships in low orbit hit on the block right under them. */
-const BOMB_TEXT: Record<Bombard, { label: string; tip: string }> = {
-  off: { label: "🚫 Hold fire", tip: "Drop no bombs from low orbit" },
-  military: { label: "🎯 Military", tip: "From low orbit, bomb troops and defence buildings on the block right under each ship" },
-  all: { label: "💥 Everything", tip: "From low orbit, bomb troops, every building and the district levels under each ship" },
+const BOMB_TEXT: Record<Bombard, { icon: string; name: string; tip: string }> = {
+  off: { icon: "🚫", name: "Hold fire", tip: "Drop no bombs from low orbit" },
+  military: { icon: "🎯", name: "Military", tip: "From low orbit, bomb troops and defence buildings on the block right under each ship" },
+  all: { icon: "💥", name: "Everything", tip: "From low orbit, bomb troops, every building and the district levels under each ship" },
 };
-/** The picked fleet, opened under its row: what it is made of, what it costs, its stance, its path, the quick buttons,
- *  and the picked ship of it (if any). */
+/** A button of a menu: greyed with the reason as its tip when it can't be used. */
+export const obtn = (attr: string, label: string, why: string | null, tip: string, on = false) => `<button ${attr} class="${on ? "on" : ""}" ${why ? `disabled title="${esc(why)}"` : `title="${esc(tip)}"`}>${label}</button>`;
+/** The rare options of a menu, folded behind ⋯ (Tijmen 2026-12-18: a few main verbs, the rest out of the way): the
+ *  button goes at the end of the verbs row, the options in a row of their own under it while open. */
+export const moreBtn = (key: string) => `<button class="ib more ${ui.more === key ? "on" : ""}" data-more="${key}" title="${ui.more === key ? "Fewer" : "More orders"}">⋯</button>`;
+export const moreRow = (key: string, html: string) => (ui.more === key && html ? `<div class="row fbtns morerow">${html}</div>` : "");
+/** The picked fleet, opened under its row: its ships (hull, power, upkeep in the tips), the main verbs (orbit layer
+ *  here, stance, bombing, return, stop), the rest under ⋯, and the picked ship of it (if any). */
 function fleetBody(f: Fleet) {
   const ships = shipsOf(ws(), f.id), ms = members(ws(), f.id), lead = ms[0] ?? ships[0];
-  const mix = fleetMix(ships).map(([c, n]) => `${n}× ${SHIP_CLASSES[c as ShipClass].name}`).join(" · ");
+  const mix = fleetMix(ships).map(([c, n]) => `${n}× ${SHIP_CLASSES[c as ShipClass].name}`).join(", ");
   const stance = stanceOf(f), beside = fleetsBeside(ui.empire, f.id), split = checkSplit(ui.empire, f.id), ret = checkReturn(ui.empire, f.id);
   const legs = plannedLegs(ui.empire, f.id);
-  const where = lead ? (flying(lead) ? `flying ${sname(lead.at)} → ${sname(lead.to!)}` : `${pname(overPlanet(lead))}, ${LAYERS[layerOf(lead)].short.toLowerCase()} orbit`) : "";
-  const btn = (attr: string, label: string, why: string | null, tip: string, on = false) => `<button ${attr} class="${on ? "on" : ""}" ${why ? `disabled title="${why}"` : `title="${tip}"`}>${label}</button>`;
+  const where = lead ? (flying(lead) ? `${sname(lead.at)} → ${sname(lead.to!)}` : `${pname(overPlanet(lead))} ${LAYERS[layerOf(lead)].short.toLowerCase()}`) : "";
   const others = navy().filter((o) => o.id !== f.id && !checkMerge(ui.empire, o.id, f.id));
-  let html = `<div class="row ptitle"><span class="zero" title="Rename">✎</span><input id="fn-op-${f.id}" class="fname" data-fleetname="${f.id}" value="${esc(f.name)}" maxlength="${FLEET.nameMax}" title="Rename">`
-    + `${ZOOM_BTN(`fleet:${f.id}`)}</div>`
-    + `<div class="fmix">${mix}${ships.length > ms.length ? ` <small class="zero">(${ships.length - ms.length} joining)</small>` : ""}</div>`
-    + `<div class="ships">${ships.map((w) => `<button data-shippick="${w.id}" class="${w.hp < maxHp(w) ? "hurt" : ""} ${ui.ship === w.id ? "on" : ""}" title="${esc(shipName(w))}: hull ${w.hp}/${maxHp(w)}${w.joining ? ", on its way to join" : ""}. Click for its orders">${SHIP_ICON[classOf(w).id] ?? "▸"}${w.id}${w.joining ? "…" : ""}</button>`).join("")}</div>`
-    + `<div class="fstats"><span title="Fighting strength: each ship counts √(guns × hull left)">◆ ${fleetPower(ships)}</span><span title="Upkeep a month, from a depot in its system or one lane away">⚙ ${fleetUpkeep(ships)}/mo</span>${hullPips(hullShare(ships))}</div>`
-    + `<div class="fwhere"><small class="zero">${where}</small></div>`;
-  // in the planet view: put it in high or low orbit over this planet, right here
-  const lift = ui.view === "planet" && ui.colony !== null && !ui.foreign ? layerButtons(f.id, ui.colony) : "";
-  if (lift) html += `<div class="row orbit-row">Orbit over ${esc(pname(ui.colony!))}: ${lift}</div>`;
+  let html = `<div class="row ptitle"><span class="ships" title="${esc(mix)}">${ships.map((w) => `<button data-shippick="${w.id}" class="${w.hp < maxHp(w) ? "hurt" : ""} ${ui.ship === w.id ? "on" : ""}" title="${esc(shipName(w))}: hull ${w.hp}/${maxHp(w)}${w.joining ? ", on its way to join" : ""}">${SHIP_ICON[classOf(w).id] ?? "▸"}${w.joining ? "…" : ""}</button>`).join("")}</span>${moreBtn(`fleet:${f.id}`)}${ZOOM_BTN(`fleet:${f.id}`)}</div>`
+    + `<div class="fstats"><span title="Fighting strength: each ship counts √(guns × hull left)">◆${fleetPower(ships)}</span><span title="Upkeep a month, from a depot in its system or one lane away">⚙${fleetUpkeep(ships)}</span><span class="zero">${esc(where)}</span></div>`;
   if (legs.length) html += `<div class="froute">${legs.map((l, i) => `<span>${i ? "→" : "➤"} ${esc(sname(l.to))} <small>${months(l.arrive - ui.empire.month)}</small></span>`).join(" ")}</div>`;
   const seats = ships.filter((w) => classOf(w).hold), aboardAll = seats.reduce((t, w) => t + aboard(w), 0);
-  if (seats.length) html += `<div class="fcargo" title="Troops board from your own land (a stack's ⬆ Board) and come down with Unload or a drop">🪖 ${Math.round(aboardAll)}/${seats.reduce((t, w) => t + (classOf(w).hold ?? 0), 0)} seats taken${aboardAll ? `: ${Math.floor(seats.reduce((t, w) => t + (w.load?.units ?? 0), 0))} infantry${troopMix(seats.reduce((m: Troops, w) => { for (const [k, v] of Object.entries(w.load?.troops ?? {})) m[k as keyof Troops] = (m[k as keyof Troops] ?? 0) + (v ?? 0); return m; }, {}))}` : ""}</div>`;
+  if (seats.length) html += `<div class="fcargo" title="Seats taken on its transports. Troops board from your own land (a stack's ⬆) and come down with Unload or a drop">🪖${Math.round(aboardAll)}/${seats.reduce((t, w) => t + (classOf(w).hold ?? 0), 0)}${aboardAll ? troopMix(seats.reduce((m: Troops, w) => { for (const [k, v] of Object.entries(w.load?.troops ?? {})) m[k as keyof Troops] = (m[k as keyof Troops] ?? 0) + (v ?? 0); return m; }, {})) : ""}</div>`;
   const one = ui.ship !== null ? ships.find((w) => w.id === ui.ship) : undefined;
   if (one) html += `<div class="oship">${shipBody(one)}</div>`;
-  html += `<div class="row stances">${STANCES.map((s) => btn(`data-fleetstance="${f.id}" data-stance="${s}"`, `${STANCE_TEXT[s].icon} ${STANCE_TEXT[s].name}`, null, STANCE_TEXT[s].tip, stance === s)).join("")}</div>`
-    + `<div class="row stances">${BOMBARDS.map((b) => btn(`data-fleetbomb="${f.id}" data-bomb="${b}"`, BOMB_TEXT[b].label, null, BOMB_TEXT[b].tip, bombardOf(f) === b)).join("")}</div>`
-    + `<div class="row fbtns">`
-    + btn(`data-fleetmergehere="${f.id}"`, `⇉ Merge${beside.length ? ` ${beside.length}` : ""}`, beside.length ? null : "No other fleet of yours parked in this system", `Merge ${beside.map((b) => b.name).join(", ")} into this fleet`)
-    + btn(`data-fleetsplit="${f.id}"`, "✂ Split", split, "Split off the most damaged half as a new fleet")
-    + btn(`data-fleetreinforce="${f.id}"`, "＋ Reinforce", null, f.reinforce ? "New warships join this fleet. Click to stop" : "New warships join this fleet", !!f.reinforce)
-    + btn(`data-fleetreturn="${f.id}"`, "⌂ Return", ret, "Back to the nearest home system to repair, and hold there")
-    + btn(`data-fleetstop="${f.id}"`, "■ Stop", f.order.kind === "hold" && !(f.route ?? []).length ? "Nothing to stop" : null, "Drop its orders and waypoints: it holds once this leg is over")
-    + (others.length ? `<select id="fm-${f.id}" data-fleetmerge="${f.id}" title="Merge this fleet into another (ships elsewhere fly over)"><option value="">⇢ Merge into…</option>${others.map((o) => `<option value="${o.id}">${esc(o.name)}</option>`).join("")}</select>` : "")
-    + `</div><div class="fhint">Right-click a system, planet or orbit (low: over that tile): move · Shift: add a waypoint · Right-click an enemy fleet: attack</div>`;
+  // the main verbs: in the planet view high or low orbit over this planet; stance and bombing cycle on a click
+  const lift = ui.view === "planet" && ui.colony !== null && !ui.foreign ? layerButtons(f.id, ui.colony) : "";
+  const st = STANCE_TEXT[stance], nextSt = STANCE_TEXT[STANCES[(STANCES.indexOf(stance) + 1) % STANCES.length]];
+  const bomb = bombardOf(f), nextB = BOMBARDS[(BOMBARDS.indexOf(bomb) + 1) % BOMBARDS.length];
+  html += `<div class="row fverbs">${lift}`
+    + obtn(`data-fleetstance="${f.id}"`, `${st.icon} ${st.name}`, null, `${st.name}: ${st.tip}. Click: ${nextSt.name}`)
+    + obtn(`data-fleetbomb="${f.id}" data-bomb="${nextB}"`, BOMB_TEXT[bomb].icon, null, `Bombing: ${BOMB_TEXT[bomb].name}. ${BOMB_TEXT[bomb].tip}. Click: ${BOMB_TEXT[nextB].name}`)
+    + obtn(`data-fleetreturn="${f.id}"`, "⌂", ret, "Return: back to the nearest home system to repair, and hold there")
+    + obtn(`data-fleetstop="${f.id}"`, "■ Stop", f.order.kind === "hold" && !(f.route ?? []).length ? "Nothing to stop" : null, "Drop its orders and waypoints, it holds once this leg is over")
+    + `</div>`
+    + moreRow(`fleet:${f.id}`, `<span class="zero" title="Rename">✎</span><input id="fn-op-${f.id}" class="fname" data-fleetname="${f.id}" value="${esc(f.name)}" maxlength="${FLEET.nameMax}" title="Rename">`
+      + obtn(`data-fleetmergehere="${f.id}"`, `⇉ Merge${beside.length ? ` ${beside.length}` : ""}`, beside.length ? null : "No other fleet of yours parked in this system", `Merge ${beside.map((b) => b.name).join(", ")} into this fleet`)
+      + obtn(`data-fleetsplit="${f.id}"`, "✂ Split", split, "Split off the most damaged half as a new fleet")
+      + obtn(`data-fleetreinforce="${f.id}"`, "＋ Reinforce", null, f.reinforce ? "New warships join this fleet. Click to stop" : "New warships join this fleet", !!f.reinforce)
+      + (others.length ? `<select id="fm-${f.id}" data-fleetmerge="${f.id}" title="Merge this fleet into another (ships elsewhere fly over)"><option value="">⇢ Merge into…</option>${others.map((o) => `<option value="${o.id}">${esc(o.name)}</option>`).join("")}</select>` : ""));
   return html;
 }
 
@@ -343,26 +346,20 @@ function fleetBody(f: Fleet) {
 export const ZOOM_BTN = (what: string) => `<button class="zoomto" data-zoomto="${what}" title="Zoom to it (Z)">⌖ Zoom to</button>`;
 const SHIP_ICON: Record<string, string> = { frigate: "▸", cruiser: "◆", battleship: "■", transport: "▭" };
 
-/** One warship, opened inside its fleet: what it is, where it is, and what can be done with it alone. */
+/** One warship, opened inside its fleet: what it is (its class in the tip), its hull and guns, and what can be done
+ *  with it alone. Orders on the maps go to its fleet: Detach first to send it alone. */
 function shipBody(w: Warship) {
   const c = classOf(w);
-  const where = flying(w) ? `flying ${sname(w.at)} → ${sname(w.to!)} · ${months((w.arrive ?? 0) - ui.empire.month)}` : `${pname(overPlanet(w))}, ${LAYERS[layerOf(w)].short.toLowerCase()} orbit${w.slot !== undefined ? ` over block ${w.slot + 1}` : ""}`;
+  const where = flying(w) ? `${sname(w.at)} → ${sname(w.to!)} · ${months((w.arrive ?? 0) - ui.empire.month)}` : `${pname(overPlanet(w))} ${LAYERS[layerOf(w)].short.toLowerCase()}${w.slot !== undefined ? ` #${w.slot + 1}` : ""}`;
   const detach = checkDetach(ui.empire, w.id), scrap = checkScrap(ui.empire, w.id), into = fleetsForShip(ui.empire, w.id);
   const armed = ui.scrapArm === w.id;
-  const btn = (attr: string, label: string, why: string | null, tip: string, cls = "") => `<button ${attr} class="${cls}" ${why ? `disabled title="${why}"` : `title="${tip}"`}>${label}</button>`;
-  let html = `<div class="row ptitle"><b>${SHIP_ICON[c.id] ?? "▸"} ${esc(shipName(w))}</b>${ZOOM_BTN(`ship:${w.id}`)}<button class="ib" data-shipclose="${w.id}" title="Back to the fleet">✕</button></div>`
-    + `<div class="shipdesc">${esc(c.desc)}</div>`
-    + `<div class="fstats"><span title="Hull left of full">✚ ${w.hp}/${maxHp(w)}</span><span title="Guns">⚔ ${c.attack}</span><span title="Upkeep a month">⚙ ${c.upkeep.alloys ?? 0}/mo</span>${hullPips(hullShare([w]))}</div>`
-    + `<div class="fwhere"><small class="zero">${esc(where)}</small></div>`;
-  if (w.joining) html += `<div class="shipdesc">On its way to join the fleet</div>`;
-  html += `<div class="row fbtns">`
-    + btn(`data-shipdetach="${w.id}"`, "⇱ Detach", detach, "Leave the fleet: this ship becomes a fleet of its own, holding here (then move it on its own)")
-    + (into.length
-      ? `<select id="shipto-sel" data-shipto="${w.id}" title="Move it into another fleet parked here"><option value="">⇢ Move to fleet…</option>${into.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select>`
-      : btn(`data-shiptonone`, "⇢ Move to fleet", "No other fleet of yours parked in this system", ""))
-    + btn(`data-shipscrap="${w.id}"`, armed ? "✖ Sure? Click again" : "✖ Scrap", scrap, armed ? "Scrap it now: no refund" : "Take it out of service: no refund, no more upkeep", armed ? "on" : "")
-    + `</div><div class="fhint">Orders on the maps go to its fleet: Detach first to send it alone</div>`;
-  return html;
+  return `<div class="row ptitle"><b title="${esc(c.desc)}">${SHIP_ICON[c.id] ?? "▸"} ${esc(shipName(w))}${w.joining ? "…" : ""}</b>${ZOOM_BTN(`ship:${w.id}`)}<button class="ib" data-shipclose="${w.id}" title="Back to the fleet">✕</button></div>`
+    + `<div class="fstats"><span title="Hull left of full">✚${w.hp}/${maxHp(w)}</span><span title="Guns">⚔${c.attack}</span><span title="Upkeep a month">⚙${c.upkeep.alloys ?? 0}</span><span class="zero">${esc(where)}</span></div>`
+    + `<div class="row fbtns">`
+    + obtn(`data-shipdetach="${w.id}"`, "⇱ Detach", detach, "Leave the fleet: this ship becomes a fleet of its own, holding here. Orders on the maps go to its fleet, so detach it to send it alone")
+    + (into.length ? `<select id="shipto-sel" data-shipto="${w.id}" title="Move it into another fleet parked here"><option value="">⇢ Fleet…</option>${into.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select>` : "")
+    + obtn(`data-shipscrap="${w.id}"`, armed ? "✖ Sure?" : "✖", scrap, armed ? "Scrap it now: no refund" : "Scrap: take it out of service, no refund, no more upkeep", armed)
+    + `</div>`;
 }
 /** One of your civilian ships under way, opened under its row: what it carries, from where to where. */
 function civBody(f: Flight) {
@@ -376,22 +373,22 @@ function civBody(f: Flight) {
   return html;
 }
 
-/** The picked army: its troops, the transports carrying it, and what it can do where it is. */
+/** The picked army: its troops and strength, the main verbs (drop, or unload onto a block / into the garrison) and the fleets carrying it. */
 function armyBody(a: ArmyRow) {
   const l = a.lander!, p = a.planet, fs = carriersOf(p);
-  let html = `<div class="row ptitle"><span class="fmix">${Math.floor(l.units)} infantry${troopMix(l.troops)}</span>${ZOOM_BTN(`army:${p}`)}</div>`
-    + `<div class="fstats"><span title="Ground strength">◆ ${Math.round(strength(l))}</span><span>${pods(l)} aboard ${l.ships.length} transport${l.ships.length > 1 ? "s" : ""}</span></div>`;
-  if (fs.length) html += `<div class="row fbtns">${fs.map((f) => `<button data-fleetcard="${f.id}" title="Pick the fleet: its stance, merging warships in as escort">⛴ ${esc(f.name)}</button>`).join("")}</div>`;
-  if (exposedAt(ui.empire, p)) html += `<div class="neg" style="font-size:12px">Enemy warships here and none of yours: they shoot the transports once the warships are gone</div>`;
+  let html = `<div class="row ptitle"><span class="fstats"><span title="${Math.floor(l.units)} infantry${troopMix(l.troops)}, aboard ${l.ships.length} transport${l.ships.length > 1 ? "s" : ""}">🪖${pods(l)}</span><span title="Ground strength">◆${Math.round(strength(l))}</span></span>${ZOOM_BTN(`army:${p}`)}</div>`;
+  if (exposedAt(ui.empire, p)) html += `<div class="neg fcargo" title="Enemy warships here and none of yours: they shoot the transports once your warships are gone">⚠ unescorted</div>`;
+  let verbs = "";
   if (enemyColony(p)) {
-    html += l.drop !== undefined ? `<div class="row"><b class="neg">Dropping on block ${l.drop + 1} next month</b> <button data-dropcancel="${p}">Call off</button></div>`
-      : `<button data-droppick="${p}" class="big ${ui.drop === p ? "on" : ""}">${ui.drop === p ? "Click a block on the ring (Esc to stop)" : "⬇ Pick where to drop"}</button>`;
+    verbs += l.drop !== undefined ? `<button data-dropcancel="${p}" class="on" title="Dropping on block ${l.drop + 1} next month. Click to call it off">⬇ ${l.drop + 1} ✕</button>`
+      : `<button data-droppick="${p}" class="${ui.drop === p ? "on" : ""}" title="${ui.drop === p ? "Click a block on the ring (Esc to stop)" : "Pick the block to drop on"}">⬇ Drop</button>`;
   } else if (ownColony(p)) {
     const g = checkUnload(ui.empire, p, null);
-    html += `<div class="row fbtns"><button data-droppick="${p}" class="${ui.drop === p ? "on" : ""}" ${g ? `disabled title="${g}"` : `title="Pick a block of yours: they land there as troops you can march"`}>${ui.drop === p ? "Click a block (Esc to stop)" : "⬇ Unload onto a block"}</button>`
-      + `<button data-unload="${p}" ${g ? `disabled title="${g}"` : `title="They come down into the garrison here"`}>⌂ Into the garrison</button></div>`;
+    verbs += obtn(`data-droppick="${p}"`, ui.drop === p ? "⬇ Pick a block" : "⬇ Unload", g, ui.drop === p ? "Click a block of yours (Esc to stop)" : "Pick a block of yours: they land there as troops you can march")
+      + obtn(`data-unload="${p}"`, "⌂ Garrison", g, "They come down into the garrison here");
   }
-  html += `<div class="fhint">Right-click a planet or system: its transports fly there (escort them with a fleet of warships)</div>`;
+  verbs += fs.map((f) => `<button data-fleetcard="${f.id}" title="Its transports: pick the fleet. Right-click a planet or system with the army picked to send them; merge warships in to escort them">⛴ ${esc(f.name)}</button>`).join("");
+  html += `<div class="row fverbs">${verbs}</div>`;
   return html;
 }
 

@@ -506,6 +506,8 @@ export const ui = {
   scrapArm: null as number | null,
   /** Forces tab sections folded shut (Ships in flight and Elsewhere start folded: they can hold many ships). */
   folded: new Set<string>(["ships", "elsewhere"]),
+  /** The menu whose ⋯ (rare options) is open, by key, if any. */
+  more: null as string | null,
   /** The system under the mouse on the galaxy map (for the move preview), and whether Shift is down (queue). */
   hoverSys: null as number | null,
   shift: false,
