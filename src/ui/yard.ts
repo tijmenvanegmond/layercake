@@ -3,10 +3,9 @@
 // lists every yard in the system so a ship is two clicks away from anywhere you can see it.
 import { BELT, BODIES, COLONY_SHIP, GROUND, RING, SHIP_CLASS_IDS, SHIP_CLASSES, SURVEY_SHIP } from "../rules/data.ts";
 import type { ShipClass } from "../rules/data.ts";
-import { checkBuildFreighter, checkBuildMiner, checkBuildRing, checkBuildShip, checkBuildWarship, checkRaiseArmy, colonyOn, empireTechs, HULL_BY_ID, landed, landersOf, shipMonths, shipsLeft, shipyardsAt, stationed, yardQueue, troopShipUnits, warshipMonths, yardCheck } from "../rules/empire.ts";
+import { checkBuildFreighter, checkBuildMiner, checkBuildRing, checkBuildShip, checkBuildWarship, checkRaiseArmy, colonyOn, empireTechs, HULL_BY_ID, landed, shipMonths, shipyardsAt, yardQueue, troopShipUnits, warshipMonths, yardCheck } from "../rules/empire.ts";
 import type { Yard } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
-import { docked, hullsAt } from "../rules/logistics.ts";
 import type { Resource, Stock } from "../rules/types.ts";
 import { SHIP_ART, spriteUrl } from "./sprites.ts";
 import { ui } from "./state.ts";
@@ -75,21 +74,6 @@ function cards(k: number): Card[] {
   return out;
 }
 
-/** Your ships that came out of this yard's system and what's ready to use, in one line. */
-function shipsHere(k: number): string {
-  const e = ui.empire, s = sysOf(k), ws = stationed(e.warships, s);
-  const hs = hullsAt(e, k), home = hs.filter((h) => docked(e, h)).length;
-  const idle = e.miners.filter((m) => !m.job && !m.auto).length, army = landersOf(e).find((l) => l.planet === k), spare = shipsLeft(e);
-  const bits = [
-    ws.length ? `⚔ ${SHIP_CLASS_IDS.map((c) => [c, ws.filter((w) => (w.cls ?? "frigate") === c).length] as const).filter(([, n]) => n).map(([c, n]) => plural(n, c)).join(", ")} in ${e.galaxy.systems[s].name}` : "",
-    hs.length ? `🚚 ${plural(hs.length, "freighter")} (${home} docked)` : "",
-    army ? `<button data-armycard="${k}" title="Pick it">🪖 army of ${Math.floor(army.units)} in orbit</button>` : "",
-    idle ? `⛏ ${idle} mining ship${idle === 1 ? "" : "s"} idle` : "",
-    spare > 0 ? `<b class="pos">🚀 ${plural(spare, "colony ship")} ready</b>` : "",
-  ].filter(Boolean);
-  return bits.length ? `<div class="yard-ships">${bits.join(" · ")}</div>` : "";
-}
-
 /** The whole yard: slipways and what they're building, then a card for every ship (greyed with the reason when it can't
  *  start now). `onPlanet`: the planet view (a missing yard can be placed right here) or the system map (go there). */
 export function yardPanel(k: number, onPlanet: boolean): string {
@@ -98,19 +82,14 @@ export function yardPanel(k: number, onPlanet: boolean): string {
   const y = shipyardsAt(ui.empire, k), busy = yardCheck(ui.empire, k);
   const head = `<h3>Shipyard <span class="sub">${y.total ? `${plural(y.total, "slipway")} · ${y.free} free${y.queued ? ` · ${y.queued} queued` : ""}` : "none yet"}</span></h3>`;
   if (!y.total) {
-    return head + `<div class="zero hint">Ships are built at a Space Shipyard in orbit.</div>`
-      + `<button data-placeyard="${k}" class="big">🛠 Place a Space Shipyard <small>${onPlanet ? "" : "opens the colony · "}then click a free orbit slot</small></button>` + shipsHere(k);
+    return head
+      + `<button data-placeyard="${k}" class="big" title="${onPlanet ? "" : "Opens the colony, "}then click a free orbit slot">🛠 Place a Space Shipyard</button>`;
   }
   const blocked = busy && /Blockaded/.test(busy) ? `<div class="blockade">⚠ ${busy}</div>` : "";
-  const grid = cards(k).map((d) => {
-    // the yard's own reason (busy, blockaded) is said once above, so the card keeps showing what it costs
-    const own = d.why && d.why !== busy ? d.why : null;
-    return `<button class="shipcard ${d.why ? "" : "ready"}" ${d.attrs} ${d.why ? "disabled" : ""} title="${d.why ? `${d.why}. ` : ""}${d.tip}">`
-      + `<span class="art">${d.art}</span><b>${d.name}</b><small>${costText(d.cost)}🛰 · ${d.months} mo</small>${own ? `<small class="why">${own}</small>` : ""}</button>`;
-  }).join("");
-  const cruisers = y.size >= 3 ? "" : `<div class="zero hint">${y.size === 2 ? "Upgrade the Drydock to a Fleet Yard for battleships." : "Upgrade the Shipyard to a Drydock for cruisers."}</div>`;
-  return head + blocked + slipwayList(k) + (busy && !blocked ? `<div class="zero hint">${busy}.</div>` : "")
-    + `<div class="shipgrid">${grid}</div>${cruisers}${shipsHere(k)}`;
+  // a card for each ship: greyed with a lock when it can't start now, the reason first in its tip
+  const grid = cards(k).map((d) => `<button class="shipcard ${d.why ? "" : "ready"}" ${d.attrs} ${d.why ? "disabled" : ""} title="${d.why ? `${d.why}. ` : ""}${d.tip}">`
+    + `<span class="art">${d.art}</span><b>${d.why && d.why !== busy ? "🔒 " : ""}${d.name}</b><small>${costText(d.cost)}🛰 · ${d.months} mo</small></button>`).join("");
+  return head + blocked + slipwayList(k) + (busy && !blocked ? `<div class="zero hint">${busy}.</div>` : "") + `<div class="shipgrid">${grid}</div>`;
 }
 
 /** Every yard of yours in a system, one row each (system map, nothing picked): click one to build there. */

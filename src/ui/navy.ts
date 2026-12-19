@@ -50,13 +50,13 @@ export function systemOrders(s: number) {
     const btn = (attr: string, label: string, why: string | null, tip: string) => `<button ${attr} ${why ? `disabled title="${why}"` : `title="${tip}"`}>${label}</button>`;
     const order = (o: Order) => checkOrder(ui.empire, f.id, o);
     const patrol: Order = { kind: "patrol", systems: [from, s], leg: 1 };
-    html += `<div class="fleet-orders"><b>${esc(f.name)}</b> <small class="zero">${doing(f)}</small><div class="row">`
-      + (from !== s ? btn(`data-fleetsend="${f.id}" data-fto="${s}"`, `➤ Move <small>${months} mo</small>`, send, `Fly here and hold`) : "")
-      + btn(`data-fleetorder="${f.id}" data-kind="guard" data-fsys="${s}"`, "🛡 Guard", order({ kind: "guard", system: s }), `Post it here: it answers any enemy fleet at a colony system of yours within ${FLEET.guardRange} lanes, then comes back`)
-      + (from !== s && pathBetween(ui.empire.galaxy, from, s).length ? btn(`data-fleetorder="${f.id}" data-kind="patrol" data-fsys="${s}"`, `⟲ Patrol ${sname(from)} ↔ here`, order(patrol), `Fly back and forth, ${FLEET.patrolStay} months at each end, in high orbit (catching enemy freight)`) : "")
-      + `</div></div>`;
+    html += `<div class="fleet-orders row" title="${esc(f.name)}: ${doing(f)}">`
+      + (from !== s ? btn(`data-fleetsend="${f.id}" data-fto="${s}"`, `➤ ${months} mo`, send, `Move: fly here and hold`) : "")
+      + btn(`data-fleetorder="${f.id}" data-kind="guard" data-fsys="${s}"`, "🛡", order({ kind: "guard", system: s }), `Guard: post it here: it answers any enemy fleet at a colony system of yours within ${FLEET.guardRange} lanes, then comes back`)
+      + (from !== s && pathBetween(ui.empire.galaxy, from, s).length ? btn(`data-fleetorder="${f.id}" data-kind="patrol" data-fsys="${s}"`, "⟲", order(patrol), `Patrol ${sname(from)} ↔ here: fly back and forth, ${FLEET.patrolStay} months at each end, in high orbit (catching enemy freight)`) : "")
+      + `</div>`;
   }
-  return `<h3 style="margin-top:10px">Fleet orders</h3>${html}`;
+  return html;
 }
 
 /** On an enemy colony (system map): blockade it with a fleet. */
@@ -65,7 +65,7 @@ export function blockadeOrders(planet: number) {
   if (!list.length) return "";
   return `<div class="row" style="margin-top:6px">${list.map((f) => {
     const why = checkOrder(ui.empire, f.id, { kind: "blockade", planet }), on = f.order.kind === "blockade" && f.order.planet === planet;
-    return `<button data-fleetorder="${f.id}" data-kind="blockade" data-fplanet="${planet}" class="${on ? "on" : ""}" ${why ? `disabled title="${why}"` : `title="Fly here and sit in low orbit over it: the deepest blockade, and troops can land"`}>⛔ Blockade with ${esc(f.name)}</button>`;
+    return `<button data-fleetorder="${f.id}" data-kind="blockade" data-fplanet="${planet}" class="${on ? "on" : ""}" ${why ? `disabled title="${why}"` : `title="Fly here and sit in low orbit over it: the deepest blockade, and troops can land"`}>⛔ ${esc(f.name)}</button>`;
   }).join("")}</div>`;
 }
 

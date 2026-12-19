@@ -8,7 +8,7 @@ import type { Resource } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { routeRow, STAR_BY_ID } from "./system.ts";
 import { convoys, logisticsReport } from "../rules/logistics.ts";
-import { atWarSince, galaxyFleets, systemWarPanel, warButtons } from "./war.ts";
+import { atWarSince, galaxyFleets, holderColor, systemWarPanel, warButtons } from "./war.ts";
 import { systemOrders } from "./navy.ts";
 import { forcesPanel, galaxyPlan } from "./command.ts";
 import { renderMovers } from "./movers.ts";
@@ -74,12 +74,13 @@ export function renderGalaxySide() {
   else if (known.includes(s)) {
     const sys = g.systems[s];
     const rocky = sys.planets.filter((p) => p.kind === "rocky").length;
-    html = `<h3>${sys.name}</h3><div>${STAR_BY_ID[sys.star].name} · ${sys.planets.length} planets (${rocky} rocky)</div>`;
-    const cols = coloniesIn(s);
-    if (cols.length) html += `<div class="zero" style="font-size:12px;margin-top:4px">Your colonies: ${cols.map((c) => planetOf(g, c.planet)!.name).join(", ")}</div>`;
-    for (const r of rivalsIn(s)) html += `<div style="font-size:12px;margin-top:4px;color:${rcolor(r)}">⚑ ${rname(r)}: ${r.colonies.filter((c) => sysOf(c.planet) === s).map((c) => planetOf(g, c.planet)!.name).join(", ")}</div>`;
+    html = `<h3>${sys.name} <span class="sub" title="${STAR_BY_ID[sys.star].name}: ${sys.planets.length} planets, ${rocky} rocky">${sys.planets.length} planets · ${rocky} rocky</span></h3>`;
+    const cols = coloniesIn(s), rivals = rivalsIn(s);
+    const chips = cols.map((c) => `<span class="chip" style="color:${holderColor("player")}" title="Your colony">🏠 ${planetOf(g, c.planet)!.name}</span>`).join("")
+      + rivals.map((r) => `<span class="chip" style="color:${rcolor(r)}" title="${rname(r)}: ${r.colonies.filter((c) => sysOf(c.planet) === s).map((c) => planetOf(g, c.planet)!.name).join(", ")}">⚑ ${r.colonies.filter((c) => sysOf(c.planet) === s).length}</span>`).join("");
+    if (chips) html += `<div class="row chips">${chips}</div>`;
     html += systemWarPanel(s) + (ui.fleet !== null ? systemOrders(s) : "");
-    html += `<button data-opensys="${s}" class="big">Open the system map</button>`;
+    html += `<button data-opensys="${s}" title="Open the system map (or click the star again)">Open ›</button>`;
   } else {
     html = `<h3>Unsurveyed system</h3>`;
     const from = ui.empire.colonies.filter(landed);
@@ -89,9 +90,8 @@ export function renderGalaxySide() {
     else {
       const def = ui.colony !== null && from.some((c) => c.planet === ui.colony) ? ui.colony : from[0].planet;
       const why = checkSurvey(ui.empire, def, s);
-      html += `<div>Send a survey ship (${cost}) to reveal its star and planets.</div>`
-        + `<div class="row" style="margin-top:6px">From <select id="sv-from">${from.map((c) => `<option value="${c.planet}" ${c.planet === def ? "selected" : ""}>${planetOf(g, c.planet)!.name} (${travelTime(g, c.planet, pid(s, 0))} mo)</option>`).join("")}</select></div>`
-        + `<button data-survey="${s}" class="big" ${why ? "disabled" : ""} title="${why ?? ""}">🛰 Survey this system <small>${cost}${why ? ` · ${why}` : ""}</small></button>`;
+      html += `<div class="row" style="margin-top:6px">From <select id="sv-from">${from.map((c) => `<option value="${c.planet}" ${c.planet === def ? "selected" : ""}>${planetOf(g, c.planet)!.name} (${travelTime(g, c.planet, pid(s, 0))} mo)</option>`).join("")}</select></div>`
+        + `<button data-survey="${s}" class="big" ${why ? "disabled" : ""} title="${why ?? "Send a survey ship to reveal its star and planets"}">🛰 Survey <small>${cost}</small></button>`;
     }
   }
   setHtml("info", html);
@@ -156,6 +156,7 @@ function factionRow(r: Rival) {
   const m = r.war ? "hostile" : mood(r);
   const btn = warButtons(r, checkDeclare(ui.empire, r.id), checkPeace(ui.empire, r.id)) + " " + (r.war ? "" : r.pact ? `<button data-pact="${r.id}" data-on="0" title="Ending a pact costs relation">End pact</button>`
     : `<button data-pact="${r.id}" data-on="1" ${why ? `disabled title="${why}"` : ""}>Trade pact</button>`);
+  const pact = r.pact ? `Pact: +${DIPLOMACY.pactResearch} 🔬 a month per colony, trade at ${Math.round(tariff(r.relation) * 100)}% tariff` : "No pact";
   return `<div class="faction"><span class="dot" style="background:${rcolor(r)}"></span><b>${rname(r)}</b> ${btn}`
-    + `<small><span class="mood ${m}">${m}</span> · relation ${Math.round(r.relation)} · ${r.colonies.length} ${r.colonies.length === 1 ? "colony" : "colonies"} · ¢${fmt(r.credits)}${r.pact ? ` · pact: +${DIPLOMACY.pactResearch} 🔬/month per colony, trade at ${Math.round(tariff(r.relation) * 100)}% tariff` : ""}${atWarSince(r)}</small></div>`;
+    + `<small><span class="mood ${m}" title="Relation ${Math.round(r.relation)}">${m} ${Math.round(r.relation)}</span> · <span title="Colonies">🏠${r.colonies.length}</span> · <span title="Credits">¢${fmt(r.credits)}</span>${r.pact ? ` · <span title="${pact}">🤝</span>` : ""}${atWarSince(r)}</small></div>`;
 }

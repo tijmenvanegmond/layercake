@@ -1,7 +1,7 @@
 // Renders the header bar and side panels, and dispatches to the planet or system view.
 import { foreignPanel, invadePanel } from "./war.ts";
 import { campaignOn } from "../rules/empire.ts";
-import { planetOf, sysOf } from "../rules/galaxy.ts";
+import { planetOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { othersOn } from "../rules/empire.ts";
@@ -24,7 +24,7 @@ import { saveRows } from "./saveio.ts";
 import { deliveriesTo } from "../rules/logistics.ts";
 import { actionFor, clockRuns, ui } from "./state.ts";
 import type { BlockTool, SideTab, Tool } from "./state.ts";
-import { deliveryLines, hullLine, renderSystem, renderSystemSide, systemOrbitLine } from "./system.ts";
+import { deliveryLines, hullLine, renderSystem, renderSystemSide } from "./system.ts";
 import { sysBarChips } from "./sysbar.ts";
 import { yardPanel } from "./yard.ts";
 import { $, fmt, geo, layerName, tabStrip, moodFace, RES_SHORT, galaxySvg, ringInv, setHtml, signed, svg, sysSvg } from "./util.ts";
@@ -356,7 +356,6 @@ function renderLogistics(eco: Economy) {
     const moved = Math.abs(L.moved[i] ?? 0), stalled = moved < l.amount;
     return `<div class="route">${l.up ? "⬆" : "⬇"} ${l.amount}${RES_SHORT[l.resource]}/mo <span class="${stalled ? "neg" : "zero"}">${moved} moving</span> <button data-unlift="${i}" class="ib" title="Stop">✕</button></div>`;
   }).join("");
-  const sys = ui.colony !== null ? sysOf(ui.colony) : ui.at;
   const byWhy = new Map<string, string[]>();
   for (const a of L.auto) byWhy.set(a.why, [...(byWhy.get(a.why) ?? []), `${a.amount}${RES_SHORT[a.resource]}`]);
   const list = (x: Partial<Record<Resource, number>>) => (Object.entries(x) as [Resource, number][]).map(([k, v]) => `${fmt(v)}${RES_SHORT[k]}`).join(" ");
@@ -364,21 +363,19 @@ function renderLogistics(eco: Economy) {
   // what holds launches back, one line per cause, with the fix in the tip
   const causes = new Map<Held, Resource[]>();
   for (const k of LIFTABLE) { const h = L.held[k]; if (h) causes.set(h.why, [...(causes.get(h.why) ?? []), k]); }
-  const heldLines = [...causes].map(([why, ks]) => `<div class="neg hint" title="${heldFix(why, eco)}">⏳ ${ks.map((k) => RES_SHORT[k]).join("")} held: ${HELD_SHORT[why]}</div>`).join("");
-  const auto = (byWhy.size ? [...byWhy].map(([why, xs]) => `<div class="zero hint">🤖 ⬆ ${xs.join(" ")} <small>${why}</small></div>`).join("") : "")
-    + (drained ? `<div class="zero hint">🤖 ⬇ ${drained} <small>drains the depot</small></div>` : "")
-    + heldLines;
-  setHtml("logistics", `<h3>Surface ⇄ orbit</h3>${table}
-    <div class="keeps"><small title="The depot's room split per good. ⬆ feed: this planet fills its share. ⬇ drain: the system fills it and the planet takes it down">🛰 Depot shares of ${room}</small>${bar}<div class="plans">${LIFTABLE.map(keep).join("")}</div></div>
-    <div class="caps"><span title="${src}">⬆ ${L.usedUp}/${L.capUp}</span><span>⬇ ${L.usedDown}/${L.capDown}</span><span title="Power per unit lifted">⚡${L.energyPerUnit}/unit</span></div>
-    ${auto}${ui.colony !== null ? depotLine(L) + hullLine(ui.colony) + deliveryLines(ui.colony) : ""}
+  const heldLines = [...causes].map(([why, ks]) => `<div class="neg hint" title="${HELD_SHORT[why]}. ${heldFix(why, eco)}">${HELD_ICON[why]} ${ks.map((k) => RES_SHORT[k]).join("")} held</div>`).join("");
+  const auto = [...[...byWhy].map(([why, xs]) => `Auto ⬆ ${xs.join(" ")} (${why}).`), drained ? `Auto ⬇ ${drained} (drains the depot).` : ""].filter(Boolean).join(" ");
+  // launch capacity in the heading; what went up or down this month and why is in the table's ⇡ row tips
+  const caps = `Launches this month: ⬆ ${L.usedUp}/${L.capUp} (${src}), ⬇ ${L.usedDown}/${L.capDown}, ${L.energyPerUnit}⚡ a unit.${auto ? ` ${auto}` : ""}`;
+  setHtml("logistics", `<h3>Surface ⇄ orbit <span class="sub" title="${caps.replace(/<[^>]+>/g, " ").replace(/"/g, "'")}">⬆${L.usedUp}/${L.capUp}</span></h3>${table}
+    <div class="keeps" title="This depot's ${room} split per good. ⬆ feed: this planet fills its share. ⬇ drain: the system fills it and the planet takes it down">${bar}<div class="plans">${LIFTABLE.map(keep).join("")}</div></div>
+    ${heldLines}${ui.colony !== null ? depotLine(L) + hullLine(ui.colony) + deliveryLines(ui.colony) : ""}
     <details id="lf-manual" class="manual"><summary>Manual launches${ui.state.lifts.length ? ` (${ui.state.lifts.length})` : ""}</summary>
     ${orders}
     <div class="row"><select id="lf-dir"><option value="up">⬆ Up</option><option value="down">⬇ Down</option></select>
     <select id="lf-amt">${LAUNCH.amounts.map((a) => `<option>${a}</option>`).join("")}</select>
     <select id="lf-res">${LIFTABLE.map((r) => `<option value="${r}">${RES_SHORT[r]} ${r}</option>`).join("")}</select>
-    <button data-addlift>Set</button></div></details>
-    <h3>System</h3>${systemOrbitLine(sys)}`);
+    <button data-addlift>Set</button></div></details>`);
 }
 
 export function yieldList(y: Partial<Record<string, number>>) {

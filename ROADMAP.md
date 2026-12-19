@@ -538,3 +538,6 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Building in your zone = a Bridgehead (80 alloys, 60 minerals from a depot, 3 months, only while you hold its slot): a forward station that fights like a platform. Once up, troop ships over that planet wait there safe and drops on the 5 blocks under it lose nothing, Shield Domes or not. Rivals build them over the worlds they invade.
 - "1 class": read as one size: every ship on the planet view is drawn the same length; the art tells them apart.
 - Ships walk along low orbit a few slots a month, come down and climb where they are, and glide on screen. "To the ground": the bridgehead's tether marks where troops come down; ships landing themselves is left for a follow-up.
+
+## Streamlined panels (2026-12-18)
+- Tijmen: "the UI, its too much info and text especially the right-panel. Too much options for fleets and armies, its gonna need a lot of streamlining the experience across the 3 screens". Layout only (the ship and battle rework is a separate thread): every open Forces row is a line of numbers, a row of three to five main verbs, and ⋯ for the rare ones; sentences went into tooltips (invasion, garrison, shared planets, freight launches, yard locks); the left list is one line per entry, and its ships in flight went (Forces has them).

@@ -89,23 +89,26 @@ export function armyOnRing(planet: number, s: GameState): Soldier[] {
   return out.sort((a, b) => +(a.kind === "armor") - +(b.kind === "armor"));
 }
 
-/** A colony's garrison, opened under its row in the Forces tab: what it holds, mustering in a ground war, the levy,
- *  raising an army, who else holds land here, and with a war on the ring, the invasion panel. */
+/** A colony's garrison, opened under its row in the Forces tab: what it holds (how it is raised in the tip), the levy
+ *  and raising an army, mustering in a ground war, a chip per other side holding land here, and with a war on the
+ *  ring, the invasion panel. */
 export function garrisonBody(k: number) {
   const s = colonyOn(ui.empire, k)?.state;
   if (!s || s.phase !== "colony") return "";
   const spare = draftable(s);
-  let html = `<div class="fmix" title="Cities raise ${GROUND.raise} infantry a month per level, up to ${GROUND.cap} per level (Barracks hold more). Every recruit is drafted from your pops: ${POP.infantry} pop per infantry, ${POP.specialist} per specialist, and never below ${POP.reserve} pops. War Factories, Barracks and Commando Schools train the specialists; they ride along on troop ships from here, and troop ships take their infantry from the garrison first.">${units(s.units ?? 0)}/${units(garrisonCap(s))} infantry${mix(s.troops)} · ${groundStrength(k)}${spare < 1 ? ` <span class="neg">· no pops to draft</span>` : ""}</div>`;
+  const tip = `${units(s.units ?? 0)}/${units(garrisonCap(s))} infantry${mix(s.troops)}, ${groundStrength(k)}. Cities raise ${GROUND.raise} infantry a month per level, up to ${GROUND.cap} per level (Barracks hold more). Every recruit is drafted from your pops: ${POP.infantry} pop per infantry, ${POP.specialist} per specialist, and never below ${POP.reserve} pops. War Factories, Barracks and Commando Schools train the specialists`;
+  let html = `<div class="fstats" title="${tip}"><span>🪖${units(s.units ?? 0)}/${units(garrisonCap(s))}${mix(s.troops)}</span><span>◆${Math.round(armyStrength(s))}</span>${spare < 1 ? `<span class="neg">no pops to draft</span>` : ""}</div>`;
+  html += `<div class="row fverbs"><button data-levy="${s.levy ? "off" : "on"}" data-levyat="${k}" class="${s.levy ? "on" : ""}" title="${s.levy ? `Levy on. Click to stand it down: infantry over the normal cap go home and work again` : `Call a levy: cities raise infantry ${POP.levy.raise}x as fast and keep ${POP.levy.cap}x the garrison, drafting more of your pops`}">📯 Levy</button>`
+    + `<button data-goyard title="Armies are troop ships: raise one at the shipyard">＋🪖 Army ›</button></div>`;
   html += musterRow(k);
-  html += `<div class="row fbtns"><button data-levy="${s.levy ? "off" : "on"}" data-levyat="${k}" class="${s.levy ? "on" : ""}" title="${s.levy ? `Stand the levy down: infantry over the normal cap go home and work again` : `Levy: cities raise infantry ${POP.levy.raise}x as fast and keep ${POP.levy.cap}x the garrison, drafting more of your pops`}">${s.levy ? "📯 Levy on: stand down" : "📯 Call a levy"}</button>`
-    + `<button data-goyard title="Armies are troop ships: raise one at the shipyard">🪖 Raise an army ›</button></div>`;
-  for (const o of othersOn(ui.empire, k)) {
-    const r = ui.empire.rivals.find((x) => x.id === o.by)!, held = s.blocks.filter((b) => b.holder === o.by).length;
+  const chips = othersOn(ui.empire, k).map((o) => {
+    const r = ui.empire.rivals.find((x) => x.id === o.by)!, held = s.blocks.filter((b) => b.holder === o.by).length, who = holderName(o.by).replace(" troops", "");
     const touching = fronts(s, o.by);
-    html += r.war
-      ? `<div class="blockade">⚔ Ground war here: the ${holderName(o.by).replace(" troops", "")} hold ${held} block${held === 1 ? "" : "s"}${touching ? "" : " (your borders don't touch)"}.</div>`
-      : `<div class="shared" style="border-color:${holderColor(o.by)}">⚑ Shared planet: the ${holderName(o.by).replace(" troops", "")} hold ${held} block${held === 1 ? "" : "s"}${touching ? `. ${r.pact ? `Your pact turns each border edge into +${SHARED.exchange} 🔬 a month for both sides` : `Every border edge without a pact costs ${SHARED.tension} relation a month`}` : ""}.</div>`;
-  }
+    const tip = r.war ? `Ground war: the ${who} hold ${held} block${held === 1 ? "" : "s"}${touching ? "" : " (your borders don't touch)"}`
+      : `Shared planet: the ${who} hold ${held} block${held === 1 ? "" : "s"}${touching ? `. ${r.pact ? `Your pact turns each border edge into +${SHARED.exchange} 🔬 a month for both sides` : `Every border edge without a pact costs ${SHARED.tension} relation a month`}` : ""}`;
+    return `<span class="chip ${r.war ? "bad" : ""}" style="border-color:${holderColor(o.by)}" title="${tip}">${r.war ? "⚔" : "⚑"} ${who} ${held}</span>`;
+  }).join("");
+  if (chips) html += `<div class="row chips">${chips}</div>`;
   // a ground war here: the invasion panel (troop ships waiting overhead, drops, bombardment, cover)
   if (othersOn(ui.empire, k).some((o) => ui.empire.rivals.find((x) => x.id === o.by)?.war)) html += invadePanel(k);
   return html;
@@ -124,11 +127,12 @@ export function sharedLine(planet: number) {
     + `<div style="font-size:12px">${ids.map((id) => `<span style="color:${holderColor(id)}">${id === "player" ? "You" : RIVAL_BY_ID[id]?.name}: ${count(id)}</span>`).join(" · ")} · free: ${count(null)} of ${n} blocks${!mine && count(null) ? ". You can settle beside them: land on free ground, and borders grow until they meet." : ""}</div>`;
 }
 
-/** On an enemy colony (system map): the ground war there, and sending troops when you hold its orbit. */
+/** On an enemy colony (system map): the ground war there, and sending troops when you hold its orbit. One chip per
+ *  fact (the sentence in its tip), then the buttons. */
 export function invadePanel(planet: number) {
   const r = rivalOn(ui.empire, planet);
   if (!r) return "";
-  if (!r.war) return `<div class="zero" style="font-size:12px;margin-top:8px">At peace with the ${RIVAL_BY_ID[r.id].name}: declare war on the galaxy map's Factions tab to invade.</div>`;
+  if (!r.war) return `<div class="zero hint" title="Declare war on the galaxy map's Factions tab to invade">☮ At peace with the ${RIVAL_BY_ID[r.id].name}</div>`;
   const c = r.colonies.find((x) => x.planet === planet)!, s = c.state;
   const mine = colonyOn(ui.empire, planet)?.state;
   let html = `<h3 style="margin-top:10px">Invasion</h3>` + campaignRow(planet) + bridgeRow(planet);
@@ -136,28 +140,34 @@ export function invadePanel(planet: number) {
   const odds = dropOdds(ui.empire, planet), myShips = ui.empire.warships;
   const domes = s.blocks.some((b) => b.owned && !b.holder && b.building && BUILDINGS.find((d) => d.id === b.building)?.shield !== undefined);
   const lowAttack = over(myShips, planet, 0).reduce((t, w) => t + classOf(w).attack, 0);
-  html += `<div class="inv-layers">`
-    + `<div><b>High</b> ${exposedAt(ui.empire, planet) ? `<span class="neg">enemy guns here: waiting troop ships get hit</span>` : `<span class="pos">safe to wait</span>`}</div>`
-    + `<div><b>Low</b> ${odds.cover ? `<span class="pos">your warships cover the pods: ${Math.round(odds.cover * 100)}% fewer shot down${bombarding(ui.empire, planet) ? `, bombarding (their troops lose ${(lowAttack * GROUND.bombard).toFixed(1)} a month)${domes ? ", shield domes down" : ""}` : " (enemy here: no bombardment, domes still up)"}</span>` : `<span class="zero">warships here cover the drop, bombard their troops${domes ? " and hold the shield domes down" : ""}</span>`}</div></div>`;
-  html += `<div style="font-size:12px">Their troops: about ${units(armyStrength(s))}. Pods shot down: about ${Math.round(odds.share * 100)}% (flak ${Math.round(odds.flak * 100)}%${odds.passing ? `, ${odds.passing} enemy ship${odds.passing > 1 ? "s" : ""} or platform${odds.passing > 1 ? "s" : ""} in low orbit` : ""}).</div>`;
-  if (mine) html += `<div class="hulls">🪖 You hold ${mine.blocks.filter((b) => b.owned && !b.holder).length} of ${mine.blocks.length} blocks here with strength ${units(armyStrength(mine))}.</div>`;
+  const exposed = exposedAt(ui.empire, planet), bombs = bombarding(ui.empire, planet);
+  const chip = (cls: string, text: string, tip: string) => `<span class="chip ${cls}" title="${tip}">${text}</span>`;
+  html += `<div class="row chips">`
+    + chip(exposed ? "bad" : "good", `High ${exposed ? "⚠" : "✓"}`, exposed ? "Enemy guns in high orbit: waiting troop ships get hit" : "High orbit: safe for troop ships to wait")
+    + chip(odds.cover ? "good" : "", `Low ${odds.cover ? `🛡${Math.round(odds.cover * 100)}%` : "–"}${bombs ? " 💣" : ""}`, odds.cover
+      ? `Your warships in low orbit cover the pods: ${Math.round(odds.cover * 100)}% fewer shot down${bombs ? `. Bombarding: their troops lose ${(lowAttack * GROUND.bombard).toFixed(1)} a month${domes ? ", shield domes down" : ""}` : ". An enemy is there too: no bombardment, domes still up"}`
+      : `Warships in low orbit cover the drop, bombard their troops${domes ? " and hold the shield domes down" : ""}`)
+    + chip("", `Theirs ◆${units(armyStrength(s))}`, "Their troops' strength on the ring")
+    + chip(odds.share > 0.3 ? "bad" : "", `Pods −${Math.round(odds.share * 100)}%`, `Pods shot down: about ${Math.round(odds.share * 100)}% (flak ${Math.round(odds.flak * 100)}%${odds.passing ? `, ${odds.passing} enemy ship${odds.passing > 1 ? "s" : ""} or platform${odds.passing > 1 ? "s" : ""} in low orbit` : ""})`)
+    + (mine ? chip("good", `Yours ${mine.blocks.filter((b) => b.owned && !b.holder).length}/${mine.blocks.length} ◆${units(armyStrength(mine))}`, "The blocks you hold here, and your troops' strength") : "");
   const l = landersOf(ui.empire).find((x) => x.planet === planet);
+  if (l) html += chip(l.drop !== undefined ? "bad" : "", `🪖${units(l.units)}${l.drop !== undefined ? ` ⬇${l.drop + 1}` : ""}`, `Waiting in high orbit: ${units(l.units)} infantry${mix(l.troops)}${l.drop !== undefined ? `, dropping on block ${l.drop + 1} next month` : ""}`);
+  for (const f of ui.empire.fleet.filter((x) => x.kind === "troops" && x.to === planet)) html += chip("", `🪖${f.units} ➤${Math.max(0, f.arrive - ui.empire.month)} mo`, "A troop ship on its way to high orbit here");
+  html += `</div>`;
   if (l) {
     const pods = l.units + Object.values(l.troops).reduce((t, v) => t + (v ?? 0), 0);
-    html += `<div class="hulls">🪖 Waiting in high orbit: ${units(l.units)} infantry${mix(l.troops)}${l.drop !== undefined ? ` · <b>dropping on block ${l.drop + 1}</b> next month` : ""}</div>`;
     html += l.drop !== undefined
       ? `<button data-dropcancel="${planet}">Call off the drop</button>`
-      : `<button data-droppick="${planet}" class="big ${ui.drop === planet ? "on" : ""}">${ui.drop === planet ? "Click a block on the ring (Esc to stop)" : `⬇ Pick where to drop <small>${Math.round(pods)} pods · about ${Math.round(pods * odds.share)} shot down</small>`}</button>`;
+      : `<button data-droppick="${planet}" class="big ${ui.drop === planet ? "on" : ""}" title="${Math.round(pods)} pods, about ${Math.round(pods * odds.share)} shot down">${ui.drop === planet ? "Click a block on the ring (Esc to stop)" : "⬇ Pick where to drop"}</button>`;
   }
-  const coming = ui.empire.fleet.filter((f) => f.kind === "troops" && f.to === planet);
-  for (const f of coming) html += `<div style="font-size:12px">🪖 Troop ship (${f.units}) reaches high orbit in ${Math.max(0, f.arrive - ui.empire.month)} mo</div>`;
   const from = ui.empire.colonies.filter(landed).filter((x) => x.planet !== planet).sort((a, b) => travelTime(ui.empire.galaxy, a.planet, planet) - travelTime(ui.empire.galaxy, b.planet, planet));
   html += blockadeOrders(planet);
   if (!from.length) return html;
   const site = from.find((x) => !checkInvade(ui.empire, x.planet, planet)) ?? from[0];
   const why = checkInvade(ui.empire, site.planet, planet);
   const cost = Object.entries(GROUND.troopShip.cost).map(([k, v]) => `${v}${RES_SHORT[k as Resource]}`).join(" ");
-  return html + `<button data-invade="${planet}" data-from="${site.planet}" ${why ? `disabled title="${why}"` : `title="It waits in high orbit until you pick a block; more ships join the same force"`}>🪖 ${l ? "Another" : "Send a"} troop ship (${GROUND.troopShip.units}) from ${planetOf(ui.empire.galaxy, site.planet)!.name} <small>${cost}🛰 · ${GROUND.troopShip.buildMonths} mo + ${travelTime(ui.empire.galaxy, site.planet, planet)} mo flight${why ? ` · ${why}` : ""}</small></button>`;
+  const tip = `A troop ship (${GROUND.troopShip.units}) from ${planetOf(ui.empire.galaxy, site.planet)!.name}: ${cost}🛰, ${GROUND.troopShip.buildMonths} mo + ${travelTime(ui.empire.galaxy, site.planet, planet)} mo flight. It waits in high orbit until you pick a block; more ships join the same force`;
+  return html + `<button data-invade="${planet}" data-from="${site.planet}" ${why ? `disabled title="${why}"` : `title="${tip}"`}>＋🪖 Troop ship <small>${cost}🛰</small></button>`;
 }
 
 /** Your bridgehead over an enemy world (zones.ts): build one in a low-orbit slot your warships hold, see it build, pack it up. */
@@ -169,12 +179,12 @@ function bridgeRow(planet: number) {
     const what = b.left > 0
       ? `building, ${b.left} mo left${held ? "" : ` <span class="neg">(waiting: your warships lost its slot)</span>`}`
       : `hull ${b.hp}/${BRIDGEHEAD.hp}: <span class="pos">troop ships dock here; drops on ${span} lose nothing, domes or not</span>`;
-    return `<div class="hulls">⚑ Bridgehead over block ${b.slot + 1}: ${what}</div><button data-bridgescrap="${planet}" title="Nothing comes back">Pack up the bridgehead</button>`;
+    return `<div class="row chips"><span class="chip ${b.left > 0 ? "" : "good"}" title="Bridgehead over block ${b.slot + 1}: ${what.replace(/<[^>]+>/g, "")}">⚑ ${b.slot + 1} ${b.left > 0 ? `⏳${b.left} mo${held ? "" : " ⚠"}` : `✚${b.hp}`}</span><button data-bridgescrap="${planet}" class="ib" title="Pack up the bridgehead: nothing comes back">✕</button></div>`;
   }
   const site = bridgeheadSite(ui.empire, "player", planet);
   const why = site < 0 ? "Hold a low-orbit slot first: a warship of yours in low orbit, no enemy reaching it" : checkBridgehead(ui.empire, "player", planet, site);
   const cost = Object.entries(BRIDGEHEAD.cost).map(([k, v]) => `${v}${RES_SHORT[k as Resource]}`).join(" ");
-  return `<button data-bridge="${planet}:${site}" ${why ? `disabled title="${why}"` : `title="A forward station in the low-orbit slot your warships hold nearest the best drop. It builds while you hold the slot; then troop ships wait there safe and drops on the ${2 * BRIDGEHEAD.cover + 1} blocks under it lose nothing, Shield Domes or not."`}>⚑ Build a bridgehead${site >= 0 ? ` over block ${site + 1}` : ""} <small>${cost}🛰 · ${BRIDGEHEAD.months} mo${why ? ` · ${why}` : ""}</small></button>`;
+  return `<button data-bridge="${planet}:${site}" ${why ? `disabled title="${why}"` : `title="A forward station in the low-orbit slot your warships hold nearest the best drop. It builds while you hold the slot; then troop ships wait there safe and drops on the ${2 * BRIDGEHEAD.cover + 1} blocks under it lose nothing, Shield Domes or not."`}>⚑ Bridgehead${site >= 0 ? ` ${site + 1}` : ""} <small>${cost}🛰 · ${BRIDGEHEAD.months} mo</small></button>`;
 }
 
 /** The invasion order (campaigns.ts): give it, or see where it stands, drop where the best block is suggested, hand
@@ -183,7 +193,7 @@ function campaignRow(planet: number) {
   const c = campaignOn(ui.empire, planet);
   if (!c) {
     const why = checkCampaign(ui.empire, planet), from = troopSources(ui.empire, planet)[0];
-    return `<button data-campaign="${planet}" class="big" ${why ? `disabled title="${why}"` : `title="Troop ships are built at your nearest colony that can (${from !== undefined ? planetOf(ui.empire.galaxy, from)!.name : "none can right now"}) until the force outweighs their troops, and keep coming as reinforcements until the planet is yours. Armies idling in orbit join it. You pick where it lands and where the stacks go, or hand those over too."`}>⚔ Invade <small>${why ?? "troop ships gather and reinforce on their own"}</small></button>`;
+    return `<button data-campaign="${planet}" class="big" ${why ? `disabled title="${why}"` : `title="Troop ships are built at your nearest colony that can (${from !== undefined ? planetOf(ui.empire.galaxy, from)!.name : "none can right now"}) until the force outweighs their troops, and keep coming as reinforcements until the planet is yours. Armies idling in orbit join it. You pick where it lands and where the stacks go, or hand those over too."`}>⚔ Invade</button>`;
   }
   const st = campaignStatus(ui.empire, planet), l = landersOf(ui.empire).find((x) => x.planet === planet);
   const doing = st.blocked ? `<span class="neg">Waiting: ${st.blocked}</span>`
@@ -192,13 +202,13 @@ function campaignRow(planet: number) {
     : st.foothold ? `<span class="pos">Fighting on the ground</span>` : `Gathering troops`;
   const pipe = [st.building ? `${st.building} on the slipway` : "", st.flying ? `${st.flying} on the way` : ""].filter(Boolean).join(", ");
   const go = st.ready && !st.blocked && l && l.drop === undefined && !c.drop
-    ? `<button data-dropat="${planet}:${st.block}" class="big" title="The block the invasion rates best: the front of your foothold, else their land farthest from their cities">⬇ Drop on block ${st.block + 1} <small>suggested · or pick another below</small></button>` : "";
+    ? `<button data-dropat="${planet}:${st.block}" class="big" title="The block the invasion rates best: the front of your foothold, else their land farthest from their cities">⬇ Drop on ${st.block + 1}</button>` : "";
   const toggle = (what: "drop" | "march", on: boolean, label: string, tip: string) =>
     `<button data-campauto="${planet}:${what}" class="${on ? "on" : ""}" title="${tip}">${on ? "✓ " : ""}${label}</button>`;
-  return `<div class="hulls" title="Strength counts your troops on the ring, waiting overhead, in flight and on the slipway, less the pods expected shot down. It gathers ${CAMPAIGN.odds}x their troops before the first drop.">Invading: your strength ${units(st.have)}, theirs ${units(st.want / CAMPAIGN.odds)}${pipe ? ` · ${pipe}` : ""}<br>${doing}</div>` + go
-    + `<div class="row fbtns">${toggle("drop", !!c.drop, "Auto drop", "Hand the drop over: the force goes down on the suggested block as soon as it is ready")}`
-    + toggle("march", !!c.march, "Auto march", "Hand the stacks over: they march on the cities on their own, attacking where they have the edge")
-    + `<button data-campstop="${planet}" title="Nothing more is built; what is under way stays where it is, yours to move">Call it off</button></div>`;
+  return `<div class="hulls" title="Strength counts your troops on the ring, waiting overhead, in flight and on the slipway, less the pods expected shot down. It gathers ${CAMPAIGN.odds}x their troops before the first drop.${pipe ? ` ${pipe}.` : ""}">⚔ ◆${units(st.have)} vs ◆${units(st.want / CAMPAIGN.odds)} · ${doing}</div>` + go
+    + `<div class="row fbtns">${toggle("drop", !!c.drop, "Auto ⬇", "Hand the drop over: the force goes down on the suggested block as soon as it is ready")}`
+    + toggle("march", !!c.march, "Auto ➜", "Hand the stacks over: they march on the cities on their own, attacking where they have the edge")
+    + `<button data-campstop="${planet}" title="Call it off: nothing more is built; what is under way stays where it is, yours to move">✕</button></div>`;
 }
 
 /** The side panel on a rival's planet (looking only): who holds it, its orbit and the fleets over it, and with a war
@@ -338,11 +348,12 @@ export function systemWarPanel(s: number) {
     for (const w of l) { const key = `${planetOf(ui.empire.galaxy, overPlanet(w))?.name ?? "?"} (${LAYERS[layerOf(w)].short.toLowerCase()})`; m.set(key, (m.get(key) ?? 0) + 1); }
     return [...m].map(([k, n]) => `${n} over ${k}`).join(", ");
   };
-  if (here.length) html += `<div style="font-size:12px;margin-top:4px;color:${YOU}">⚔ Your fleet: ${here.length} warship${here.length === 1 ? "" : "s"}, hull ${hull(here)} · ${where(here)}</div>`;
+  if (here.length) html += `<span class="chip" style="color:${YOU}" title="Your warships here: ${where(here)}">⚔${here.length} ✚${hull(here)}</span>`;
   for (const r of enemiesAt(s)) {
-    const l = stationed(r.warships, s);
-    html += `<div style="font-size:12px;margin-top:4px;color:${RIVAL_BY_ID[r.id].color}">⚔ ${r.met ? RIVAL_BY_ID[r.id].name : "Unknown"} fleet: ${l.length} warship${l.length === 1 ? "" : "s"} · ${where(l)}${r.war ? " · at war with you" : r.threat ? " · massing for war on you" : ""}</div>`;
+    const l = stationed(r.warships, s), name = r.met ? RIVAL_BY_ID[r.id].name : "Unknown";
+    html += `<span class="chip ${r.war || r.threat ? "bad" : ""}" style="color:${RIVAL_BY_ID[r.id].color}" title="${name} warships: ${where(l)}${r.war ? ", at war with you" : r.threat ? ", massing for war on you" : ""}">⚑⚔${l.length}${r.war ? " !" : ""}</span>`;
   }
+  html = html ? `<div class="row chips">${html}</div>` : "";
   return html;
 }
 
@@ -353,6 +364,6 @@ export function warButtons(r: Rival, whyDeclare: string | null, whyPeace: string
   const pay = r.threat ? `<button data-tribute="${r.id}" ${why ? `disabled title="${why}"` : `title="Pay what they demand: they stand down and relations ease"`}>Pay ¢${r.threat.tribute}</button> ` : "";
   return pay + `<button data-war="${r.id}" class="danger" ${whyDeclare ? `disabled title="${whyDeclare}"` : `title="Declare war: ends any pact and costs relation"`}>Declare war</button>`;
 }
-export const atWarSince = (r: Rival) => (r.war ? ` · <span class="neg">at war for ${ui.empire.month - r.war.since} mo</span>`
-  : r.threat ? ` · <span class="neg" title="Their fleet gathers ${ui.empire.known.includes(r.threat.staging) ? `in ${ui.empire.galaxy.systems[r.threat.staging].name}` : "beyond your charts"}. Pay what they ask, or mend relations above hostile, and they stand down">⚔ massing: war in ${Math.max(0, r.threat.at - ui.empire.month)} mo</span>` : "");
+export const atWarSince = (r: Rival) => (r.war ? ` · <span class="neg" title="At war for ${ui.empire.month - r.war.since} months">⚔ ${ui.empire.month - r.war.since} mo</span>`
+  : r.threat ? ` · <span class="neg" title="Massing for war on you. Their fleet gathers ${ui.empire.known.includes(r.threat.staging) ? `in ${ui.empire.galaxy.systems[r.threat.staging].name}` : "beyond your charts"}. Pay what they ask, or mend relations above hostile, and they stand down">⚔ in ${Math.max(0, r.threat.at - ui.empire.month)} mo</span>` : "");
 export { planetOf };

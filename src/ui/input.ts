@@ -378,6 +378,7 @@ document.addEventListener("click", (e) => {
     else if (ui.scrapArm !== id) { ui.scrapArm = id; sfx.click(); }
     else { const name = shipLabel(id); ui.empire = scrapShip(ui.empire, id); pickFleet(null); save(); sfx.click(); toast(`✖ ${name} scrapped`, "info"); }
   }
+  else if (el.dataset.more) { ui.more = ui.more === el.dataset.more ? null : el.dataset.more; sfx.click(); }
   else if (el.dataset.ofold) { const k = el.dataset.ofold; if (ui.folded.has(k)) ui.folded.delete(k); else ui.folded.add(k); sfx.click(); }
   else if (el.dataset.fleetmergehere) { ui.empire = mergeHere(ui.empire, Number(el.dataset.fleetmergehere)); save(); sfx.click(); }
   else if (el.dataset.fleetreturn) {

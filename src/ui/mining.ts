@@ -10,7 +10,7 @@ import { checkMinerJob, landed, playerSide, RIVAL_BY_ID } from "../rules/empire.
 import { laneNeighbours, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import type { Resource, Stock } from "../rules/types.ts";
 import { esc } from "./esc.ts";
-import { openRow, ZOOM_BTN } from "./command.ts";
+import { moreBtn, moreRow, openRow, ZOOM_BTN } from "./command.ts";
 import { ui } from "./state.ts";
 import { orbitRadius, RES_SHORT, xy } from "./util.ts";
 import { minerRows, spriteUrl, WRECK_ART } from "./sprites.ts";
@@ -62,33 +62,33 @@ function jobsFor(m: Miner): Job[] {
   return jobs.sort((a, b) => t(a) - t(b)).slice(0, 8);
 }
 
-/** The picked mining ship, opened under its row: what it does and carries, and its orders. */
+/** The picked mining ship, opened under its row: its hold and income, its jobs (nearest first, one line each), the
+ *  main verbs (auto, unload, stop), and where it unloads under ⋯. */
 function minerBody(m: Miner): string {
   const e = ui.empire, depot = depotOf(e.galaxy, playerSide(e), m);
   const inc = minerIncome(e.galaxy, [m], e.debris ?? []);
-  let html = `<div class="row ptitle"><span class="fstats"><span title="What it carries: full (${BELT.hold}), it flies home to unload">Hold ${Math.round(goodsIn(m.hold))}/${BELT.hold} ${holdPips(goodsIn(m.hold) / BELT.hold)}</span>`
-    + `${m.job ? `<span title="Roughly, over its trips">${goodsText(inc, "+")}/mo</span>` : ""}</span>${ZOOM_BTN(`miner:${m.id}`)}</div>`
-    + `<div class="fcargo">Job: <b>${m.job ? jobText(m.job) : "none"}</b>${m.auto ? " <small class=\"zero\">(auto picks)</small>" : ""} · unloads at <b>${depot ? esc(pname(depot.planet)) : "?"}</b></div>`;
-  // jobs: a button each, nearest first
+  let html = `<div class="row ptitle"><span class="fstats"><span title="What it carries: full (${BELT.hold}), it flies home to unload at ${depot ? esc(pname(depot.planet)) : "?"}">⛏${Math.round(goodsIn(m.hold))}/${BELT.hold}</span>`
+    + `${m.job ? `<span title="Roughly, over its trips">${goodsText(inc, "+")}/mo</span>` : ""}</span>${moreBtn(`miner:${m.id}`)}${ZOOM_BTN(`miner:${m.id}`)}</div>`;
+  // jobs: a button each, nearest first (what it pays and how far in the tip)
   const jobs = jobsFor(m);
   if (jobs.length) {
-    html += `<div class="osec">Send it to</div><div class="minejobs">`;
+    html += `<div class="minejobs">`;
     for (const j of jobs) {
       const why = checkMinerJob(e, j, m.id), on = m.job?.kind === j.kind && m.job.at === j.at;
       const t = minerTime(e.galaxy, m.to ?? m.at, j.at);
       const what = j.kind === "belt" ? `${goodsText(beltYield(planetOf(e.galaxy, j.at)!), "+")}/mo dug` : `${Math.round(goodsIn(debrisOf(j.at)?.goods ?? {}))} goods of wreckage`;
       html += `<button class="${on ? "on" : ""}" data-minerjob="${m.id}" data-kind="${j.kind}" data-at="${j.at}" ${why ? `disabled title="${why}"` : `title="Work here: ${what}, ${t ? `${months(t)} away` : "right here"}"`}>`
-        + `${jobText(j)} <small>${what} · ${t ? months(t) : "here"}${why ? ` · ${why}` : ""}</small></button>`;
+        + `${jobText(j)} <small>${t ? months(t) : "here"}</small></button>`;
     }
     html += `</div>`;
   }
   const homes = e.colonies.filter(landed);
-  html += `<div class="row escort">Unload at <select data-minerhome="${m.id}"><option value="-1" ${m.home === undefined ? "selected" : ""}>Nearest colony</option>`
-    + homes.map((c) => `<option value="${c.planet}" ${m.home === c.planet ? "selected" : ""}>${esc(pname(c.planet))}</option>`).join("") + `</select></div>`;
-  html += `<div class="row fbtns"><button data-minerauto="${m.id}" class="${m.auto ? "on" : ""}" title="${m.auto ? "It picks its own job every trip (fresh debris first). Click to stop that" : "Let it pick its own job every trip: the best paying belt or debris field near your colonies"}">⟳ Auto</button>`
-    + `<button data-minerhomego="${m.id}" ${goodsIn(m.hold) > 0 && depot && depot.planet !== m.at ? `title="Take what it carries home now"` : `disabled title="Nothing to take home, or it is home"`}>⇣ Unload now</button>`
-    + `<button data-minerstop="${m.id}" ${m.job || m.auto ? `title="Drop its job: it waits where it ends up"` : `disabled title="Nothing to stop"`}>■ Stop</button></div>`
-    + `<div class="fhint">Right-click a belt or a debris field: work it · your colony: unload there</div>`;
+  html += `<div class="row fverbs"><button data-minerauto="${m.id}" class="${m.auto ? "on" : ""}" title="${m.auto ? "Auto: it picks its own job every trip (fresh debris first). Click to stop that" : "Auto: let it pick its own job every trip, the best paying belt or debris field near your colonies"}">⟳ Auto</button>`
+    + `<button data-minerhomego="${m.id}" ${goodsIn(m.hold) > 0 && depot && depot.planet !== m.at ? `title="Unload now: take what it carries home"` : `disabled title="Nothing to take home, or it is home"`}>⇣</button>`
+    + `<button data-minerstop="${m.id}" ${m.job || m.auto ? `title="Stop: drop its job, it waits where it ends up"` : `disabled title="Nothing to stop"`}>■</button>`
+    + `</div>`
+    + moreRow(`miner:${m.id}`, `<span class="zero">Unload at</span><select id="mh-${m.id}" data-minerhome="${m.id}" title="Where it unloads"><option value="-1" ${m.home === undefined ? "selected" : ""}>Nearest colony</option>`
+      + homes.map((c) => `<option value="${c.planet}" ${m.home === c.planet ? "selected" : ""}>${esc(pname(c.planet))}</option>`).join("") + `</select>`);
   return html;
 }
 

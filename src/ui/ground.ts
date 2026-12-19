@@ -127,11 +127,11 @@ export function musterRow(k: number): string {
   if (g >= 1 && foes.length) {
     const half = Math.max(1, Math.floor(g / 2));
     const btn = (u: number, label: string) => { const why = checkMuster(s, u); return `<button data-muster="${u}" data-gp="${k}" ${why ? `disabled title="${why}"` : `title="Form ${u} infantry${u === g ? " and the specialists" : ""} from the garrison into a stack on block ${site + 1}: the garrison defends, stacks attack"`}>${label}</button>`; };
-    html += `<div class="row">${btn(half, `🪖 Muster ${half}`)}${half !== g ? btn(g, `Muster all ${g}`) : ""}</div>`;
+    html += `<div class="row fverbs">${btn(half, `🪖 Muster ${half}`)}${half !== g ? btn(g, `All ${g}`) : ""}</div>`;
   }
   const mine = stacksOf(s), shells = shellingOf(ui.empire, k).filter((sh) => sh.by === "player");
   const home = shells.find((sh) => !mine.some((x) => (x.troops.artillery ?? 0) > 0 && x.block === sh.from));
-  if (home) html += `<div class="ghint">The garrison's guns shell the troops on block ${home.block + 1}</div>`;
+  if (home) html += `<div class="zero hint" title="The garrison's guns shell the troops on block ${home.block + 1}">💥 ${home.block + 1}</div>`;
   return html;
 }
 /** What a ground stack is doing, in a few words (its block, its march, what its guns shell). */
@@ -144,11 +144,11 @@ export function stackBody(k: number, x: Stack): string {
   const s = colonyOn(ui.empire, k)?.state;
   if (!s) return "";
   const home = s.blocks[x.block].owned && !s.blocks[x.block].holder;
-  return `<div class="fmix">${heads(x)} · ${stackDoing(k, x)}</div><div class="row fbtns">`
-    + (x.to !== undefined ? `<button data-stackstop="${x.id}" data-gp="${k}" title="Stop where it stands">■ Stop</button>` : "")
-    + (home ? `<button data-standdown="${x.id}" data-gp="${k}" title="Back into the garrison (defends every block you hold, never attacks)">⌂ Stand down</button>` : "")
+  return `<div class="fmix">${heads(x)} · ${stackDoing(k, x)}</div><div class="row fverbs">`
+    + (x.to !== undefined ? `<button data-stackstop="${x.id}" data-gp="${k}" title="Stop where it stands">■</button>` : "")
+    + (home ? `<button data-standdown="${x.id}" data-gp="${k}" title="Stand down: back into the garrison (defends every block you hold, never attacks)">⌂</button>` : "")
     + (splitPart(x, "half") ? `<button data-split="half" data-sid="${x.id}" data-gp="${k}" title="Split in two: half of every kind of troop forms a stack of its own here">½ Split</button>` : "")
-    + (splitPart(x, "guns") ? `<button data-split="guns" data-sid="${x.id}" data-gp="${k}" title="Detach the guns with a quarter of the infantry as escort">Guns</button>` : "")
-    + (stackAt(s, x.block).length > 1 && stackAt(s, x.block)[0].id === x.id ? `<button data-merge="${x.block}" data-gp="${k}" title="Merge your stacks on block ${x.block + 1} into one">Merge</button>` : "")
-    + `</div><div class="fhint">Right-click a block on the ring: march there or attack</div>`;
+    + (splitPart(x, "guns") ? `<button data-split="guns" data-sid="${x.id}" data-gp="${k}" title="Detach the guns with a quarter of the infantry as escort">✂ Guns</button>` : "")
+    + (stackAt(s, x.block).length > 1 && stackAt(s, x.block)[0].id === x.id ? `<button data-merge="${x.block}" data-gp="${k}" title="Merge your stacks on block ${x.block + 1} into one">⇉</button>` : "")
+    + `</div>`;
 }

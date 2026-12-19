@@ -5,7 +5,7 @@ import type { Route } from "../rules/logistics.ts";
 import { hostOf, quote } from "../rules/trade.ts";
 import { forcesPanel, systemPlan } from "./command.ts";
 import { jumpPoints, renderMovers } from "./movers.ts";
-import { FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT, STARS, SYSTEM } from "../rules/data.ts";
+import { FREIGHT, FREIGHTER, STARS, SYSTEM } from "../rules/data.ts";
 import { holderColor, invadePanel, sharedLine, systemFleets } from "./war.ts";
 import { idxOf, laneNeighbours, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import { orbitSpan } from "../rules/nav.ts";
@@ -178,10 +178,12 @@ function neighbourhood() {
 }
 
 export const ZONE_TEXT: Record<string, string> = { hot: "Hot inner orbit", temperate: "Temperate zone", cold: "Cold outer orbit" };
-export function terrainMix(p: SystemPlanet) {
+/** The terrain a world is expected to have, as one coloured bar (the class's description and the shares in its tip). */
+function terrainBar(p: SystemPlanet) {
   const w = CLASS_BY_ID[p.planetClass].weights, total = Object.values(w).reduce((a, b) => a + b, 0);
-  return Object.entries(w).sort((a, b) => b[1] - a[1]).slice(0, 3)
-    .map(([t, v]) => `<span class="sw" style="background:${TERRAIN_BY_ID[t].color}"></span>${TERRAIN_BY_ID[t].name} ${Math.round((v / total) * 100)}%`).join(" · ");
+  const segs = Object.entries(w).sort((a, b) => b[1] - a[1]).map(([t, v]) => `<span style="flex:${v};background:${TERRAIN_BY_ID[t].color}"></span>`).join("");
+  const tip = `${CLASS_BY_ID[p.planetClass].desc}. Expected terrain: ${Object.entries(w).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t, v]) => `${TERRAIN_BY_ID[t].name} ${Math.round((v / total) * 100)}%`).join(", ")}`;
+  return `<div class="terrbar" title="${tip}">${segs}</div>`;
 }
 const RES_LIST = ["minerals", "food", "alloys", "research"] as const;
 function stockLine(st: GameState) {
@@ -211,7 +213,7 @@ export function routeRow(r: Route, k: number | null) {
 export function hullLine(k: number) {
   const hs = hullsAt(ui.empire, k), home = hs.filter((h) => docked(ui.empire, h)).length;
   const holds = [...new Set(hs.map((h) => h.hold))].sort((a, b) => a - b).join("/") || FREIGHTER.hold;
-  return `<div class="hulls">🚚 ${hs.length} freighter${hs.length === 1 ? "" : "s"} (${home} docked, hold ${holds}) <button data-goyard title="Freighters are built at the shipyard">+ Build ›</button></div>`;
+  return `<div class="hulls"><span title="${hs.length} freighter${hs.length === 1 ? "" : "s"}, ${home} docked, hold ${holds}">🚚 ${home}/${hs.length} docked</span> <button data-goyard class="ib" title="Build freighters at the shipyard">＋</button></div>`;
 }
 
 function freightPanel(k: number) {
@@ -220,7 +222,7 @@ function freightPanel(k: number) {
   let html = `<h3>Freight</h3>${hullLine(k)}${deliveryLines(k)}`;
   html += routes.map((r) => routeRow(r, k)).join("");
   html += tradeForm(k);
-  if (!others.length) return html + `<div class="zero" style="font-size:12px" title="Fees ${FREIGHT.creditsPerUnit * INTERSTELLAR_FREIGHT_MULT} credits a unit">Lane routes open once you settle another system.</div>`;
+  if (!others.length) return html;
   return html + `<div class="row" style="margin-top:4px">Lane route: <select id="rt-res">${RES_LIST.filter((r) => r !== "research").map((r) => `<option value="${r}">${RES_SHORT[r]} ${r}</option>`).join("")}</select>
     to <select id="rt-to">${others.map((c) => `<option value="${c.planet}">${pname(c.planet)} (${travelTime(ui.empire.galaxy, k, c.planet)} mo)</option>`).join("")}</select></div>
     <div class="row"><select id="rt-rule">${FREIGHT.amounts.map((a) => `<option value="fixed:${a}">carry ${a} a trip</option>`).join("")}${FREIGHT.keepLevels.map((a) => `<option value="keep:${a}">keep ${a} stocked there</option>`).join("")}</select>
@@ -233,7 +235,7 @@ export const tradePartners = () => ui.empire.rivals.filter((r) => r.met && r.pac
 /** The form to open a trade route from this colony's depot to a foreign one. */
 function tradeForm(k: number) {
   const ps = tradePartners();
-  if (!ps.length) return `<div class="zero" style="font-size:12px;margin-top:4px">💱 Trade needs a pact (galaxy map).</div>`;
+  if (!ps.length) return "";
   return `<div class="row" style="margin-top:6px">💱 <select id="tr-side"><option value="sell">Sell</option><option value="buy">Buy</option></select>
     <select id="tr-res">${RES_LIST.filter((r) => r !== "research").map((r) => `<option value="${r}">${RES_SHORT[r]} ${r}</option>`).join("")}</select>
     at <select id="tr-to">${ps.map(({ r, planet }) => `<option value="${planet}">${pname(planet)} · ${RIVAL_BY_ID[r.id].name} (${travelTime(ui.empire.galaxy, k, planet)} mo)</option>`).join("")}</select></div>
@@ -299,10 +301,10 @@ export function renderSystemSide() {
   const ours = mine && landed(mine) ? mine.planet : null;
   setHtml("yards", systemYards(ui.at) + (ours !== null ? yardPanel(ours, false) : ""));
   setHtml("military", forcesPanel());
-  setHtml("logistics", systemOrbitLine(ui.at) + (ours !== null ? freightPanel(ours) : `<div class="zero" style="font-size:12px">Pick one of your colonies for its freight.</div>`));
+  setHtml("logistics", systemOrbitLine(ui.at) + (ours !== null ? freightPanel(ours) : ""));
   let html = "";
   const p = ui.selected !== null ? ui.sys.planets[ui.selected] : null;
-  if (!p) html = ui.empire.colonies.length ? `<h3>${ui.sys.name}</h3>${whosHere()}<div class="zero" style="font-size:12px;margin-top:4px">Click a planet to pick it, click it again to go in.</div>`
+  if (!p) html = ui.empire.colonies.length ? `<h3>${ui.sys.name}</h3>${whosHere()}`
     : `<h3>Pick a world</h3><div>Your colony ship has arrived at ${ui.sys.name}. Click a planet to look at it, then send the ship. Temperate worlds (inside the faint green band) are the easiest start; hot and cold ones have harsher terrain and richer ore.</div>`;
   else {
     const k = ui.selected!, id = pid(ui.at, k);
@@ -322,7 +324,7 @@ export function renderSystemSide() {
         html += `<div style="margin-top:4px">${stockLine(here.state)}</div>`;
         html += `<button data-goto class="big">Go to this colony (month ${here.state.tick})</button>`;
       } else {
-        html += `<div style="margin-top:4px">${CLASS_BY_ID[p.planetClass].desc}</div><div class="zero" style="font-size:12px;margin-top:4px">Expected terrain: ${terrainMix(p)}</div>`;
+        html += terrainBar(p);
         const why = checkSend(ui.empire, id);
         const coming = ui.empire.fleet.find((f) => f.kind === "colony" && f.to === id);
         if (here) html += `<button data-goto class="big">Back to the ship in orbit</button>`;

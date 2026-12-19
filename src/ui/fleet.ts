@@ -1,4 +1,4 @@
-// Ships in flight: where to draw them on the system and galaxy maps, and the lists with their ETAs.
+// Ships in flight: where to draw them on the system and galaxy maps, and their names.
 import { eta, progress, RIVAL_BY_ID } from "../rules/empire.ts";
 import type { Flight } from "../rules/empire.ts";
 import { planetOf, sysOf, idxOf } from "../rules/galaxy.ts";
@@ -32,14 +32,6 @@ export function flightText(f: Flight) {
     : f.kind === "trade" ? `Trader to ${f.deal!.side} ${f.cargo ? `${f.cargo.amount} ` : ""}${RES_SHORT[f.deal!.resource]}`
     : f.cargo ? `${f.cargo.amount} ${RES_SHORT[f.cargo.resource]} ${f.route === undefined && sysOf(f.from) !== sysOf(f.to) ? "convoy" : "freight"}` : "Freighter (empty)";
   return `${ICON[f.kind]} ${what} → ${where}`;
-}
-
-/** A list of flights with ETAs (or a quiet line when there are none). */
-export function fleetList(which: Seen[], empty = "") {
-  if (!which.length) return empty ? `<div class="zero" style="font-size:12px">${empty}</div>` : "";
-  return which.sort((a, b) => a.f.arrive - b.f.arrive).map(({ f, owner, color }) =>
-    `<div class="flight"><span class="dot" style="background:${color}"></span>${flightText(f)}${owner === "you" ? "" : ` <small style="color:${color}">${owner}</small>`}`
-    + `<span class="eta">${eta(ui.empire, f)} mo</span><span class="bar"><span style="width:${Math.round(progress(ui.empire, f) * 100)}%"></span></span></div>`).join("");
 }
 
 const lerp = (a: [number, number], b: [number, number], t: number): [number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
