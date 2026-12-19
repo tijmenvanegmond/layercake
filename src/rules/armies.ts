@@ -13,7 +13,7 @@ import type { LogEntry } from "./types.ts";
 import { addStack, garrisonCap, own, passable, stacksOf, strength } from "./ground.ts";
 import { checkDrop, enemyOn } from "./invasions.ts";
 import { ringDist, techSum } from "./engine.ts";
-import type { GameState, TroopId, Troops } from "./types.ts";
+import type { Block, GameState, TroopId, Troops } from "./types.ts";
 import { aboard, flying, isTransport, layerOf, overPlanet } from "./war.ts";
 import type { Warship } from "./war.ts";
 
@@ -74,6 +74,9 @@ export function unloadFrom(e: Empire, by: string, planet: number, only?: Set<num
   return { e: patchFaction(e, by, () => ({ warships })), units, troops };
 }
 
+/** Ground of yours or nobody's (Tijmen 2026-12-19: landing only inside your borders "makes no sense"): troops go up
+ *  from it and come down on it; another side's land is theirs (a drop, at war). */
+export const unheld = (b: Block | undefined): b is Block => !!b && !b.holder;
 /** Your colony on `planet` and the stack `id` standing on its land. */
 const stackHere = (e: Empire, planet: number, id: number) => {
   const c = colonyOn(e, planet);
@@ -85,7 +88,7 @@ const stackHere = (e: Empire, planet: number, id: number) => {
 export function checkBoard(e: Empire, planet: number, id: number): string | null {
   const h = stackHere(e, planet, id);
   if (!h) return "No such troops";
-  if (!own(h.s.blocks[h.x.block])) return "Troops board from your own land";
+  if (!unheld(h.s.blocks[h.x.block])) return "Troops board from your land or open ground, not another side's";
   if (!transportsLow(e, "player", planet, h.x.block).length) return "No transports in low orbit over these troops: right-click orbit to call them";
   if (seatsLow(e, planet, h.x.block) < 1) return "The transports over them are full";
   return null;
@@ -136,7 +139,7 @@ export function checkUnload(e: Empire, planet: number, block: number | null): st
   if (!c || !landed(c)) return "Only over a colony of yours";
   if (block !== null) {
     const b = c.state.blocks[block];
-    if (!b || !own(b)) return "They land on your own land";
+    if (!unheld(b)) return "Not on another side's land";
     if (!passable(b)) return "Not on open water";
   }
   if (block === null && !transportsLow(e, "player", planet).some((w) => aboard(w) > 0)) return "Bring the transports down to low orbit first";
@@ -195,7 +198,7 @@ const freeTransportFleets = (e: Empire) => {
 export function checkCallTransports(e: Empire, planet: number, id: number): string | null {
   const h = stackHere(e, planet, id);
   if (!h) return "No such troops";
-  if (!own(h.s.blocks[h.x.block])) return "Troops go up from your own land";
+  if (!unheld(h.s.blocks[h.x.block])) return "Troops go up from your land or open ground, not another side's";
   if (seatsLow(e, planet, h.x.block) >= 1) return null;
   if (!freeTransportFleets(e).some((f) => travelTime(e.galaxy, overPlanet(members(e.warships, f.id)[0]), planet) < Infinity)) return "No transports with seats free: build some at a shipyard";
   return null;
@@ -243,7 +246,7 @@ export function checkLandFleet(e: Empire, id: number, planet: number, block: num
   const c = colonyOn(e, planet);
   if (!c || !landed(c)) return "Only on a colony of yours, or an enemy's you are at war with";
   const b = c.state.blocks[block];
-  if (!b || !own(b)) return "They land on your own land";
+  if (!unheld(b)) return "Not on another side's land";
   if (!passable(b)) return "Not on open water";
   return null;
 }
@@ -279,7 +282,7 @@ export function landOrders(e: Empire): Empire {
     const c = colonyOn(out, planet);
     if (!c || !landed(c)) continue;
     if (!transportsLow(out, "player", planet, w.drop).some((x) => x.id === w.id)) continue;
-    const b = c.state.blocks[w.drop], ok = !!b && own(b) && passable(b);
+    const b = c.state.blocks[w.drop], ok = unheld(b) && passable(b);
     const r = unloadFrom(out, "player", planet, new Set([w.id]));
     out = withColony(r.e, planet, landTroops(colonyOn(r.e, planet)!.state, ok ? w.drop : null, r.units, r.troops));
   }

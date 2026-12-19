@@ -384,6 +384,17 @@ test("armies by right-click: a stack calls the nearest transports up and boards 
   e = landFleet(e, tf.id, a, land);
   e = until(arrived(e, tf.id), (y) => !!colonyOn(y, a)!.state.stacks?.some((z) => z.block === land));
   assert.equal(colonyOn(e, a)!.state.stacks!.find((y) => y.block === land)?.units, 8, "landed on the block it was told");
+  // open ground outside your borders is fine too (Tijmen 2026-12-19); another side's land is not
+  const outside = colonyOn(e, a)!.state.blocks.findIndex((b) => !b.owned && !b.holder && b.terrain !== "water");
+  assert.ok(outside >= 0);
+  e = board(e, a, colonyOn(e, a)!.state.stacks!.find((y) => y.block === land)!.id);
+  assert.equal(checkLandFleet(e, tf.id, a, outside), null);
+  e = until(landFleet(e, tf.id, a, outside), (y) => !!colonyOn(y, a)!.state.stacks?.some((z) => z.block === outside));
+  assert.ok(colonyOn(e, a)!.state.stacks!.some((z) => z.block === outside), "landed outside the borders");
+  e = board(e, a, colonyOn(e, a)!.state.stacks!.find((y) => y.block === outside)!.id);
+  const st2 = colonyOn(e, a)!.state;
+  const held = withColony(e, a, { ...st2, blocks: st2.blocks.map((b, i) => (i === outside ? { ...b, holder: "r0" } : b)) });
+  assert.match(checkLandFleet(held, tf.id, a, outside)!, /another side/);
 });
 
 // ------------------------------------------------------------------ system navigation
