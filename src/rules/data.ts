@@ -1106,7 +1106,9 @@ export const ORBITALS: OrbitalDef[] = [
     desc: "Also builds cruisers" },
   { id: "shipyard3", kind: "shipyard", level: 3, from: "shipyard2", name: "Fleet Yard", short: "Yrd", cost: { minerals: 100, alloys: 100 }, effect: { add: { energy: -2 } }, layers: [0, 1], yard: { jobs: 2, size: 3 }, tech: "war_siege",
     desc: "Works on two ships at once, and builds battleships" },
-  { id: "satellite", kind: "satellite", level: 1, name: "Survey Drone", short: "Drn", cost: { minerals: 100 }, scanner: true, layers: [1, 0], oneShot: true,
+  // no longer built (Tijmen 2026-12-19: "merge the survey drone build orders, and remove em from the tile build options"):
+  // survey drones come from the Yard (ships.ts buildDrone); kept so orders queued in older saves still finish
+  { id: "satellite", kind: "satellite", level: 1, name: "Survey Drone", short: "Drn", cost: { minerals: 100 }, scanner: true, layers: [1, 0], oneShot: true, retired: true,
     effect: {}, desc: "A little survey ship: it flies round the orbit scanning (high: the surface, low: underground) and can fly on to other worlds" },
   { id: "solar", kind: "solar", level: 1, name: "Solar Array", short: "Sol", cost: { alloys: 30 }, effect: { add: { energy: 4 } }, layers: [1, 0], desc: "+4 power to the colony below" },
   { id: "solar2", kind: "solar", level: 2, from: "solar", name: "Solar Wing", short: "Sol", cost: { alloys: 40 }, effect: { add: { energy: 9 } }, layers: [1, 0], desc: "+9 power" },

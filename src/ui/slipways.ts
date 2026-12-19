@@ -11,7 +11,7 @@ export function jobName(y: Yard): string {
     case "warship": return `⚔ ${SHIP_CLASSES[y.cls ?? "frigate"].name}`;
     case "ring": return "💍 Ring habitat";
     case "miner": return "⛏ Mining ship";
-    case "survey": return "🛰 Survey ship";
+    case "survey": return "🛰 Survey drone";
     default: return "🚀 Colony ship";
   }
 }

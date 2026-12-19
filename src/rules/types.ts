@@ -306,6 +306,8 @@ export interface OrbitalDef {
   grounded?: boolean;
   /** Multiplier applied to the anchor block (the block under this end of the lane). */
   anchor?: Effect;
+  /** No longer offered or orderable (orders queued before it was retired still finish). */
+  retired?: boolean;
   /** On build: scans round the block below, a survey from high orbit or a deep scan from low (see SCAN). */
   scanner?: boolean;
   /** Orbit storage it adds to the colony's depot. */

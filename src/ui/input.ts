@@ -6,7 +6,7 @@ import { BOMBARDS } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
 import { checkDetach, checkScrap, checkTransfer, detachShip, scrapShip, shipName, transferShip, checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
 import type { Order, Stance } from "../rules/navy.ts";
-import { buildMiner, buildRing, cancelYard, moveYard, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, recallFromBelt, sendMiner, board, checkUnload, unload } from "../rules/empire.ts";
+import { buildDrone, checkBuildDrone, droneGoal, buildMiner, buildRing, cancelYard, moveYard, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, recallFromBelt, sendMiner, board, checkUnload, unload } from "../rules/empire.ts";
 import { attackFleet, commandTo, pickArmy, pickCiv, pickFleet, pickGarrison, pickMiner, pickShip, refreshPlan, showForces } from "./command.ts";
 import { minerName } from "./mining.ts";
 import { focusOn } from "./camera.ts";
@@ -472,12 +472,17 @@ document.addEventListener("click", (e) => {
     const target = Number(el.dataset.survey), from = Number(($("sv-from") as HTMLSelectElement).value);
     const why = checkSurvey(ui.empire, from, target);
     if (why) { sfx.error(); toast(why, "bad"); }
-    else { ui.empire = survey(ui.empire, from, target); save(); sfx.scan(); const f = ui.empire.fleet[ui.empire.fleet.length - 1]; toast(`🛰 Survey ship launched: reaches the system in ${f.arrive - f.depart} months`, "good"); }
+    else { ui.empire = survey(ui.empire, from, target); save(); sfx.scan(); toast(`🛰 Survey drone ${slipNote(from)}, then flies there (${travelTime(ui.empire.galaxy, from, droneGoal(ui.empire, target))} months)`, "good"); }
   }
   else if (el.dataset.planet) { if (el.dataset.yardpick !== undefined) ui.tab = "yard"; pickPlanet(Number(el.dataset.planet)); return; }
   else if (el.dataset.placeyard) { viewColony(Number(el.dataset.placeyard)); ui.tab = "colony"; pickTool({ kind: "orbital", id: "shipyard" }); }
   else if (el.dataset.colonize !== undefined && ui.selected !== null) colonize(ui.selected);
   else if (el.dataset.goto !== undefined) { viewColony(pid(ui.at, ui.selected!)); sfx.click(); }
+  else if (el.dataset.builddrone) {
+    const k = Number(el.dataset.builddrone), why = checkBuildDrone(ui.empire, k);
+    if (why) { sfx.error(); toast(why, "bad"); }
+    else { ui.empire = buildDrone(ui.empire, k); save(); sfx.click(); toast(`🛰 Survey drone ${slipNote(k)}`, "good"); }
+  }
   else if (el.dataset.buildminer) {
     const k = Number(el.dataset.buildminer), why = checkBuildMiner(ui.empire, k);
     if (why) { sfx.error(); toast(why, "bad"); }

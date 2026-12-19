@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DRONE, FLIGHT } from "./data.ts";
-import { apply, newGame } from "./engine.ts";
-import { checkProbeTo, checkRedirect, colonyOn, flyProbe, newEmpire, probeHeight, redirectShip, sendProbe, sendShip, tickEmpire, withColony } from "./empire.ts";
+import { newGame } from "./engine.ts";
+import { buildDrone, checkBuildDrone, checkProbeTo, checkRedirect, colonyOn, droneGoal, flyProbe, newEmpire, probeHeight, redirectShip, sendProbe, sendShip, survey, surveyable, tickEmpire } from "./empire.ts";
 import type { Empire } from "./empire.ts";
 import { pid } from "./galaxy.ts";
-import { fly, landFirst, rockyPlanets } from "./testkit.ts";
+import { build, fly, richColony, rockyPlanets } from "./testkit.ts";
 
 const months = (e: Empire, n: number) => { for (let k = 0; k < n; k++) e = tickEmpire(e); return e; };
 
@@ -53,16 +53,20 @@ test("a colony ship in orbit flies on to another world, keeping what it scanned 
   assert.equal(colonyOn(e, b)!.state.ship!.battery, FLIGHT.battery);
 });
 
-test("a Survey Drone built at a colony joins your drones over its block", () => {
-  let e = newEmpire(4);
-  const [a] = rockyPlanets(e);
-  e = landFirst(fly(sendShip(e, a)), a);
-  const s = colonyOn(e, a)!.state, before = e.probes.length;
-  e = withColony(e, a, apply({ ...s, stock: { ...s.stock, minerals: 999 } }, { kind: "orbital", id: "satellite", block: 2, layer: 0 }));
-  e = tickEmpire(e);
+test("one survey order: the Yard builds a drone that stays round its world, or flies to the system it was sent to", () => {
+  let { e, a } = richColony();
+  const before = e.probes.length;
+  assert.equal(checkBuildDrone(e, a), null);
+  e = build(buildDrone(e, a));
   assert.equal(e.probes.length, before + 1);
   const d = e.probes[e.probes.length - 1];
-  assert.deepEqual([d.planet, d.ship.low], [a, true]);
-  assert.equal(colonyOn(e, a)!.state.drones, undefined);
+  assert.deepEqual([d.planet, d.trip], [a, undefined], "ready over its own world");
+  assert.ok(d.ship.battery >= DRONE.battery);
+  assert.match(checkBuildDrone({ ...e, colonies: e.colonies.map((c) => (c.planet === a ? { ...c, state: { ...c.state, orbit: c.state.orbit.map(() => [null, null]) } } : c)) }, a)!, /Shipyard/);
+  // ordered for a system: the same drone, flying there
+  const target = surveyable(e)[0];
+  e = build(survey(e, a, target));
+  assert.ok(e.probes.some((x) => x.trip?.to === droneGoal(e, target)));
+  assert.ok(e.fleet.every((f) => f.kind !== "survey"), "no survey ships any more");
   assert.ok(newGame(1, 12, "continental").drones === undefined);
 });

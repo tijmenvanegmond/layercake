@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { apply } from "./engine.ts";
 import { COLONY_SHIP, FREIGHTER, GALAXY, POP, TRAVEL, YARD_QUEUE } from "./data.ts";
 import { generateGalaxy, laneNeighbours, pid, sysOf } from "./galaxy.ts";
-import { hops, travelTime, buildShip, buildFreighter, cancelYard, checkBuildFreighter, moveYard, shipMonths, yardQueue, shipyardsAt, checkBuildShip, checkPact, checkSend, checkSurvey, colonyOn, newEmpire, sendShip, setPact, shipInOrbit, shipsLeft, survey, surveyable, tickEmpire, withColony } from "./empire.ts";
+import { hops, travelTime, buildShip, buildFreighter, cancelYard, checkBuildFreighter, moveYard, shipMonths, yardQueue, shipyardsAt, checkBuildShip, checkPact, checkSend, checkSurvey, colonyOn, droneGoal, newEmpire, sendShip, setPact, shipInOrbit, shipsLeft, survey, surveyable, tickEmpire, withColony } from "./empire.ts";
 import { build, fly, landFirst, richColony, rockyPlanets } from "./testkit.ts";
 
 test("a new empire has a system and no colonies", () => {
@@ -99,7 +99,7 @@ test("research is shared across colonies", () => {
   assert.ok(colonyOn(e, b)!.state.techs.includes("ocean_platforms"));
 });
 
-test("survey ships reveal systems along FTL lanes, and ships can then settle there", () => {
+test("survey drones sent from the yard reveal systems along FTL lanes, and ships can then settle there", () => {
   let { e, a } = richColony();
   const next = surveyable(e);
   assert.ok(next.length >= 2, "at least both ring neighbours");
@@ -113,10 +113,12 @@ test("survey ships reveal systems along FTL lanes, and ships can then settle the
   assert.ok(!e.known.includes(target), "the survey ship has to get there first");
   assert.match(checkSurvey(e, a, target)!, /on its way/);
   e = build(e);
-  const sv = e.fleet.find((f) => f.kind === "survey")!;
-  assert.equal(sv.arrive - sv.depart, travelTime(e.galaxy, a, pid(target, 0)), "readied at the yard, then flies");
+  const sv = e.probes.find((d) => d.trip)!.trip!;
+  assert.equal(sv.to, droneGoal(e, target));
+  assert.equal(sv.arrive - sv.depart, travelTime(e.galaxy, a, sv.to), "readied at the yard, then flies");
   e = fly(e);
   assert.ok(e.known.includes(target));
+  assert.ok(e.probes.some((d) => d.planet === sv.to && !d.trip), "the drone stays there, sweeping the world");
   assert.equal(checkSend(e, pid(target, rocky)), null);
   e = landFirst(fly(sendShip(e, pid(target, rocky))), pid(target, rocky));
   assert.equal(colonyOn(e, pid(target, rocky))!.state.phase, "colony", "settled in the surveyed system");

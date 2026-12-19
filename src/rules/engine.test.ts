@@ -390,15 +390,12 @@ test("sky links: a Solar Array in low orbit right over a Generator feeds it, ove
   assert.ok(economy(t).blocks[1].yield.food! < food, "less food under the array");
 });
 
-test("a Survey Drone goes up over its block and waits to join your drones; it takes no slot and scans as it flies", () => {
+test("Survey Drones are no longer built in an orbit slot; one queued in an older save still goes up and scans", () => {
   const s = planet(Array(16).fill("plains"), { minerals: 1000 });
   s.blocks.forEach((b) => (b.vision = 0));
   const seen = (t: GameState, v: number) => t.blocks.map((b, i) => (b.vision >= v ? i : -1)).filter((i) => i >= 0);
-  let t = apply(s, { kind: "orbital", id: "satellite", block: 8, layer: 1 });
-  t = apply(t, { kind: "orbital", id: "satellite", block: 3, layer: 0 });
-  assert.deepEqual(t.drones, [{ block: 8, low: false }, { block: 3, low: true }]);
-  assert.deepEqual(seen(t, 1), [], "nothing seen at once");
-  assert.equal(t.orbit[8][1], null, "it takes no slot");
+  assert.match(check(s, { kind: "orbital", id: "satellite", block: 8, layer: 1 })!, /Yard/);
+  const t: GameState = { ...s, drones: [{ block: 8, low: false }, { block: 3, low: true }] };
   // a rival's drones scan where they go up, as the satellites did: wide surface from high orbit, narrow and deep from low
   const r = droneScans(t);
   assert.equal(r.drones, undefined);

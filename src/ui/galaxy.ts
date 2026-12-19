@@ -86,12 +86,12 @@ export function renderGalaxySide() {
     const from = ui.empire.colonies.filter(landed);
     const cost = Object.entries(surveyCost(ui.empire)).map(([r, v]) => `${v} ${RES_SHORT[r as Resource]}`).join(" ");
     if (!surveyable(ui.empire).includes(s)) html += `<div class="zero">No FTL lane reaches it from a system you know. Survey closer systems first.</div>`;
-    else if (!from.length) html += `<div class="zero">Land a colony first: survey ships launch from colonies.</div>`;
+    else if (!from.length) html += `<div class="zero">Land a colony first: survey drones are built in a colony's Yard.</div>`;
     else {
       const def = ui.colony !== null && from.some((c) => c.planet === ui.colony) ? ui.colony : from[0].planet;
       const why = checkSurvey(ui.empire, def, s);
       html += `<div class="row" style="margin-top:6px">From <select id="sv-from">${from.map((c) => `<option value="${c.planet}" ${c.planet === def ? "selected" : ""}>${planetOf(g, c.planet)!.name} (${travelTime(g, c.planet, pid(s, 0))} mo)</option>`).join("")}</select></div>`
-        + `<button data-survey="${s}" class="big" ${why ? "disabled" : ""} title="${why ?? "Send a survey ship to reveal its star and planets"}">🛰 Survey <small>${cost}</small></button>`;
+        + `<button data-survey="${s}" class="big" ${why ? "disabled" : ""} title="${why ?? "Build a survey drone that flies there: it reveals the star and planets, then stays to scan a world"}">🛰 Survey <small>${cost}</small></button>`;
     }
   }
   setHtml("info", html);

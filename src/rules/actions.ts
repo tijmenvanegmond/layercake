@@ -282,6 +282,7 @@ export function check(state: GameState, a: Action): string | null {
     if (a.kind === "deorbit") return state.orbit[a.block][a.layer] ? null : "Nothing there to scrap";
     const o = ORBITAL_BY_ID[a.id];
     if (!o) return "Unknown structure";
+    if (o.retired) return o.scanner ? "Survey drones are built in the Yard now" : "No longer built";
     if (o.tech && !state.techs.includes(o.tech)) return `Needs ${TECH_BY_ID[o.tech].name}`;
     if (!o.layers.includes(a.layer)) return `${o.name} goes in ${o.layers.map((l) => LAYERS[l].name.toLowerCase()).join(" or ")}`;
     // a survey drone goes up over any block (it never takes a slot)
