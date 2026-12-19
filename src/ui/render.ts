@@ -1,6 +1,5 @@
 // Renders the header bar and side panels, and dispatches to the planet or system view.
 import { foreignPanel, invadePanel } from "./war.ts";
-import { campaignOn } from "../rules/empire.ts";
 import { planetOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
@@ -213,7 +212,7 @@ function shipPanel(s: GameState): string {
   const sh = s.ship;
   if (!sh) return `<h3>Colony ship in orbit</h3>`;
   const pct = Math.round((100 * sh.battery) / FLIGHT.battery), sw = sweepOf(s.techs, sh);
-  const where = sh.to === null ? `holding over block ${sh.at + 1}` : `${sh.land ? "flying down to land on" : "flying to"} block ${sh.to + 1}`;
+  const where = sh.descent !== undefined ? `coming down on block ${sh.at + 1}: lands in ${sh.descent} mo` : sh.to === null ? `holding over block ${sh.at + 1}` : `${sh.land ? "flying down to land on" : "flying to"} block ${sh.to + 1}`;
   const alt = (low: boolean, label: string, tip: string) => `<button data-alt="${low ? "low" : "high"}" class="${sh.low === low ? "on" : ""}" data-tip="${tip}">${label}</button>`;
   return `<h3>Colony ship in orbit</h3>`
     + `<div class="shipbar" data-tip="Recharges ${sh.charge}🔋 a month in this world's sunlight (more near the star)"><span>🔋 ${Math.floor(sh.battery)}/${FLIGHT.battery}</span><i style="width:${pct}%"></i></div>`
@@ -409,7 +408,7 @@ export function renderInfo(eco: Economy) {
   const target = ui.hover ?? ui.pinned;
   let html = target || ui.tool ? "" : ringLine(ui.state);
   // a foothold, or a planet you are invading: the invasion first (it is what this colony is for)
-  if (!target && !ui.tool && ui.colony !== null && (ui.state.beachhead || campaignOn(ui.empire, ui.colony))) html = invadePanel(ui.colony) + html;
+  if (!target && !ui.tool && ui.colony !== null && ui.state.beachhead) html = invadePanel(ui.colony) + html;
   if (ui.tool) {
     const t = ui.tool;
     let name = "", desc = "";

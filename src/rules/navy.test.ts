@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FLEET, RECRUIT, WARSHIP } from "./data.ts";
-import { board, buildWarship, checkBoard, checkUnload, colonyOn, landersOf, tickEmpire, unload, withColony } from "./empire.ts";
-import { checkRecruit, recruit } from "./ground.ts";
+import { FLEET, GROUND, RECRUIT, WARSHIP } from "./data.ts";
+import { board, boardGarrison, buildWarship, callTransports, checkBoard, checkBoardGarrison, checkCallTransports, checkLandFleet, landFleet, checkUnload, colonyOn, landersOf, tickEmpire, unload, withColony } from "./empire.ts";
+import { addStack, checkRecruit, recruit } from "./ground.ts";
+import { ringDist } from "./engine.ts";
 import type { Empire, Rival } from "./empire.ts";
 import { laneNeighbours, pathBetween, sysOf } from "./galaxy.ts";
 import { checkDetach, checkMerge, checkOrder, checkScrap, checkTransfer, detachShip, fleetsForShip, scrapShip, shipName, transferShip, checkReturn, checkSendFleet, checkSplit, fleetPower, fleetStatus, fleetUpkeep, groupLoose, members, mergeFleets, mergeHere, orderFleet, plannedLegs, queueFleet, renameFleet, returnToBase, sendFleet, setStance, splitFleet, stanceOf } from "./navy.ts";
@@ -21,6 +22,8 @@ const fleetAt = (e: Empire, n: number, p: number, from = 1): Empire =>
   groupLoose(e.galaxy, { ...e, warships: [...e.warships, ...Array.from({ length: n }, (_, i) => newWarship(from + i, sysOf(p), p, 1))] }, false);
 const ids = (e: Empire) => e.navy.map((f) => f.id);
 const parkedAt = (ws: Warship[]) => [...new Set(ws.map((w) => (w.to === undefined ? w.at : -1)))];
+/** Months until `ok` (at most n). */
+const until = (e: Empire, ok: (x: Empire) => boolean, n = 24) => { for (let k = 0; k < n && !ok(e); k++) e = tickEmpire(e); return e; };
 const arrived = (e: Empire, id: number, n = 30) => { for (let k = 0; k < n && members(e.warships, id).some((w) => w.to !== undefined); k++) e = tickEmpire(e); return e; };
 
 test("new warships form a fleet; the first fleet takes the reinforcements", () => {
@@ -311,7 +314,13 @@ test("armies: recruited at a military district, carried by transports, unloaded 
   const t = e.warships.find((w) => w.cls === "transport")!;
   const tf = e.navy.find((f) => f.id === t.fleet)!;
   assert.match(tf.name, /Transports/, "transports form a group of their own, not the war fleet");
-  e = board(e, a, army.id);
+  // the transport sits in high orbit over the yard: troops only board from low orbit right over them
+  assert.match(checkBoard(e, a, army.id)!, /low orbit/);
+  e = callTransports(e, a, army.id);
+  e = until(e, (x) => !!landersOf(x).some((l) => l.planet === a));
+  const tr = e.warships.find((w) => w.id === t.id)!;
+  assert.equal(tr.layer, 0, "it came down to low orbit");
+  assert.ok(ringDist(colonyOn(e, a)!.state.blocks.length, tr.slot!, army.block) <= GROUND.pickup, "right over the troops");
   assert.equal(landersOf(e).find((l) => l.planet === a)?.units, RECRUIT.units, "the army is aboard, in orbit");
   assert.ok(!colonyOn(e, a)!.state.stacks?.some((x) => x.id === army.id), "and off the ground");
   assert.match(checkScrap(e, t.id)!, /aboard/);
@@ -323,7 +332,9 @@ test("armies: recruited at a military district, carried by transports, unloaded 
   // back home: down onto a block as a stack, then up again and into the garrison
   e = arrived(sendFleet(e, tf.id, sysOf(a), a), tf.id);
   const land = colonyOn(e, a)!.state.blocks.findIndex((b) => b.owned && !b.holder && b.terrain !== "water");
+  assert.match(checkUnload(e, a, null)!, /low orbit/, "into the garrison only from low orbit");
   e = unload(e, a, land);
+  e = until(e, (x) => !landersOf(x).length);
   assert.equal(landersOf(e).length, 0);
   const down = colonyOn(e, a)!.state.stacks!.find((x) => x.block === land)!;
   assert.equal(down.units, RECRUIT.units);
@@ -331,6 +342,63 @@ test("armies: recruited at a military district, carried by transports, unloaded 
   const g0 = colonyOn(e, a)!.state.units ?? 0;
   e = unload(e, a, null);
   assert.ok((colonyOn(e, a)!.state.units ?? 0) >= g0 + RECRUIT.units - 1e-9, "into the garrison");
+  // the garrison boards in one go, as many as there are seats
+  assert.equal(checkBoardGarrison(e, a), null);
+  const g1 = colonyOn(e, a)!.state.units ?? 0;
+  e = boardGarrison(e, a);
+  const up = landersOf(e).find((l) => l.planet === a)!;
+  assert.ok(up.units + Object.values(up.troops).reduce((t, v) => t + (v ?? 0), 0) <= 10 && up.units >= 1, "one transport's seats filled");
+  assert.ok(Math.abs((colonyOn(e, a)!.state.units ?? 0) + up.units - g1) < 1e-6, "taken from the garrison");
+  assert.match(checkBoardGarrison(e, a) ?? "", /full|No troops/);
+});
+
+test("armies by right-click: a stack calls the nearest transports up and boards when they come; a fleet lands its troops on a block", () => {
+  let { e, a } = richColony();
+  e = allKnown(e);
+  const [, next] = line(e, sysOf(a));
+  const m = withMilitary(colonyOn(e, a)!.state);
+  e = withColony(e, a, m.s);
+  e = build(buildWarship(e, a, "transport"));
+  const tf = e.navy.find((f) => /Transports/.test(f.name))!;
+  // the transports are away: the stack calls them, they fly back, it boards
+  e = arrived(sendFleet(e, tf.id, next, pid(next, 0)), tf.id);
+  const st = colonyOn(e, a)!.state, land = st.blocks.findIndex((b) => b.owned && !b.holder && b.terrain !== "water");
+  e = withColony(e, a, addStack(st, land, 8, {}));
+  const x = colonyOn(e, a)!.state.stacks!.find((y) => y.block === land)!;
+  assert.equal(checkCallTransports(e, a, x.id), null);
+  e = callTransports(e, a, x.id);
+  assert.ok(colonyOn(e, a)!.state.stacks!.find((y) => y.id === x.id)!.embark, "waiting to go up");
+  e = until(arrived(e, tf.id), (y) => !!landersOf(y).length);
+  assert.equal(landersOf(e).find((l) => l.planet === a)?.units, 8, "aboard once the transports came down over them");
+  assert.ok(members(e.warships, tf.id).every((w) => w.layer === 0));
+  assert.ok(!colonyOn(e, a)!.state.stacks?.some((y) => y.id === x.id));
+  // right-click the fleet on another block of yours: they fly along low orbit over it and land there
+  const n = colonyOn(e, a)!.state.blocks.length;
+  const other = colonyOn(e, a)!.state.blocks.findIndex((b, i) => ringDist(n, i, land) > GROUND.pickup && b.owned && !b.holder && b.terrain !== "water");
+  assert.ok(other >= 0);
+  assert.equal(checkLandFleet(e, tf.id, a, other), null);
+  e = landFleet(e, tf.id, a, other);
+  assert.ok(!colonyOn(e, a)!.state.stacks?.some((y) => y.block === other), "not from where they are");
+  e = until(e, (y) => !!colonyOn(y, a)!.state.stacks?.some((z) => z.block === other));
+  assert.equal(colonyOn(e, a)!.state.stacks!.find((y) => y.block === other)?.units, 8);
+  assert.match(checkLandFleet(e, tf.id, a, other)!, /No troops/);
+  // from far away: the fleet flies over with the order and lands the month after it arrives
+  e = board(e, a, colonyOn(e, a)!.state.stacks!.find((y) => y.block === other)!.id);
+  e = arrived(sendFleet(e, tf.id, next, pid(next, 0)), tf.id);
+  e = landFleet(e, tf.id, a, land);
+  e = until(arrived(e, tf.id), (y) => !!colonyOn(y, a)!.state.stacks?.some((z) => z.block === land));
+  assert.equal(colonyOn(e, a)!.state.stacks!.find((y) => y.block === land)?.units, 8, "landed on the block it was told");
+  // open ground outside your borders is fine too (Tijmen 2026-12-19); another side's land is not
+  const outside = colonyOn(e, a)!.state.blocks.findIndex((b) => !b.owned && !b.holder && b.terrain !== "water");
+  assert.ok(outside >= 0);
+  e = board(e, a, colonyOn(e, a)!.state.stacks!.find((y) => y.block === land)!.id);
+  assert.equal(checkLandFleet(e, tf.id, a, outside), null);
+  e = until(landFleet(e, tf.id, a, outside), (y) => !!colonyOn(y, a)!.state.stacks?.some((z) => z.block === outside));
+  assert.ok(colonyOn(e, a)!.state.stacks!.some((z) => z.block === outside), "landed outside the borders");
+  e = board(e, a, colonyOn(e, a)!.state.stacks!.find((y) => y.block === outside)!.id);
+  const st2 = colonyOn(e, a)!.state;
+  const held = withColony(e, a, { ...st2, blocks: st2.blocks.map((b, i) => (i === outside ? { ...b, holder: "r0" } : b)) });
+  assert.match(checkLandFleet(held, tf.id, a, outside)!, /another side/);
 });
 
 // ------------------------------------------------------------------ system navigation

@@ -109,7 +109,10 @@ export interface Stack { id: number; block: number; units: number; troops: Troop
   /** Split off by hand (Tijmen 2026-12-13): never merged with another stack on its block until you merge them. */
   apart?: boolean;
   /** The way it last stepped round the ring (1: up the block numbers, -1: down), for which way it faces on screen. */
-  face?: 1 | -1 }
+  face?: 1 | -1;
+  /** Waiting to go up (armies.ts callTransports, Tijmen 2026-12-19 "right click a army into orbit, transports get
+   *  there"): it boards the first transports with seats over its planet. */
+  embark?: boolean }
 export interface TroopDef {
   id: TroopId | "infantry";
   name: string;
@@ -306,6 +309,8 @@ export interface OrbitalDef {
   grounded?: boolean;
   /** Multiplier applied to the anchor block (the block under this end of the lane). */
   anchor?: Effect;
+  /** No longer offered or orderable (orders queued before it was retired still finish). */
+  retired?: boolean;
   /** On build: scans round the block below, a survey from high orbit or a deep scan from low (see SCAN). */
   scanner?: boolean;
   /** Orbit storage it adds to the colony's depot. */
@@ -510,6 +515,8 @@ export interface ColonyShip {
   low: boolean;
   /** Touch down on `to` once there. */
   land: boolean;
+  /** Coming down on `at` to land: months left until it touches down (FLIGHT.descent; absent while it flies or holds). */
+  descent?: number;
   battery: number;
   /** Battery it recharges a month here (more near the star). */
   charge: number;

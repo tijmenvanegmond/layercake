@@ -202,6 +202,7 @@ function land(ws: Warship[], month: number): Warship[] {
     if (w.fleet !== undefined) out.fleet = w.fleet;
     if (w.joining) out.joining = true;
     if (w.load) out.load = w.load;
+    if (w.drop !== undefined) out.drop = w.drop;
     const c = cameFrom(w);
     if (c !== undefined) out.came = c;
     return out;

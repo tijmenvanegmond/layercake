@@ -4,7 +4,7 @@ import { droneScans } from "./probes.ts";
 import { flakShare, garrisonCap, stepCost } from "./ground.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildingsOn, districtName, isLandingSite, activeSynergies, linkChange, builders, buildEtas, moveOrder, popNews, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, siteOf, ruinFind, scanOf, scansOf, goalReached, hoverOver, newShip, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, orbitLinkChange, preview, skyLinkChange, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
+import { buildingsOn, districtName, isLandingSite, activeSynergies, linkChange, builders, buildEtas, moveOrder, popNews, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, siteOf, ruinFind, scanOf, scansOf, goalReached, hoverOver, descended, newShip, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, orbitLinkChange, preview, skyLinkChange, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
 import { BASE_YIELD, LANDER, POP, POWER, EVENTS, AUTO_LIFT, BUILD_TIME, BUILDERS, CITY_FOCI, LEVELS, LAUNCH, REFUND, BUILDINGS, CITY, DEPOSITS, ORBIT_COST_STEP, TETHER, ORBIT_SYNERGIES, ORBITALS, FLIGHT, DIG, DISTRICTS, MAX_BLOCKS, MAX_HEIGHT, MIN_BLOCKS, PLANET_CLASSES, RUIN_FINDS, SPRAWL, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
 import type { Block, GameState } from "./types.ts";
 
@@ -133,14 +133,20 @@ test("the colony ship flies round its orbit, sweeping the ground under it on bat
   assert.deepEqual([s.ship!.at, s.blocks[11].vision, s.blocks[10].vision], [10, 0, 0]);
   // the sun recharges it, more near the star
   assert.ok(newShip(2).charge > newShip(1).charge && newShip(0.1).charge === FLIGHT.charge * FLIGHT.sunMin);
-  // land: only over the block, or fly there to land; touchdown on arrival
+  // land: only over the block, or fly there to land; once there it comes down as the clock runs, then touches down
   s = { ...s, ship: { ...s.ship!, low: false, battery: FLIGHT.battery, charge: 1 } };
   const site = s.blocks.findIndex((b, i) => b.vision > 0 && i !== 10 && !check(hoverOver(s, i), { kind: "land", block: i }));
   assert.match(check(s, { kind: "land", block: site })!, /Fly the colony ship/);
   const wet = s.blocks.findIndex((b) => b.vision > 0 && b.terrain === "water");
   if (wet >= 0) assert.match(check(s, { kind: "fly", block: wet, land: true })!, /water/);
   s = apply(s, { kind: "fly", block: site, land: true });
-  for (let m = 0; m < 8 && s.phase === "orbit"; m++) s = tick(s);
+  for (let m = 0; m < 8 && s.ship!.descent === undefined; m++) s = tick(s);
+  assert.deepEqual([s.phase, s.ship!.at, s.ship!.descent, descended(s.ship!)], ["orbit", site, FLIGHT.descent[1], 0], "over the site: it starts down");
+  assert.match(check(s, { kind: "altitude", low: true })!, /Coming down/);
+  s = tick(s);
+  assert.deepEqual([s.phase, s.ship!.descent, descended(s.ship!, 0.5)], ["orbit", 1, 0.75], "still on the way down: not landed yet");
+  assert.ok(!s.blocks[site].lander);
+  s = tick(s);
   assert.equal(s.phase, "colony");
   assert.equal(s.ship, undefined, "the ship stands on the ground now");
   assert.deepEqual([s.blocks[site].district, s.blocks[site].lander], ["city", true]);
@@ -168,7 +174,7 @@ test("landing: survey satellites (on the ship's battery) reveal terrain, then la
   assert.ok(s.blocks.filter((b) => b.owned).length >= 1, "the landing city claims its neighbours unless a cliff is in the way");
 });
 
-test("a landed colony ship is a Landing Site: the ship's kit, then one upgrade unpacks it into a city of level 3", () => {
+test("a landed colony ship is a Landing Site: the ship's kit, then one cheap upgrade unpacks it into a city of level 2", () => {
   let o = newGame(3, 16, "continental");
   o = apply(o, { kind: "scan", block: 5 });
   const site = o.blocks.findIndex((_, i) => !check(hoverOver(o, i), { kind: "land", block: i }));
@@ -183,17 +189,18 @@ test("a landed colony ship is a Landing Site: the ship's kit, then one upgrade u
   assert.equal((y(s).food ?? 0) - (y(city).food ?? 0), LANDER.effect.add.food);
   assert.equal((y(s).energy ?? 0) - (y(city).energy ?? 0), LANDER.effect.add.energy);
   assert.equal(defenceOf(s.blocks[0]).fort - defenceOf(city.blocks[0]).fort, LANDER.fort);
-  // one upgrade: straight to level 3 (level 2 skipped), cheaper and quicker than the two levels
+  // one upgrade: to level 2, cheaper and quicker than an ordinary level 2
   assert.deepEqual(costOf(s, { kind: "upgrade", block: 0 }).surface, { minerals: LANDER.unpackCost });
-  assert.ok(LANDER.unpackCost < CITY.upgradeCost[2] + CITY.upgradeCost[3]);
+  assert.ok(LANDER.unpackCost < CITY.upgradeCost[2]);
   assert.equal(buildTime(s, { kind: "upgrade", block: 0 }), LANDER.unpackMonths);
+  assert.ok(LANDER.unpackMonths < buildTime(city, { kind: "upgrade", block: 0 }));
   assert.match(check(s, { kind: "focus", id: CITY_FOCI[0].id, block: 0 })!, /level 2/);
   s = apply(s, { kind: "upgrade", block: 0 });
-  assert.deepEqual([s.blocks[0].level, isLandingSite(s.blocks[0]), districtName(s.blocks[0]), slotsOf(s.blocks[0]), s.blocks[0].border], [LANDER.unpackTo, false, "City", 2, LANDER.unpackTo + CITY.baseReach]);
+  assert.deepEqual([s.blocks[0].level, isLandingSite(s.blocks[0]), districtName(s.blocks[0]), slotsOf(s.blocks[0]), s.blocks[0].border], [LANDER.unpackTo, false, "City", 1, LANDER.unpackTo + CITY.baseReach]);
   assert.equal(s.stock.minerals, 5000 - LANDER.unpackCost);
   assert.equal(check(s, { kind: "focus", id: CITY_FOCI[0].id, block: 0 }), null);
   // the city keeps the reactor and hydroponics; the hull (its fort) is cut up for it; the next level is an ordinary one
-  const grown = apply(apply(city, { kind: "upgrade", block: 0 }), { kind: "upgrade", block: 0 });
+  const grown = apply(city, { kind: "upgrade", block: 0 });
   assert.equal((y(s).food ?? 0) - (y(grown).food ?? 0), LANDER.effect.add.food);
   assert.equal(defenceOf(s.blocks[0]).fort, defenceOf(grown.blocks[0]).fort);
   assert.deepEqual(costOf(s, { kind: "upgrade", block: 0 }).surface, costOf(grown, { kind: "upgrade", block: 0 }).surface);
@@ -383,15 +390,12 @@ test("sky links: a Solar Array in low orbit right over a Generator feeds it, ove
   assert.ok(economy(t).blocks[1].yield.food! < food, "less food under the array");
 });
 
-test("a Survey Drone goes up over its block and waits to join your drones; it takes no slot and scans as it flies", () => {
+test("Survey Drones are no longer built in an orbit slot; one queued in an older save still goes up and scans", () => {
   const s = planet(Array(16).fill("plains"), { minerals: 1000 });
   s.blocks.forEach((b) => (b.vision = 0));
   const seen = (t: GameState, v: number) => t.blocks.map((b, i) => (b.vision >= v ? i : -1)).filter((i) => i >= 0);
-  let t = apply(s, { kind: "orbital", id: "satellite", block: 8, layer: 1 });
-  t = apply(t, { kind: "orbital", id: "satellite", block: 3, layer: 0 });
-  assert.deepEqual(t.drones, [{ block: 8, low: false }, { block: 3, low: true }]);
-  assert.deepEqual(seen(t, 1), [], "nothing seen at once");
-  assert.equal(t.orbit[8][1], null, "it takes no slot");
+  assert.match(check(s, { kind: "orbital", id: "satellite", block: 8, layer: 1 })!, /Yard/);
+  const t: GameState = { ...s, drones: [{ block: 8, low: false }, { block: 3, low: true }] };
   // a rival's drones scan where they go up, as the satellites did: wide surface from high orbit, narrow and deep from low
   const r = droneScans(t);
   assert.equal(r.drones, undefined);

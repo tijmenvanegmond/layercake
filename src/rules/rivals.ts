@@ -106,7 +106,7 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
     // colony ships need a grown city: grow one as soon as it can pay for it (until then it saves for that first)
     const grown = s.blocks.some((b) => b.district === "city" && b.level >= COLONY_SHIP.minCityLevel)
       || s.queue.some((o) => o.action.kind === "upgrade" && s.blocks[o.action.block].district === "city");
-    // (the Landing Site first: unpacking it makes a city of level 3 at once)
+    // (the Landing Site first: unpacking it is the cheap way to a level 2 city)
     const site = s.blocks.findIndex((x) => isLandingSite(x) && !x.holder);
     const city = grown ? -1 : site >= 0 ? (check(s, { kind: "upgrade", block: site }) ? -1 : site)
       : s.blocks.findIndex((x, b) => x.district === "city" && !x.holder && !check(s, { kind: "upgrade", block: b }));

@@ -51,15 +51,6 @@ test("orbitals upgrade in place: the slot keeps one id, the upgrade costs its st
   assert.ok(s.orbitStock.minerals - m >= Math.floor((60 + 60 + 80) * 0.5), "half of all three steps back");
 });
 
-test("a survey satellite surveys, then deorbits: it never keeps the slot", () => {
-  const { e, a } = richColony();
-  const s = colony(e, a);
-  const at = slotFor(s, "satellite");
-  const t = apply(s, { kind: "orbital", id: "satellite", ...at });
-  assert.equal(t.orbit[at.block][at.layer], null);
-  assert.ok(t.blocks[at.block].vision >= 2, "the block below is surveyed");
-});
-
 test("a Twin Tether lifts twice what an elevator does", () => {
   const { e, a } = richColony();
   let s = { ...colony(e, a), techs: ["elevator_theory", "mass_drivers", "orbital_logistics"] };

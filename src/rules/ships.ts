@@ -228,7 +228,9 @@ export function buildWarship(e: Empire, planet: number, cls: ShipClass = "frigat
   return pay(e, { planet, left: warshipMonths(e, cls), kind: "warship", ...(cls === "frigate" ? {} : { cls }) }, SHIP_CLASSES[cls].cost);
 }
 /** Shipyards work a month; finished ships join the spare pool. */
-export function shipyards(e: Empire, news: LogEntry[]): Empire {
+/** `drones`: your side, whose survey jobs are survey drones (probes.ts) that fly on to their system and stay; a
+ *  rival's (they don't fly drones) are survey ships that chart the system on arrival and are gone. */
+export function shipyards(e: Empire, news: LogEntry[], drones = false): Empire {
   if (!e.yards.length) return e;
   // goods still on their way: take what has arrived at this depot; no work until it is all here
   // each colony's slipways work the first jobs (in order) that have all their goods; the rest wait their turn
@@ -256,7 +258,7 @@ export function shipyards(e: Empire, news: LogEntry[]): Empire {
   });
   const done = yards.filter((y) => y.left <= 0);
   let id = e.nextId;
-  const hulls = [...e.hulls], fleet = [...e.fleet], warships = [...e.warships], miners = [...e.miners];
+  const hulls = [...e.hulls], fleet = [...e.fleet], warships = [...e.warships], miners = [...e.miners], probes = [...e.probes];
   let galaxy = e.galaxy;
   for (const y of done) {
     const name = planetOf(e.galaxy, y.planet)!.name;
@@ -270,13 +272,20 @@ export function shipyards(e: Empire, news: LogEntry[]): Empire {
     }
     else if (y.kind === "miner") { miners.push({ id: id++, at: y.planet, auto: true, hold: {} }); news.push({ tick: e.month, text: `Mining ship ready at ${name}: on auto it finds its own belt or debris. Pick it on the system map to give it orders`, kind: "good" }); }
     else if (y.kind === "warship") { warships.push(newWarship(id++, sysOf(y.planet), y.planet, planetOf(galaxy, y.planet)?.kind === "ring" ? 0 : 1, y.cls)); news.push({ tick: e.month, text: `New ${SHIP_CLASSES[y.cls ?? "frigate"].name.toLowerCase()} at ${name}`, kind: "good" }); }
+    else if (y.kind === "survey" && drones) {
+      // one survey order (Tijmen 2026-12-19: "merge the survey drone build orders"): a drone, sent on to the system
+      // it was ordered for, if any (it charts it on arrival, then sweeps the first world there it can scan)
+      const d = newProbe(e, id++, y.planet), to = y.target === undefined ? null : droneGoal(e, y.target);
+      probes.push(to === null ? d : { ...d, trip: { to, depart: e.month, arrive: e.month + travelTime(e.galaxy, y.planet, to), path: pathBetween(e.galaxy, sysOf(y.planet), y.target!) } });
+      news.push({ tick: e.month, text: to === null ? `Survey drone ready at ${name}: pick it to fly it` : `Survey drone launched from ${name} to ${e.galaxy.systems[y.target!].name}`, kind: "good" });
+    }
     else if (y.kind === "survey") {
       const to = pid(y.target!, 0);
       fleet.push({ kind: "survey", from: y.planet, to, depart: e.month, arrive: e.month + travelTime(e.galaxy, y.planet, to), path: pathBetween(e.galaxy, sysOf(y.planet), y.target!) });
       news.push({ tick: e.month, text: `Survey ship launched from ${name}`, kind: "info" });
     } else news.push({ tick: e.month, text: `Colony ship ready at ${name}: pick a world on the system map`, kind: "good" });
   }
-  return { ...e, galaxy, colonies, fleet, yards: yards.filter((y) => y.left > 0), ships: e.ships + done.filter((y) => !y.kind || y.kind === "colony").length, hulls, warships, miners, nextId: id };
+  return { ...e, galaxy, colonies, fleet, yards: yards.filter((y) => y.left > 0), ships: e.ships + done.filter((y) => !y.kind || y.kind === "colony").length, hulls, warships, miners, probes, nextId: id };
 }
 
 /** Why this colony's shipyard can't start a ring habitat, or null. */
@@ -398,8 +407,8 @@ export function checkSurvey(e: Empire, from: number, system: number): string | n
   const c = colonyOn(e, from);
   if (!c || !landed(c)) return "Survey ships launch from a landed colony";
   if (e.known.includes(system)) return "Already surveyed";
-  if (e.fleet.some((f) => f.kind === "survey" && sysOf(f.to) === system)
-    || e.yards.some((y) => y.kind === "survey" && y.target === system)) return "A survey ship is already on its way";
+  if (e.fleet.some((f) => f.kind === "survey" && sysOf(f.to) === system) || e.probes.some((d) => d.trip && sysOf(d.trip.to) === system)
+    || e.yards.some((y) => y.kind === "survey" && y.target === system)) return "A survey drone is already on its way";
   if (!surveyable(e).includes(system)) return "No FTL lane from a system you know";
   const busy = yardCheck(e, from);
   if (busy) return busy;
@@ -410,6 +419,24 @@ export function checkSurvey(e: Empire, from: number, system: number): string | n
 export function surveyCost(e: Empire): Partial<Stock> {
   const m = techMult(empireTechs(e), "surveyCostMult");
   return Object.fromEntries(Object.entries(SURVEY_SHIP.cost).map(([k, v]) => [k, Math.ceil(v! * m)]));
+}
+/** Where a drone sent to a system goes: its first world with ground to scan (else its first planet). */
+export function droneGoal(e: Empire, system: number): number {
+  const ps = e.galaxy.systems[system].planets;
+  const k = ps.findIndex((p) => p.kind !== "gas" && !BODIES[bodyOfClass(p.planetClass)].settle);
+  return pid(system, Math.max(0, k));
+}
+/** Why this colony can't build a survey drone (to stay round its own world), or null. */
+export function checkBuildDrone(e: Empire, from: number): string | null {
+  const busy = yardCheck(e, from);
+  if (busy) return busy;
+  const short = lacks(available(e, from), surveyCost(e));
+  return short ? `Needs ${short[1]} ${short[0]} in orbit` : null;
+}
+export function buildDrone(e: Empire, from: number): Empire {
+  const why = checkBuildDrone(e, from);
+  if (why) throw new Error(why);
+  return pay(e, { planet: from, left: SURVEY_SHIP.prepMonths, kind: "survey" }, surveyCost(e));
 }
 export function survey(e: Empire, from: number, system: number): Empire {
   const why = checkSurvey(e, from, system);

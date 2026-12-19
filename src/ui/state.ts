@@ -22,7 +22,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 37;
+export const SAVE_VERSION = 38;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -290,13 +290,17 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   // fleets become loaded transports; troop ships on a slipway become transport jobs and their crew goes home.
   // Bridgeheads are gone again (Tijmen 2026-12-18): dropped, nothing back.
   35: (s) => ({ ...s, version: 36, empire: transportsV36(s.empire) }),
-  // v36 -> v37: ships always hold an orbit (Tijmen 2026-12-19): a warship in flight is back over the planet it left, in
+  // v36 -> v37: the one-click Invade order is gone again (Tijmen 2026-12-19 "auto invasion was a mistake"): every
+  // side's campaigns are dropped; troops already recruited, aboard or on the ground stay where they are.
+  36: (s) => ({ ...s, version: 37, empire: { ...withoutCampaigns(s.empire), rivals: (s.empire.rivals ?? []).map(withoutCampaigns) } }),
+  // v37 -> v38: ships always hold an orbit (Tijmen 2026-12-19): a warship in flight is back over the planet it left, in
   // high orbit, spooling up for the same jump (it arrives when it would have)
-  36: (s) => ({ ...s, version: 37, empire: jumpsV37(s.empire) }),
+  37: (s) => ({ ...s, version: 38, empire: jumpsV38(s.empire) }),
 };
-/** v36 -> v37: every side's warships in flight sit over the planet they left (`from`), high orbit, still bound for the
+const withoutCampaigns = ({ campaigns: _c, ...f }: any) => f;
+/** v37 -> v38: every side's warships in flight sit over the planet they left (`from`), high orbit, still bound for the
  *  same place and month. */
-export function jumpsV37(empire: any): any {
+export function jumpsV38(empire: any): any {
   const fix = (w: any) => {
     if (w.to === undefined) return w;
     const { from, ...rest } = w;
@@ -550,6 +554,8 @@ export const ui = {
   /** A menu choice being hovered: the planet view previews it. */
   preview: null as Action | null,
   hover: null as Target | null,
+  /** The orbit spot under the mouse on a planet view, while a colony ship or survey drone there can fly to it. */
+  orbitHover: null as { layer: 0 | 1; block: number } | null,
   pinned: null as Target | null,
   /** Picking where troops waiting over this planet (a planet id) drop: clicks on the ring choose the block. */
   drop: null as number | null,
@@ -678,9 +684,9 @@ export function actionFor(t: Tool, target: Target | null): Action | null {
   if (t.kind === "orbital") return { kind: "orbital", id: t.id, block: target.block, layer: (target.level ?? ORBITAL_BY_ID[t.id].layers[0]) as Layer };
   if (target.level !== undefined) return null; // block tools don't act on orbit structures
   if ("id" in t) return { kind: t.kind, id: t.id, block: target.block };
-  // landing somewhere the colony ship isn't over: it flies there first and comes down on arrival
+  // landing: the colony ship flies there if it isn't over it, then comes down as the clock runs (flight.ts descent)
   const ship = ui.state.phase === "orbit" ? ui.state.ship : undefined;
-  if (t.kind === "land" && ship && ship.at !== target.block) return { kind: "fly", block: target.block, land: true };
+  if (t.kind === "land" && ship) return { kind: "fly", block: target.block, land: true };
   return { kind: t.kind, block: target.block };
 }
 export const sameTarget = (a: Target | null, b: Target | null) => JSON.stringify(a) === JSON.stringify(b);
