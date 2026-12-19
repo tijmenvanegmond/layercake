@@ -18,7 +18,7 @@ test("a rival landing on a shared planet skips blocks held by others' troops ins
   const held = { ...s, blocks: s.blocks.map((b, i) => (i % 2 === 0 ? { ...b, holder: "player" } : b)) };
   const landed = aiLand(held); // the old scan loop threw "Held by enemy troops" here
   assert.ok(landed.blocks.every((b, i) => b.holder || i % 2 === 1));
-  assert.ok(landed.scansLeft < s.scansLeft, "it still scanned the free blocks");
+  assert.equal(landed.phase, "colony", "it still scanned the free blocks and landed");
 });
 
 test("a rival whose turn throws sits that month out, and the news says so", () => {

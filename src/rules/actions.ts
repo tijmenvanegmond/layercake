@@ -1,8 +1,9 @@
 // Actions on a ring: what they cost and take, whether they're allowed (check), ordering them into the build queue, and applying them.
-import { BUILD_TIME, BUILDERS, CLIMATE, CITY, DIG, LANDER, DISTRICTS, LAYERS, TERRAIN_ACTIONS, ORBIT_COST_STEP, TETHER, POP, REFUND, RING, SPRAWL, LEVELS, GROUND } from "./data.ts";
+import { BUILD_TIME, BUILDERS, CLIMATE, CITY, DIG, FLIGHT, LANDER, DISTRICTS, LAYERS, TERRAIN_ACTIONS, ORBIT_COST_STEP, TETHER, POP, REFUND, RING, SPRAWL, LEVELS, GROUND } from "./data.ts";
 import { climateBlocks, depthOf, seaState, shoresOf, windOf } from "./climate.ts";
 import { coreLeft, coreMax } from "./core.ts";
 import { tooDamaged } from "./damage.ts";
+import { altitude, checkFly, fly } from "./flight.ts";
 import { economy, LIFTABLE, linkKey, linksAt, onTether, r2, skyLinks } from "./economy.ts";
 import type { ActiveSkyLink, ActiveSynergy } from "./economy.ts";
 import { freeSlot, SLOTS, actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ruinFind, scanBlocked, scanOf, scanWith, settle, slotsOf, TECH_BY_ID, techBlocked, techMult, techSum, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, waitingFor, levelOf, maxLevelOf, isLandingSite, nextLevel, reachOf, fitsDistrict } from "./ring.ts";
@@ -245,6 +246,16 @@ export function siteOf(state: GameState, i: number): { open: string[]; why: stri
   for (const tech of [t.buildTech, t.needsTech]) if (tech && !know(tech)) ways.push(`research ${TECH_BY_ID[tech].name}`);
   return { open, why: ways.length ? `${t.name}: ${ways.join(" or ")} first` : `Nothing goes on ${t.name.toLowerCase()}` };
 }
+/** Why the colony ship can't land on block i (wherever it is now), or null. */
+function landBlocked(state: GameState, i: number): string | null {
+  const b = state.blocks[i];
+  if (!b) return "No such block";
+  if (b.holder) return "Held by enemy troops";
+  if (b.vision < 1) return "Scan this area first";
+  if (b.terrain === "water") return "Can't land on water";
+  if (TERRAIN_BY_ID[b.terrain].blocker) return `Can't land on ${TERRAIN_BY_ID[b.terrain].name.toLowerCase()}`;
+  return null;
+}
 /** Why an action can't be done right now, or null if it can. */
 export function check(state: GameState, a: Action): string | null {
   const body = bodyOf(state);
@@ -260,6 +271,8 @@ export function check(state: GameState, a: Action): string | null {
   if (a.kind === "research") {
     return techBlocked(state.techs, a.id) ?? afford(state, a);
   }
+  if (a.kind === "altitude") return state.phase === "orbit" && state.ship ? (state.ship.low === a.low ? "Already there" : null) : "No colony ship in orbit";
+  if (a.kind === "fly") return checkFly(state, a.block, a.land) ?? (a.land ? landBlocked(state, a.block) : null);
   if (a.kind === "orbital" || a.kind === "deorbit") {
     if (state.phase !== "colony") return "Land first";
     const n = state.blocks.length, b = state.blocks[a.block];
@@ -271,8 +284,8 @@ export function check(state: GameState, a: Action): string | null {
     if (!o) return "Unknown structure";
     if (o.tech && !state.techs.includes(o.tech)) return `Needs ${TECH_BY_ID[o.tech].name}`;
     if (!o.layers.includes(a.layer)) return `${o.name} goes in ${o.layers.map((l) => LAYERS[l].name.toLowerCase()).join(" or ")}`;
-    // a survey satellite goes up over any block (it never takes a slot), as long as it would show something new
-    if (o.oneShot) return scanBlocked(state, scanOf(state, a)!) ?? queueFull(state) ?? afford(state, a);
+    // a survey drone goes up over any block (it never takes a slot)
+    if (o.oneShot) return queueFull(state) ?? afford(state, a);
     const mate = state.blocks[mateOf(n, a.block)];
     // over your own block, or over the block opposite yours when nobody holds it
     if (!b.owned && (b.holder || !mate.owned)) return b.holder ? "Another faction holds the block below" : `Hold this block or block ${mateOf(n, a.block) + 1} opposite it`;
@@ -295,13 +308,8 @@ export function check(state: GameState, a: Action): string | null {
   if (b.holder) return "Held by enemy troops";
   if (b.drowned && (a.kind === "building" || a.kind === "upgrade" || a.kind === "focus")) return "Drowned under the sea: reclaim it first";
   if (state.phase === "orbit") {
-    if (a.kind === "scan") return state.scansLeft > 0 ? scanBlocked(state, scanOf(state, a)!) : "No survey satellites left: pick a landing site";
-    if (a.kind === "land") {
-      if (b.vision < 1) return "Scan this area first";
-      if (b.terrain === "water") return "Can't land on water";
-      if (TERRAIN_BY_ID[b.terrain].blocker) return `Can't land on ${TERRAIN_BY_ID[b.terrain].name.toLowerCase()}`;
-      return null;
-    }
+    if (a.kind === "scan") return (state.ship?.battery ?? 0) >= FLIGHT.satellite ? scanBlocked(state, scanOf(state, a)!) : `A survey satellite takes ${FLIGHT.satellite} battery`;
+    if (a.kind === "land") return landBlocked(state, a.block) ?? (state.ship && state.ship.at !== a.block ? "Fly the colony ship over this block first" : null);
     return "Land the colony ship first";
   }
   if (a.kind === "scan" || a.kind === "land") return "Already landed";
@@ -395,6 +403,8 @@ function pay(state: GameState, a: Action): GameState {
 /** What an action does, costs already paid. */
 export function effect(state: GameState, a: Action): GameState {
   const stock = { ...state.stock };
+  if (a.kind === "fly") return fly(state, a.block, a.land);
+  if (a.kind === "altitude") return altitude(state, a.low);
   if (a.kind === "research") {
     return logged({ ...state, stock, techs: [...state.techs, a.id] }, { tick: state.tick, text: `Researched ${TECH_BY_ID[a.id].name}`, kind: "good" });
   }
@@ -402,11 +412,9 @@ export function effect(state: GameState, a: Action): GameState {
     const o = ORBITAL_BY_ID[a.id];
     const orbit = state.orbit.map((e) => [...e]);
     if (!o.oneShot) orbit[a.block][a.layer] = a.id;
-    const blocks = state.blocks.map((b) => ({ ...b }));
-    const sc = scanOf(state, a);
-    if (!sc) return { ...state, stock, orbit, blocks };
-    scanWith(blocks, sc);
-    return settle({ ...state, stock, orbit, blocks });
+    // a Survey Drone goes up over its block and joins your drones (probes.ts) next month
+    if (o.scanner) return { ...state, stock, orbit, drones: [...(state.drones ?? []), { block: a.block, low: a.layer === 0 }] };
+    return { ...state, stock, orbit };
   }
   if (a.kind === "deorbit") {
     // scrapped: half its orbital cost comes back to the depot
@@ -424,11 +432,13 @@ export function effect(state: GameState, a: Action): GameState {
   switch (a.kind) {
     case "scan":
       scanWith(blocks, scanOf(state, a)!);
-      return { ...state, blocks, scansLeft: state.scansLeft - 1 };
-    case "land":
+      return { ...state, blocks, ship: { ...state.ship!, battery: state.ship!.battery - FLIGHT.satellite } };
+    case "land": {
       // the ship itself stays standing on the block: a Landing Site (LANDER)
       b.district = "city"; b.level = 1; b.border = CITY.startBorder; b.growth = 0; b.lander = true;
-      return logged(settle({ ...state, blocks, phase: "colony", pops: Math.max(state.pops ?? 0, POP.landing) }), { tick: state.tick, text: `The colony ship touched down on block ${a.block + 1}: a Landing Site`, kind: "good" });
+      const { ship: _landed, ...down } = state;
+      return logged(settle({ ...down, blocks, phase: "colony", pops: Math.max(state.pops ?? 0, POP.landing) }), { tick: state.tick, text: `The colony ship touched down on block ${a.block + 1}: a Landing Site`, kind: "good" });
+    }
     case "upgrade": {
       const unpack = isLandingSite(b);
       b.level = nextLevel(b);

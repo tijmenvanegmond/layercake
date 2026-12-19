@@ -1,8 +1,8 @@
 // Population: growth, staffing, recruitment, war losses and migration. Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DISTRICTS, GROUND, POP, RECRUIT } from "./data.ts";
-import { apply, check, economy, newGame, popGrowth, settle, tick } from "./engine.ts";
+import { DISTRICTS, FLIGHT, GROUND, POP, RECRUIT } from "./data.ts";
+import { apply, check, economy, hoverOver, newGame, popGrowth, settle, tick } from "./engine.ts";
 import { buildShip, checkBuildShip, colonyOn, tickEmpire, withColony } from "./empire.ts";
 import { checkRecruit, demobilise, garrisonCap, march, raise, recruit } from "./ground.ts";
 import { migrate, pull, push } from "./pops.ts";
@@ -14,7 +14,7 @@ import { richColony, withMilitary } from "./testkit.ts";
 function colony(spec: string[], pops: number | undefined, food = 500): GameState {
   const blocks: Block[] = spec.map((d) => ({ terrain: "plains", height: 1, deposit: "none", district: d === "-" ? null : d, building: null,
     level: d === "city" ? 1 : 0, border: d === "city" ? 9 : 0, growth: 0, owned: true, vision: 2 as const }));
-  return { seed: 0, planetClass: "barren", phase: "colony", scansLeft: 0, blocks, techs: [], tick: 0, log: [], nextEvent: 1e9,
+  return { seed: 0, planetClass: "barren", phase: "colony", blocks, techs: [], tick: 0, log: [], nextEvent: 1e9,
     orbit: blocks.map(() => [null, null]), lifts: [], queue: [], pops,
     stock: { minerals: 500, food, alloys: 0, research: 0 }, orbitStock: { minerals: 0, food: 0, alloys: 0, research: 0 } };
 }
@@ -23,9 +23,9 @@ test("pops: a new game has none, landing sets down the colonists", () => {
   const s = newGame(5, 12, "continental");
   assert.equal(s.pops, 0);
   let o = s;
-  for (let i = 0; i < 12 && o.scansLeft > 0; i += 4) o = apply(o, { kind: "scan", block: i });
-  const site = o.blocks.findIndex((_, i) => !check(o, { kind: "land", block: i }));
-  assert.equal(apply(o, { kind: "land", block: site }).pops, POP.landing);
+  for (let i = 0; i < 12 && o.ship!.battery >= FLIGHT.satellite; i += 4) o = apply(o, { kind: "scan", block: i });
+  const site = o.blocks.findIndex((_, i) => !check(hoverOver(o, i), { kind: "land", block: i }));
+  assert.equal(apply(hoverOver(o, site), { kind: "land", block: site }).pops, POP.landing);
 });
 
 test("pops staff the jobs: too few pops and job blocks run at pops / jobs", () => {

@@ -13,7 +13,7 @@ function atWar(): { e: Empire; target: number; n: number; a: number } {
   const { e: e0, a } = richColony();
   const r = e0.rivals[0], target = r.colonies[0].planet;
   const e: Empire = { ...e0, known: [...e0.known, sysOf(target)], navy: [], warships: [],
-    rivals: e0.rivals.map((x, i) => (i === 0 ? { ...x, met: true, relation: -90, war: { since: e0.month }, warships: [], landers: [] } : x)) };
+    rivals: e0.rivals.map((x, i) => (i === 0 ? { ...x, met: true, relation: -90, war: { since: e0.month }, warships: [] } : x)) };
   return { e, target, n: r.colonies[0].state.blocks.length, a };
 }
 const theirs = (e: Empire) => e.rivals[0].colonies[0].state;

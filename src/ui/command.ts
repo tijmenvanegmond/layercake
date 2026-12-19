@@ -3,8 +3,9 @@
 // there (Shift adds a waypoint after the others), right-click an enemy fleet to hunt it down. The picked fleet's path
 // is drawn with an ETA at each stop, and the mouse shows where a move would go and how long it takes.
 // The rules live in ../rules/navy.ts (fleets) and ../rules/empire.ts (armies); buttons are handled in input.ts.
+import { DRONE } from "../rules/data.ts";
 import { checkUnload, progress, colonyOn, exposedAt, landed, landersOf, othersOn, over, RIVAL_BY_ID, rivalOn, stationed } from "../rules/empire.ts";
-import type { Flight, Lander } from "../rules/empire.ts";
+import type { Flight, Lander, Probe } from "../rules/empire.ts";
 import { idxOf, pathBetween, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import { strength } from "../rules/ground.ts";
 import { BOMBARDS, bombardOf } from "../rules/berths.ts";
@@ -194,7 +195,7 @@ const near = (c: Ctx, planets: number[], systems: number[] = []) =>
 /** Your landed colonies the view shows: the planet, or those in the system. */
 const ownHere = (c: NonNullable<Ctx>) => ui.empire.colonies.filter((x) => landed(x) && (c.planet !== undefined ? x.planet === c.planet : sysOf(x.planet) === c.sys)).map((x) => x.planet);
 interface ORow { kind: "fleets" | "armies" | "mining" | "ships"; html: string; near: boolean; picked: boolean; miner?: Miner }
-const SECTIONS: [ORow["kind"], string][] = [["fleets", "Fleets"], ["armies", "Armies"], ["mining", "Mining"], ["ships", "Ships in flight"]];
+const SECTIONS: [ORow["kind"], string][] = [["fleets", "Fleets"], ["armies", "Armies"], ["mining", "Mining"], ["ships", "Ships"]];
 
 /** The Forces tab, the same in every view, one outline (Tijmen 2026-12-16): your fleets (and others' warships in
  *  orbit), armies (garrisons, ground stacks, troop ships), mining ships and civilian ships at this planet (planet view)
@@ -292,7 +293,20 @@ function forceRows(c: Ctx): ORow[] {
       + `<span class="on">${esc(flightText(f))}</span><span class="os">${months(f.arrive - ui.empire.month)}</span>`
       + `<span class="ol"><span class="st dim">→ ${esc(to)}</span></span><span class="hold"><span style="width:${done}%"></span></span></button>`, open ? civBody(f) : "") });
   }
-  if (ui.civ !== null && !civ.some((f) => civKey(f) === ui.civ)) ui.civ = null;
+  // your colony ships in orbit, not landed yet (flight.ts), and your survey drones (probes.ts)
+  for (const col of ui.empire.colonies) if (col.state.phase === "orbit" && col.state.ship) {
+    const key = `orbit:${col.planet}`, open = ui.civ === key, sh = col.state.ship;
+    out.push({ kind: "ships", near: near(c, [col.planet]), picked: open, html: openRow(`<button class="orow civrow ${open ? "on" : ""}" data-civpick="${key}" title="${open ? "Close" : "Pick it"}">`
+      + `<span class="on">Colony ship</span><span class="os">🔋${Math.floor(sh.battery)}</span><span class="ol"><span class="st dim">In orbit</span> <span class="where">${esc(pname(col.planet))}</span></span></button>`, open ? orbitBody(col.planet) : "") });
+  }
+  for (const d of ui.empire.probes) {
+    const key = `probe:${d.id}`, open = ui.civ === key, where = d.trip ? `→ ${pname(d.trip.to)} · ${months(d.trip.arrive - ui.empire.month)}` : pname(d.planet);
+    out.push({ kind: "ships", near: near(c, d.trip ? [d.planet, d.trip.to] : [d.planet]), picked: open, html: openRow(`<button class="orow civrow ${open ? "on" : ""}" data-civpick="${key}" title="${open ? "Close" : "Pick it"}">`
+      + `<span class="on">Survey drone ${d.id}</span><span class="os">🔋${Math.floor(d.ship.battery)}</span><span class="ol"><span class="st dim">${d.trip ? "➤ Flying" : d.ship.low ? "Low orbit" : "High orbit"}</span> <span class="where">${esc(where)}</span></span></button>`, open ? probeBody(d) : "") });
+  }
+  const live = (k: string) => civ.some((f) => civKey(f) === k) || (k.startsWith("probe:") && ui.empire.probes.some((d) => `probe:${d.id}` === k))
+    || (k.startsWith("orbit:") && ui.empire.colonies.some((x) => `orbit:${x.planet}` === k && x.state.phase === "orbit"));
+  if (ui.civ !== null && !live(ui.civ)) ui.civ = null;
   return out;
 }
 
@@ -371,6 +385,21 @@ function civBody(f: Flight) {
   if (hull) html += `<div class="shipdesc">Freighter ${hull.id}, hold ${hull.hold}, docks at ${esc(pname(hull.home))}${f.route !== undefined ? " · on a freight route" : " · balancing depots"}</div>`;
   if (f.kind === "colony") html += `<div class="shipdesc">Settles ${esc(to)} when it arrives</div>`;
   return html;
+}
+
+/** The picked colony ship in orbit: what it can do from here. */
+function orbitBody(p: number) {
+  return `<div class="row ptitle"><span class="fwhere">Over ${esc(pname(p))}</span>${ZOOM_BTN(`civ:orbit:${p}`)}</div>`
+    + `<div class="shipdesc">Right-click a block on the planet to fly there and scan; right-click another planet on the system map to fly on</div>`;
+}
+/** The picked survey drone: its battery, its height, and how to send it. */
+function probeBody(d: Probe) {
+  const pct = Math.round((100 * d.ship.battery) / DRONE.battery);
+  const alt = (low: boolean, label: string) => `<button data-probealt="${d.id}:${low ? "low" : "high"}" class="${d.ship.low === low ? "on" : ""}">${label}</button>`;
+  return `<div class="row ptitle"><span class="fwhere">${d.trip ? `${esc(pname(d.planet))} → ${esc(pname(d.trip.to))}` : `Over ${esc(pname(d.planet))}`}</span>${ZOOM_BTN(`civ:probe:${d.id}`)}</div>`
+    + `<div class="shipbar"><span>🔋 ${Math.floor(d.ship.battery)}/${DRONE.battery} · +${d.ship.charge}/mo</span><i style="width:${pct}%"></i></div>`
+    + `<div class="row fbtns">${alt(false, "High orbit")}${alt(true, "Low orbit")}</div>`
+    + `<div class="shipdesc">High orbit surveys the surface, low orbit scans underground. Right-click a block to fly there, a planet on the system map to fly on</div>`;
 }
 
 /** The picked army: its troops and strength, the main verbs (drop, or unload onto a block / into the garrison) and the fleets carrying it. */

@@ -9,6 +9,7 @@ import type { Galaxy } from "./galaxy.ts";
 import { cities } from "./ground.ts";
 import type { GroundEvent } from "./ground.ts";
 import type { Hull, Route } from "./logistics.ts";
+import type { Probe } from "./probes.ts";
 import type { Fleet } from "./navy.ts";
 import { knownTechs } from "./research.ts";
 import type { Research } from "./research.ts";
@@ -16,7 +17,7 @@ import { syncRing } from "./shared.ts";
 import type { View } from "./shared.ts";
 import { PLAYER } from "./trade.ts";
 import type { Deal } from "./trade.ts";
-import type { GameState, LogEntry, Resource, Stock, TroopId, Troops } from "./types.ts";
+import type { GameState, LogEntry, Resource, Stock, TroopId, Troops, Vision } from "./types.ts";
 import type { BattleRecord, Warship } from "./war.ts";
 
 export interface Colony {
@@ -79,11 +80,14 @@ export interface Faction {
   miners: Miner[];
   /** Invasions running on their own (campaigns.ts): armies are recruited, carried, dropped and march on an enemy colony. */
   campaigns: Campaign[];
+  /** Survey drones (probes.ts), and per planet what they have seen of worlds this side holds no colony on. */
+  probes: Probe[];
+  charts: Record<number, Vision[]>;
 }
 /** The keys of Faction, for copying one side's holdings between shapes (rivals.ts asEmpire). */
-export const FACTION_KEYS = ["known", "colonies", "ships", "routes", "fleet", "yards", "hulls", "nextId", "warships", "avoid", "navy", "credits", "embargo", "miners", "campaigns"] as const satisfies readonly (keyof Faction)[];
+export const FACTION_KEYS = ["known", "colonies", "ships", "routes", "fleet", "yards", "hulls", "nextId", "warships", "avoid", "navy", "credits", "embargo", "miners", "campaigns", "probes", "charts"] as const satisfies readonly (keyof Faction)[];
 /** A side with nothing yet (fill in what it starts with). */
-export const newFaction = (): Faction => ({ known: [], colonies: [], ships: 0, routes: [], fleet: [], yards: [], hulls: [], nextId: 1, warships: [], avoid: [], navy: [], credits: 0, embargo: [], miners: [], campaigns: [] });
+export const newFaction = (): Faction => ({ known: [], colonies: [], ships: 0, routes: [], fleet: [], yards: [], hulls: [], nextId: 1, warships: [], avoid: [], navy: [], credits: 0, embargo: [], miners: [], campaigns: [], probes: [], charts: {} });
 
 /** You: your side, plus the galaxy and everything only the player has. */
 export interface Empire extends Faction {

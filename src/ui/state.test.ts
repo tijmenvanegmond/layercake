@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { newEmpire } from "../rules/empire.ts";
 import { sysOf } from "../rules/galaxy.ts";
 import { knownTechs } from "../rules/research.ts";
+import { FLIGHT } from "../rules/data.ts";
 import { migrate, SAVE_VERSION } from "./state.ts";
 import { landFirst, rockyPlanets, fly } from "../rules/testkit.ts";
 import { FACTION_KEYS, sendShip, tickEmpire, withColony } from "../rules/empire.ts";
@@ -350,11 +351,11 @@ test("a version 31 save loads: every body learns its sunlight, colonies get thei
   assert.deepEqual(st.blocks.map((b) => b.terrain), before.map((b: any) => b.terrain), "no ground floods or dries");
 });
 
-test("a version 33 save loads: armies in orbit, troop flights and troop ship jobs become transports; bridgeheads go", () => {
+test("a version 35 save loads: armies in orbit, troop flights and troop ship jobs become transports; bridgeheads go", () => {
   let e = newEmpire(6);
   const [a] = rockyPlanets(e);
   e = landFirst(fly(sendShip(e, a)), a);
-  const old = JSON.parse(JSON.stringify({ version: 33, empire: e, colony: a }));
+  const old = JSON.parse(JSON.stringify({ version: 35, empire: e, colony: a }));
   const rp = old.empire.rivals[0].colonies[0].planet;
   old.empire.landers = [{ planet: a, units: 14, troops: { tanks: 2 }, drop: 3 }];
   old.empire.fleet = [...old.empire.fleet, { kind: "troops", from: a, to: rp, units: 5, troops: {}, depart: 0, arrive: 4, path: [] }];
@@ -379,4 +380,35 @@ test("a version 33 save loads: armies in orbit, troop flights and troop ship job
   assert.deepEqual(em.yards.map((y: any) => [y.kind, y.cls, y.left]), [["warship", "transport", 2]]);
   assert.equal(em.colonies.find((x: any) => x.planet === a).state.units, units0 + 6, "the crew went home");
   assert.ok(new Set(em.warships.map((w: any) => w.id)).size === em.warships.length, "fresh ids");
+});
+
+test("a version 33 save loads: a colony ship in orbit flies now, its satellites kept as battery; the old count goes", () => {
+  let e = newEmpire(6);
+  const [a, b] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  e = fly(sendShip({ ...e, ships: e.ships + 1 }, b));
+  const old = JSON.parse(JSON.stringify({ version: 33, empire: e, colony: a }));
+  old.empire.colonies = old.empire.colonies.map((x: any) => { const { ship: _s, ...st } = x.state; return { ...x, state: { ...st, scansLeft: x.state.phase === "orbit" ? 2 : 0 } }; });
+  delete old.empire.probes; delete old.empire.charts;
+  const s = migrate(old)!;
+  assert.equal(s.version, SAVE_VERSION);
+  const flying = s.empire.colonies.find((x) => x.planet === b)!.state, landed = s.empire.colonies.find((x) => x.planet === a)!.state;
+  assert.deepEqual([flying.ship!.at, flying.ship!.to, flying.ship!.battery], [0, null, FLIGHT.battery]);
+  assert.equal(landed.ship, undefined);
+  assert.ok(s.empire.colonies.every((x) => !("scansLeft" in x.state)));
+  assert.deepEqual([s.empire.probes, s.empire.charts], [[], {}]);
+});
+
+test("a version 34 save from before survey drones loads: every side gets no drones and no charts", () => {
+  let e = newEmpire(6);
+  const [a] = rockyPlanets(e);
+  e = fly(sendShip(e, a));
+  const old = JSON.parse(JSON.stringify({ version: 34, empire: e, colony: a }));
+  delete old.empire.probes; delete old.empire.charts;
+  for (const r of old.empire.rivals) { delete r.probes; delete r.charts; }
+  const s = migrate(old)!;
+  assert.equal(s.version, SAVE_VERSION);
+  assert.deepEqual([s.empire.probes, s.empire.charts], [[], {}]);
+  assert.ok(s.empire.rivals.every((r) => Array.isArray(r.probes) && typeof r.charts === "object"));
+  assert.ok(s.empire.colonies[0].state.ship, "the colony ship in orbit is kept");
 });

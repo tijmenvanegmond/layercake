@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { BELT, BODIES, DEBRIS, RING, SHIP_CLASSES } from "./data.ts";
 import { beltYield, minerIncome, ringColony } from "./bodies.ts";
 import { addDebris, driftDebris, goodsIn, takeDebris, wreckOf } from "./debris.ts";
-import { apply, check, economy, extendCost, extendSlots, launchCapacity, mateOf, newGame, order, tick } from "./engine.ts";
+import { apply, check, hoverOver, economy, extendCost, extendSlots, launchCapacity, mateOf, newGame, order, tick } from "./engine.ts";
 import { buildMiner, buildRing, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, checkSend, colonyOn, dropTargets, landersOf, minersAt, newEmpire, recallFromBelt, sendMiner, tickEmpire, withColony } from "./empire.ts";
 import type { Empire } from "./empire.ts";
 import { pid, planetOf, sysOf } from "./galaxy.ts";
@@ -189,7 +189,8 @@ test("ring habitats grow two segments where you pick, and every block keeps its 
   const p = { seed: 4, size: 6, planetClass: "ring_habitat" };
   let s0 = apply(newGame(p.seed, p.size, p.planetClass), { kind: "scan", block: 0 });
   s0 = { ...s0, blocks: s0.blocks.map((b) => ({ ...b, vision: 2 as const })) };
-  s0 = apply(s0, { kind: "land", block: s0.blocks.findIndex((_, i) => !check(s0, { kind: "land", block: i })) });
+  const site = s0.blocks.findIndex((_, i) => !check(hoverOver(s0, i), { kind: "land", block: i }));
+  s0 = apply(hoverOver(s0, site), { kind: "land", block: site });
   s0 = { ...s0, stock: { ...s0.stock, minerals: 9000, alloys: 9000 }, orbit: s0.orbit.map((o, i) => (i === 1 ? ["solar", null, null] : i === 4 ? [null, null, "solar"] : o)) };
   s0 = { ...s0, blocks: s0.blocks.map((b, i) => ({ ...b, growth: 100 + i })) }; // a tag to follow each block by
   const n = s0.blocks.length, tag = (s: GameState, i: number) => s.blocks[i].growth;

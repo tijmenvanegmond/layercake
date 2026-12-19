@@ -187,7 +187,6 @@ export const scansPending = (s: GameState) =>
 /** The scan an action would make, if any: a colony ship's survey satellite, a survey satellite going up, or a city landing, founded or grown. */
 export function scanOf(s: GameState, a: Action): Scan | null {
   if (a.kind === "scan") return satelliteScan(s.techs, a.block, 1);
-  if (a.kind === "orbital") return ORBITAL_BY_ID[a.id]?.scanner ? satelliteScan(s.techs, a.block, a.layer) : null;
   const b = s.blocks[a.kind === "land" || a.kind === "district" || a.kind === "upgrade" ? a.block : -1];
   if (!b) return null;
   if (a.kind === "land" || (a.kind === "district" && a.id === "city")) return cityScan({ ...b, district: "city", level: 1 }, a.block);
@@ -286,7 +285,7 @@ export function actionName(a: Action): string {
     case "district": return `${DISTRICT_BY_ID[a.id].name} district`;
     case "building": return BUILDING_BY_ID[a.id].name;
     case "terrain": return TERRAIN_ACTION_BY_ID[a.id].name;
-    case "orbital": return ORBITAL_BY_ID[a.id].scanner ? (a.layer ? "Survey (wide, surface)" : "Deep scan (narrow, underground)") : ORBITAL_BY_ID[a.id].name;
+    case "orbital": return ORBITAL_BY_ID[a.id].scanner ? `Survey drone (${a.layer ? "high orbit, surface" : "low orbit, underground"})` : ORBITAL_BY_ID[a.id].name;
     case "deorbit": return "Scrap";
     case "research": return TECH_BY_ID[a.id].name;
     case "upgrade": return "Level up";
@@ -295,6 +294,8 @@ export function actionName(a: Action): string {
     case "demolish": return "Demolish";
     case "scan": return "Survey satellite";
     case "land": return "Landing";
+    case "fly": return a.land ? "Fly there and land" : "Fly there";
+    case "altitude": return a.low ? "Low orbit (deep scan)" : "High orbit (survey)";
     case "extend": return "Ring extension";
   }
 }

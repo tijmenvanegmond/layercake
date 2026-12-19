@@ -1,6 +1,6 @@
 // UI state: one mutable store shared by every UI module, plus versioned saves.
 // The rules in ../rules stay pure; everything here is what the browser remembers between clicks.
-import { colonyOn, gameOver, newEmpire, newFaction, rivalOn, spawnRivals, withColony } from "../rules/empire.ts";
+import { charted, colonyOn, gameOver, newEmpire, newFaction, rivalOn, spawnRivals, withColony } from "../rules/empire.ts";
 import type { Outcome } from "../rules/empire.ts";
 import { colonyView } from "../rules/logistics.ts";
 import { keptClimate, withSun } from "../rules/climate.ts";
@@ -8,11 +8,11 @@ import { musterSite } from "../rules/ground.ts";
 import { groupLoose } from "../rules/navy.ts";
 import type { Empire } from "../rules/empire.ts";
 import { generateGalaxy, idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
-import { batteryCapacity, CLASS_BY_ID, economy, goalReached, layerStacks, newGame, ORBITAL_BY_ID, orbitalSpent, refund } from "../rules/engine.ts";
-import { FREIGHT, FREIGHTER, MARKET, START_ORBIT } from "../rules/data.ts";
+import { batteryCapacity, CLASS_BY_ID, economy, goalReached, layerStacks, newGame, newShip, ORBITAL_BY_ID, orbitalSpent, refund } from "../rules/engine.ts";
+import { FLIGHT, FREIGHT, FREIGHTER, MARKET, START_ORBIT } from "../rules/data.ts";
 import type { Action, GameState, Layer, StarSystem, SystemPlanet } from "../rules/types.ts";
 
-export type BlockTool = "demolish" | "dig" | "scan" | "land" | "upgrade" | "extend";
+export type BlockTool = "demolish" | "dig" | "scan" | "land" | "fly" | "upgrade" | "extend";
 export type Tool =
   | { kind: "district" | "building" | "terrain" | "orbital"; id: string }
   | { kind: BlockTool }
@@ -22,7 +22,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 34;
+export const SAVE_VERSION = 36;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -270,15 +270,31 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   // v32 -> v33: bridgeheads (zones.ts): every side starts with none. Warships keep their slots; the occupied orbitals
   // are worked out the next month.
   32: (s) => ({ ...s, version: 33, empire: allFields(s.empire) }),
-  // v33 -> v34: troop ships are real ships (armies.ts): armies waiting in orbit, troop ships in flight and armies aboard
+  // v33 -> v34: the colony ship flies round its world before landing (flight.ts). A ship in orbit becomes one over
+  // block 0 with its battery full (a satellite left is worth one satellite's charge more, so none are lost); the old
+  // satellite count goes everywhere. Every side gets survey drones and charts (probes.ts): none yet (v35 fills them in too).
+  33: (s) => {
+    const colony = (c: any) => {
+      if (!c.state?.blocks) return c;
+      const { scansLeft, ...st } = c.state;
+      if (st.phase !== "orbit") return { ...c, state: st };
+      const ship = newShip(planetOf(s.empire.galaxy, c.planet)?.sun);
+      return { ...c, state: { ...st, ship: { ...ship, battery: Math.max(ship.battery, (scansLeft ?? 0) * FLIGHT.satellite) } } };
+    };
+    return { ...s, version: 34, empire: allFields({ ...s.empire, colonies: s.empire.colonies.map(colony),
+      rivals: s.empire.rivals.map((r: any) => ({ ...r, colonies: r.colonies.map(colony) })) }) };
+  },
+  // v34 -> v35: survey drones and charts (probes.ts) came after the flying colony ship, so a v34 save may have none
+  34: (s) => ({ ...s, version: 35, empire: allFields(s.empire) }),
+  // v35 -> v36: troop ships are real ships (armies.ts): armies waiting in orbit, troop ships in flight and armies aboard
   // fleets become loaded transports; troop ships on a slipway become transport jobs and their crew goes home.
   // Bridgeheads are gone again (Tijmen 2026-12-18): dropped, nothing back.
-  33: (s) => ({ ...s, version: 34, empire: transportsV34(s.empire) }),
+  35: (s) => ({ ...s, version: 36, empire: transportsV36(s.empire) }),
 };
-/** v33 -> v34: every side's armies in orbit (landers), troop flights and fleet armies become transports with the troops
+/** v35 -> v36: every side's armies in orbit (landers), troop flights and fleet armies become transports with the troops
  *  aboard (10 seats each), parked over where they waited (a flight: over the planet it left; a fleet's army:
  *  with the fleet); troop ship jobs become transport jobs, their drafted crew back in the colony. Bridgeheads go. */
-export function transportsV34(empire: any): any {
+export function transportsV36(empire: any): any {
   const g = empire.galaxy, hold = 10;
   const side = (f: any, you: boolean) => {
     let id = f.nextId ?? 1;
@@ -443,11 +459,14 @@ const placeholder = (x: StarSystem) => { const p = firstRocky(x); return newGame
 
 /** Can this body be looked at as a ring (gas giants and belts have no ground to show)? */
 export const viewable = (p: SystemPlanet | undefined) => !!p && p.kind !== "gas" && p.kind !== "belt" && !!CLASS_BY_ID[p.planetClass];
-/** A world you have no colony on and no one you know holds: its ring as it is, nothing scanned. */
-const wild = new Map<number, GameState>();
+/** A world you have no colony on and no one you know holds: its ring as your chart shows it (what your drones or a
+ *  colony ship that flew on have seen; probes.ts), the rest fog. Kept while the chart stays the same. */
+const wild = new Map<number, { chart: unknown; s: GameState }>();
 function wildView(e: Empire, id: number): GameState {
-  let s = wild.get(id);
-  if (!s) { const p = planetOf(e.galaxy, id)!; s = newGame(p.seed, p.size, p.planetClass, p.sun); wild.set(id, s); }
+  const w = wild.get(id);
+  if (w && w.chart === e.charts[id]) return w.s;
+  const p = planetOf(e.galaxy, id)!, s = charted(e, id, newGame(p.seed, p.size, p.planetClass, p.sun));
+  wild.set(id, { chart: e.charts[id], s });
   return s;
 }
 
@@ -560,7 +579,7 @@ export function saveArt() {
 ui.view = ui.colony === null ? "system" : "planet";
 ui.at = ui.colony === null ? 0 : sysOf(ui.colony);
 ui.selected = ui.colony === null ? null : idxOf(ui.colony);
-ui.tool = ui.state.phase === "orbit" ? { kind: "scan" } : null;
+ui.tool = ui.state.phase === "orbit" ? { kind: "fly" } : null;
 ui.won = goalReached(ui.state);
 
 ui.over = gameOver(ui.empire);
@@ -617,7 +636,7 @@ function play(s: Save) {
 }
 
 /** The galaxy clock runs once anything is happening: a landed colony, a ship in flight, a ship on the slipway. */
-export const clockRuns = () => ui.empire.colonies.some((c) => c.state.phase === "colony") || (ui.empire.fleet ?? []).length > 0 || (ui.empire.yards ?? []).length > 0;
+export const clockRuns = () => ui.empire.colonies.some((c) => c.state.phase === "colony" || !!c.state.ship) || (ui.empire.fleet ?? []).length > 0 || (ui.empire.yards ?? []).length > 0;
 
 export function save() {
   lastSave = performance.now(); dirty = false;
@@ -645,6 +664,9 @@ export function actionFor(t: Tool, target: Target | null): Action | null {
   if (t.kind === "orbital") return { kind: "orbital", id: t.id, block: target.block, layer: (target.level ?? ORBITAL_BY_ID[t.id].layers[0]) as Layer };
   if (target.level !== undefined) return null; // block tools don't act on orbit structures
   if ("id" in t) return { kind: t.kind, id: t.id, block: target.block };
+  // landing somewhere the colony ship isn't over: it flies there first and comes down on arrival
+  const ship = ui.state.phase === "orbit" ? ui.state.ship : undefined;
+  if (t.kind === "land" && ship && ship.at !== target.block) return { kind: "fly", block: target.block, land: true };
   return { kind: t.kind, block: target.block };
 }
 export const sameTarget = (a: Target | null, b: Target | null) => JSON.stringify(a) === JSON.stringify(b);

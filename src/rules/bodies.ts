@@ -10,7 +10,7 @@
 import { BELT, DEBRIS, RING } from "./data.ts";
 import { addDebris, goodsIn, takeDebris } from "./debris.ts";
 import type { Debris } from "./debris.ts";
-import { apply, check, newGame, rng, settle } from "./engine.ts";
+import { apply, check, hoverOver, newGame, rng, settle } from "./engine.ts";
 import { laneNeighbours, pathBetween, planetOf, pid, sysOf, travelTime } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import { RESOURCES } from "./types.ts";
@@ -266,11 +266,11 @@ export function ringBody(g: Galaxy, at: number, seed: number): SystemPlanet {
 /** The ring's colony, ready to live in: fully charted (you built it) and settled on its best ground with RING.pops. */
 export function ringColony(p: SystemPlanet, techs: string[]): GameState {
   const g = newGame(p.seed, p.size, p.planetClass, p.sun);
-  let s: GameState = { ...g, techs, blocks: g.blocks.map((b) => ({ ...b, vision: 2 as const })), scansLeft: 0 };
+  let s: GameState = { ...g, techs, blocks: g.blocks.map((b) => ({ ...b, vision: 2 as const })) };
   const r = rng(p.seed);
-  const sites = s.blocks.map((_, i) => i).filter((i) => !check(s, { kind: "land", block: i }));
+  const sites = s.blocks.map((_, i) => i).filter((i) => !check(hoverOver(s, i), { kind: "land", block: i }));
   const at = sites.length ? sites[Math.floor(r() * sites.length)] : 0;
   if (!sites.length) s = { ...s, blocks: s.blocks.map((b, i) => (i === at ? { ...b, terrain: "plains", height: 1 } : b)) };
-  s = apply(s, { kind: "land", block: at });
+  s = apply(hoverOver(s, at), { kind: "land", block: at });
   return settle({ ...s, pops: RING.pops, log: [] });
 }

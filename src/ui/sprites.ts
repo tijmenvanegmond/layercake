@@ -436,6 +436,18 @@ export const SHIP_ART: Record<string, string[]> = {
     "..kCccckmmmkCkkkk.....",
     "...kCccccCkkk.........",
     "....kkkkkk............"],
+  // the colony ship (flight.ts): a stout ark with a green hydroponics dome on top, solar wings and a big engine bell
+  colony: [
+    ".....kkkkk.......",
+    "....knnNnnk......",
+    "...knNnnNnNk.....",
+    ".kkkkkkkkkkkkkk..",
+    "kfkCcchhsscccCkk.",
+    "FfkCccwwhhsccccCk",
+    "kfkCcchhsscccCkk.",
+    ".kkkkkkkkkkkkkk..",
+    "...kbBkbBkbBk....",
+    "...kkkkkkkkkk...."],
   // a troop transport: a boxy hull with a rack of drop pods underneath
   transport: [
     "..kkkkkkkk..",
@@ -446,6 +458,27 @@ export const SHIP_ART: Record<string, string[]> = {
     ".kCcccccccK.",
     "..koOkoOko..",
     "...k..k..k.."],
+  // a survey drone (probes.ts): a tiny probe with a sensor dish up front and two solar paddles
+  probe: [
+    ".gg..kk..",
+    "kGGkkCck.",
+    ".k.kchhgk",
+    "kGGkkCck.",
+    ".gg..kk.."],
+  // a freighter: a long cargo spine of containers in the side's colour, a cab up front
+  freighter: [
+    ".kkkkkkkkkk...",
+    "fkoOkoOkoOkkk.",
+    "FkcccccccchhSk",
+    "fkoOkoOkoOkkk.",
+    ".kkkkkkkkkk..."],
+  // a survey ship (it charts whole systems): a slim scout with a big dish on its nose
+  survey: [
+    "......kk..",
+    "..kkkkgGk.",
+    "fkCcchhgGk",
+    "..kkkkgGk.",
+    "......kk.."],
 };
 
 /** A mining ship, facing right: a stubby hauler with an open ore hold amidships (`x`), a stripe of its side's colour
