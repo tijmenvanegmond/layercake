@@ -7,7 +7,7 @@ import type { Bombard } from "../rules/berths.ts";
 import { checkDetach, checkScrap, checkTransfer, detachShip, scrapShip, shipName, transferShip, checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
 import type { Order, Stance } from "../rules/navy.ts";
 import { buildMiner, buildRing, cancelYard, moveYard, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, recallFromBelt, sendMiner, checkBoard, boardGarrison, callTransports, checkBoardGarrison, checkCallTransports, checkLandFleet, checkUnload, landFleet, unload } from "../rules/empire.ts";
-import { attackFleet, commandTo, pickArmy, pickCiv, pickFleet, pickGarrison, pickMiner, pickShip, refreshPlan, showForces } from "./command.ts";
+import { attackFleet, carriersOf, commandTo, pickArmy, pickCiv, pickFleet, pickGarrison, pickMiner, pickShip, refreshPlan, showForces } from "./command.ts";
 import { minerName } from "./mining.ts";
 import { focusOn } from "./camera.ts";
 import { civByKey, pickedProbe } from "./fleet.ts";
@@ -302,6 +302,20 @@ svg.addEventListener("contextmenu", (e) => {
       ui.empire = landFleet(ui.empire, ui.fleet, ui.colony, ground.block); save(); sfx.build();
       const here = !ui.empire.warships.some((w) => w.fleet === ui.fleet && aboard(w) > 0);
       toast(here ? `⬇ Troops landed on block ${ground.block + 1}` : `⬇ Troops land on block ${ground.block + 1} once the fleet is in low orbit over it`, "good");
+    }
+    closeMenu(); render(); return;
+  }
+  // an army aboard picked (the Forces row): right-click a block to land it there, the same as its transport fleets
+  if (!ui.tool && ui.drop === null && !ui.menu && ui.colony !== null && ui.army !== null && ground && ground.level === undefined) {
+    const fs = carriersOf(ui.army), p = ui.colony;
+    const why = !fs.length ? "Its transports are in no fleet" : fs.map((f) => checkLandFleet(ui.empire, f.id, p, ground.block)).find((x) => x) ?? null;
+    if (why) { reject(ground, why); sfx.error(); }
+    else {
+      for (const f of fs) ui.empire = landFleet(ui.empire, f.id, p, ground.block);
+      save(); sfx.build();
+      const here = !ui.empire.warships.some((w) => fs.some((f) => f.id === w.fleet) && aboard(w) > 0);
+      toast(here ? `⬇ Troops landed on block ${ground.block + 1}` : `⬇ Troops land on block ${ground.block + 1} once the transports are in low orbit over it`, "good");
+      ui.army = null;
     }
     closeMenu(); render(); return;
   }
