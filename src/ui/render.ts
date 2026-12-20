@@ -3,6 +3,7 @@ import { foreignPanel, invadePanel } from "./war.ts";
 import { planetOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
+import { phoneAfterRender } from "./phone.ts";
 import { othersOn } from "../rules/empire.ts";
 import { AUTO_LIFT, BASE_YIELD, HAPPY, POP, BUILD_TIME, BUILDERS, CITY, DIG, FLIGHT, GOAL, LAUNCH, ORBIT_SYNERGIES, RING, SCAN, SYNERGIES, TERRAIN_ACTIONS, DAMAGE } from "../rules/data.ts";
 import { buildingsOn, districtName, nextLevel, bodyOfClass, popGrowth, actionName, depotCapacity, depotTarget, depotUsed, drainLevel, feedReserve, planOf, shareOf, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, buildEtas, builders, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID, damageSummary, sweepOf } from "../rules/engine.ts";
@@ -37,6 +38,7 @@ let lastPick = "";
 export function render() {
   draw();
   refreshTip();
+  phoneAfterRender();
   // a newly picked fleet, ship, army or miner opens in the Forces tab: bring its row into view
   const pick = `${ui.fleet}:${ui.ship}:${ui.army}:${ui.miner}:${ui.civ}`;
   if (pick !== lastPick) { lastPick = pick; document.querySelector("#side .oitem")?.scrollIntoView({ block: "nearest" }); }
@@ -135,7 +137,7 @@ export function renderBar(eco: Economy, st: GameState = ui.state) {
   const time = st.phase === "orbit" ? `<span class="goal">In orbit</span>` : `<span class="month">M${st.tick}</span><span class="speed">${sp}</span>`;
   const rs = ui.empire.research?.queue[0];
   const eta = rs ? queueEtas(ui.empire)[0] : 0;
-  const research = `<button data-openresearch class="rs-btn ${ui.research ? "on" : ""} ${rs ? "" : "idle"}" title="Research tree (T)">🔬 ${rs ? `${TECH_BY_ID[rs].name} <small>${Number.isFinite(eta) ? `${eta} mo` : "stalled"}</small>` : "Pick research"}</button>`;
+  const research = `<button data-openresearch class="rs-btn ${ui.research ? "on" : ""} ${rs ? "" : "idle"}" title="Research tree (T)">🔬<span class="rl"> ${rs ? TECH_BY_ID[rs].name : "Pick research"}</span>${rs ? ` <small>${Number.isFinite(eta) ? `${eta} mo` : "stalled"}</small>` : ""}</button>`;
   const opts = `<button data-opts class="ib ${ui.opts ? "on" : ""}" title="Options">${isMuted() ? "🔇" : "☰"}</button>`;
   setHtml("crumbs", crumbs());
   const nav = alertButton() + `<button data-help class="ib" title="Keys (?)">?</button>`;

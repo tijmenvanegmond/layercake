@@ -883,3 +883,72 @@ table.over-stats td:last-child { text-align: right; color: var(--gold); font-var
 .orbit-hi { fill: none; stroke: #7fa8ff; stroke-opacity: .35; stroke-width: 2; pointer-events: none; }
 .orbit-hi.hover { stroke: #ffd36b; stroke-opacity: .55; stroke-dasharray: 4 4; }
 .orbit-spot { fill: none; stroke: #ffd36b; stroke-width: 2; pointer-events: none; }
+
+/* ------------------------------------------------------------------ phones (src/ui/phone.ts sets html.phone)
+   The map fills the screen; numbers, icons and verbs stay, sentences go to the long-press tooltip. The side panel is a
+   sheet (bottom, or right when the phone lies on its side) shut down to its tabs; the neighbours list is a drawer. */
+html.phone body { height: 100dvh; font-size: 14px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overflow: hidden; touch-action: manipulation; }
+html.phone input, html.phone select { -webkit-user-select: auto; user-select: auto; }
+html.phone kbd, html.phone h3 .sub, html.phone .hint, html.phone .goal, html.phone header#bar .logo, html.phone [data-help] { display: none; }
+html.phone button { min-height: 34px; }
+/* top bar: one swipeable strip of numbers, then the clock and buttons */
+html.phone header#bar { flex-wrap: wrap; gap: 2px 4px; padding: 2px 4px; min-height: 0; }
+html.phone header#bar .chips { flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 2px; }
+html.phone header#bar .chips::-webkit-scrollbar { display: none; }
+html.phone .res { min-height: 28px; padding: 0 4px 0 2px; gap: 2px; flex-shrink: 0; }
+html.phone .res > .ic { width: 16px; height: 16px; background-size: 16px 16px; }
+html.phone .res .orb, html.phone .res .d { display: none; }
+html.phone .res:has(.d .neg) b { color: #ffb39a; }
+html.phone header#bar .spacer { display: none; }
+html.phone header#bar button { min-height: 34px; }
+html.phone header#bar > .month { margin-right: auto; }
+html.phone header#bar > button:last-child { margin-left: 0; }
+html.phone .rs-btn .rl { display: none; }
+/* the map */
+html.phone main { position: relative; }
+html.phone #planet-wrap { padding: 0; }
+html.phone #stage { inset: 0; }
+html.phone #crumbs { top: 4px; left: 48px; }
+html.phone .crumbs button { min-height: 30px; font-size: 13px; padding: 0 4px; }
+html.phone #toasts { top: 42px; bottom: auto; left: 4px; right: 4px; max-width: none; flex-direction: column; }
+html.phone .toast { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; max-width: 100%; }
+html.phone .toast::before { display: inline-block; height: 10px; margin-right: 4px; vertical-align: 0; }
+html.phone .toast:nth-child(n+2) { display: none; }
+@media (orientation: landscape) {
+  html.phone header#bar { flex-wrap: nowrap; }
+  html.phone header#bar .chips { flex: 1 1 0; min-width: 0; }
+  html.phone header#bar > .month { margin-right: 0; }
+  html.phone #toasts { right: auto; max-width: calc(100% - min(340px, 46vw) - 12px); }
+}
+/* the neighbours drawer: a button over the map, a panel over it when open */
+html.phone aside#nav { position: absolute; z-index: 12; top: 0; left: 0; bottom: 0; width: min(280px, 80vw); background: var(--bg); }
+html.phone aside#nav.closed { width: auto; bottom: auto; padding: 2px; border: 0; background: none; }
+html.phone .nrow { min-height: 38px; }
+/* the side panel as a sheet: under the map (or beside it, phone on its side), so the map shrinks and stays whole */
+html.phone main { flex-direction: column; }
+html.phone aside#side { flex-shrink: 0; width: auto; max-height: 52%; padding: 4px 6px calc(4px + env(safe-area-inset-bottom)); gap: 6px; background: var(--bg); }
+html.phone aside#side:not(.open) { overflow: hidden; }
+html.phone aside#side:not(.open) > :not(#tabs) { display: none !important; }
+html.phone #tabs { margin: 0; position: sticky; top: -4px; z-index: 1; background: var(--bg); }
+html.phone #tabs button { min-height: 38px; font-size: 14px; }
+html.phone #tabs .tl { display: none; }
+html.phone #tabs .ic { width: 20px; height: 20px; background-size: 20px 20px; }
+html.phone #tabs button.on .tl { display: inline; }
+@media (orientation: landscape) {
+  html.phone main { flex-direction: row; }
+  html.phone aside#side { width: min(340px, 46vw); max-height: none; }
+  html.phone aside#side:not(.open) { position: absolute; z-index: 10; top: 0; right: 0; }
+}
+/* the block menu: a sheet of its own, not a popup beside the finger */
+html.phone #menu { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; max-height: 55dvh; z-index: 22; padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
+@media (orientation: landscape) { html.phone #menu { left: auto !important; top: 0 !important; width: min(360px, 50vw); max-height: none; } }
+/* popovers fit the screen */
+html.phone #opts, html.phone #tray { top: auto; bottom: 0; right: 0; left: 0; width: auto; max-height: 70dvh; overflow-y: auto; }
+html.phone #help { width: 92vw; }
+html.phone #tip { max-width: min(300px, 92vw); }
+/* the research tree: the tree on top, the queue under it (beside it on a phone lying on its side) */
+html.phone #rs-head { gap: 6px; padding: 2px 6px; }
+html.phone #rs-body { flex-direction: column; }
+html.phone #rs-side { width: auto; max-height: 34%; flex-shrink: 0; }
+@media (orientation: landscape) { html.phone #rs-body { flex-direction: row; } html.phone #rs-side { width: 40vw; max-height: none; } }
+html.phone #info ul, html.phone #tray .logrow:not(.bad) .cp { display: none; }

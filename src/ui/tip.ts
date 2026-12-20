@@ -77,13 +77,31 @@ function aim(el: Element | null) {
 
 // a re-render may have swapped the element under the cursor out already: look again at the point
 const under = (e: MouseEvent) => { const t = elementOf(e.target); return t?.isConnected ? t : document.elementFromPoint(e.clientX, e.clientY); };
-document.addEventListener("mousemove", (e) => { mx = e.clientX; my = e.clientY; aim(under(e)); });
+// a finger has no hover: the mouse events a tap makes don't pop tips up (a long press does, see tipAt)
+let touchy = false;
+for (const t of ["pointerdown", "pointermove"] as const) document.addEventListener(t, (e) => { touchy = e.pointerType === "touch"; }, true);
+document.addEventListener("mousemove", (e) => { if (touchy) return; mx = e.clientX; my = e.clientY; aim(under(e)); });
 document.addEventListener("mouseleave", () => { if (!held) { anchor = null; hide(); } });
 document.addEventListener("mousedown", (e) => { const t = elementOf(e.target); if (!held && !(t && prov?.match(t))) { anchor = null; hide(); } }, true);
 document.addEventListener("wheel", () => { if (!held && !prov) { anchor = null; hide(); } }, { passive: true });
 document.addEventListener("keydown", (e) => { if (e.key === "Shift" && shown && !held) { held = true; tip.classList.add("held"); } });
 document.addEventListener("keyup", (e) => { if (e.key === "Shift" && held) { held = false; tip.classList.remove("held"); anchor = null; aim(document.elementFromPoint(mx, my)); } });
 addEventListener("blur", () => { held = false; anchor = null; hide(); });
+
+/** Touch (phone.ts): a long press shows the tip of what is under the finger and keeps it up, out from under the
+ *  finger, until the next touch. False when there is nothing to tell there. */
+export function tipAt(el: Element, x: number, y: number): boolean {
+  const f = find(el);
+  if (!f) return false;
+  held = false; [anchor, prov] = f; mx = x; my = y;
+  draw();
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = `${Math.max(4, Math.min(x - w / 2, innerWidth - w - 4))}px`;
+  tip.style.top = `${y - h - 30 >= 4 ? y - h - 30 : Math.min(y + 30, innerHeight - h - 4)}px`;
+  held = true; tip.classList.add("held");
+  return true;
+}
+document.addEventListener("pointerdown", (e) => { if (held && e.pointerType === "touch") { held = false; tip.classList.remove("held"); anchor = null; hide(); } }, true);
 
 /** Call after every render: re-reads the tip (numbers change each month) and finds its element again if it was redrawn. */
 export function refreshTip() {
