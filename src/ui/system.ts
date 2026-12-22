@@ -6,7 +6,7 @@ import { hostOf, quote } from "../rules/trade.ts";
 import { forcesPanel, systemPlan } from "./command.ts";
 import { jumpPoints, renderMovers } from "./movers.ts";
 import { FREIGHT, FREIGHTER, STARS, SYSTEM } from "../rules/data.ts";
-import { holderColor, invadePanel, sharedLine, systemFleets } from "./war.ts";
+import { holderColor, sharedLine, systemFleets } from "./war.ts";
 import { idxOf, laneNeighbours, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import { orbitSpan } from "../rules/nav.ts";
 import { CLASS_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
@@ -329,7 +329,7 @@ export function renderSystemSide() {
         const coming = ui.empire.fleet.find((f) => f.kind === "colony" && f.to === id);
         if (here) html += `<button data-goto class="big">Back to the ship in orbit</button>`;
         else if (coming) html += `<div class="pos" style="margin-top:6px">🚀 Your colony ship arrives in ${eta(ui.empire, coming)} month${eta(ui.empire, coming) === 1 ? "" : "s"}.</div>`;
-        else if (why) html += `<div class="zero" style="margin-top:6px">${why}.</div>` + invadePanel(id);
+        else if (why) html += `<div class="zero" style="margin-top:6px">${why}.</div>`;
         else {
           const from = spare > 0 ? launchSite(ui.empire, id) : shipInOrbit(ui.empire)!.planet, t = travelTime(ui.empire.galaxy, from, id);
           html += `<button data-colonize class="big">${spare > 0 ? "Send a colony ship here" : "Redirect the ship here"} <small>⏱ ${t} month${t === 1 ? "" : "s"} from ${pname(from)}</small></button>`;
