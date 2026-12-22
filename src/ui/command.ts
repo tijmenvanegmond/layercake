@@ -27,7 +27,7 @@ import { sfx, toast } from "./fx.ts";
 import { CX, CY, RES_SHORT } from "./util.ts";
 import { esc } from "./esc.ts";
 import { minerCount, minerRow } from "./mining.ts";
-import { blockadeLine, garrisonBody } from "./war.ts";
+import { blockadeLine, garrisonBody, invadePanel } from "./war.ts";
 import { stackBody, stackDoing } from "./ground.ts";
 import { garrisonCap } from "../rules/ground.ts";
 import { underWay } from "../rules/bodies.ts";
@@ -205,6 +205,8 @@ export function forcesPanel(): string {
   const c = viewCtx(), rows = forceRows(c);
   // a blockade over a colony in view comes first, with buttons sending fleets to break it
   let html = `<div class="outliner">${c ? ownHere(c).map(blockadeLine).join("") : ""}`;
+  // a rival's planet in view (none of your colony there): the invasion of it heads the list
+  if (c?.planet !== undefined && !colonyOn(ui.empire, c.planet)) html += invadePanel(c.planet);
   const by = (k: ORow["kind"], list: ORow[]) => list.filter((r) => r.kind === k);
   const close = rows.filter((r) => r.near), far = rows.filter((r) => !r.near);
   for (const [k, label] of SECTIONS) {

@@ -13,12 +13,12 @@ import { buildingsOn, CLASS_BY_ID, hasBuilding, isMilitary, ringDist } from "../
 import type { Warship } from "../rules/war.ts";
 import { systemXY } from "./galaxy.ts";
 import { planetPos } from "./system.ts";
-import { ang, bands, CX, CY, layerDesc, layerName, T0, xy } from "./util.ts";
+import { ang, bands, CX, CY, layerName, T0, xy } from "./util.ts";
 import { groundStrength, musterRow, stacksSvg } from "./ground.ts";
 import { landingBlock } from "./arcade.ts";
 import type { GameState } from "../rules/types.ts";
 import { ui } from "./state.ts";
-import { blockadeOrders, layerOrders, rallyOrders } from "./navy.ts";
+import { blockadeOrders, rallyOrders } from "./navy.ts";
 import { systemSpot } from "./movers.ts";
 
 const YOU = "#ffd36b";
@@ -195,15 +195,13 @@ export function foreignPanel(planet: number) {
     const p = planetOf(ui.empire.galaxy, planet)!, kind = p.kind === "moon" ? "Moon" : p.kind === "ring" ? "Ring habitat" : "World";
     const cls = CLASS_BY_ID[p.planetClass], coming = ui.empire.fleet.some((f) => f.to === planet);
     return `<h3>${p.name}</h3><div style="font-size:12px">${kind} · ${cls?.name ?? p.planetClass} · ${ui.state.blocks.length} blocks</div>`
-      + `<div class="hint" style="margin-top:6px">${coming ? "🚀 Your colony ship is on its way: it scans the ground before it lands." : "Unscanned: send a colony ship here to scan and settle it."}</div>`
-      + orbitFleetLine(planet);
+      + `<div class="hint" style="margin-top:6px">${coming ? "🚀 Your colony ship is on its way: it scans the ground before it lands." : "Unscanned: send a colony ship here to scan and settle it."}</div>`;
   }
   const s = r.colonies.find((c) => c.planet === planet)!.state, def = RIVAL_BY_ID[r.id];
   const held = s.blocks.filter((b) => b.owned).length, built = s.orbit.flat().filter(Boolean).length;
   let html = `<h3 style="color:${def.color}">${planetOf(ui.empire.galaxy, planet)!.name}</h3>`
     + `<div style="font-size:12px">${def.name} colony${r.war ? ` <span class="neg">(at war)</span>` : ""} · holds ${held} of ${s.blocks.length} blocks · ${built} orbital${built === 1 ? "" : "s"}${s.blockaded ? ` · <span class="pos">blockaded from ${LAYERS[s.siege ?? 0].name.toLowerCase()}</span>` : ""}</div>`;
-  html += orbitFleetLine(planet);
-  return html + invadePanel(planet);
+  return html;
 }
 
 /** A red banner when an enemy fleet holds this colony's orbit, saying how deep. */
@@ -216,18 +214,6 @@ export function blockadeLine(k: number) {
     : "freighters can't reach this depot; launches and shipyards still run";
   const rally = rallyOrders(k);
   return `<div class="blockade">⛔ Blockaded from ${layerName(d).toLowerCase()}${who ? ` by the ${who}` : ""}: the surface still works, but ${what}. Fight back: send warships, or put an Orbital Cannon on a military district (paid from the ground).${rally ? `<div class="row" style="margin-top:6px">${rally}</div>` : ""}</div>`;
-}
-
-/** The orbit over this colony's planet: who has warships in which layer, and buttons to move yours in the system here. */
-export function orbitFleetLine(k: number) {
-  const mine = ui.empire.warships;
-  const rows = ([1, 0] as const).map((l) => {
-    const yours = over(mine, k, l).length;
-    const theirs = ui.empire.rivals.map((r) => [r, over(r.warships, k, l).length] as const).filter(([, x]) => x);
-    const bits = [yours ? `<span style="color:${YOU}">⚔${yours} yours</span>` : "", ...theirs.map(([r, x]) => `<span style="color:${RIVAL_BY_ID[r.id].color}">⚔${x} ${RIVAL_BY_ID[r.id].name}</span>`)].filter(Boolean);
-    return `<div class="orbit-row" title="${layerDesc(l)}"><b>${layerName(l, true)}</b> ${bits.join(" · ") || `<span class="zero">no warships</span>`}</div>`;
-  }).join("");
-  return `<div class="orbit-fleets">${rows}${layerOrders(k)}</div>`;
 }
 
 // ------------------------------------------------------------------ graphics

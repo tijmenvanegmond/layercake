@@ -69,13 +69,6 @@ export function blockadeOrders(planet: number) {
   }).join("")}</div>`;
 }
 
-/** On a colony panel: your fleets in this system, with buttons to put each in a layer over this planet (instant). */
-export function layerOrders(k: number) {
-  const s = sysOf(k);
-  const here = navy().filter((f) => { const ms = members(ws(), f.id); return ms.length && ms.every((w) => w.to === undefined && w.at === s); });
-  if (!here.length) return "";
-  return here.map((f) => `<div class="orbit-row"><b>${esc(f.name)}</b> ⚔${members(ws(), f.id).length} ${layerButtons(f.id, k)}</div>`).join("");
-}
 /** Buttons putting a fleet parked in planet k's system into high or low orbit over k (instant), or "" if it is elsewhere. */
 export function layerButtons(fid: number, k: number): string {
   const s = sysOf(k), ms = members(ws(), fid);

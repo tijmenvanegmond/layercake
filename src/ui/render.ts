@@ -1,5 +1,5 @@
 // Renders the header bar and side panels, and dispatches to the planet or system view.
-import { foreignPanel, invadePanel } from "./war.ts";
+import { foreignPanel } from "./war.ts";
 import { planetOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
@@ -407,8 +407,6 @@ export const TOOL_TEXT: Record<BlockTool, [string, string]> = {
 export function renderInfo(eco: Economy) {
   const target = ui.hover ?? ui.pinned;
   let html = target || ui.tool ? "" : ringLine(ui.state);
-  // a foothold, or a planet you are invading: the invasion first (it is what this colony is for)
-  if (!target && !ui.tool && ui.colony !== null && ui.state.beachhead) html = invadePanel(ui.colony) + html;
   if (ui.tool) {
     const t = ui.tool;
     let name = "", desc = "";
