@@ -8,7 +8,7 @@ import type { Yard } from "../rules/empire.ts";
 import { gated, idxOf, laneNeighbours, planetOf, sysOf } from "../rules/galaxy.ts";
 import { gateArt } from "./movers.ts";
 import type { Resource, Stock } from "../rules/types.ts";
-import { SHIP_ART, spriteUrl } from "./sprites.ts";
+import { minerRows, SHIP_ART, spriteUrl } from "./sprites.ts";
 import { ui } from "./state.ts";
 import { fmt, RES_SHORT } from "./util.ts";
 
@@ -25,13 +25,16 @@ const sysName = (s: number) => (ui.empire.known.includes(s) ? ui.empire.galaxy.s
 /** A jump gate as a small pixel icon (the ring the system map draws at a jump point). */
 const gateIcon = () => `<svg class="gate-icon" viewBox="0 0 28 28" width="28" height="28">${gateArt(14, 14, YOU)}</svg>`;
 
+/** The mining ship's own sprite (the one it flies as on every map), empty hold, in your colour. */
+const minerSprite = (scale: number) => { const art = minerRows(false); return `<img class="sprite" alt="" src="${spriteUrl(art, YOU)}" style="width:${art[0].length * scale}px;height:${art.length * scale}px">`; };
+
 /** What a slipway job is, for its row: art, name, and how many months it takes in all (for the progress bar). */
 function jobInfo(y: Yard): { art: string; name: string; months: number } {
   const e = ui.empire;
   switch (y.kind) {
     case "warship": return { art: shipArt(y.cls ?? "frigate", 2), name: SHIP_CLASSES[y.cls ?? "frigate"].name, months: warshipMonths(e, y.cls) };
-    case "freighter": { const h = HULL_BY_ID[y.hull ?? "freighter"]; return { art: "🚚", name: h.name, months: h.buildMonths }; }
-    case "miner": return { art: "⛏", name: "Mining ship", months: BELT.minerMonths };
+    case "freighter": { const h = HULL_BY_ID[y.hull ?? "freighter"]; return { art: shipArt("freighter", 2), name: h.name, months: h.buildMonths }; }
+    case "miner": return { art: minerSprite(2), name: "Mining ship", months: BELT.minerMonths };
     case "ring": return { art: "💍", name: "Ring habitat", months: RING.buildMonths };
     case "survey": return { art: shipArt("probe", 2), name: y.target === undefined ? "Survey drone" : `Survey drone to ${e.galaxy.systems[y.target].name}`, months: SURVEY_SHIP.prepMonths };
     case "gate": return { art: gateIcon(), name: `Jump gate to ${sysName(y.target!)}`, months: GATE.months };
@@ -68,11 +71,11 @@ function cards(k: number): Card[] {
   out.push({ name: "Colony ship", art: "🚀", cost: COLONY_SHIP.cost, months: shipMonths(e), why: checkBuildShip(e, k), attrs: `data-buildship="${k}"`,
     tip: "Settles a new world: pick one on the system or galaxy map once it's ready" });
   for (const h of Object.values(HULL_BY_ID)) if (!h.tech || techs.includes(h.tech))
-    out.push({ name: h.name, art: "🚚", cost: h.cost, months: h.buildMonths, why: checkBuildFreighter(e, k, h.id), attrs: `data-buildfreighter="${k}" data-hull="${h.id}"`,
+    out.push({ name: h.name, art: shipArt("freighter", 2), cost: h.cost, months: h.buildMonths, why: checkBuildFreighter(e, k, h.id), attrs: `data-buildfreighter="${k}" data-hull="${h.id}"`,
       tip: `Carries ${h.hold} goods a trip between depots: freight routes and the system's own hauling use it` });
   out.push({ name: "Survey drone", art: shipArt("probe", 3), cost: surveyCost(e), months: SURVEY_SHIP.prepMonths, why: checkBuildDrone(e, k), attrs: `data-builddrone="${k}"`,
     tip: "A little survey ship: it flies round this world scanning (high orbit the surface, low orbit underground) on its battery, and can fly on to other worlds. To chart a new system, use Survey on the galaxy map" });
-  out.push({ name: "Mining ship", art: "⛏", cost: BELT.miner, months: BELT.minerMonths, why: checkBuildMiner(e, k), attrs: `data-buildminer="${k}"`,
+  out.push({ name: "Mining ship", art: minerSprite(2), cost: BELT.miner, months: BELT.minerMonths, why: checkBuildMiner(e, k), attrs: `data-buildminer="${k}"`,
     tip: "Works an asteroid belt: assign it on the system map" });
   // a jump gate for each lane out of this system that has none yet (Tijmen 2026-12-19: no jumping to the next system without one)
   for (const n of laneNeighbours(e.galaxy, sysOf(k))) if (!gated(e.galaxy, sysOf(k), n))
