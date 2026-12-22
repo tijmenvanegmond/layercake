@@ -674,10 +674,13 @@ export const WAR = {
   peaceRelation: -30,
   /** Rivals start building warships below this relation (or once at war)... */
   aiArmBelow: -30,
+  /** ...(and fortify their worlds once they make this many alloys a month, or once at war)... */
+  aiArmAlloys: 3,
   /** ...declare war when hostile and holding this many... */
   aiReady: 3,
-  /** ...and keep at most this many. */
+  /** ...and keep at most this many, one more per aiFleetPer colonies. */
   aiFleet: 5,
+  aiFleetPer: 4,
   /** Build-up before a rival war: no rival starts one in the first `opening` months of the game, nor within
    *  `afterContact` months of meeting you. */
   opening: 120,
@@ -691,8 +694,15 @@ export const WAR = {
   tribute: 100,
   tributePerColony: 25,
   tributeRelief: 20,
-  /** Months of war (blockade first) before a rival sends its first troop ship. */
+  /** Months of a war it started before a rival's invasion fleet may leave: it gathers in the open meanwhile. */
   siege: 6,
+  /** The fleet it wants before it goes: this many times the guard over the target (hull x guns), and at least this many
+   *  warships flying with the troop ships. After `patience` months it goes with what it has. */
+  aiMargin: 1.5,
+  aiEscort: 2,
+  patience: 36,
+  /** Months it rests after taking a colony before it gathers for the next. */
+  digest: 36,
 };
 
 /** Ground war on a planet's ring (ground.ts). Units are troops: cities raise them, troop ships carry them. */

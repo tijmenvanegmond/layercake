@@ -219,7 +219,7 @@ test("a hostile rival arms itself by the same shipyard rules", () => {
   assert.ok(e.rivals[0].yards.some((y) => y.kind === "warship") || e.rivals[0].warships.length > 0);
 });
 
-test("a hostile, armed rival masses its fleet and demands tribute for a year, then declares war and strikes", () => {
+test("a hostile, armed rival masses its fleet and demands tribute for a year, then declares war and gathers its fleet", () => {
   let { e, a } = richColony();
   const theirs = sysOf(e.rivals[0].colonies[0].planet);
   e = { ...withRival(e, { relation: DIPLOMACY.hostile - 10, warships: ships(WAR.aiReady, theirs, 500) }), month: WAR.opening };
@@ -235,15 +235,11 @@ test("a hostile, armed rival masses its fleet and demands tribute for a year, th
   e = months(e, WAR.lastCall);
   assert.ok(e.rivals[0].war, "war declared when the warning runs out");
   assert.equal(e.rivals[0].threat, undefined);
-  assert.ok(besieging(e.rivals[0], e.month) && !besieging(e.rivals[0], e.month + WAR.siege), "it blockades for a while before troops go in");
+  assert.ok(besieging(e.rivals[0], e.month) && !besieging(e.rivals[0], e.month + WAR.siege), "it gathers for a while before its fleet goes");
   e = tickEmpire(e);
-  assert.ok(e.rivals[0].warships.every((w) => w.to === sysOf(a)), "striking your system: spooling up at home first");
-  assert.ok(e.rivals[0].warships.every((w) => w.at === theirs && w.slot !== undefined), "still in orbit there while it spools");
-  e = months(e, e.rivals[0].warships[0].arrive! - e.month);
-  assert.ok(e.rivals[0].warships.every((w) => w.at === sysOf(a)), "then there at once");
-  // they come in where the lane does and walk along low orbit to seal the ring (Tijmen 2026-12-18 "move through orbits")
-  e = months(e, 2);
-  assert.equal(colonyOn(e, a)!.state.blockaded, true);
+  const v = e.rivals[0].invasion!;
+  assert.equal(v.target, a);
+  assert.ok(e.rivals[0].warships.every((w) => w.at === theirs && w.to === undefined), "no lone strike: the warships wait at home for the troop ships");
 });
 
 test("no rival war in the opening years or soon after meeting you", () => {

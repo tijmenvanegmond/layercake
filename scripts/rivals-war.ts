@@ -1,39 +1,43 @@
-// Rivals at war with a player played by the same planner: do they arm, gather troops, invade and fight on the ground?
-// Run: node scripts/rivals-war.ts (M=months SEEDS=1,2 H=month they turn hostile)
-import { newEmpire, tickEmpire, landed, sendShip, colonyOn, withColony, shellingOf, sharedViews } from "../src/rules/empire.ts";
-import { aiMonth, aiLand } from "../src/rules/ai.ts";
+// Rivals against a player who expands like a person: do wars start, do troop ships gather, jump in and land, and who
+// ends up with what?
+// Run: node scripts/rivals-war.ts (M=months SEEDS=1,2 H=month they turn hostile (once), NAVY=warships the player keeps,
+// GIFT=months per free colony ship for the player, V=1: print the war news)
+import { newEmpire, tickEmpire, landed, sendShip, colonyOn, withColony, isTransport, aboard, armed, gone, checkPeace, offerPeace, TURN_FAILED } from "../src/rules/empire.ts";
+import { aiLand } from "../src/rules/ai.ts";
 import { fly, rockyPlanets, commandGround, dropAll } from "../src/rules/testkit.ts";
-const M = Number(process.env.M ?? 400);
+import { buildUp, expand, manage } from "./player.ts";
+const M = Number(process.env.M ?? 500), H = Number(process.env.H ?? 150), NAVY = Number(process.env.NAVY ?? 3);
 for (const seed of (process.env.SEEDS ?? "1,2,3,4").split(",").map(Number)) {
   let e = newEmpire(seed);
-  if (process.env.OPEN) e = { ...e, galaxy: { ...e.galaxy, gates: e.galaxy.lanes.flatMap(([a, b]) => [{ sys: a, toward: b, by: "player" }, { sys: b, toward: a, by: "player" }]) } };
   const [a] = rockyPlanets(e);
   e = fly(sendShip(e, a));
   e = withColony(e, a, aiLand(colonyOn(e, a)!.state));
-  const seen = { war: -1, warships: 0, invasions: 0, drops: 0, fights: 0, stackMoves: 0, taken: 0, lost: 0, shells: 0, shellPower: 0, guns: 0 };
-  const news: string[] = [];
-  let t0 = performance.now();
-  for (let m = 1; m <= M; m++) {
-    if (m >= Number(process.env.H ?? 150)) e = { ...e, rivals: e.rivals.map((r) => (r.war ? r : { ...r, met: true, relation: -80 })) };
+  const seen = { wars: 0, firstWar: -1, gathered: 0, sailed: 0, landings: 0, firstLanding: -1, beaten: 0, taken: new Set<number>(), lost: new Set<number>(), fights: 0, failed: 0 };
+  const calm = new Set<string>(); // each rival is pushed into hostility once
+  const t0 = performance.now();
+  let m = 1;
+  for (; m <= M && e.colonies.some(landed); m++) {
+    if (m >= H) e = { ...e, rivals: e.rivals.map((r) => { if (r.war) calm.add(r.id); return calm.has(r.id) ? r : { ...r, met: true, relation: -80 }; }) };
     const atWar = e.rivals.some((r) => r.war);
-    e = { ...e, colonies: e.colonies.map((c) => (landed(c) ? { ...c, state: aiMonth(c.state, atWar) } : c)) };
+    e = buildUp(expand(manage(e, atWar, true)), NAVY);
+    for (const r of e.rivals) if (r.war && !checkPeace(e, r.id)) e = offerPeace(e, r.id);
     e = commandGround(dropAll(e));
-    const before = new Set(e.rivals.flatMap((r) => r.colonies.map((c) => c.planet)));
+    const mine = e.colonies.filter(landed).map((c) => c.planet), were = e.rivals;
     e = tickEmpire(e);
-    if (seen.war < 0 && e.rivals.some((r) => r.war)) seen.war = m;
-    seen.warships = Math.max(seen.warships, e.rivals.reduce((t, r) => t + r.warships.length, 0));
-    seen.invasions += e.rivals.reduce((t, r) => t + r.fleet.filter((f) => f.kind === "troops" && f.depart === e.month - 1).length, 0);
+    for (const c of mine) if (!e.colonies.some((x) => x.planet === c)) { seen.lost.add(c); if (e.rivals.some((r) => r.colonies.some((x) => x.planet === c))) seen.taken.add(c); }
+    for (const [k, r] of e.rivals.entries()) {
+      if (r.war && !were[k].war) { seen.wars++; if (seen.firstWar < 0) seen.firstWar = m; }
+      if (r.invasion && !were[k].invasion) seen.gathered++;
+      if (r.invasion?.sent !== undefined && were[k].invasion?.sent === undefined) seen.sailed++;
+    }
+    for (const d of e.drops ?? []) if (d.by !== "player") { seen.landings++; if (seen.firstLanding < 0) seen.firstLanding = m; if (Math.round(d.units) <= d.lost) seen.beaten++; }
     seen.fights += (e.groundFights ?? []).length;
-    for (const p of sharedViews(e).keys()) for (const sh of shellingOf(e, p)) { seen.shells++; seen.shellPower += sh.power; }
-    seen.guns = Math.max(seen.guns, [...e.colonies, ...e.rivals.flatMap((r) => r.colonies)].reduce((t, c) => t + (c.state.troops?.artillery ?? 0) + (c.state.stacks ?? []).reduce((u, x) => u + (x.troops.artillery ?? 0), 0), 0));
-    for (const r of e.rivals) for (const c of r.colonies) for (const x of c.state.stacks ?? []) if (x.to !== undefined) seen.stackMoves++;
-    for (const n of e.news ?? []) if (n.tick === e.month) news.push(n.text);
+    seen.failed += e.news.filter((n) => n.tick === e.month && n.text.includes(TURN_FAILED)).length;
+    if (process.env.V) {
+      for (const n of e.news) if (n.tick === e.month && /war|troop|blockad|took|peace|falls|fell|abandon|mass|invasion|gate|shot down/i.test(n.text)) console.log(`  ${m} ${n.text}`);
+      if (m % 50 === 0) for (const r of e.rivals) console.log(`  ${m} [${r.id}] colonies ${r.colonies.length}, warships ${r.warships.filter(armed).length}, troop ships ${r.warships.filter(isTransport).map((w) => Math.round(aboard(w))).join("/") || 0}, yards ${r.yards.map((y) => y.cls ?? y.kind).join("/")}, ${JSON.stringify({ war: r.war, threat: r.threat, invasion: r.invasion, after: r.invadeAfter, rel: Math.round(r.relation) })}`);
+    }
   }
-  const yours = e.colonies.filter(landed).length;
-  const onYours = e.rivals.flatMap((r) => r.colonies.filter((c) => e.colonies.some((y) => y.planet === c.planet)).map((c) => c.state.blocks.filter((b) => b.owned && !b.holder).length));
-  console.log(`seed ${seed}: war from month ${seen.war}, warships max ${seen.warships}, troop ships ${seen.invasions}, ground fights ${seen.fights}, stack-months moving ${seen.stackMoves}, guns max ${seen.guns}, shells ${seen.shells} (${seen.shellPower.toFixed(0)} strength), your colonies ${yours}, rival footholds on your worlds ${JSON.stringify(onYours)}, ${((performance.now() - t0) / M).toFixed(1)} ms/mo`);
-  const keys = ["declared war", "landed", "shot down", "invad", "took", "lost", "captured", "fell", "sue", "drop"];
-  const hits: Record<string, number> = {};
-  for (const n of news) for (const k of keys) if (n.toLowerCase().includes(k)) hits[k] = (hits[k] ?? 0) + 1;
-  console.log("   news:", JSON.stringify(hits), "| last:", news.slice(-3).join(" / "));
+  const { wars, firstWar, gathered, sailed, landings, firstLanding, beaten, taken, lost, fights } = seen;
+  console.log(`seed ${seed}: ${wars} wars (first month ${firstWar}), invasions gathered ${gathered}, set off ${sailed}; landings ${landings} (first month ${firstLanding}, ${beaten} shot down whole), ground fights ${fights}; your worlds lost ${lost.size} (${taken.size} to them); end month ${m - 1}: you ${e.colonies.filter(landed).length}, rivals ${e.rivals.map((r) => (gone(r) ? "gone" : r.colonies.length)).join("/")}; ${((performance.now() - t0) / m).toFixed(1)} ms/mo${seen.failed ? `; ${seen.failed} TURNS FAILED` : ""}`);
 }

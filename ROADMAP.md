@@ -589,3 +589,9 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - The system map draws each side's freighters beside their planet with a count, and a dotted line to where each one jumps next. The galaxy map shows a count per system, and the planet view shows them at the depot they dock at. The tooltip says what each one carries and when it jumps, and a docked one whose route is stuck says why.
 - Not yet: raiding freighters, or freighters taking a slot in battles.
 
+
+## Rivals invade with troop ships (2026-12-22)
+- Found: rivals at war never landed. No jump gate led to you, so their fleets never left home, and where one did, warships struck alone and were shot down before a troop ship was built.
+- Now a sour rival builds a gate road toward you before it threatens war. At war its warships and loaded troop ships gather over one of its worlds, jump in together, the warships go down to low orbit and the troops drop. You get news when they gather (and where, if you know the system) and when they jump, with the months left; the Factions row shows the same.
+- The slow build-up stays: tribute demand, a year of massing, then at least 6 months of gathering. It rests 3 years after taking a colony.
+- My calls (reversible): one more warship allowed per 4 colonies on top of 5; a rival making under 3 alloys a month doesn't wall itself in while arming (it used to stay at one colony forever); a rival that sued for peace and rebuilt its fleet takes the offer back.

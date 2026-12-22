@@ -83,8 +83,8 @@ export function flakLosses(defender: GameState, infantry: number, troops: Troops
 
 /** A rival's rule for going down: what lands after flak (counted half again, pods hit on the way also scatter) must
  *  match GROUND.aiOdds of the defenders. Until then its troop ships gather in high orbit. */
-export const strongEnough = (defender: GameState, force: { units: number; troops: Troops }) =>
-  strength(force) - flakLosses(defender, force.units, force.troops).lost * 1.5 >= armyStrength(defender) * GROUND.aiOdds;
+export const strongEnough = (defender: GameState, force: { units: number; troops: Troops }, share = flakShare(defender)) =>
+  strength(force) - flakLosses(defender, force.units, force.troops, share).lost * 1.5 >= armyStrength(defender) * GROUND.aiOdds;
 
 /** How much your warships in low orbit (their summed attack) cut the share of a drop that gets shot down. */
 export const coverOf = (attack: number) => Math.min(GROUND.coverMax, (attack / 10) * GROUND.cover);

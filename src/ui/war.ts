@@ -5,7 +5,7 @@ import { armyStrength, checkRecruit, dirOf, draftable, fronts, garrisonCap, recr
 import type { Resource } from "../rules/types.ts";
 import { RES_SHORT } from "./util.ts";
 import type { Troops } from "../rules/types.ts";
-import { atWarWith, checkBoardGarrison, seatsLow, transportsOver, checkTribute, colonyOn, othersOn, over, RIVAL_BY_ID, rivalOn, stationed } from "../rules/empire.ts";
+import { aboard, armed, atWarWith, checkBoardGarrison, seatsLow, transportsOver, checkTribute, colonyOn, othersOn, over, RIVAL_BY_ID, rivalOn, stationed } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { layerOf, maxHp, overPlanet } from "../rules/war.ts";
@@ -280,6 +280,17 @@ export function warButtons(r: Rival, whyDeclare: string | null, whyPeace: string
   const pay = r.threat ? `<button data-tribute="${r.id}" ${why ? `disabled title="${why}"` : `title="Pay what they demand: they stand down and relations ease"`}>Pay ¢${r.threat.tribute}</button> ` : "";
   return pay + `<button data-war="${r.id}" class="danger" ${whyDeclare ? `disabled title="${whyDeclare}"` : `title="Declare war: ends any pact and costs relation"`}>Declare war</button>`;
 }
-export const atWarSince = (r: Rival) => (r.war ? ` · <span class="neg" title="At war for ${ui.empire.month - r.war.since} months">⚔ ${ui.empire.month - r.war.since} mo</span>`
+/** A rival's offensive on its faction row: gathering (how many ships, and where if you know), or on its way. */
+function invasionLine(r: Rival) {
+  const v = r.invasion;
+  if (!v) return "";
+  const name = (p: number) => planetOf(ui.empire.galaxy, p)?.name ?? "?", left = v.sent === undefined ? 0 : v.sent - ui.empire.month;
+  const army = r.warships.filter((w) => aboard(w) > 0).length, guns = r.warships.filter(armed).length;
+  const [text, tip] = v.sent === undefined ? ["gathering", `Gathering an invasion fleet ${ui.empire.known.includes(sysOf(v.base)) ? `over ${name(v.base)}` : "beyond your charts"}: ${guns} warships, ${army} loaded troop ships so far`]
+    : left > 0 ? [`${name(v.target)} in ${left} mo`, `Their invasion fleet is jumping to ${name(v.target)}`]
+    : [`at ${name(v.target)}`, `Their invasion fleet is over ${name(v.target)}`];
+  return ` · <span class="neg" title="${tip}">🪂 ${text}</span>`;
+}
+export const atWarSince = (r: Rival) => (r.war ? ` · <span class="neg" title="At war for ${ui.empire.month - r.war.since} months">⚔ ${ui.empire.month - r.war.since} mo</span>${invasionLine(r)}`
   : r.threat ? ` · <span class="neg" title="Massing for war on you. Their fleet gathers ${ui.empire.known.includes(r.threat.staging) ? `in ${ui.empire.galaxy.systems[r.threat.staging].name}` : "beyond your charts"}. Pay what they ask, or mend relations above hostile, and they stand down">⚔ in ${Math.max(0, r.threat.at - ui.empire.month)} mo</span>` : "");
 export { planetOf };
