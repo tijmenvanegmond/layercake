@@ -3,7 +3,7 @@ import type { GalaxyTab } from "./state.ts";
 import { checkDeclare, checkPeace, checkPact, checkSurvey, surveyCost, HOME, landed, mood, RIVAL_BY_ID, surveyable, travelTime } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
 import { DIPLOMACY } from "../rules/data.ts";
-import { pid, planetOf, sysOf } from "../rules/galaxy.ts";
+import { gated, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import type { Resource } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { routeRow, STAR_BY_ID } from "./system.ts";
@@ -36,7 +36,7 @@ export function renderGalaxy() {
   out += `<circle class="galaxy-ring" cx="${CX}" cy="${CY}" r="${R * 0.84}"/>`;
   for (const [a, b] of g.lanes) {
     const [x1, y1] = systemXY(a), [x2, y2] = systemXY(b);
-    const cls = known.has(a) && known.has(b) ? "lane-known" : known.has(a) || known.has(b) ? "lane-edge" : "lane-dark";
+    const cls = (known.has(a) && known.has(b) ? "lane-known" : known.has(a) || known.has(b) ? "lane-edge" : "lane-dark") + (gated(g, a, b) && gated(g, b, a) ? "" : gated(g, a, b) || gated(g, b, a) ? " oneway" : " shut");
     out += `<line class="ftl ${cls}" x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"/>`;
   }
   g.systems.forEach((sys, s) => {

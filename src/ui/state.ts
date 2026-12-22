@@ -7,7 +7,7 @@ import { keptClimate, withSun } from "../rules/climate.ts";
 import { musterSite } from "../rules/ground.ts";
 import { groupLoose } from "../rules/navy.ts";
 import type { Empire } from "../rules/empire.ts";
-import { generateGalaxy, idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
+import { generateGalaxy, idxOf, pathBetween, planetOf, sysOf } from "../rules/galaxy.ts";
 import { batteryCapacity, CLASS_BY_ID, economy, goalReached, layerStacks, newGame, newShip, ORBITAL_BY_ID, orbitalSpent, refund } from "../rules/engine.ts";
 import { FLIGHT, FREIGHT, FREIGHTER, MARKET, START_ORBIT } from "../rules/data.ts";
 import type { Action, GameState, Layer, StarSystem, SystemPlanet } from "../rules/types.ts";
@@ -22,7 +22,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 38;
+export const SAVE_VERSION = 39;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -296,7 +296,35 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   // v37 -> v38: ships always hold an orbit (Tijmen 2026-12-19): a warship in flight is back over the planet it left, in
   // high orbit, spooling up for the same jump (it arrives when it would have)
   37: (s) => ({ ...s, version: 38, empire: jumpsV38(s.empire) }),
+  // v38 -> v39: jump gates (Tijmen 2026-12-19): lanes can only be flown through a gate; every lane a side already uses
+  // gets one, so nothing gets stuck
+  38: (s) => ({ ...s, version: 39, empire: gatesV39(s.empire) }),
 };
+/** v38 -> v39: a gate at both ends, built by that side, of every lane a side uses: on the way of anything in flight (ships,
+ *  freight, drones, jumps), between its colony systems, and from where its warships are to its nearest colony system. */
+export function gatesV39(empire: any): any {
+  const g0 = empire.galaxy, open = { ...g0, gates: g0.lanes.flatMap(([a, b]: [number, number]) => [{ sys: a, toward: b, by: "" }, { sys: b, toward: a, by: "" }]) };
+  const gates: { sys: number; toward: number; by: string }[] = [];
+  const has = (a: number, b: number) => gates.some((x) => x.sys === a && x.toward === b);
+  // gates are one-way: a lane in use gets one at each end, so the way back is open too
+  const along = (path: number[] | undefined, by: string) => {
+    for (let i = 0; i + 1 < (path?.length ?? 0); i++) for (const [a, b] of [[path![i], path![i + 1]], [path![i + 1], path![i]]]) if (!has(a, b)) gates.push({ sys: a, toward: b, by });
+  };
+  const sides = [{ ...empire, id: "player" }, ...(empire.rivals ?? [])];
+  for (const f of sides) {
+    for (const x of f.fleet ?? []) along(x.path, f.id);
+    for (const w of f.warships ?? []) along(w.path, f.id);
+    for (const d of f.probes ?? []) along(d.trip?.path, f.id);
+    const home = [...new Set<number>((f.colonies ?? []).map((c: any) => Math.floor(c.planet / 100)))];
+    for (let i = 0; i < home.length; i++) for (let j = i + 1; j < home.length; j++) along(pathBetween(open, home[i], home[j]), f.id);
+    for (const w of f.warships ?? []) {
+      if (!home.length || home.includes(w.at)) continue;
+      const ways = home.map((h) => pathBetween(open, w.at, h)).filter((p) => p.length).sort((a, b) => a.length - b.length);
+      along(ways[0], f.id);
+    }
+  }
+  return { ...empire, galaxy: { ...g0, gates } };
+}
 const withoutCampaigns = ({ campaigns: _c, ...f }: any) => f;
 /** v37 -> v38: every side's warships in flight sit over the planet they left (`from`), high orbit, still bound for the
  *  same place and month. */

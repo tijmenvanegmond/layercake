@@ -6,6 +6,7 @@ import { fly, rockyPlanets, commandGround, dropAll } from "../src/rules/testkit.
 const M = Number(process.env.M ?? 400);
 for (const seed of (process.env.SEEDS ?? "1,2,3,4").split(",").map(Number)) {
   let e = newEmpire(seed);
+  if (process.env.OPEN) e = { ...e, galaxy: { ...e.galaxy, gates: e.galaxy.lanes.flatMap(([a, b]) => [{ sys: a, toward: b, by: "player" }, { sys: b, toward: a, by: "player" }]) } };
   const [a] = rockyPlanets(e);
   e = fly(sendShip(e, a));
   e = withColony(e, a, aiLand(colonyOn(e, a)!.state));

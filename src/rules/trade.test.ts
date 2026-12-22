@@ -2,14 +2,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MARKET } from "./data.ts";
-import { addRoute, asEmpire, checkRoute, colonyOn, newEmpire, powerSales, setPact, tickEmpire, withColony } from "./empire.ts";
+import { addRoute, asEmpire, checkRoute, colonyOn, powerSales, setPact, tickEmpire, withColony } from "./empire.ts";
 import type { Colony, Empire } from "./empire.ts";
 import { sysOf, travelTime } from "./galaxy.ts";
 import { freightRate, routeStatus } from "./logistics.ts";
 import type { Route } from "./logistics.ts";
 import { market, quote, reserve, settleTrades, spare, tariff } from "./trade.ts";
 import { aiTrade } from "./ai.ts";
-import { richColony } from "./testkit.ts";
+import { richColony, openEmpire } from "./testkit.ts";
 import type { Resource, Stock } from "./types.ts";
 
 const orb = (e: Empire, p: number) => colonyOn(e, p)!.state.orbitStock;
@@ -157,7 +157,7 @@ test("AI factions never sell into your depots unasked, and drop routes that stop
 });
 
 test("rivals meet, sign their own pact, and trade over a long game", () => {
-  let e = newEmpire(1);
+  let e = openEmpire(1);
   for (let k = 0; k < 480 && !(e.deals ?? []).length; k++) e = tickEmpire(e);
   assert.ok(e.rivals.every((r) => r.partners.length), "they found each other");
   assert.ok((e.deals ?? []).some((d) => d.buyer !== "player" && d.seller !== "player"), "and traded");
@@ -167,7 +167,7 @@ test("rivals meet, sign their own pact, and trade over a long game", () => {
 
 test("saves from before trade migrate: treasuries, rival routes and a freighter for every rival", async () => {
   const { migrate, SAVE_VERSION } = await import("../ui/state.ts");
-  const e = newEmpire(5);
+  const e = openEmpire(5);
   const old = { version: 9, colony: null, empire: { ...e, credits: undefined, deals: undefined,
     rivals: e.rivals.map((r) => ({ ...r, hulls: [], nextId: 1, credits: undefined, routes: undefined, partners: undefined })) } };
   const s = migrate(JSON.parse(JSON.stringify(old)))!;

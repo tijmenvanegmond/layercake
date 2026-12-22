@@ -442,3 +442,19 @@ test("a version 37 save loads: warships in flight are back over the planet they 
   assert.deepEqual(em.warships[1], { id: 6, at: sysOf(a), hp: 30, planet: a, layer: 0 }, "parked ships untouched");
   assert.equal(em.rivals[0].warships[0].planet, 200, "no planet it left: the system's first");
 });
+
+test("a version 38 save loads: every lane a side already uses gets a jump gate, the rest stay shut", () => {
+  let e = newEmpire(6);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const old = JSON.parse(JSON.stringify({ version: 38, empire: e, colony: a }));
+  delete old.empire.galaxy.gates;
+  const home = sysOf(a), [n] = e.galaxy.lanes.filter(([x, y]) => x === home || y === home).map(([x, y]) => (x === home ? y : x));
+  old.empire.warships = [{ id: 5, at: n, hp: 30, planet: n * 100, layer: 1 }];
+  old.empire.rivals = old.empire.rivals.map((r: any) => ({ ...r, colonies: [], warships: [], fleet: [], probes: [] }));
+  const s = migrate(old)!;
+  assert.equal(s.version, SAVE_VERSION);
+  const gates = s.empire.galaxy.gates;
+  assert.deepEqual(gates.map((g) => [g.sys, g.toward]).sort(), [[home, n], [n, home]].sort(), "only the lane the warship came out by, both ways");
+  assert.ok(gates.every((g) => g.by === "player"));
+});

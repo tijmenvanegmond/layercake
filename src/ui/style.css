@@ -750,6 +750,12 @@ table.over-stats td:last-child { text-align: right; color: var(--gold); font-var
 .jump:hover .jump-gate { stroke: var(--gold); fill: #2c3256; }
 .jump-name { fill: #9db4ff; font-size: 12px; text-anchor: middle; pointer-events: none; paint-order: stroke; stroke: #0b0c18; stroke-width: 3px; }
 .jump.dim .jump-gate { stroke: #4a5280; } .jump.dim .jump-name { fill: #4a5280; }
+/* jump gates: a pixel ring where one is built; a shut jump point (no gate at either end) is dashed */
+.gate-core { fill: #0b0c18; stroke: #9db4ff; stroke-width: 1; opacity: .9; }
+.jump:hover .gate-core { fill: #2c3256; }
+.jump.shut .jump-gate { stroke-dasharray: 3 3; fill: none; opacity: .7; }
+.ftl.shut { stroke-dasharray: 4 6; opacity: .45; }
+.ftl.oneway { stroke-dasharray: 10 4; opacity: .75; }
 
 /* fleet markers (src/ui/fleetart.ts): pixel ships, a strength chip, gold ring when picked, red when hostile */
 .px-ship { image-rendering: pixelated; image-rendering: crisp-edges; }
