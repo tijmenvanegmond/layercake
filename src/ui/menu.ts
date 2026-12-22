@@ -4,9 +4,8 @@
 // hovering a choice shows its full stats in the one pixel tooltip (what it makes and uses, what the colony gains, the
 // level track for a level-up).
 import { blockClimate } from "../rules/climate.ts";
-import { BUILDINGS, CITY_FOCI, DISTRICTS, LANDER, LEVELS, ORBITALS, RECRUIT, TERRAIN_ACTIONS, DAMAGE } from "../rules/data.ts";
-import { checkRecruit, recruitSize, trainingOn } from "../rules/ground.ts";
-import { buildingsOn, districtName, isLandingSite, isMilitary, nextLevel, SLOTS, fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, heightBonus, levelOf, levelPerk, maxLevelOf, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, buildEtas, queueEta, queuedOn, TERRAIN_BY_ID, damageOf, damageStage } from "../rules/engine.ts";
+import { BUILDINGS, CITY_FOCI, DISTRICTS, LANDER, LEVELS, ORBITALS, TERRAIN_ACTIONS, DAMAGE } from "../rules/data.ts";
+import { buildingsOn, districtName, isLandingSite, nextLevel, SLOTS, fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, heightBonus, levelOf, levelPerk, maxLevelOf, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, buildEtas, queueEta, queuedOn, TERRAIN_BY_ID, damageOf, damageStage } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { Action, Block, Effect, GameState, Layer, Resource, Stock, Yield } from "../rules/types.ts";
 import { ui } from "./state.ts";
@@ -129,16 +128,7 @@ function blockCard(s: GameState, i: number, power: string): string {
     + (f ? `<div class="cf">✦ ${f.desc}${focusMult(b) > 1 ? ` <b>×${focusMult(b)}</b>` : ""}</div>` : "")
     + (syn.length ? `<div class="cf">${syn.join(" · ")}</div>` : "")
     + (def ? `<div class="cf">⚔ ${def}</div>` : "")
-    + (isMilitary(b) && b.owned ? recruitLine(s, i) : "")
     + `</div>`;
-}
-
-/** A military district or Military City recruits armies (ground.ts recruit): the button, or the army training here. */
-function recruitLine(s: GameState, i: number): string {
-  const t = trainingOn(s, i), n = recruitSize(s, s.blocks[i]);
-  if (t) return `<div class="cf">🪖 Army of ${n} training: ready in ${t.left} mo</div>`;
-  const why = checkRecruit(s, i), cost = Object.entries(RECRUIT.cost).map(([k, v]) => `${v}${RES_SHORT[k as Resource]}`).join(" ");
-  return `<div class="cf"><button data-recruit="${ui.colony}:${i}" ${why ? `disabled title="${why}"` : `title="${n} infantry (drafted from your pops when ready) and the colony's specialists form up here as troops: march them, or board them onto transports"`}>🪖 Recruit an army <small>${n} · ${cost} · ${RECRUIT.months} mo</small></button></div>`;
 }
 
 // ------------------------------------------------------------------ one choice

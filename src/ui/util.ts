@@ -129,5 +129,5 @@ export function labelClass(hex: string) {
 }
 /** The side panel's tab strip, the same in every view: [id, label, hotkey], with a badge each ("!" warns). */
 export function tabStrip<T extends string>(tabs: [T, string, string][], on: T, attr: string, badge: Partial<Record<T, string>>) {
-  return tabs.map(([id, label, key]) => `<button ${attr}="${id}" class="${on === id ? "on" : ""}" title="${key}">${label}${badge[id] ? `<span class="badge ${badge[id] === "!" ? "warn" : ""}">${badge[id]}</span>` : ""}</button>`).join("");
+  return tabs.map(([id, label, key]) => `<button ${attr}="${id}" class="${on === id ? "on" : ""}" title="${key}">${label.replace(/^(\S+) (.+)$/, `$1<span class="tl"> $2</span>`)}${badge[id] ? `<span class="badge ${badge[id] === "!" ? "warn" : ""}">${badge[id]}</span>` : ""}</button>`).join("");
 }

@@ -1,24 +1,24 @@
 // War in the UI: warship lines on colony panels, fleets on the galaxy map, and the fleet orders on the galaxy panel.
 // The rules live in ../rules/war.ts; this only draws them and offers the buttons (handled in input.ts).
-import { BUILDINGS, RECRUIT, GROUND, LAYERS, POP, SHARED, SHIP_CLASS_IDS, SHIP_CLASSES } from "../rules/data.ts";
+import { RECRUIT, GROUND, LAYERS, POP, SHARED, SHIP_CLASS_IDS, SHIP_CLASSES } from "../rules/data.ts";
 import { armyStrength, checkRecruit, dirOf, draftable, fronts, garrisonCap, recruitSize, routeOf, trainingOn } from "../rules/ground.ts";
 import type { Resource } from "../rules/types.ts";
 import { RES_SHORT } from "./util.ts";
 import type { Troops } from "../rules/types.ts";
-import { atWarWith, bombarding, checkBoardGarrison, seatsLow, transportsOver, dropOdds, exposedAt, landersOf, checkTribute, colonyOn, othersOn, over, RIVAL_BY_ID, rivalOn, stationed } from "../rules/empire.ts";
+import { atWarWith, checkBoardGarrison, seatsLow, transportsOver, checkTribute, colonyOn, othersOn, over, RIVAL_BY_ID, rivalOn, stationed } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
-import { aboard, classOf, layerOf, maxHp, overPlanet } from "../rules/war.ts";
+import { layerOf, maxHp, overPlanet } from "../rules/war.ts";
 import { buildingsOn, CLASS_BY_ID, hasBuilding, isMilitary, ringDist } from "../rules/engine.ts";
 import type { Warship } from "../rules/war.ts";
 import { systemXY } from "./galaxy.ts";
 import { planetPos } from "./system.ts";
-import { ang, bands, CX, CY, layerDesc, layerName, T0, xy } from "./util.ts";
+import { ang, bands, CX, CY, layerName, T0, xy } from "./util.ts";
 import { groundStrength, musterRow, stacksSvg } from "./ground.ts";
 import { landingBlock } from "./arcade.ts";
 import type { GameState } from "../rules/types.ts";
 import { ui } from "./state.ts";
-import { blockadeOrders, layerOrders, rallyOrders } from "./navy.ts";
+import { rallyOrders } from "./navy.ts";
 import { systemSpot } from "./movers.ts";
 
 const YOU = "#ffd36b";
@@ -111,7 +111,6 @@ export function garrisonBody(k: number) {
   }).join("");
   if (chips) html += `<div class="row chips">${chips}</div>`;
   // a ground war here: the invasion panel (troop ships waiting overhead, drops, bombardment, cover)
-  if (othersOn(ui.empire, k).some((o) => ui.empire.rivals.find((x) => x.id === o.by)?.war)) html += invadePanel(k);
   return html;
 }
 
@@ -143,51 +142,7 @@ export function sharedLine(planet: number) {
     + `<div style="font-size:12px">${ids.map((id) => `<span style="color:${holderColor(id)}">${id === "player" ? "You" : RIVAL_BY_ID[id]?.name}: ${count(id)}</span>`).join(" · ")} · free: ${count(null)} of ${n} blocks${!mine && count(null) ? ". You can settle beside them: land on free ground, and borders grow until they meet." : ""}</div>`;
 }
 
-/** On an enemy colony (system map): the ground war there, and sending troops when you hold its orbit. One chip per
- *  fact (the sentence in its tip), then the buttons. */
-export function invadePanel(planet: number) {
-  const r = rivalOn(ui.empire, planet);
-  if (!r) return "";
-  if (!r.war) return `<div class="zero hint" title="Declare war on the galaxy map's Factions tab to invade">☮ At peace with the ${RIVAL_BY_ID[r.id].name}</div>`;
-  const c = r.colonies.find((x) => x.planet === planet)!, s = c.state;
-  const mine = colonyOn(ui.empire, planet)?.state;
-  let html = `<h3 style="margin-top:10px">Invasion</h3>`;
-  // the two layers, top down: where your troop ships wait; who covers the pods and bombards
-  const odds = dropOdds(ui.empire, planet), myShips = ui.empire.warships;
-  const domes = s.blocks.some((b) => b.owned && !b.holder && b.building && BUILDINGS.find((d) => d.id === b.building)?.shield !== undefined);
-  const lowAttack = over(myShips, planet, 0).reduce((t, w) => t + classOf(w).attack, 0);
-  const exposed = exposedAt(ui.empire, planet), bombs = bombarding(ui.empire, planet);
-  const chip = (cls: string, text: string, tip: string) => `<span class="chip ${cls}" title="${tip}">${text}</span>`;
-  html += `<div class="row chips">`
-    + chip(exposed ? "bad" : "good", `High ${exposed ? "⚠" : "✓"}`, exposed ? "Enemy guns in high orbit: waiting transports get shot at" : "High orbit: safe for transports to wait")
-    + chip(odds.cover ? "good" : "", `Low ${odds.cover ? `🛡${Math.round(odds.cover * 100)}%` : "–"}${bombs ? " 💣" : ""}`, odds.cover
-      ? `Your warships in low orbit cover the pods: ${Math.round(odds.cover * 100)}% fewer shot down${bombs ? `. Bombarding: their troops lose ${(lowAttack * GROUND.bombard).toFixed(1)} a month${domes ? ", shield domes down" : ""}` : ". An enemy is there too: no bombardment, domes still up"}`
-      : `Warships in low orbit cover the drop, bombard their troops${domes ? " and hold the shield domes down" : ""}`)
-    + chip("", `Theirs ◆${units(armyStrength(s))}`, "Their troops' strength on the ring")
-    + chip(odds.share > 0.3 ? "bad" : "", `Pods −${Math.round(odds.share * 100)}%`, `Pods shot down: about ${Math.round(odds.share * 100)}% (flak ${Math.round(odds.flak * 100)}%${odds.passing ? `, ${odds.passing} enemy ship${odds.passing > 1 ? "s" : ""} or platform${odds.passing > 1 ? "s" : ""} in low orbit` : ""})`)
-    + (mine ? chip("good", `Yours ${mine.blocks.filter((b) => b.owned && !b.holder).length}/${mine.blocks.length} ◆${units(armyStrength(mine))}`, "The blocks you hold here, and your troops' strength") : "");
-  const l = landersOf(ui.empire).find((x) => x.planet === planet);
-  if (l) html += chip(l.drop !== undefined ? "bad" : "", `🪖${units(l.units)}${l.drop !== undefined ? ` ⬇${l.drop + 1}` : ""}`, `Waiting in high orbit: ${units(l.units)} infantry${mix(l.troops)}${l.drop !== undefined ? `, dropping on block ${l.drop + 1} next month` : ""}`);
-  // transports with troops aboard on their way here
-  const coming = ui.empire.warships.filter((w) => w.to !== undefined && w.dest === planet && aboard(w) > 0);
-  if (coming.length) {
-    const eta = Math.max(0, Math.min(...coming.map((w) => (w.arrive ?? 0) - ui.empire.month)));
-    html += chip("", `🪖${Math.round(coming.reduce((t, w) => t + aboard(w), 0))} ➤${eta} mo`, `Troops aboard ${coming.length} transport${coming.length > 1 ? "s" : ""} on the way here, the first in ${eta} mo`);
-  }
-  html += `</div>`;
-  if (l) {
-    const pods = l.units + Object.values(l.troops).reduce((t, v) => t + (v ?? 0), 0);
-    html += l.drop !== undefined
-      ? `<button data-dropcancel="${planet}">Call off the drop</button>`
-      : `<button data-droppick="${planet}" class="big ${ui.drop === planet ? "on" : ""}" title="${Math.round(pods)} pods, about ${Math.round(pods * odds.share)} shot down">${ui.drop === planet ? "Click a block on the ring (Esc to stop)" : "⬇ Pick where to drop"}</button>`;
-  }
-  html += blockadeOrders(planet);
-  if (!l && !coming.length) html += `<div class="zero" title="Recruit an army at a military district, board it onto transports and send them here; ">🪖 none on the way</div>`;
-  return html;
-}
-
-/** The side panel on a rival's planet (looking only): who holds it, its orbit and the fleets over it, and with a war
- *  on, the invasion controls. */
+/** The side panel on a rival's planet (looking only): who holds it and how much. Fleets and troops are in Forces. */
 export function foreignPanel(planet: number) {
   const r = ui.foreign === "wild" ? undefined : rivalOn(ui.empire, planet);
   if (!r) {
@@ -195,15 +150,13 @@ export function foreignPanel(planet: number) {
     const p = planetOf(ui.empire.galaxy, planet)!, kind = p.kind === "moon" ? "Moon" : p.kind === "ring" ? "Ring habitat" : "World";
     const cls = CLASS_BY_ID[p.planetClass], coming = ui.empire.fleet.some((f) => f.to === planet);
     return `<h3>${p.name}</h3><div style="font-size:12px">${kind} · ${cls?.name ?? p.planetClass} · ${ui.state.blocks.length} blocks</div>`
-      + `<div class="hint" style="margin-top:6px">${coming ? "🚀 Your colony ship is on its way: it scans the ground before it lands." : "Unscanned: send a colony ship here to scan and settle it."}</div>`
-      + orbitFleetLine(planet);
+      + `<div class="hint" style="margin-top:6px">${coming ? "🚀 Your colony ship is on its way: it scans the ground before it lands." : "Unscanned: send a colony ship here to scan and settle it."}</div>`;
   }
   const s = r.colonies.find((c) => c.planet === planet)!.state, def = RIVAL_BY_ID[r.id];
   const held = s.blocks.filter((b) => b.owned).length, built = s.orbit.flat().filter(Boolean).length;
   let html = `<h3 style="color:${def.color}">${planetOf(ui.empire.galaxy, planet)!.name}</h3>`
     + `<div style="font-size:12px">${def.name} colony${r.war ? ` <span class="neg">(at war)</span>` : ""} · holds ${held} of ${s.blocks.length} blocks · ${built} orbital${built === 1 ? "" : "s"}${s.blockaded ? ` · <span class="pos">blockaded from ${LAYERS[s.siege ?? 0].name.toLowerCase()}</span>` : ""}</div>`;
-  html += orbitFleetLine(planet);
-  return html + invadePanel(planet);
+  return html;
 }
 
 /** A red banner when an enemy fleet holds this colony's orbit, saying how deep. */
@@ -216,18 +169,6 @@ export function blockadeLine(k: number) {
     : "freighters can't reach this depot; launches and shipyards still run";
   const rally = rallyOrders(k);
   return `<div class="blockade">⛔ Blockaded from ${layerName(d).toLowerCase()}${who ? ` by the ${who}` : ""}: the surface still works, but ${what}. Fight back: send warships, or put an Orbital Cannon on a military district (paid from the ground).${rally ? `<div class="row" style="margin-top:6px">${rally}</div>` : ""}</div>`;
-}
-
-/** The orbit over this colony's planet: who has warships in which layer, and buttons to move yours in the system here. */
-export function orbitFleetLine(k: number) {
-  const mine = ui.empire.warships;
-  const rows = ([1, 0] as const).map((l) => {
-    const yours = over(mine, k, l).length;
-    const theirs = ui.empire.rivals.map((r) => [r, over(r.warships, k, l).length] as const).filter(([, x]) => x);
-    const bits = [yours ? `<span style="color:${YOU}">⚔${yours} yours</span>` : "", ...theirs.map(([r, x]) => `<span style="color:${RIVAL_BY_ID[r.id].color}">⚔${x} ${RIVAL_BY_ID[r.id].name}</span>`)].filter(Boolean);
-    return `<div class="orbit-row" title="${layerDesc(l)}"><b>${layerName(l, true)}</b> ${bits.join(" · ") || `<span class="zero">no warships</span>`}</div>`;
-  }).join("");
-  return `<div class="orbit-fleets">${rows}${layerOrders(k)}</div>`;
 }
 
 // ------------------------------------------------------------------ graphics

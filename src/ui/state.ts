@@ -613,9 +613,9 @@ export const ui = {
   over: null as Outcome | null,
 };
 export type GalaxyTab = "factions" | "trade" | "military" | "freight";
-export type SideTab = "colony" | "yard" | "military" | "logistics" | "synergies";
+export type SideTab = "colony" | "yard" | "military" | "logistics";
 /** The side tabs in order, for the Q W E R Y keys. On the system map a picked colony shows the middle three. */
-export const SIDE_TABS: SideTab[] = ["colony", "yard", "military", "logistics", "synergies"];
+export const SIDE_TABS: SideTab[] = ["colony", "yard", "military", "logistics"];
 
 function loadArt(): { pixel: boolean; night: boolean } {
   const fresh = { pixel: true, night: false };

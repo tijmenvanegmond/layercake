@@ -59,23 +59,6 @@ export function systemOrders(s: number) {
   return html;
 }
 
-/** On an enemy colony (system map): blockade it with a fleet. */
-export function blockadeOrders(planet: number) {
-  const list = navy().filter((f) => ui.fleet === null || f.id === ui.fleet);
-  if (!list.length) return "";
-  return `<div class="row" style="margin-top:6px">${list.map((f) => {
-    const why = checkOrder(ui.empire, f.id, { kind: "blockade", planet }), on = f.order.kind === "blockade" && f.order.planet === planet;
-    return `<button data-fleetorder="${f.id}" data-kind="blockade" data-fplanet="${planet}" class="${on ? "on" : ""}" ${why ? `disabled title="${why}"` : `title="Fly here and sit in low orbit over it: the deepest blockade, and troops can land"`}>⛔ ${esc(f.name)}</button>`;
-  }).join("")}</div>`;
-}
-
-/** On a colony panel: your fleets in this system, with buttons to put each in a layer over this planet (instant). */
-export function layerOrders(k: number) {
-  const s = sysOf(k);
-  const here = navy().filter((f) => { const ms = members(ws(), f.id); return ms.length && ms.every((w) => w.to === undefined && w.at === s); });
-  if (!here.length) return "";
-  return here.map((f) => `<div class="orbit-row"><b>${esc(f.name)}</b> ⚔${members(ws(), f.id).length} ${layerButtons(f.id, k)}</div>`).join("");
-}
 /** Buttons putting a fleet parked in planet k's system into high or low orbit over k (instant), or "" if it is elsewhere. */
 export function layerButtons(fid: number, k: number): string {
   const s = sysOf(k), ms = members(ws(), fid);

@@ -1,10 +1,11 @@
 // Renders the header bar and side panels, and dispatches to the planet or system view.
-import { foreignPanel, invadePanel } from "./war.ts";
+import { foreignPanel } from "./war.ts";
 import { planetOf } from "../rules/galaxy.ts";
 import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
+import { phoneAfterRender } from "./phone.ts";
 import { othersOn } from "../rules/empire.ts";
-import { AUTO_LIFT, BASE_YIELD, HAPPY, POP, BUILD_TIME, BUILDERS, CITY, DIG, FLIGHT, GOAL, LAUNCH, ORBIT_SYNERGIES, RING, SCAN, SYNERGIES, TERRAIN_ACTIONS, DAMAGE } from "../rules/data.ts";
+import { AUTO_LIFT, BASE_YIELD, HAPPY, POP, BUILD_TIME, BUILDERS, CITY, DIG, FLIGHT, GOAL, LAUNCH, RING, SCAN, TERRAIN_ACTIONS, DAMAGE } from "../rules/data.ts";
 import { buildingsOn, districtName, nextLevel, bodyOfClass, popGrowth, actionName, depotCapacity, depotTarget, depotUsed, drainLevel, feedReserve, planOf, shareOf, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, buildEtas, builders, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID, damageSummary, sweepOf } from "../rules/engine.ts";
 import type { Economy, Held } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
@@ -37,6 +38,7 @@ let lastPick = "";
 export function render() {
   draw();
   refreshTip();
+  phoneAfterRender();
   // a newly picked fleet, ship, army or miner opens in the Forces tab: bring its row into view
   const pick = `${ui.fleet}:${ui.ship}:${ui.army}:${ui.miner}:${ui.civ}`;
   if (pick !== lastPick) { lastPick = pick; document.querySelector("#side .oitem")?.scrollIntoView({ block: "nearest" }); }
@@ -76,7 +78,7 @@ function draw() {
     const tab = ui.tab === "military" ? "military" : "colony";
     side.dataset.tab = tab;
     setHtml("tabs", tabStrip([["colony", ui.foreign ? "⚑ Planet" : "🚀 Landing", "Q"], ["military", "⚔ Forces", "E"]], tab, "data-tab", {}));
-    for (const id of ["yards", "logistics", "synergies"]) setHtml(id, "");
+    for (const id of ["yards", "logistics"]) setHtml(id, "");
     setHtml("military", forcesPanel());
   }
   if (ui.foreign) {
@@ -91,7 +93,6 @@ function draw() {
   renderLogistics(eco);
   renderInfo(eco);
   renderResearch();
-  renderSynergies(eco);
 }
 
 /** One resource in the top bar: surface stock and its monthly change, with what's in orbit stacked underneath. */
@@ -135,7 +136,7 @@ export function renderBar(eco: Economy, st: GameState = ui.state) {
   const time = st.phase === "orbit" ? `<span class="goal">In orbit</span>` : `<span class="month">M${st.tick}</span><span class="speed">${sp}</span>`;
   const rs = ui.empire.research?.queue[0];
   const eta = rs ? queueEtas(ui.empire)[0] : 0;
-  const research = `<button data-openresearch class="rs-btn ${ui.research ? "on" : ""} ${rs ? "" : "idle"}" title="Research tree (T)">🔬 ${rs ? `${TECH_BY_ID[rs].name} <small>${Number.isFinite(eta) ? `${eta} mo` : "stalled"}</small>` : "Pick research"}</button>`;
+  const research = `<button data-openresearch class="rs-btn ${ui.research ? "on" : ""} ${rs ? "" : "idle"}" title="Research tree (T)">🔬<span class="rl"> ${rs ? TECH_BY_ID[rs].name : "Pick research"}</span>${rs ? ` <small>${Number.isFinite(eta) ? `${eta} mo` : "stalled"}</small>` : ""}</button>`;
   const opts = `<button data-opts class="ib ${ui.opts ? "on" : ""}" title="Options">${isMuted() ? "🔇" : "☰"}</button>`;
   setHtml("crumbs", crumbs());
   const nav = alertButton() + `<button data-help class="ib" title="Keys (?)">?</button>`;
@@ -168,7 +169,7 @@ function renderOpts() {
     + `<button data-art="night" class="${ui.art.night ? "on" : ""}" title="The sun moves round the planet">${ui.art.night ? "Day and night" : "Always day"}</button></div>` + saveRows());
 }
 
-const TABS: [SideTab, string, string][] = [["colony", "⚒ Colony", "Colony (Q)"], ["yard", "🛠 Yard", "Shipyard (W)"], ["military", "⚔ Forces", "Warships and troops (E)"], ["logistics", "📦 Freight", "Freight (R)"], ["synergies", "✦", "Links (Y)"]];
+const TABS: [SideTab, string, string][] = [["colony", "⚒ Colony", "Colony (Q)"], ["yard", "🛠 Yard", "Shipyard (W)"], ["military", "⚔ Forces", "Warships and troops (E)"], ["logistics", "📦 Freight", "Freight (R)"]];
 /** Planet view tabs: one panel at a time instead of a long scroll. Badges flag what wants attention. */
 function renderTabs(eco: Economy) {
   const L = eco.launch, k = ui.colony;
@@ -177,7 +178,6 @@ function renderTabs(eco: Economy) {
     yard: k === null ? "" : `${ui.empire.yards.filter((y) => y.planet === k).length || ""}`,
     military: ui.state.blockaded || (k !== null && othersOn(ui.empire, k).some((o) => ui.empire.rivals.find((r) => r.id === o.by)?.war)) ? "!" : "",
     logistics: Object.keys(L.held).length ? "!" : "",
-    synergies: `${eco.synergies.length + eco.orbitSynergies.length || ""}`,
   };
   setHtml("tabs", tabStrip(TABS, ui.tab, "data-tab", badge));
 }
@@ -407,8 +407,6 @@ export const TOOL_TEXT: Record<BlockTool, [string, string]> = {
 export function renderInfo(eco: Economy) {
   const target = ui.hover ?? ui.pinned;
   let html = target || ui.tool ? "" : ringLine(ui.state);
-  // a foothold, or a planet you are invading: the invasion first (it is what this colony is for)
-  if (!target && !ui.tool && ui.colony !== null && ui.state.beachhead) html = invadePanel(ui.colony) + html;
   if (ui.tool) {
     const t = ui.tool;
     let name = "", desc = "";
@@ -452,14 +450,6 @@ export function renderInfo(eco: Economy) {
     else if (ui.state.phase === "colony") html += `<div>→ ${yieldList(preview(ui.state, a)!)}/mo</div>`;
   }
   setHtml("info", html);
-}
-
-export function renderSynergies(eco: Economy) {
-  const count = (id: string) => eco.synergies.filter((s) => s.synergy.id === id).length;
-  const ocount = (id: string) => eco.orbitSynergies.filter((s) => s.synergy.id === id).length;
-  const rows = [...SYNERGIES.map((s) => ({ c: count(s.id), desc: s.desc + (s.tech && !ui.state.techs.includes(s.tech) ? ` 🔒 ${TECH_BY_ID[s.tech].name}` : ""), bad: s.bad })), ...ORBIT_SYNERGIES.map((s) => ({ c: ocount(s.id), desc: s.desc, bad: false }))]
-    .sort((a, b) => Number(b.c > 0) - Number(a.c > 0));
-  setHtml("synergies", `<h3>Neighbour links</h3>${rows.map((r) => `<div class="syn ${r.c ? "active" : "idle"} ${r.bad ? "bad" : ""}"><span class="n">${r.c ? `×${r.c}` : ""}</span>${r.desc}</div>`).join("")}`);
 }
 
 export function renderNewGame() {
