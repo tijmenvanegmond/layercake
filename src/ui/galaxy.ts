@@ -95,7 +95,6 @@ export function renderGalaxySide() {
     }
   }
   setHtml("info", html);
-  setHtml("synergies", "");
 }
 
 /** Every route, freighter count, and where goods are stuck or short, empire-wide. */

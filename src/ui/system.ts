@@ -338,5 +338,4 @@ export function renderSystemSide() {
     }
   }
   setHtml("info", html);
-  setHtml("synergies", "");
 }

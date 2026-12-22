@@ -402,7 +402,7 @@ document.addEventListener("keydown", (e) => {
   if (k === "N") { ui.tray = !ui.tray; sfx.click(); render(); return; }
   if (k === "F") { cycleFleet(); render(); return; }
   if (k === "Z") { const what = zoomTarget(); if (what) { zoomTo(what); sfx.click(); render(); } return; }
-  const tabKey = ["Q", "W", "E", "R", "Y"].indexOf(k);
+  const tabKey = ["Q", "W", "E", "R"].indexOf(k);
   // the side panel's tabs: Q W E R (Y), with Forces on E and Freight on R in every view
   if (tabKey >= 0 && tabKey < 4 && ui.view === "galaxy") { ui.gtab = (["factions", "trade", "military", "freight"] as const)[tabKey]; sfx.click(); render(); return; }
   if (tabKey >= 0 && ui.view === "planet" && ui.state.phase === "colony" && !ui.foreign) { ui.tab = SIDE_TABS[tabKey]; sfx.click(); render(); return; }
