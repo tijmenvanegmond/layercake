@@ -16,7 +16,7 @@ import { civKey, flightText, flights } from "./fleet.ts";
 import { systemXY } from "./galaxy.ts";
 import { clock, ui } from "./state.ts";
 import { planetPos } from "./system.ts";
-import { fleetMarker, shipIcon } from "./fleetart.ts";
+import { chargeGlow, fleetMarker, shipIcon } from "./fleetart.ts";
 import { refreshPlan } from "./command.ts";
 import { CX, CY } from "./util.ts";
 import { goodsIn } from "../rules/debris.ts";
@@ -152,7 +152,8 @@ function parked(items: Item[]) {
       note(sd, list, xy);
       const inner = fleetMarker({ ships: list, color: sd.color, heading: sd.id === "player" ? -20 : 200, title, attrs: efleet(sd, list), sel: hasPicked(sd, list), hostile: sd.war, threat,
         style: ui.view === "galaxy" ? "badge" : "full", scale: 2, label: ui.view === "system" && names.length ? (names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0]) : undefined });
-      items.push({ key: `p${sd.id}:${key}`, xy, inner });
+      const spool = list.find((w) => w.to !== undefined);
+      items.push({ key: `p${sd.id}:${key}`, xy, inner: (spool ? chargeGlow(0, 0, ui.view === "galaxy" ? 11 : 20, sd.color, (spool.arrive ?? 0) - ui.empire.month) : "") + inner });
     }
   }
 }
@@ -176,7 +177,8 @@ function haulerMarks(items: Item[]) {
     else { const [px, py] = planetPos(idxOf(x.at.planet)), a = Math.PI - 0.25 + k * 0.5; xy = [px + Math.cos(a) * 44, py + Math.sin(a) * 44]; }
     const busy = list.filter((y) => y.at.jumping).length;
     const count = list.length > 1 ? `<text class="ostack" x="9" y="-6" fill="${x.color}">${list.length}</text>` : "";
-    items.push({ key: `h${key}`, xy, inner: `<g class="ship hauler ${busy ? "" : "idle"}">${shipIcon("freight", x.color, 0, ui.view === "galaxy" ? 1 : 2)}${count}<title>${haulerTitle(list)}</title></g>` });
+    const glow = busy ? chargeGlow(0, 0, ui.view === "galaxy" ? 8 : 12, x.color, Math.min(...list.filter((y) => y.at.jumping).map((y) => y.at.left))) : "";
+    items.push({ key: `h${key}`, xy, inner: glow + `<g class="ship hauler ${busy ? "" : "idle"}">${shipIcon("freight", x.color, 0, ui.view === "galaxy" ? 1 : 2)}${count}<title>${haulerTitle(list)}</title></g>` });
     // where the loaded ones jump next (one line per destination)
     for (const y of list) {
       if (!y.at.jumping || y.at.to === undefined || (ui.view === "galaxy" && x.side !== "player")) continue;

@@ -755,6 +755,10 @@ table.over-stats td:last-child { text-align: right; color: var(--gold); font-var
 .jump:hover .gate-core { fill: #2c3256; }
 .jump.shut .jump-gate { stroke-dasharray: 3 3; fill: none; opacity: .7; }
 .ftl.shut { stroke-dasharray: 4 6; opacity: .45; }
+/* a jump drive charging (fleetart.ts chargeGlow): a dotted ring that turns and pulses */
+.charge { fill: none; stroke-width: 2; stroke-dasharray: 2 4; pointer-events: none; animation: charge-spin 3s linear infinite, charge-pulse 1.6s ease-in-out infinite; }
+@keyframes charge-spin { to { stroke-dashoffset: -24; } }
+@keyframes charge-pulse { 0%, 100% { stroke-opacity: .3; } 50% { stroke-opacity: 1; } }
 .flight-line.haul { stroke-dasharray: 2 5; opacity: .55; }
 .hauler.idle, .ohauler.idle { opacity: .7; }
 .ftl.oneway { stroke-dasharray: 10 4; opacity: .75; }

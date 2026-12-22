@@ -9,7 +9,8 @@ import type { Hauler } from "./haulers.ts";
 import { domesSvg } from "./siege.ts";
 import { colonyOn, dropTargets, landersOf, over, RIVAL_BY_ID, rivalOn } from "../rules/empire.ts";
 import { glide, glideAttrs } from "./glide.ts";
-import { aboard, classOf, layerOf, overPlanet } from "../rules/war.ts";
+import { aboard, classOf, jumping, layerOf, overPlanet } from "../rules/war.ts";
+import { chargeGlow } from "./fleetart.ts";
 import { coverMask, highPosts, incoming, sightMask } from "../rules/formations.ts";
 import type { Role } from "../rules/formations.ts";
 import { sysOf } from "../rules/galaxy.ts";
@@ -374,7 +375,7 @@ function orbitHaulers(n: number, planet: number): string {
   let out = "", k = 0;
   for (const list of sides.values()) {
     const a = a0 + (k++ - (sides.size - 1) / 2) * (10 / rad(R)), [x, y] = xy(R, a), c = list[0].color;
-    out += `<g class="ohauler${list[0].at.jumping ? "" : " idle"}">`;
+    out += `<g class="ohauler${list[0].at.jumping ? "" : " idle"}">` + (list[0].at.jumping ? chargeGlow(x, y, 13, c, Math.min(...list.map((h) => h.at.left))) : "");
     list.slice(0, 3).forEach((_, j) => { const [hx, hy] = xy(R - j * 6, a + j * 0.01); out += shipSprite("freighter", c, hx, hy, oneSize("freighter") * 0.9, spriteA(a, layer), list[0].side !== "player"); });
     if (list.length > 1) out += `<text class="ostack" x="${(x + 10).toFixed(1)}" y="${(y - 8).toFixed(1)}" fill="${c}">${list.length}</text>`;
     out += `<title>${haulerTitle(list)}</title></g>`;
@@ -518,6 +519,8 @@ function orbitFleets(n: number, shown: GameState): string {
         const lead = Math.min(...stack.map((w) => w.id));
         out += `<g class="oship${mine ? " mine" : ""}"${mine ? ` data-ship="${stack.map((w) => w.id).join(",")}"` : ""} ${glideAttrs(`${side.who}:${lead}`, layerR(layer) + out2, a)}>`;
         if (mine) { const [x, y] = xy(layerR(layer) + out2, a); out += `<circle class="${picked ? "oship-sel" : "oship-hit"}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="16"/>`; }
+        const spool = stack.find(jumping);
+        if (spool) { const [x, y] = xy(layerR(layer) + out2, a); out += chargeGlow(x, y, 19, side.color, (spool.arrive ?? 0) - ui.empire.month); }
         top.forEach((w, j) => {
           const [x, y] = xy(layerR(layer) + out2 + (j - (top.length - 1) / 2) * 9, a + (j - (top.length - 1) / 2) * 0.012);
           out += shipSprite(classOf(w).id, side.color, x, y, oneSize(classOf(w).id), spriteA(a, layer), side.who !== "Your");
