@@ -72,3 +72,11 @@ export function shipIcon(kind: string, color: string, heading: number, scale = 1
   const rows = SHIP_ART[CIV_ART[kind] ?? kind] ?? SHIP_ART.frigate, w = rows[0].length * scale, h = rows.length * scale;
   return `<g transform="rotate(${heading.toFixed(0)})"><image class="px-ship" href="${spriteUrl(rows, color, flip)}" x="${f1(-w / 2)}" y="${f1(-h / 2)}" width="${f1(w)}" height="${f1(h)}" preserveAspectRatio="none"/></g>`;
 }
+
+/** A ship charging its jump drive (Tijmen 2026-12-22 "a subtle jump charge animation"): a faint dotted ring in its
+ *  side's colour that turns and pulses, brighter as the jump nears (`left` months to go). */
+export function chargeGlow(x: number, y: number, r: number, color: string, left: number): string {
+  const lvl = left <= 1 ? 1 : left === 2 ? 0.65 : 0.4;
+  return `<circle class="charge" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}" stroke="${color}" style="opacity:${lvl}"/>`;
+}
+

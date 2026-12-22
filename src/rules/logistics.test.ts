@@ -6,7 +6,7 @@ import { buildFreighter, buildShip, shipyardsAt, checkBuildFreighter, colonyOn, 
 import { armyFood, depotTarget, drainAsk, drainLevel, economy, feedReserve, launchCapacity, planOf, setPlan, setShare, setShares, shareOf } from "./engine.ts";
 import type { Empire } from "./empire.ts";
 import { pathBetween, pid, sysOf, travelTime } from "./galaxy.ts";
-import { addRoute, asksOf, available, convoys, requestsOf, UPKEEP_MONTHS, checkRoute, deliver, deliveriesTo, dispatch, freightRate, hullsAt, colonyView, logisticsReport, nearbyFor, removeRoute, routeStatus, routeThroughput, setPriority, systemOrbit, withNearby } from "./logistics.ts";
+import { addRoute, asksOf, dockOf, hullWhere, available, convoys, requestsOf, UPKEEP_MONTHS, checkRoute, deliver, deliveriesTo, dispatch, freightRate, hullsAt, colonyView, logisticsReport, nearbyFor, removeRoute, routeStatus, routeThroughput, setPriority, systemOrbit, withNearby } from "./logistics.ts";
 import { depotCapacity, depotUsed, order, tick } from "./engine.ts";
 import { DEPOT, ORBITALS } from "./data.ts";
 import { build, fly, landFirst, richColony, withShipyard } from "./testkit.ts";
@@ -147,6 +147,19 @@ test("freighters fly home -> source -> destination -> home, and use the closest 
   assert.equal(f.hull, hullsAt(e, a)[0].id, "a's own freighter is closest to the goods");
   assert.equal(f.depart, e.month, "already at the source");
   assert.equal(hullsAt(e, a)[0].busyUntil, e.month + 2 * travelTime(e.galaxy, a, b));
+});
+
+test("haulers are always over a planet: loading at the source and spooling up, then over the destination, then home", () => {
+  let { e, a, b } = pair();
+  e = setOrbit(e, b, { alloys: 0 });
+  e = dispatch({ ...withNearby(e), month: e.month + 1 });
+  const f = freights(e)[0], h = e.hulls.find((x) => x.id === f.hull)!, t = travelTime(e.galaxy, a, b);
+  assert.deepEqual(hullWhere(h, e.month), { planet: a, jumping: true, to: b, loaded: true, left: t });
+  assert.deepEqual(hullWhere(h, f.arrive), { planet: b, jumping: true, to: a, loaded: false, left: t }, "unloaded, spooling home");
+  assert.deepEqual(hullWhere(h, h.busyUntil), { planet: a, jumping: false, loaded: false, left: 0 }, "docked at home");
+  assert.ok(dockOf(colonyOn(e, a)!.state) === null || typeof dockOf(colonyOn(e, a)!.state)!.slot === "number");
+  const s = colonyOn(e, a)!.state;
+  assert.deepEqual(dockOf({ ...s, orbit: s.orbit.map((o, i) => (i === 3 ? [o[0], "depot"] : [null, null])) }), { slot: 3, layer: 1 }, "it docks at the depot");
 });
 
 test("lane routes only run between systems; inside one, freighters haul by themselves", () => {
