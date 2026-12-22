@@ -4,6 +4,8 @@ import { idxOf, pid } from "../rules/galaxy.ts";
 import { DRONE, FLIGHT, LAYERS } from "../rules/data.ts";
 import { ORBITAL_ART, SHIP_ART, spriteUrl } from "./sprites.ts";
 import { debrisOrbit, orbitMiners } from "./mining.ts";
+import { dockSlot, haulers, haulerTitle } from "./haulers.ts";
+import type { Hauler } from "./haulers.ts";
 import { domesSvg } from "./siege.ts";
 import { colonyOn, dropTargets, landersOf, over, RIVAL_BY_ID, rivalOn } from "../rules/empire.ts";
 import { glide, glideAttrs } from "./glide.ts";
@@ -358,7 +360,26 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
       out += `<path class="tether" d="M${pt(top, a)} L${pt(ORBIT_R0 + 2 * scale, a)}"/>`;
     }
   }
-  return out + orbitFleets(n, shown) + (ui.colony !== null ? orbitMiners(ui.colony) : "") + colonyShipSvg(n);
+  return out + orbitFleets(n, shown) + (ui.colony !== null ? orbitMiners(ui.colony) + orbitHaulers(n, ui.colony) : "") + colonyShipSvg(n);
+}
+
+/** Freighters over this planet (haulers.ts): docked at the depot, or spooling up beside it for their next jump; each
+ *  side's in a little row just inside the depot's orbit, the busy ones a step further along. */
+function orbitHaulers(n: number, planet: number): string {
+  const here = haulers().filter((x) => x.at.planet === planet);
+  if (!here.length) return "";
+  const { slot, layer } = dockSlot(ui.state), a0 = ang(n, slot), R = layerR(layer) - 18;
+  const sides = new Map<string, Hauler[]>();
+  for (const x of here) sides.set(`${x.side}|${x.at.jumping ? 1 : 0}`, [...(sides.get(`${x.side}|${x.at.jumping ? 1 : 0}`) ?? []), x]);
+  let out = "", k = 0;
+  for (const list of sides.values()) {
+    const a = a0 + (k++ - (sides.size - 1) / 2) * (10 / rad(R)), [x, y] = xy(R, a), c = list[0].color;
+    out += `<g class="ohauler${list[0].at.jumping ? "" : " idle"}">`;
+    list.slice(0, 3).forEach((_, j) => { const [hx, hy] = xy(R - j * 6, a + j * 0.01); out += shipSprite("freighter", c, hx, hy, oneSize("freighter") * 0.9, spriteA(a, layer), list[0].side !== "player"); });
+    if (list.length > 1) out += `<text class="ostack" x="${(x + 10).toFixed(1)}" y="${(y - 8).toFixed(1)}" fill="${c}">${list.length}</text>`;
+    out += `<title>${haulerTitle(list)}</title></g>`;
+  }
+  return out;
 }
 
 /** What flies round the planet in view (flight.ts, probes.ts): your colony ship before it lands and your survey drones,

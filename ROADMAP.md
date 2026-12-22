@@ -583,3 +583,9 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - A shipyard builds a gate at the jump point toward a neighbour (Yard: "Gate to ...", 60 alloys + 100 minerals, 6 months). The system map draws a pixel ring at a gated jump point and a dashed marker at a shut one; the galaxy map dots shut lanes.
 - Rivals build them one at a time, toward the system they want to survey next first. Old saves get gates at both ends of every lane a side already uses.
 - Not yet: ships parking at a jump point, or capturing or destroying a gate.
+
+## Haulers are ships at the depots (2026-12-22)
+- Tijmen (2026-12-19): "same for haulers onto depots". Every freighter is now over a planet like every other ship: docked at its depot, or spooling up there for its next jump (home to the source empty, source to destination loaded, then home), and then it is over the next planet at once. Freight stays automatic.
+- The system map draws each side's freighters beside their planet with a count, and a dotted line to where each one jumps next. The galaxy map shows a count per system, and the planet view shows them at the depot they dock at. The tooltip says what each one carries and when it jumps, and a docked one whose route is stuck says why.
+- Not yet: raiding freighters, or freighters taking a slot in battles.
+

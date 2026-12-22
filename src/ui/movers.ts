@@ -21,6 +21,8 @@ import { refreshPlan } from "./command.ts";
 import { CX, CY } from "./util.ts";
 import { goodsIn } from "../rules/debris.ts";
 import { minerArt, minerName, minerStatus } from "./mining.ts";
+import { haulers, haulerTitle, jumpPath } from "./haulers.ts";
+import type { Hauler } from "./haulers.ts";
 
 const YOU = "#ffd36b";
 const sname = (s: number) => ui.empire.galaxy.systems[s]?.name ?? "?";
@@ -85,6 +87,7 @@ function civilians(items: Item[]) {
   let lines = "";
   const g = ui.empire.galaxy;
   flights().forEach(({ f, color, owner }, i) => {
+    if (f.hull !== undefined) return; // a freighter's trip: haulerMarks draws the ship where it is
     const path = f.path?.length ? f.path : sysOf(f.from) === sysOf(f.to) ? [sysOf(f.from)] : [sysOf(f.from), sysOf(f.to)];
     const plan = navSegs(g, path, f.from, f.kind === "survey" ? undefined : f.to, [], TRAVEL.perHop);
     const at = place(plan, f.depart, f.arrive);
@@ -152,6 +155,42 @@ function parked(items: Item[]) {
       items.push({ key: `p${sd.id}:${key}`, xy, inner });
     }
   }
+}
+
+/** Freighters (haulers.ts): over a planet like every ship, docked or spooling up for their next jump. On the system
+ *  map one marker per side per planet beside it, with a dotted line where the loaded ones jump; on the galaxy map a
+ *  count per side per system, and your jumps to other systems as dotted lines. */
+function haulerMarks(items: Item[]) {
+  let lines = "";
+  const groups = new Map<string, Hauler[]>();
+  for (const x of haulers()) {
+    if (ui.view === "system" && sysOf(x.at.planet) !== ui.at) continue;
+    const key = `${x.side}|${ui.view === "galaxy" ? sysOf(x.at.planet) : x.at.planet}`;
+    groups.set(key, [...(groups.get(key) ?? []), x]);
+  }
+  const drawn = new Set<string>();
+  for (const [key, list] of groups) {
+    const x = list[0], k = x.side === "player" ? 0 : 1 + ui.empire.rivals.findIndex((r) => r.id === x.side);
+    let xy: XY;
+    if (ui.view === "galaxy") { const [gx, gy] = systemXY(sysOf(x.at.planet)); xy = [gx - 30, gy - 10 + k * 12]; }
+    else { const [px, py] = planetPos(idxOf(x.at.planet)), a = Math.PI - 0.25 + k * 0.5; xy = [px + Math.cos(a) * 44, py + Math.sin(a) * 44]; }
+    const busy = list.filter((y) => y.at.jumping).length;
+    const count = list.length > 1 ? `<text class="ostack" x="9" y="-6" fill="${x.color}">${list.length}</text>` : "";
+    items.push({ key: `h${key}`, xy, inner: `<g class="ship hauler ${busy ? "" : "idle"}">${shipIcon("freight", x.color, 0, ui.view === "galaxy" ? 1 : 2)}${count}<title>${haulerTitle(list)}</title></g>` });
+    // where the loaded ones jump next (one line per destination)
+    for (const y of list) {
+      if (!y.at.jumping || y.at.to === undefined || (ui.view === "galaxy" && x.side !== "player")) continue;
+      const line = `${key}>${y.at.to}`;
+      if (drawn.has(line)) continue;
+      drawn.add(line);
+      const path = jumpPath(y);
+      let pts: XY[];
+      if (ui.view === "galaxy") { if (path.length < 2) continue; pts = path.map(systemXY); }
+      else pts = [xy, path.length < 2 ? planetPos(idxOf(y.at.to)) : jumpXY(ui.at, path[1])];
+      lines += `<path class="flight-line haul" d="${pts.map(([px, py], i) => `${i ? "L" : "M"}${f1(px)} ${f1(py)}`).join(" ")}" stroke="${x.color}"/>`;
+    }
+  }
+  return lines;
 }
 
 /** Warships spooling up for a jump (Tijmen 2026-12-19): they are still parked where they are (parked() draws them);
@@ -277,7 +316,7 @@ export function renderMovers() {
   if (!el) return;
   spots.clear();
   const items: Item[] = [];
-  const lines = civilians(items) + warships() + miners(items) + orbiting(items);
+  const lines = civilians(items) + haulerMarks(items) + warships() + miners(items) + orbiting(items);
   parked(items);
   const sig = lines + items.map((i) => `${i.key}|${i.inner}`).join("");
   const at = (xy: XY) => `translate(${f1(xy[0])} ${f1(xy[1])})`;

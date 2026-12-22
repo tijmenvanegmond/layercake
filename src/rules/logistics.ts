@@ -15,6 +15,7 @@
 import { FREIGHT, FREIGHTER, HULLS, INTERSTELLAR_FREIGHT_MULT, SHIP_CLASSES } from "./data.ts";
 import { armyFood, depotCapacity, depotTarget, depotUsed, drainAsk, economy, freeSurface, launchesBlocked, LIFTABLE, planOf, techSum, waitingFor } from "./engine.ts";
 import { pathBetween, planetOf, sysOf, travelTime } from "./galaxy.ts";
+import { ORBITAL_BY_ID } from "./ring.ts";
 import { RESOURCES } from "./types.ts";
 import type { GameState, Resource, Stock } from "./types.ts";
 import type { Colony, Empire, Flight } from "./empire.ts";
@@ -29,6 +30,27 @@ export interface Hull {
   kind?: string;
   /** Month it is docked at home again (<= now: docked). */
   busyUntil: number;
+  /** Its last trip (set when dispatched): with busyUntil it says where the hauler is (hullWhere). */
+  trip?: { from: number; to: number; depart: number; arrive: number };
+}
+/** Where a hauler is this month (Tijmen 2026-12-19: haulers are real ships at the depots). Like every ship it is
+ *  always over a planet: docked at a depot, spooling up there for its next jump (each leg: home -> source empty,
+ *  source -> destination loaded, destination -> home empty), then over the next planet at once. */
+export interface HullSpot { planet: number; jumping: boolean; to?: number; loaded: boolean; left: number }
+export function hullWhere(h: Hull, month: number): HullSpot {
+  const t = h.trip;
+  if (!t || h.busyUntil <= month) return { planet: h.home, jumping: false, loaded: false, left: 0 };
+  if (month < t.depart) return { planet: h.home, jumping: true, to: t.from, loaded: false, left: t.depart - month };
+  if (month < t.arrive) return { planet: t.from, jumping: true, to: t.to, loaded: true, left: t.arrive - month };
+  return { planet: t.to, jumping: true, to: h.home, loaded: false, left: h.busyUntil - month };
+}
+/** The orbit slot a hauler docks at over this colony: its first depot, if it has one. */
+export function dockOf(s: GameState): { slot: number; layer: 0 | 1 } | null {
+  for (let i = 0; i < s.orbit.length; i++) for (const layer of [0, 1] as const) {
+    const id = s.orbit[i][layer];
+    if (id && ORBITAL_BY_ID[id]?.kind === "depot") return { slot: i, layer };
+  }
+  return null;
 }
 export type Rule = { kind: "fixed"; amount: number } | { kind: "keep"; level: number };
 export interface Route {
@@ -250,6 +272,7 @@ export function dispatch(e: Empire): Empire {
     if (route !== undefined) f.route = route;
     fleet.push(f);
     h.busyUntil = e.month + out + there + back;
+    h.trip = { from, to, depart: f.depart, arrive: f.arrive };
     return n;
   };
   /** The idle hull in this system closest to `from`. */
