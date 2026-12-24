@@ -15,7 +15,7 @@ import { arrivals, buildGate, buildRing, buildShip, checkBuildGate, gateTargets,
 import { PLAYER } from "./trade.ts";
 import type { GameState, LogEntry, Stock, TroopId, Troops } from "./types.ts";
 import type { ShipClass } from "./data.ts";
-import { aboard, armed, besieging, clampRel, isTransport, jumpShips, jumping, overPlanet, rivalArming } from "./war.ts";
+import { aboard, armed, SEATS, besieging, clampRel, isTransport, jumpShips, jumping, overPlanet, rivalArming } from "./war.ts";
 
 const WAR_FLEET = 3;
 /** Rivals only hold minerals back for ships once they make at least this many a month. */
@@ -57,7 +57,7 @@ function rivalTransports(e: Empire, r: Rival, target: number | undefined, month:
       const troops = { ...(s.troops ?? {}) };
       const seats = Math.max(0, hold - garrison - drafted), took: Troops = {};
       let room = seats;
-      for (const [k, v] of Object.entries(troops) as [TroopId, number][]) { const n = Math.min(v ?? 0, room); if (n > 0) { took[k] = n; troops[k] = (v ?? 0) - n; room -= n; } }
+      for (const [k, v] of Object.entries(troops) as [TroopId, number][]) { const n = Math.min(v ?? 0, Math.floor(room / SEATS[k])); if (n > 0) { took[k] = n; troops[k] = (v ?? 0) - n; room -= n * SEATS[k]; } }
       if (garrison + drafted < hold / 2) continue; // not enough to be worth the trip yet
       const state = draft({ ...s, units: r2((s.units ?? 0) - garrison), troops }, drafted * POP.infantry);
       colonies = colonies.map((c) => (c === home ? { ...c, state } : c));

@@ -5,10 +5,11 @@
 //   up to GROUND.cap per city level (+ Barracks, military districts, a Military City); a new city or military district
 //   (and a city's new level) musters its base garrison at once (actions.ts), drafting POP.infantry pops per unit
 //   (POP.specialist per specialist), never below POP.reserve pops. A levy doubles the rate and keeps POP.levy.cap times
-//   the garrison. Buildings with `trains` add armor, engineers, commandos and artillery (TROOPS).
-// - Armies (Tijmen 2026-12-18): a military district or Military City recruits one (recruit): RECRUIT.months later its
-//   infantry, drafted then, stand on its block as a stack with the colony's specialists. Transports carry them off the
-//   ring (armies.ts).
+//   the garrison.
+// - Recruiting (Tijmen 2026-12-18, 2026-12-24): a military district or Military City trains any kind of unit (TROOPS) its
+//   planet has the building for (BuildingDef.unlocks); once trained they are drafted and stand on its block as a stack.
+//   Transports carry them off the ring (armies.ts).
+// - Mechs walk up cliffs, and with one in an attack the defender's cliff counts for nothing; artillery hits them hard.
 // - Artillery shells enemy troops a block or two away every month, before anyone moves (shellsOf; GROUND.artillery).
 // - The garrison defends: it fights for every block the colony holds and never attacks. Troops that land, or are
 //   mustered out of the garrison, stand on the ring as stacks (Tijmen 2026-12-10: drop pods land on a tile and you move
@@ -23,16 +24,18 @@
 //   defender's cities and Flak Batteries shoot some down on the way in (flakLosses); commandos can't be hit.
 // - A colony with no city and no strength left falls: its blocks go to the side that beat it.
 import { sameWorld } from "./climate.ts";
-import { BUILDINGS, CITY, CLIFF, DAMAGE, DISTRICTS, GROUND, LEVELS, POP, RECRUIT, TROOPS } from "./data.ts";
+import { BUILDINGS, CITY, CLIFF, DAMAGE, DISTRICTS, GROUND, LEVELS, POP, RECRUIT, TECHS, TROOPS } from "./data.ts";
 import { buildingsOn, defenceOf, economy, FOCUS_BY_ID, focusMult, isMilitary, levelOf, logged, neighbours, ringDist, settle, structure, synergiesOf, techSum, TERRAIN_BY_ID, wound } from "./engine.ts";
-import type { Block, BuildingDef, DistrictDef, GameState, Stack, TroopId, Troops } from "./types.ts";
+import type { Block, BuildingDef, DistrictDef, GameState, Stack, TroopId, TroopDef, Troops, UnitId } from "./types.ts";
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
 export const own = (b: Block) => b.owned && !b.holder;
 const DISTRICT = Object.fromEntries(DISTRICTS.map((d) => [d.id, d])) as Record<string, DistrictDef>;
 const BUILDING = Object.fromEntries(BUILDINGS.map((b) => [b.id, b])) as Record<string, BuildingDef>;
-const SPECIALISTS: TroopId[] = ["artillery", "engineer", "commando", "armor"]; // the order they are lost in, after infantry (the guns are a soft target)
-export const POWER = Object.fromEntries(TROOPS.map((t) => [t.id, t.power])) as Record<TroopId | "infantry", number>;
+const SPECIALISTS: TroopId[] = ["artillery", "engineer", "commando", "armor", "mech"]; // the order they are lost in, after infantry (the guns are a soft target)
+const HEAVY_FIRST = [...SPECIALISTS].reverse();
+export const TROOP_BY_ID = Object.fromEntries(TROOPS.map((t) => [t.id, t])) as Record<UnitId, TroopDef>;
+export const POWER = Object.fromEntries(TROOPS.map((t) => [t.id, t.power])) as Record<UnitId, number>;
 const cityLevels = (s: GameState) => s.blocks.reduce((t, b) => t + (b.district === "city" && !b.holder ? b.level : 0), 0);
 /** Levels of the districts that recruit: cities and military districts. */
 const recruiters = (s: GameState) => s.blocks.reduce((t, b) => t + ((b.district === "city" || b.district === "military") && own(b) ? levelOf(b) : 0), 0);
@@ -57,8 +60,13 @@ const cityHousing = (level: number) => {
   return base + Math.max(0, level - 1) * (CITY.perLevel.workers ?? 0);
 };
 export const cities = (s: GameState) => s.blocks.filter((b) => b.district === "city" && !b.holder).length;
-/** Fighting strength: infantry plus each specialist's power. */
-export const strength = (s: { units?: number; troops?: Troops }) => (s.units ?? 0) + SPECIALISTS.reduce((t, k) => t + (s.troops?.[k] ?? 0) * POWER[k], 0);
+/** Fighting strength: infantry plus each specialist's power, less the damage on them. */
+export const strength = (s: { units?: number; troops?: Troops; wear?: number }) =>
+  Math.max(0, (s.units ?? 0) + SPECIALISTS.reduce((t, k) => t + (s.troops?.[k] ?? 0) * POWER[k], 0) - (s.wear ?? 0));
+/** A stack of mechs alone: it walks over cliffs and rough ground (engineers get a whole army over). */
+const mechsOnly = (x: { units: number; troops: Troops }) => (x.troops.mech ?? 0) > 0 && x.units < 1 && SPECIALISTS.every((k) => k === "mech" || !x.troops[k]);
+/** Does this stack walk over cliffs and rough ground? */
+export const climbs = (x: { units: number; troops: Troops }) => (x.troops.engineer ?? 0) > 0 || mechsOnly(x);
 /** A colony that can't fight on: no city to raise units and none left, or no land left to stand on (its troops are
  *  overrun with the last block; they don't linger off the ring). */
 export const beaten = (s: GameState) => s.phase === "colony" && ((cities(s) === 0 && armyStrength(s) < 1) || !s.blocks.some(own));
@@ -73,11 +81,11 @@ export function flakShare(defender: GameState) {
 
 /** What a landing loses to the defender's flak (one unit is one drop pod; infantry is hit first, commandos never). */
 export function flakLosses(defender: GameState, infantry: number, troops: Troops = {}, share = flakShare(defender)): { lost: number; infantry: number; troops: Troops } {
-  const exposed = infantry + (troops.engineer ?? 0) + (troops.armor ?? 0) + (troops.artillery ?? 0);
+  const exposed = infantry + (troops.engineer ?? 0) + (troops.armor ?? 0) + (troops.artillery ?? 0) + (troops.mech ?? 0);
   let left = Math.min(exposed, Math.round(exposed * share));
   const lost = left, hit: Troops = {};
   const inf = Math.min(infantry, left); left -= inf;
-  for (const k of ["artillery", "engineer", "armor"] as const) { const n = Math.min(troops[k] ?? 0, left); if (n) hit[k] = n; left -= n; }
+  for (const k of ["artillery", "engineer", "armor", "mech"] as const) { const n = Math.min(troops[k] ?? 0, left); if (n) hit[k] = n; left -= n; }
   return { lost, infantry: inf, troops: hit };
 }
 
@@ -94,11 +102,11 @@ export const coverOf = (attack: number) => Math.min(GROUND.coverMax, (attack / 1
 export const dropShare = (defender: GameState, passing: number, coverAttack: number) =>
   Math.min(GROUND.dropMax, flakShare(defender) + passing * GROUND.orbitFlak) * (1 - coverOf(coverAttack));
 
-/** Cities raise infantry, and buildings train specialists (in peace too). Every recruit is drafted from the pops
+/** Cities raise infantry, recruits train, and damaged tanks and mechs are mended (in peace too). Every recruit is drafted from the pops
  *  (POP.infantry per unit, POP.specialist per specialist), never below POP.reserve. */
 export function raise(s: GameState): GameState {
   if (s.phase !== "colony") return s;
-  s = train(s);
+  s = mendWear(train(s));
   const units = s.units ?? 0, cap = garrisonCap(s);
   // no recruits while the colony's food runs out within half a year: drafting its last farmers deepens the famine
   const food = economy(s).net.food;
@@ -107,54 +115,85 @@ export function raise(s: GameState): GameState {
     const n = r2(Math.min(want, draftable(s) / POP.infantry));
     if (n > 0) s = draft({ ...s, units: r2(units + n) }, n * POP.infantry);
   }
-  for (const k of SPECIALISTS) {
-    const by = buildings(s).filter((b) => b.trains?.troop === k);
-    if (!by.length || s.tick % by[0].trains!.every !== 0) continue;
-    const have = s.troops?.[k] ?? 0, max = by.reduce((t, b) => t + b.trains!.max, 0);
-    if (have < max && draftable(s) >= POP.specialist) s = draft({ ...s, troops: { ...s.troops, [k]: have + 1 } }, POP.specialist);
-  }
   return s;
 }
 
-/** Infantry an army recruited on block `b` brings: RECRUIT.units, times a military district's level output, plus Ground Forces. */
-export const recruitSize = (s: GameState, b: Block) =>
-  Math.round(RECRUIT.units * (b.district === "military" ? LEVELS.output[levelOf(b)] ?? 1 : 1)) + techSum(s.techs, "troopUnits");
-/** The army training on block `block`, if any. */
-export const trainingOn = (s: GameState, block: number) => (s.training ?? []).find((t) => t.block === block);
-/** Why block `block` can't recruit an army now, or null. */
-export function checkRecruit(s: GameState, block: number): string | null {
+/** A month of repairs on damaged tanks and mechs, garrison and field. */
+function mendWear(s: GameState): GameState {
+  const less = (w: number) => (w > GROUND.mend ? r2(w - GROUND.mend) : undefined);
+  if (s.wear) s = { ...s, wear: less(s.wear) };
+  return s.stacks?.some((x) => x.wear) ? { ...s, stacks: s.stacks.map((x) => (x.wear ? { ...x, wear: less(x.wear) } : x)) } : s;
+}
+
+/** How many of `unit` one order on block `b` brings: infantry grow with a military district's level output and Ground Forces. */
+export const recruitSize = (s: GameState, b: Block, unit: UnitId = "infantry") => {
+  const n = TROOP_BY_ID[unit].recruit.size;
+  return unit !== "infantry" ? n : Math.round(n * (b.district === "military" ? LEVELS.output[levelOf(b)] ?? 1 : 1)) + techSum(s.techs, "troopUnits");
+};
+/** Pops one order on block `b` drafts. */
+export const recruitPops = (s: GameState, b: Block, unit: UnitId) => r2(recruitSize(s, b, unit) * (unit === "infantry" ? POP.infantry : POP.specialist));
+/** The orders in training on block `block`, the one under way first. */
+export const trainingOn = (s: GameState, block: number) => (s.training ?? []).filter((t) => t.block === block);
+/** The building that unlocks `unit` (none for infantry). */
+export const unlockedBy = (unit: UnitId) => BUILDINGS.find((b) => unit !== "infantry" && b.unlocks?.includes(unit));
+/** What stands in the way of recruiting `unit` anywhere on this colony (its building, its tech), or null. */
+export function unitLock(s: GameState, unit: UnitId): string | null {
+  const by = unlockedBy(unit), tech = TROOP_BY_ID[unit].recruit.tech;
+  if (tech && !s.techs.includes(tech)) return `Research ${TECHS.find((t) => t.id === tech)?.name ?? tech}`;
+  return by && !buildings(s).includes(by) ? `Build a ${by.name}` : null;
+}
+/** Why block `block` can't recruit `unit` now, or null. */
+export function checkRecruit(s: GameState, block: number, unit: UnitId = "infantry"): string | null {
   const b = s.blocks[block];
   if (s.phase !== "colony" || !b || !own(b)) return "Only on your own land";
-  if (!isMilitary(b)) return "Armies are recruited at a military district or a Military City";
-  if (trainingOn(s, block)) return "Already training an army here";
+  if (!isMilitary(b)) return "Troops are recruited at a military district or a Military City";
+  const lock = unitLock(s, unit);
+  if (lock) return lock;
+  if (trainingOn(s, block).length >= RECRUIT.queue) return "Training queue full";
   if ((b.damage ?? 0) >= DAMAGE.noBuild) return "Too damaged: repair it first";
-  const pops = recruitSize(s, b) * POP.infantry;
-  if (draftable(s) < pops) return `Needs ${r2(pops)} pops to spare (keeps ${POP.reserve})`;
-  for (const [k, v] of Object.entries(RECRUIT.cost)) if (s.stock[k as keyof typeof s.stock] < (v ?? 0)) return `Needs ${v} ${k}`;
+  const pops = recruitPops(s, b, unit);
+  if (draftable(s) < pops) return `Needs ${pops} pops to spare (keeps ${POP.reserve})`;
+  for (const [k, v] of Object.entries(TROOP_BY_ID[unit].recruit.cost)) if (s.stock[k as keyof typeof s.stock] < (v ?? 0)) return `Needs ${v} ${k}`;
   return null;
 }
-/** Start training an army on block `block`: paid now, its infantry are drafted when it is ready (RECRUIT.months). */
-export function recruit(s: GameState, block: number): GameState {
-  const why = checkRecruit(s, block);
-  if (why) throw new Error(why);
-  const stock = { ...s.stock };
-  for (const [k, v] of Object.entries(RECRUIT.cost)) stock[k as keyof typeof stock] -= v ?? 0;
-  return { ...s, stock, training: [...(s.training ?? []), { block, left: RECRUIT.months }] };
+/** Where the colony trains its next order soonest: the military district or Military City with the shortest line (then
+ *  the highest level), or -1 with none. */
+export function recruitSite(s: GameState): number {
+  const wait = (i: number) => trainingOn(s, i).reduce((t, x) => t + x.left, 0);
+  return s.blocks.map((b, i) => (own(b) && isMilitary(b) && (b.damage ?? 0) < DAMAGE.noBuild ? i : -1)).filter((i) => i >= 0)
+    .sort((a, b) => wait(a) - wait(b) || levelOf(s.blocks[b]) - levelOf(s.blocks[a]) || a - b)[0] ?? -1;
 }
-/** A month of training: armies that are ready muster on their block (drafted now, with the colony's specialists);
- *  one whose block is lost or no longer military is called off; one short of pops waits. */
+/** Order `unit` on block `block`: paid now, drafted when they are ready. */
+export function recruit(s: GameState, block: number, unit: UnitId = "infantry"): GameState {
+  const why = checkRecruit(s, block, unit);
+  if (why) throw new Error(why);
+  const stock = { ...s.stock }, { cost, months } = TROOP_BY_ID[unit].recruit;
+  for (const [k, v] of Object.entries(cost)) stock[k as keyof typeof stock] = r2(stock[k as keyof typeof stock] - (v ?? 0));
+  return { ...s, stock, training: [...(s.training ?? []), { block, unit, left: months }] };
+}
+/** Call off the `k`th order on block `block`: its goods come back in full (nobody was drafted yet). */
+export function cancelRecruit(s: GameState, block: number, k: number): GameState {
+  const t = trainingOn(s, block)[k];
+  if (!t) return s;
+  const stock = { ...s.stock }, rest = s.training!.filter((x) => x !== t);
+  for (const [r, v] of Object.entries(TROOP_BY_ID[t.unit].recruit.cost)) stock[r as keyof typeof stock] = r2(stock[r as keyof typeof stock] + (v ?? 0));
+  return { ...s, stock, training: rest.length ? rest : undefined };
+}
+/** A month of training: the first order on each block moves on; when it is ready its troops are drafted and stand on the
+ *  block. One whose block is lost or no longer military is called off; one short of pops waits. */
 function train(s: GameState): GameState {
   if (!s.training?.length) return s;
-  const left: { block: number; left: number }[] = [];
+  const left: NonNullable<GameState["training"]> = [], busy = new Set<number>();
   for (const t of s.training) {
     const b = s.blocks[t.block];
     if (!b || !own(b) || !isMilitary(b)) continue;
+    if (busy.has(t.block)) { left.push(t); continue; }
+    busy.add(t.block);
     if (t.left > 1) { left.push({ ...t, left: t.left - 1 }); continue; }
-    const n = recruitSize(s, b);
-    if (draftable(s) < n * POP.infantry) { left.push({ ...t, left: 0 }); continue; }
-    const troops = { ...(s.troops ?? {}) };
-    s = addStack(draft({ ...s, troops: {} }, n * POP.infantry), t.block, n, troops);
-    s = logged(s, { tick: s.tick, text: `A new army of ${n} infantry${Object.values(troops).some((v) => v) ? " with the garrison's specialists" : ""} mustered on block ${t.block + 1}`, kind: "good" });
+    const n = recruitSize(s, b, t.unit), pops = recruitPops(s, b, t.unit);
+    if (draftable(s) < pops) { left.push({ ...t, left: 0 }); continue; }
+    s = addStack(draft(s, pops), t.block, t.unit === "infantry" ? n : 0, t.unit === "infantry" ? {} : { [t.unit]: n });
+    s = logged(s, { tick: s.tick, text: `${n} ${TROOP_BY_ID[t.unit].name.toLowerCase()} ready on block ${t.block + 1}`, kind: "good" });
   }
   return { ...s, training: left.length ? left : undefined };
 }
@@ -176,12 +215,12 @@ export function shieldOf(v: GameState | Block[], k: number): number {
   const bs = Array.isArray(v) ? v : v.blocks, b = bs[k], r = defenceOf(b).shield;
   return r >= 0 && !b.holder && !Array.isArray(v) && economy(v).power.dark.includes(k) ? -1 : r;
 }
-/** Months of winning it takes to take block j from next door i (engineers ignore cliffs and forts). */
-export function stepCost(v: GameState | Block[], i: number, j: number, engineers = false) {
+/** Months of winning it takes to take block j from next door i (engineers ignore cliffs and forts, mechs cliffs). */
+export function stepCost(v: GameState | Block[], i: number, j: number, engineers = false, mechs = false) {
   const blocks = Array.isArray(v) ? v : v.blocks, b = blocks[j], n = blocks.length;
   const fort = defenceOf(b).fort + (b.district ? DISTRICT[b.district]?.fort ?? 0 : 0);
   const shielded = blocks.some((x, k) => shieldOf(v, k) >= ringDist(n, k, j) && x.holder === b.holder);
-  return 1 + (!engineers && Math.abs(blocks[i].height - b.height) >= CLIFF ? GROUND.cliffExtra : 0) + (b.district === "city" ? b.level : 0)
+  return 1 + (!engineers && !mechs && Math.abs(blocks[i].height - b.height) >= CLIFF ? GROUND.cliffExtra : 0) + (b.district === "city" ? b.level : 0)
     + (engineers ? 0 : fort) + (shielded ? 1 : 0);
 }
 /** The cheapest of `enemy`'s blocks next to one of yours (in your view), or null if you share no border. */
@@ -224,16 +263,19 @@ export function flip(winner: GameState, loser: GameState, wBy: string, i: number
   return [settle(won), settle({ ...loser, blocks: l })];
 }
 
-/** Lose this much strength: infantry first, then engineers, commandos and armor (whole units). */
-export function takeLosses<T extends { units?: number; troops?: Troops }>(s: T, power: number): T {
+/** Lose this much strength: infantry first, then guns, engineers, commandos, tanks and mechs, whole units each; what
+ *  is left over stays as damage on the heaviest (wear). */
+export function takeLosses<T extends { units?: number; troops?: Troops; wear?: number }>(s: T, power: number): T {
   const inf = Math.min(s.units ?? 0, power);
   let left = power - inf;
-  const troops = { ...s.troops };
+  const troops = { ...s.troops }, heavy = HEAVY_FIRST.find((k) => (troops[k] ?? 0) > 0);
   for (const k of SPECIALISTS) {
-    const n = Math.min(troops[k] ?? 0, Math.round(left / POWER[k]));
+    if (k === heavy) left += s.wear ?? 0;
+    const n = Math.min(troops[k] ?? 0, Math.floor((left + 1e-6) / POWER[k]));
     if (n > 0) { troops[k] = (troops[k] ?? 0) - n; left -= n * POWER[k]; }
   }
-  return { ...s, units: r2(Math.max(0, (s.units ?? 0) - inf)), troops };
+  const wear = r2(left);
+  return { ...s, units: r2(Math.max(0, (s.units ?? 0) - inf)), troops, wear: wear > 0 && heavy && troops[heavy]! > 0 ? wear : undefined };
 }
 
 /** Where troops land on a ring: the enemy block farthest from the enemy's cities (not a city, not water, not under a
@@ -285,6 +327,7 @@ const addT = (a: Troops, b: Troops): Troops => {
   for (const [k, v] of Object.entries(b) as [TroopId, number][]) if (v) o[k] = (o[k] ?? 0) + v;
   return o;
 };
+const addWear = (a: { wear?: number }, b: { wear?: number }) => r2((a.wear ?? 0) + (b.wear ?? 0)) || undefined;
 /** Whole soldiers in a stack: infantry rounded down, plus specialists. */
 const whole = (x: { units: number; troops: Troops }) => Math.floor(x.units + 1e-9) + Object.values(x.troops).reduce((t: number, v) => t + (v ?? 0), 0);
 const nextId = (s: GameState) => (s.stacks ?? []).reduce((m, x) => Math.max(m, x.id), 0) + 1;
@@ -294,7 +337,7 @@ function tidy(s: GameState): GameState {
   for (const x of s.stacks ?? []) {
     if (whole(x) < 1) continue; // less than one whole soldier left: the stack is gone (no "0" chips lingering)
     const same = !x.apart && out.find((y) => !y.apart && y.block === x.block && y.to === x.to);
-    if (same) Object.assign(same, { units: r2(same.units + x.units), troops: addT(same.troops, x.troops), push: Math.max(same.push ?? 0, x.push ?? 0) || undefined });
+    if (same) Object.assign(same, { units: r2(same.units + x.units), troops: addT(same.troops, x.troops), push: Math.max(same.push ?? 0, x.push ?? 0) || undefined, wear: addWear(same, x) });
     else out.push({ ...x });
   }
   return { ...s, stacks: out.length ? out : undefined };
@@ -312,7 +355,7 @@ export function addStack(s: GameState, block: number, units: number, troops: Tro
 export const dirOf = (n: number, i: number, j: number): 1 | -1 => ((j - i + n) % n <= n / 2 ? 1 : -1);
 /** Can troops form up or come down on block i (not open water, unless a district is built on it)? */
 export const passable = (b: Block) => b.terrain !== "water" || !!b.district;
-/** Months to walk from block i onto j next door (open sea is slow going for everyone). */
+/** Months to walk from block i onto j next door (open sea is slow going for everyone); `engineers`: the stack climbs. */
 export function walkCost(blocks: Block[], i: number, j: number, engineers = false) {
   const b = blocks[j];
   return GROUND.walk + (passable(b) ? 0 : GROUND.water)
@@ -362,17 +405,23 @@ export function muster(s: GameState, units: number, specialists = true, block = 
   const why = checkMuster(s, units, block);
   if (why) throw new Error(why);
   const troops = specialists ? { ...(s.troops ?? {}) } : {};
-  return addStack({ ...s, units: r2((s.units ?? 0) - units), troops: specialists ? {} : s.troops }, block, units, troops);
+  const out = addStack({ ...s, units: r2((s.units ?? 0) - units), troops: specialists ? {} : s.troops, wear: specialists ? undefined : s.wear }, block, units, troops);
+  return specialists && s.wear ? { ...out, stacks: out.stacks!.map((x, k) => (x.block === block && x.to === undefined && out.stacks!.findIndex((y) => y.block === block && y.to === undefined) === k ? { ...x, wear: addWear(x, s) } : x)) } : out;
 }
 /** What splitting stack x by `how` takes away: half of everything ("half", whole units), or its guns with a quarter of
- *  its infantry as their escort ("guns"). Null if that leaves either side empty. */
-export function splitPart(x: Stack, how: "half" | "guns"): { units: number; troops: Troops } | null {
+ *  its infantry as their escort ("guns"), or its mechs alone, free to climb ("mechs"). Null if that leaves either side empty. */
+export type SplitHow = "half" | "guns" | "mechs";
+export function splitPart(x: Stack, how: SplitHow): { units: number; troops: Troops } | null {
   const troops: Troops = {};
   let units: number;
   if (how === "guns") {
     if (!(x.troops.artillery ?? 0)) return null;
     troops.artillery = x.troops.artillery;
     units = Math.floor(x.units / 4);
+  } else if (how === "mechs") {
+    if (!(x.troops.mech ?? 0)) return null;
+    troops.mech = x.troops.mech;
+    units = 0;
   } else {
     units = Math.floor(x.units / 2);
     for (const [k, v] of Object.entries(x.troops) as [TroopId, number][]) if (Math.floor(v / 2)) troops[k] = Math.floor(v / 2);
@@ -382,17 +431,19 @@ export function splitPart(x: Stack, how: "half" | "guns"): { units: number; troo
 }
 /** Split stack `id` in two on its block (Tijmen 2026-12-13, "allowing splitting forces"): the part goes off as a new
  *  stack, standing still; both stay apart (no merging back) until mergeStacks. */
-export function splitStack(s: GameState, id: number, how: "half" | "guns"): GameState {
+export function splitStack(s: GameState, id: number, how: SplitHow): GameState {
   const x = stacksOf(s).find((y) => y.id === id), part = x && splitPart(x, how);
   if (!x || !part) return s;
   const rest = { ...x, units: r2(x.units - part.units), troops: Object.fromEntries(Object.entries(x.troops).map(([k, v]) => [k, (v ?? 0) - (part.troops[k as TroopId] ?? 0)]).filter(([, v]) => v)) as Troops, apart: true };
-  return { ...s, stacks: [...stacksOf(s).map((y) => (y.id === id ? rest : y)), { id: nextId(s), block: x.block, units: part.units, troops: part.troops, apart: true }] };
+  // the damage goes with the heaviest: the mechs (or the tanks, with no mechs)
+  const heavy = HEAVY_FIRST.find((k) => (x.troops[k] ?? 0) > 0), goes = !!x.wear && !!heavy && !(rest.troops[heavy] ?? 0);
+  return { ...s, stacks: [...stacksOf(s).map((y) => (y.id === id ? { ...rest, wear: goes ? undefined : x.wear } : y)), { id: nextId(s), block: x.block, units: part.units, troops: part.troops, apart: true, ...(goes ? { wear: x.wear } : {}) }] };
 }
 /** Your stacks standing on `block` become one again (the first one's order holds). */
 export function mergeStacks(s: GameState, block: number): GameState {
   const here = stackAt(s, block);
   if (here.length < 2) return s;
-  const one: Stack = { ...here[0], units: r2(here.reduce((t, y) => t + y.units, 0)), troops: here.slice(1).reduce((t, y) => addT(t, y.troops), here[0].troops), apart: undefined };
+  const one: Stack = { ...here[0], units: r2(here.reduce((t, y) => t + y.units, 0)), troops: here.slice(1).reduce((t, y) => addT(t, y.troops), here[0].troops), apart: undefined, wear: here.reduce((t, y) => t + (y.wear ?? 0), 0) || undefined };
   return { ...s, stacks: [...stacksOf(s).filter((y) => y.block !== block), one] };
 }
 
@@ -401,7 +452,7 @@ export function standDown(s: GameState, id: number): GameState {
   const x = stacksOf(s).find((y) => y.id === id);
   if (!x || !own(s.blocks[x.block])) return s;
   const rest = stacksOf(s).filter((y) => y.id !== id);
-  return { ...s, units: r2((s.units ?? 0) + x.units), troops: addT(s.troops ?? {}, x.troops), stacks: rest.length ? rest : undefined };
+  return { ...s, units: r2((s.units ?? 0) + x.units), troops: addT(s.troops ?? {}, x.troops), wear: addWear(s, x), stacks: rest.length ? rest : undefined };
 }
 /** Hit a colony's troops for `power`: the garrison first, then its stacks (bombardment). */
 export function hitArmy(s: GameState, power: number): GameState {
@@ -419,7 +470,7 @@ export function hitArmy(s: GameState, power: number): GameState {
 
 /** Terrain in a fight for block `to`, attacked from block `from` next door: multipliers on each side's strength, and
  *  what makes them (for the tooltip). `home`: the defender holds the block (its forts, dome and city count). */
-export function fightMods(v: GameState | Block[], from: number, to: number, home: boolean, engineers = false): { atk: number; def: number; why: { what: string; side: "atk" | "def"; pct: number }[] } {
+export function fightMods(v: GameState | Block[], from: number, to: number, home: boolean, engineers = false, mechs = false): { atk: number; def: number; why: { what: string; side: "atk" | "def"; pct: number }[] } {
   const blocks = Array.isArray(v) ? v : v.blocks, T = GROUND.terrain, a = blocks[from], b = blocks[to], n = blocks.length, why: { what: string; side: "atk" | "def"; pct: number }[] = [];
   if (home) {
     const fort = defenceOf(b).fort + (b.district ? DISTRICT[b.district]?.fort ?? 0 : 0);
@@ -429,7 +480,7 @@ export function fightMods(v: GameState | Block[], from: number, to: number, home
   }
   const d = b.height - a.height;
   if (d) why.push({ what: d > 0 ? "Holding the high ground" : "Attacking downhill", side: d > 0 ? "def" : "atk", pct: Math.min(T.heightMax, Math.abs(d) * T.height) });
-  if (d >= CLIFF && !engineers) why.push({ what: "Up a cliff", side: "def", pct: T.cliff });
+  if (d >= CLIFF && !engineers && !mechs) why.push({ what: "Up a cliff", side: "def", pct: T.cliff });
   if (!passable(a)) why.push({ what: "Attacking from the sea", side: "atk", pct: T.water - 1 });
   const mul = (side: "atk" | "def") => why.filter((w) => w.side === side).reduce((m, w) => m * (1 + w.pct), 1);
   return { atk: mul("atk"), def: mul("def"), why };
@@ -472,12 +523,12 @@ export function march(views: GroundView[], atWar: (a: string, b: string) => bool
       const update = (st: GameState, fn: (y: Stack) => Stack) => ({ ...st, stacks: stacksOf(st).map((y) => (ids.includes(y.id) ? fn(y) : y)) });
       if (h && h !== X && !atWar(X, h)) { set(X, update(sx, (y) => ({ ...y, to: undefined, push: undefined }))); continue; }
       const foe = vs.find((v) => v.by !== X && atWar(X, v.by) && (h === v.by || stackAt(v.state, k).length > 0));
-      const eng = movers.some((y) => (y.troops.engineer ?? 0) > 0), from = movers[0].block;
+      const eng = movers.some((y) => (y.troops.engineer ?? 0) > 0), mech = movers.some((y) => (y.troops.mech ?? 0) > 0), from = movers[0].block;
       if (!foe) {
         // walking: each stack on its own clock
         set(X, update(sx, (y) => {
           const p = (y.push ?? 0) + 1;
-          if (p < walkCost(sx.blocks, y.block, k, (y.troops.engineer ?? 0) > 0)) return { ...y, push: p };
+          if (p < walkCost(sx.blocks, y.block, k, climbs(y))) return { ...y, push: p };
           return { ...y, block: k, face: dirOf(sx.blocks.length, y.block, k), push: undefined, to: y.to === k ? undefined : y.to };
         }));
         continue;
@@ -489,7 +540,7 @@ export function march(views: GroundView[], atWar: (a: string, b: string) => bool
       const A = movers.reduce((t, y) => t + strength(y), 0);
       const D = guard.reduce((t, y) => t + strength(y), 0) + (home ? strength(sy) : 0);
       // terrain: each side hits (and holds) as hard as its strength times its multiplier
-      const m = fightMods(sx, from, k, home, eng);
+      const m = fightMods(sx, from, k, home, eng, mech);
       const hitA = spread(movers, D * m.def * GROUND.attrition);
       let left = A * m.atk * GROUND.attrition;
       const gp = guard.reduce((t, y) => t + strength(y), 0);
@@ -502,7 +553,7 @@ export function march(views: GroundView[], atWar: (a: string, b: string) => bool
       const ev: GroundEvent = { by: X, foe: Y, from, block: k, lost: r2(A - a2 + D - d2) };
       if (a2 * m.atk > d2 * m.def && a2 >= 1) {
         const p = Math.max(...movers.map((y) => y.push ?? 0)) + (movers.some((y) => (y.troops.armor ?? 0) > 0) ? 2 : 1);
-        const cost = home ? stepCost(sx, from, k, eng) : walkCost(sx.blocks, from, k, eng);
+        const cost = home ? stepCost(sx, from, k, eng, mech) : walkCost(sx.blocks, from, k, eng || mech);
         if (p >= cost) {
           // taken: Y's stacks there fall back onto Y's land next door, or are lost
           const n = sx.blocks.length, back = neighbours(n, k).find((j) => holderIn({ by: Y, state: sy }, j) === Y && j !== k);
@@ -533,6 +584,8 @@ export function shellMod(blocks: Block[], i: number, j: number) {
   const d = blocks[j].height - blocks[i].height, A = GROUND.artillery;
   return d >= CLIFF ? A.cliff : d < 0 ? 1 + A.high : 1;
 }
+/** Shells find tall targets: how much harder they hit these troops, by the mechs' share of their strength. */
+export const mechTarget = (x: { units?: number; troops?: Troops }) => 1 + (GROUND.artillery.mech - 1) * ((x.troops?.mech ?? 0) * POWER.mech) / Math.max(1, strength({ units: x.units, troops: x.troops }));
 /** Every side's artillery fire on one planet this month (worked out together, before any of it lands): each stack's
  *  guns hit the strongest enemy stack in reach, else the garrison of the nearest enemy block in reach; the garrison's
  *  guns hit the strongest enemy stack in reach of its own land. Pure: the rules and the planet view both use it. */
@@ -558,23 +611,23 @@ export function shellsOf(views: GroundView[], atWar: (a: string, b: string) => b
       }
       return best;
     };
-    const fire = (from: number, block: number, foe: string, guns: number, stack?: number) =>
-      out.push({ by: v.by, foe, from, block, guns, power: r2(guns * GROUND.artillery.shell * shellMod(s.blocks, from, block)), ...(stack !== undefined ? { stack } : {}) });
+    const fire = (from: number, block: number, foe: string, guns: number, at: { units?: number; troops?: Troops }, stack?: number) =>
+      out.push({ by: v.by, foe, from, block, guns, power: r2(guns * GROUND.artillery.shell * shellMod(s.blocks, from, block) * mechTarget(at)), ...(stack !== undefined ? { stack } : {}) });
     for (const x of shooters) {
       const guns = x.troops.artillery!, hit = stackIn([x.block], 1);
-      if (hit) { fire(x.block, hit.y.block, hit.f.by, guns, hit.y.id); continue; }
+      if (hit) { fire(x.block, hit.y.block, hit.f.by, guns, hit.y, hit.y.id); continue; }
       // no troops in reach: the nearest enemy block in reach whose garrison still stands
       const near = s.blocks.map((_, k) => k).filter((k) => { const d = ringDist(n, x.block, k); return d >= 1 && d <= range; })
         .sort((a, b) => ringDist(n, x.block, a) - ringDist(n, x.block, b) || a - b);
       for (const k of near) {
         const f = foes.find((g) => holderIn(v, k) === g.by);
-        if (f && strength(f.state) >= 1 && !domed.get(f.by)!(k)) { fire(x.block, k, f.by, guns); break; }
+        if (f && strength(f.state) >= 1 && !domed.get(f.by)!(k)) { fire(x.block, k, f.by, guns, f.state); break; }
       }
     }
     if (garrisonGuns) {
       const mine = s.blocks.map((b, k) => (own(b) ? k : -1)).filter((k) => k >= 0);
       const hit = mine.length ? stackIn(mine, 0) : null;
-      if (hit) fire(hit.from, hit.y.block, hit.f.by, garrisonGuns, hit.y.id);
+      if (hit) fire(hit.from, hit.y.block, hit.f.by, garrisonGuns, hit.y, hit.y.id);
     }
   }
   return out;
@@ -610,7 +663,7 @@ export function groundOrders(views: GroundView[], by: string, atWar: (a: string,
     const f = enemyAt(k)!, h = holderIn(me, k);
     return stackAt(f.state, k).reduce((t, y) => t + strength(y), 0) + (h === f.by ? strength(f.state) : 0);
   };
-  const edge = (x: Stack, k: number) => { const md = fightMods(s, x.block, k, holderIn(me, k) !== null, (x.troops.engineer ?? 0) > 0); return strength(x) * md.atk >= defence(k) * md.def * GROUND.aiEdge; };
+  const edge = (x: Stack, k: number) => { const md = fightMods(s, x.block, k, holderIn(me, k) !== null, (x.troops.engineer ?? 0) > 0, (x.troops.mech ?? 0) > 0); return strength(x) * md.atk >= defence(k) * md.def * GROUND.aiEdge; };
   for (const x of stacksOf(s)) {
     if (x.to !== undefined) continue;
     const reach = targets.map((k) => ({ k, path: routeOf(s.blocks, x.block, k) })).filter((t) => t.path).sort((a, b) => a.path!.length - b.path!.length || a.k - b.k);

@@ -21,13 +21,14 @@ import { quote } from "../rules/trade.ts";
 import { idxOf, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import type { Route } from "../rules/logistics.ts";
 import { OUTPUTS } from "../rules/types.ts";
-import type { Action, Layer, Resource } from "../rules/types.ts";
+import type { Action, Layer, Resource, UnitId } from "../rules/types.ts";
+import type { SplitHow } from "../rules/ground.ts";
 import { checkWin, feedback, orderFeedback, reject } from "./feedback.ts";
 import { closeMenu, damageLine, menuAction, menuEl, openMenu } from "./menu.ts";
 import { copyLog, ring, sfx, shake, toast, toastLog, toggleMute } from "./fx.ts";
 import { HOTKEYS, render, renderNewGame, TOOL_TEXT, toolKey } from "./render.ts";
 import { actionFor, clockRuns, resetEmpire, SIDE_TABS, rewind, rewindPoint, sameTarget, save, saveArt, ui, viewable } from "./state.ts";
-import { checkMove, checkRecruit, mergeStacks, muster, recruit, musterSite, orderMove, setLevy, splitStack, standDown } from "../rules/ground.ts";
+import { checkMove, checkRecruit, mergeStacks, muster, recruit, cancelRecruit, TROOP_BY_ID, musterSite, orderMove, setLevy, splitStack, standDown } from "../rules/ground.ts";
 import { moveHint, pickedStack } from "./ground.ts";
 import { checkProbeFly, checkProbeTo, checkRedirect, flyProbe, landed, probeHeight, redirectShip, sendProbe, withColony } from "../rules/empire.ts";
 import { elementOf } from "./target.ts";
@@ -484,10 +485,14 @@ document.addEventListener("click", (e) => {
     if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = unload(ui.empire, p, null); ui.army = null; save(); sfx.click(); toast("🪖 The army came down into the garrison", "info"); }
   }
   else if (el.dataset.recruit) {
-    const [k, i] = el.dataset.recruit.split(":").map(Number), c = colonyOn(ui.empire, k);
-    const st = k === ui.colony ? ui.state : c?.state, why = st ? checkRecruit(st, i) : "No colony";
+    const [p, at, unit] = el.dataset.recruit.split(":"), k = Number(p), i = Number(at), u = unit as UnitId;
+    const st = k === ui.colony ? ui.state : colonyOn(ui.empire, k)?.state, why = st ? checkRecruit(st, i, u) : "No colony";
     if (why || !st) { sfx.error(); toast(why ?? "No colony", "bad"); }
-    else { if (k === ui.colony) ui.state = recruit(st, i); else ui.empire = withColony(ui.empire, k, recruit(st, i)); save(); sfx.build(); toast(`🪖 Recruiting on block ${i + 1}: they form up there when trained`, "good"); }
+    else { if (k === ui.colony) ui.state = recruit(st, i, u); else ui.empire = withColony(ui.empire, k, recruit(st, i, u)); save(); sfx.build(); toast(`🪖 ${TROOP_BY_ID[u].name} in training: they form up on block ${i + 1}`, "good"); }
+  }
+  else if (el.dataset.unrecruit) {
+    const [k, i, n] = el.dataset.unrecruit.split(":").map(Number), st = k === ui.colony ? ui.state : colonyOn(ui.empire, k)?.state;
+    if (st) { if (k === ui.colony) ui.state = cancelRecruit(st, i, n); else ui.empire = withColony(ui.empire, k, cancelRecruit(st, i, n)); save(); sfx.click(); }
   }
   else if (el.dataset.opts !== undefined) { ui.opts = !ui.opts; sfx.click(); }
   else if (el.dataset.mute !== undefined) toggleMute();
@@ -655,7 +660,7 @@ document.addEventListener("click", (e) => {
       if (el.dataset.muster) { const musterAt = musterSite(st); put(muster(st, Number(el.dataset.muster))); sfx.build(); const x = colonyOn(ui.empire, k)!.state.stacks?.find((y) => y.block === musterAt && y.to === undefined); if (x) { if (ui.colony !== k) viewColony(k); ui.stack = x.id; } toast("🪖 Troops formed up: right-click a block to send them", "good"); }
       else if (el.dataset.stackpick) { const id = Number(el.dataset.stackpick), pick = ui.stack === id ? null : id; if (pick !== null && ui.colony !== k) viewColony(k); ui.stack = pick; sfx.click(); }
       else if (el.dataset.stackstop) { const id = Number(el.dataset.stackstop), x = st.stacks?.find((y) => y.id === id); if (x) put(orderMove(st, id, x.block)); sfx.click(); }
-      else if (el.dataset.split) { const id = Number(el.dataset.sid), next = splitStack(st, id, el.dataset.split as "half" | "guns"); put(next); ui.stack = Math.max(...(next.stacks ?? []).map((y) => y.id)); sfx.click(); toast("🪖 Split: the new stack is picked, right-click a block to send it", "good"); }
+      else if (el.dataset.split) { const id = Number(el.dataset.sid), next = splitStack(st, id, el.dataset.split as SplitHow); put(next); ui.stack = Math.max(...(next.stacks ?? []).map((y) => y.id)); sfx.click(); toast("🪖 Split: the new stack is picked, right-click a block to send it", "good"); }
       else if (el.dataset.merge) { put(mergeStacks(st, Number(el.dataset.merge))); ui.stack = colonyOn(ui.empire, k)!.state.stacks?.find((y) => y.block === Number(el.dataset.merge))?.id ?? null; sfx.click(); }
       else if (el.dataset.board) { const id = Number(el.dataset.board), now = !checkBoard(ui.empire, k, id); ui.empire = callTransports(ui.empire, k, id); save(); if (ui.stack === id) ui.stack = null; sfx.orbit(); toast(now ? "⬆ Troops aboard the transports: pick the army to send it" : "⬆ Transports on their way down to low orbit over the troops: they board when they get there", "good"); }
       else if (el.dataset.standdown) { put(standDown(st, Number(el.dataset.standdown))); if (ui.stack === Number(el.dataset.standdown)) ui.stack = null; sfx.click(); }

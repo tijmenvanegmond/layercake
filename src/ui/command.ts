@@ -28,6 +28,7 @@ import { CX, CY, RES_SHORT } from "./util.ts";
 import { esc } from "./esc.ts";
 import { minerCount, minerRow } from "./mining.ts";
 import { blockadeLine, garrisonBody } from "./war.ts";
+import { unitChips, unitText } from "./units.ts";
 import { stackBody, stackDoing } from "./ground.ts";
 import { garrisonCap } from "../rules/ground.ts";
 import { underWay } from "../rules/bodies.ts";
@@ -65,7 +66,7 @@ export function armies(): ArmyRow[] {
   return [...out, ...moving.values()];
 }
 const pods = (a: { units: number; troops: Troops }) => Math.round(a.units + Object.values(a.troops).reduce((t, v) => t + (v ?? 0), 0));
-const troopMix = (t: Troops) => Object.entries(t).filter(([, v]) => (v ?? 0) > 0).map(([k, v]) => ` · ${v} ${k}`).join("");
+const troopMix = (t: Troops) => (Object.values(t).some((v) => v) ? ` · ${unitText({ troops: t })}` : "");
 /** Is this planet an enemy colony you are at war with? */
 const enemyColony = (p: number) => { const r = rivalOn(ui.empire, p); return !!r?.war && r.colonies.some((c) => c.planet === p && c.state.phase === "colony"); };
 const ownColony = (p: number) => { const c = colonyOn(ui.empire, p); return !!c && landed(c); };
@@ -404,7 +405,7 @@ function probeBody(d: Probe) {
 /** The picked army: its troops and strength, the main verbs (drop, or unload onto a block / into the garrison) and the fleets carrying it. */
 function armyBody(a: ArmyRow) {
   const l = a.lander!, p = a.planet, fs = carriersOf(p);
-  let html = `<div class="row ptitle"><span class="fstats"><span title="${Math.floor(l.units)} infantry${troopMix(l.troops)}, aboard ${l.ships.length} transport${l.ships.length > 1 ? "s" : ""}">🪖${pods(l)}</span><span title="Ground strength">◆${Math.round(strength(l))}</span></span>${ZOOM_BTN(`army:${p}`)}</div>`;
+  let html = `<div class="row ptitle"><span class="fstats"><span title="${unitText(l)}, aboard ${l.ships.length} transport${l.ships.length > 1 ? "s" : ""}">${unitChips(l)}</span><span title="Ground strength">◆${Math.round(strength(l))}</span></span>${ZOOM_BTN(`army:${p}`)}</div>`;
   if (exposedAt(ui.empire, p)) html += `<div class="neg fcargo" title="Enemy warships here and none of yours: they shoot the transports once your warships are gone">⚠ unescorted</div>`;
   let verbs = "";
   if (enemyColony(p)) {

@@ -589,3 +589,10 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - The system map draws each side's freighters beside their planet with a count, and a dotted line to where each one jumps next. The galaxy map shows a count per system, and the planet view shows them at the depot they dock at. The tooltip says what each one carries and when it jumps, and a docked one whose route is stuck says why.
 - Not yet: raiding freighters, or freighters taking a slot in battles.
 
+
+## Mechs and the unit overhaul (2026-12-24)
+- Tijmen: "Mechs!, lets do a small unit overhaul, their sprites and general how you recruit them", then "different drop animations for diffrent units".
+- Mechs: the top ground unit (War Factory + Mech Walkers research). As strong as 8 infantry, one at a time, dear, and 4 seats on a transport. On their own they walk over cliffs. Artillery hits them twice as hard.
+- Recruiting: one card per unit under Forces. Buildings unlock units instead of making one every few months. Up to 3 orders wait per military district, and a cancelled one is paid back.
+- Every ground unit is redrawn as one family, with walk and fire frames, and lands its own way.
+- Heavy units no longer shrug off small hits: damage stays on them and mends over a few months.

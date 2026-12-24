@@ -1,19 +1,19 @@
 // War in the UI: warship lines on colony panels, fleets on the galaxy map, and the fleet orders on the galaxy panel.
 // The rules live in ../rules/war.ts; this only draws them and offers the buttons (handled in input.ts).
-import { RECRUIT, GROUND, LAYERS, POP, SHARED, SHIP_CLASS_IDS, SHIP_CLASSES } from "../rules/data.ts";
-import { armyStrength, checkRecruit, dirOf, draftable, fronts, garrisonCap, recruitSize, routeOf, trainingOn } from "../rules/ground.ts";
-import type { Resource } from "../rules/types.ts";
-import { RES_SHORT } from "./util.ts";
-import type { Troops } from "../rules/types.ts";
-import { atWarWith, checkBoardGarrison, seatsLow, transportsOver, checkTribute, colonyOn, othersOn, over, RIVAL_BY_ID, rivalOn, stationed } from "../rules/empire.ts";
+import { GROUND, LAYERS, POP, SHARED, SHIP_CLASS_IDS, SHIP_CLASSES } from "../rules/data.ts";
+import { armyStrength, dirOf, draftable, fronts, garrisonCap, routeOf } from "../rules/ground.ts";
+import type { TroopId, UnitId } from "../rules/types.ts";
+import { atWarWith, checkBoardGarrison, seatsLow, transportsOver, checkTribute, colonyOn, othersOn, over, RIVAL_BY_ID, rivalOn, shellingOf, stationed } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { layerOf, maxHp, overPlanet } from "../rules/war.ts";
-import { buildingsOn, CLASS_BY_ID, hasBuilding, isMilitary, ringDist } from "../rules/engine.ts";
+import { buildingsOn, CLASS_BY_ID, hasBuilding, ringDist } from "../rules/engine.ts";
 import type { Warship } from "../rules/war.ts";
 import { systemXY } from "./galaxy.ts";
 import { planetPos } from "./system.ts";
 import { ang, bands, CX, CY, layerName, T0, xy } from "./util.ts";
+import { HEAVY, isHeavy, recruitCards, unitChips, unitText } from "./units.ts";
+import type { Act } from "./units.ts";
 import { groundStrength, musterRow, stacksSvg } from "./ground.ts";
 import { landingBlock } from "./arcade.ts";
 import type { GameState } from "../rules/types.ts";
@@ -32,20 +32,26 @@ const enemiesAt = (s: number) => (ui.empire.known.includes(s) ? ui.empire.rivals
 export const holderColor = (id: string) => (id === "player" ? YOU : RIVAL_BY_ID[id]?.color ?? "#e06060");
 export const holderName = (id: string) => (id === "player" ? "your troops" : `${RIVAL_BY_ID[id]?.name ?? "enemy"} troops`);
 const units = (x: number) => Math.floor(x);
-const TROOP_ICON: Record<string, string> = { armor: "armor", engineer: "engineer", commando: "commando", artillery: "artillery" };
-/** " · 2 armor · 1 engineer" for a specialist mix. */
-const mix = (t: Troops | undefined) => Object.entries(t ?? {}).filter(([, v]) => (v ?? 0) > 0).map(([k, v]) => ` · ${v} ${TROOP_ICON[k]}${v! > 1 && k !== "armor" && k !== "artillery" ? "s" : ""}`).join("");
-
 /** Troops standing on the ring for the pixel art: each stack on its block (a few figures per type, so the mix reads at
  *  a glance), and a guard or two from each side's garrison by its cities. */
-export interface Soldier { block: number; kind: "infantry" | "armor" | "engineer" | "commando" | "artillery"; color: string; slot: number; face: 1 | -1 }
+export interface Soldier { block: number; kind: UnitId; color: string; slot: number; face: 1 | -1; act: Act;
+  /** Art pixels in from the block's edge (the small ones; a mech, tank or gun stands in the middle). */
+  at: number }
 /** Within this many blocks, troops standing still turn to face the nearest enemy. */
 const FACE_ENEMY = 4;
 export function armyOnRing(planet: number, s: GameState): Soldier[] {
   if (s.phase !== "colony") return [];
   const out: Soldier[] = [], used = new Map<number, number>();
-  let face: 1 | -1 = 1;
-  const add = (block: number, kind: Soldier["kind"], color: string) => { const k = used.get(block) ?? 0; if (k >= 6) return; used.set(block, k + 1); out.push({ block, kind, color, slot: k, face }); };
+  let face: 1 | -1 = 1, act: Act = "idle";
+  const shelling = shellingOf(ui.empire, planet);
+  // where the crowd stands: spread over the block, or at the edges of a mech, tank or gun
+  const SPOTS = [0, 6, 11], ASIDE = [0, 11];
+  const add = (block: number, kind: UnitId, color: string) => {
+    const k = used.get(block) ?? 0, big = isHeavy(kind), beside = out.some((u) => u.block === block && isHeavy(u.kind));
+    if (big ? beside : k >= (beside ? ASIDE : SPOTS).length) return;
+    if (!big) used.set(block, k + 1);
+    out.push({ block, kind, color, slot: k, face, act, at: (beside ? ASIDE : SPOTS)[k] ?? 0 });
+  };
   const sides = [{ by: "player", st: s }, ...othersOn(ui.empire, planet).map((o) => ({ by: o.by, st: o.state }))];
   const n = s.blocks.length;
   // which way troops face (Tijmen 2026-12-16): where they march, else the nearest enemy close by, else their last step
@@ -64,12 +70,20 @@ export function armyOnRing(planet: number, s: GameState): Soldier[] {
       if ((by !== "player" && !(s.blocks[x.block]?.vision >= 1)) || x.block === landingBlock()) continue;
       const next = x.to !== undefined ? routeOf(s.blocks, x.block, x.to)?.[0] : undefined;
       face = next !== undefined ? dirOf(n, x.block, next) : toward(x.block, foes, x.face);
-      const t = x.troops;
-      const want: [Soldier["kind"], number][] = [["armor", Math.min(1, t.armor ?? 0)], ["engineer", Math.min(1, t.engineer ?? 0)], ["commando", Math.min(1, t.commando ?? 0)], ["artillery", Math.min(1, t.artillery ?? 0)], ["infantry", Math.min((t.armor ?? 0) ? 1 : 4, Math.ceil(x.units / 4))]]; // one tank and one soldier beside it, so it reads
-      for (const [kind, count] of want) for (let c = 0; c < count; c++) add(x.block, kind, color);
+      const t = x.troops, guns = shelling.some((sh) => sh.by === by && sh.stack !== undefined && sh.from === x.block) || shelling.some((sh) => sh.by === by && sh.from === x.block);
+      const clash = next !== undefined && foes.includes(next);
+      // one big one a block (the guns while they shell, else the heaviest), then a few of the rest beside it
+      const heavy = guns && t.artillery ? "artillery" : HEAVY.find((k) => k !== "infantry" && (t[k as TroopId] ?? 0) > 0);
+      act = heavy === "artillery" && guns ? "fire" : clash ? "fire" : next !== undefined ? "walk" : "idle";
+      if (heavy) add(x.block, heavy, color);
+      act = clash ? "fire" : next !== undefined ? "walk" : "idle";
+      if (t.engineer) add(x.block, "engineer", color);
+      if (t.commando) add(x.block, "commando", color);
+      for (let c = 0; c < Math.min(heavy ? 2 : 3, Math.ceil(x.units / 4)); c++) add(x.block, "infantry", color);
+      act = "idle";
     }
-    // the garrison: a guard by each city while it has troops, its tanks by its War Factories (else its cities), its
-    // guns by its Artillery Parks
+    // the garrison: a guard by each city while it has troops, its tanks and mechs by its War Factories (else on open
+    // ground), its guns by its Artillery Parks
     const theirs = (i: number) => (by === "player" ? s.blocks[i].owned && !s.blocks[i].holder : s.blocks[i].holder === by);
     // where the garrison's tanks and guns park: by the building that trains them, else on open ground of theirs nearest a
     // city (not in front of the city's own towers)
@@ -79,13 +93,14 @@ export function armyOnRing(planet: number, s: GameState): Soldier[] {
     const homes = (id: string) => { const at = s.blocks.map((b, i) => (theirs(i) && hasBuilding(b, id) ? i : -1)).filter((i) => i >= 0); return [...at, ...open]; };
     if ((st.units ?? 0) >= 1) s.blocks.forEach((b, i) => { if (b.district === "city" && theirs(i)) { face = toward(i, foes, 1); add(i, "infantry", color); } });
     // one each per block, so they don't pile up
-    for (const [kind, id] of [["armor", "war_factory"], ["artillery", "artillery_park"]] as const) {
-      const at = homes(id).filter((i) => !out.some((u) => u.block === i && u.kind === kind));
-      for (let k = 0; k < Math.min(at.length, st.troops?.[kind] ?? 0); k++) { face = toward(at[k], foes, 1); add(at[k], kind, color); }
+    for (const [kind, id] of [["mech", "war_factory"], ["armor", "war_factory"], ["artillery", "artillery_park"]] as const) {
+      const at = homes(id).filter((i) => !out.some((u) => u.block === i && isHeavy(u.kind)));
+      for (let k = 0; k < Math.min(at.length, st.troops?.[kind] ?? 0); k++) { face = toward(at[k], foes, 1); act = shelling.some((sh) => kind === "artillery" && sh.by === by && sh.from === at[k]) ? "fire" : "idle"; add(at[k], kind, color); }
+      act = "idle";
     }
   }
-  // tanks last: drawn over the soldiers round them
-  return out.sort((a, b) => +(a.kind === "armor") - +(b.kind === "armor"));
+  // the big ones first: their crowd stands in front
+  return out.sort((a, b) => +isHeavy(b.kind) - +isHeavy(a.kind));
 }
 
 /** A colony's garrison, opened under its row in the Forces tab: what it holds (how it is raised in the tip), the levy
@@ -95,13 +110,13 @@ export function garrisonBody(k: number) {
   const s = colonyOn(ui.empire, k)?.state;
   if (!s || s.phase !== "colony") return "";
   const spare = draftable(s);
-  const tip = `${units(s.units ?? 0)}/${units(garrisonCap(s))} infantry${mix(s.troops)}, ${groundStrength(k)}. Cities raise ${GROUND.raise} infantry a month per level, up to ${GROUND.cap} per level (Barracks hold more). Every recruit is drafted from your pops: ${POP.infantry} pop per infantry, ${POP.specialist} per specialist, and never below ${POP.reserve} pops. War Factories, Barracks and Commando Schools train the specialists. Armies are recruited at military districts and Military Cities`;
-  let html = `<div class="fstats" title="${tip}"><span>🪖${units(s.units ?? 0)}/${units(garrisonCap(s))}${mix(s.troops)}</span><span>◆${Math.round(armyStrength(s))}</span>${spare < 1 ? `<span class="neg">no pops to draft</span>` : ""}</div>`;
+  const tip = `${unitText(s)} in the garrison (room for ${units(garrisonCap(s))} infantry), ${groundStrength(k)}. Cities raise ${GROUND.raise} infantry a month per level, up to ${GROUND.cap} per level (Barracks hold more). Every recruit is drafted from your pops: ${POP.infantry} pop per infantry, ${POP.specialist} per specialist, and never below ${POP.reserve} pops. Military districts and Military Cities recruit everything else`;
+  let html = `<div class="fstats" title="${tip}"><span>🪖${units(s.units ?? 0)}/${units(garrisonCap(s))}</span>${unitChips({ troops: s.troops })}<span>◆${Math.round(armyStrength(s))}</span>${spare < 1 ? `<span class="neg">no pops to draft</span>` : ""}</div>`;
   html += `<div class="row fverbs"><button data-levy="${s.levy ? "off" : "on"}" data-levyat="${k}" class="${s.levy ? "on" : ""}" title="${s.levy ? `Levy on. Click to stand it down: infantry over the normal cap go home and work again` : `Call a levy: cities raise infantry ${POP.levy.raise}x as fast and keep ${POP.levy.cap}x the garrison, drafting more of your pops`}">📯 Levy</button>`
     + (transportsOver(ui.empire, "player", k).length
       ? (() => { const why = checkBoardGarrison(ui.empire, k); return `<button data-boardg="${k}" ${why ? `disabled title="${why}"` : `title="Board the garrison onto the transports in low orbit (${seatsLow(ui.empire, k)} seats free): then pick the army and right-click where it goes"`}>⬆ Board</button>`; })()
       : `<button data-goyard title="Transports carry armies to other worlds: build them at the shipyard">⛴ Transports ›</button>`) + `</div>`;
-  html += recruitRows(k) + musterRow(k);
+  html += recruitCards(k, s) + musterRow(k);
   const chips = othersOn(ui.empire, k).map((o) => {
     const r = ui.empire.rivals.find((x) => x.id === o.by)!, held = s.blocks.filter((b) => b.holder === o.by).length, who = holderName(o.by).replace(" troops", "");
     const touching = fronts(s, o.by);
@@ -112,21 +127,6 @@ export function garrisonBody(k: number) {
   if (chips) html += `<div class="row chips">${chips}</div>`;
   // a ground war here: the invasion panel (troop ships waiting overhead, drops, bombardment, cover)
   return html;
-}
-
-/** Recruiting (ground.ts recruit): a button per military district or Military City of yours, or the army training there. */
-function recruitRows(k: number): string {
-  const s = colonyOn(ui.empire, k)?.state;
-  if (!s) return "";
-  const cost = Object.entries(RECRUIT.cost).map(([r, v]) => `${v}${RES_SHORT[r as Resource]}`).join(" ");
-  const rows = s.blocks.map((b, i) => {
-    if (!b.owned || b.holder || !isMilitary(b)) return "";
-    const t = trainingOn(s, i), name = b.district === "military" ? `Military district ${i + 1}` : `Military City ${i + 1}`;
-    if (t) return `<span class="chip" title="${name}: an army of ${recruitSize(s, b)} training, ready in ${t.left} mo">🪖${recruitSize(s, b)} @${i + 1} ⏳${t.left}</span>`;
-    const why = checkRecruit(s, i);
-    return `<button data-recruit="${k}:${i}" ${why ? `disabled title="${why}"` : `title="Recruit at ${name}: ${recruitSize(s, b)} infantry (drafted from your pops when ready) and the specialists here form up on block ${i + 1}. ${cost}, ${RECRUIT.months} mo"`}>＋🪖${recruitSize(s, b)} @${i + 1}</button>`;
-  }).join("");
-  return rows ? `<div class="row fverbs">${rows}</div>` : "";
 }
 
 /** Who holds land on a planet (system map), with a coloured bar of the ring. */

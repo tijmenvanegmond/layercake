@@ -1,10 +1,10 @@
 // Population: growth, staffing, recruitment, war losses and migration. Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DISTRICTS, FLIGHT, GROUND, POP, RECRUIT } from "./data.ts";
+import { DISTRICTS, FLIGHT, GROUND, POP } from "./data.ts";
 import { apply, check, economy, hoverOver, newGame, popGrowth, settle, tick } from "./engine.ts";
 import { buildShip, checkBuildShip, colonyOn, tickEmpire, withColony } from "./empire.ts";
-import { checkRecruit, demobilise, garrisonCap, march, raise, recruit } from "./ground.ts";
+import { checkRecruit, demobilise, garrisonCap, march, raise, recruit, TROOP_BY_ID } from "./ground.ts";
 import { migrate, pull, push } from "./pops.ts";
 import { syncRing } from "./shared.ts";
 import type { Block, GameState } from "./types.ts";
@@ -19,6 +19,7 @@ function colony(spec: string[], pops: number | undefined, food = 500): GameState
     stock: { minerals: 500, food, alloys: 0, research: 0 }, orbitStock: { minerals: 0, food: 0, alloys: 0, research: 0 } };
 }
 
+const INFANTRY = TROOP_BY_ID.infantry.recruit;
 test("pops: a new game has none, landing sets down the colonists", () => {
   const s = newGame(5, 12, "continental");
   assert.equal(s.pops, 0);
@@ -104,11 +105,13 @@ test("recruitment drafts pops: infantry and specialists cost pops, never below t
   assert.equal(back.units, garrisonCap(base));
   assert.equal(back.levy, false);
   assert.ok(back.pops! > full.pops!, "the extra infantry go back to the pops");
-  // specialists cost a whole pop each
-  let b: GameState = { ...colony(["city", "farm", "-", "-"], 4), blocks: colony(["city", "farm", "-", "-"], 4).blocks.map((x, i) => (i === 0 ? { ...x, building: "barracks" } : x)), units: 99 };
-  b = raise({ ...b, tick: 0 });
-  assert.equal(b.troops?.engineer, 1);
-  assert.equal(b.pops, 4 - POP.specialist);
+  // specialists cost a whole pop each, once trained
+  const c = colony(["city", "farm", "-", "-"], 9), rich = { minerals: 500, food: 500, alloys: 500, research: 0 };
+  let b: GameState = { ...c, stock: rich, units: 99, blocks: c.blocks.map((x, i) => (i === 0 ? { ...x, level: 2, focus: "citadel", building: "barracks" } : x)) };
+  b = recruit(b, 0, "engineer");
+  for (let m = 0; m < TROOP_BY_ID.engineer.recruit.months; m++) b = raise({ ...b, tick: m });
+  assert.equal(b.stacks?.[0].troops.engineer, TROOP_BY_ID.engineer.recruit.size);
+  assert.equal(b.pops, 9 - TROOP_BY_ID.engineer.recruit.size * POP.specialist);
 });
 
 test("taking a city in ground war kills some of its people; the rest join the taker", () => {
@@ -160,11 +163,11 @@ test("colony ships take colonists, and armies take recruits: drafted from the po
   assert.match(checkRecruit(m.s, m.k)!, /pops to spare/);
   const rich = withMilitary({ ...s, pops: 10 });
   let t = recruit(rich.s, rich.k);
-  assert.equal(t.stock.minerals, rich.s.stock.minerals - (RECRUIT.cost.minerals ?? 0), "paid at once");
+  assert.equal(t.stock.minerals, rich.s.stock.minerals - (INFANTRY.cost.minerals ?? 0), "paid at once");
   assert.equal(t.pops, 10, "nobody drafted yet");
-  for (let k = 0; k < RECRUIT.months; k++) t = raise({ ...t, tick: t.tick + 1 });
-  assert.ok((t.stacks ?? []).some((x) => x.block === rich.k && x.units === RECRUIT.units), "the army stands on the district");
-  assert.ok((t.pops ?? 0) <= 10 - RECRUIT.units * POP.infantry + 1e-9, "its infantry were drafted from the pops");
+  for (let k = 0; k < INFANTRY.months; k++) t = raise({ ...t, tick: t.tick + 1 });
+  assert.ok((t.stacks ?? []).some((x) => x.block === rich.k && x.units === INFANTRY.size), "the army stands on the district");
+  assert.ok((t.pops ?? 0) <= 10 - INFANTRY.size * POP.infantry + 1e-9, "its infantry were drafted from the pops");
 });
 
 test("rivals manage it too: a levy while at war, stood down in peace", () => {

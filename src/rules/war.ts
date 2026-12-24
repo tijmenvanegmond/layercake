@@ -22,14 +22,14 @@
 // - Wars are between you and one rival (rivals don't fight each other yet). Rivals arm when relations sour, declare
 //   when hostile and armed, defend their systems and strike your nearest one, and sue for peace when beaten.
 import { addDebris, wreckOf } from "./debris.ts";
-import { DEFENCE, DIPLOMACY, JUMP, LAYERS, RIVALS, SHIP_CLASSES, WAR, WARSHIP } from "./data.ts";
+import { DEFENCE, DIPLOMACY, JUMP, LAYERS, RIVALS, SHIP_CLASSES, TROOPS, WAR, WARSHIP } from "./data.ts";
 import type { ShipClass } from "./data.ts";
 import { LIFTABLE, ORBITAL_BY_ID, orbitals } from "./engine.ts";
 import { laneNeighbours, pathBetween, pid, planetOf, sysOf } from "./galaxy.ts";
 import { navMonths, navSegs } from "./nav.ts";
 import type { Galaxy } from "./galaxy.ts";
 import type { Colony, Empire, Faction, Flight, Rival } from "./empire.ts";
-import type { GameState, Layer, LogEntry, Resource, Troops } from "./types.ts";
+import type { GameState, Layer, LogEntry, Resource, Troops, UnitId } from "./types.ts";
 import { berth, ringSize } from "./berths.ts";
 import { cameFrom, coverMask, entrySlot, inRange } from "./formations.ts";
 
@@ -85,8 +85,10 @@ export const jumping = (w: Warship) => w.to !== undefined;
 /** A ship with guns (a transport has none: it doesn't hold a system, blockade or escort anyone). */
 export const armed = (w: { cls?: ShipClass }) => classOf(w).attack > 0;
 export const isTransport = (w: { cls?: ShipClass }) => w.cls === "transport";
-/** Soldiers aboard a transport (one seat each). */
-export const aboard = (w: Warship) => (w.load ? w.load.units + Object.values(w.load.troops).reduce((t, v) => t + (v ?? 0), 0) : 0);
+/** Seats one of each kind of troops takes aboard a transport (TROOPS). */
+export const SEATS = Object.fromEntries(TROOPS.map((t) => [t.id, t.seats])) as Record<UnitId, number>;
+/** Seats taken aboard a transport. */
+export const aboard = (w: Warship) => (w.load ? w.load.units + Object.entries(w.load.troops).reduce((t, [k, v]) => t + (v ?? 0) * SEATS[k as UnitId], 0) : 0);
 export const layerOf = (w: Warship): Layer => w.layer ?? 1;
 /** The planet a parked ship sits over (a ship not yet placed counts as over the system's first planet). */
 export const overPlanet = (w: Warship) => w.planet ?? pid(w.at, 0);

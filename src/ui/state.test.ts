@@ -458,3 +458,17 @@ test("a version 38 save loads: every lane a side already uses gets a jump gate, 
   assert.deepEqual(gates.map((g) => [g.sys, g.toward]).sort(), [[home, n], [n, home]].sort(), "only the lane the warship came out by, both ways");
   assert.ok(gates.every((g) => g.by === "player"));
 });
+
+test("a version 39 save loads: armies in training are infantry, yours and the rivals'", () => {
+  let e = newEmpire(6);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const old = JSON.parse(JSON.stringify({ version: 39, empire: e, colony: a }));
+  old.empire.colonies[0].state.training = [{ block: 2, left: 3 }];
+  const rc = old.empire.rivals.flatMap((r: any) => r.colonies)[0];
+  rc.state.training = [{ block: 1, left: 1 }];
+  const s = migrate(old)!;
+  assert.equal(s.version, SAVE_VERSION);
+  assert.deepEqual(s.empire.colonies[0].state.training, [{ block: 2, left: 3, unit: "infantry" }]);
+  assert.deepEqual(s.empire.rivals.flatMap((r) => r.colonies)[0].state.training, [{ block: 1, left: 1, unit: "infantry" }]);
+});

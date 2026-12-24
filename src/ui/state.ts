@@ -22,7 +22,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 39;
+export const SAVE_VERSION = 40;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -299,7 +299,11 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   // v38 -> v39: jump gates (Tijmen 2026-12-19): lanes can only be flown through a gate; every lane a side already uses
   // gets one, so nothing gets stuck
   38: (s) => ({ ...s, version: 39, empire: gatesV39(s.empire) }),
+  // v39 -> v40: recruiting orders say which unit they train (Tijmen 2026-12-24): what was in training is infantry
+  39: (s) => ({ ...s, version: 40, empire: { ...trainingV40(s.empire), rivals: (s.empire.rivals ?? []).map(trainingV40) } }),
 };
+const trainingV40 = (f: any) => ({ ...f, colonies: (f.colonies ?? []).map((c: any) => (c.state?.training
+  ? { ...c, state: { ...c.state, training: c.state.training.map((t: any) => ({ ...t, unit: t.unit ?? "infantry" })) } } : c)) });
 /** v38 -> v39: a gate at both ends, built by that side, of every lane a side uses: on the way of anything in flight (ships,
  *  freight, drones, jumps), between its colony systems, and from where its warships are to its nearest colony system. */
 export function gatesV39(empire: any): any {
