@@ -28,7 +28,7 @@ export function alerts(e: Empire): Alert[] {
     if (s.blockaded) list.push({ kind: "bad", text: `${at} is blockaded`, go: { colony: c.planet, tab: "colony" } });
     // troops in the field: warned while there is still time to do something about it
     const l = s.stacks?.length ? larder(e, c.planet) : null, troops = !!l && (l.hungry || l.months < 12);
-    if (troops) list.push({ kind: l.hungry || l.months < 6 ? "bad" : "warn", text: `${at}: 🌾 ${l.hungry ? "troops are starving" : `troops' food runs out in ${l.months} mo`}${l.why ? `. ${l.why}` : ""}`, go: { colony: c.planet, tab: "military" } });
+    if (troops) list.push({ kind: l.hungry || l.months < 6 ? "bad" : "warn", text: `${at}: 🌾 ${l.hungry ? "troops are starving" : `troops' food runs out in ${l.months} mo`}${l.next ? `, more lands in ${l.next} mo` : ""}${l.why ? `. ${l.why}` : ""}`, go: { colony: c.planet, tab: "military" } });
     // (a foothold is its troops: that one line says it)
     const quiet = troops && s.beachhead;
     if (!quiet && eco.shortages.includes("food")) list.push({ kind: "bad", text: `${at} is starving`, go: { colony: c.planet, tab: "colony" } });

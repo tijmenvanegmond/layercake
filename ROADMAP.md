@@ -610,6 +610,7 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 ## Feeding an invasion (2026-12-24)
 - Tijmen: "it seems almost impossible to sustain feed an invasion force". Food for a landing ran out months before the first freighter could get there.
 - Transports now leave 14 months of food in the depot above the landing, on top of the 6 the pods bring. Freighters feed armies before anything else, and keep enough food on the way for the length of the trip.
+- A full depot no longer keeps food on the ground: goods over their share go down to make room for what is short.
 - Hold low orbit and your army eats. Lose it and the army lives on what is on the ground, then starves. Rivals play by the same rules.
 - Troops in the field show their months of food left, and the alerts warn a year ahead with what is stopping the freighters.
 

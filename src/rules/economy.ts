@@ -551,10 +551,11 @@ function economyOf(state: GameState): Economy {
   // goods with a launch order up only go down to make room when the depot is over capacity
   const liftedUp = new Set(lifts.filter((l) => l.up && l.amount > 0).map((l) => l.resource));
   /** Keep the depot from jamming: send down up to n units of goods nobody waits for, the most plentiful first.
-   *  Goods with a launch order up are only cleared when `any` (the depot is over capacity). Down launches are free. */
-  const clear = (n: number, any: boolean) => {
+   *  Goods with a launch order up are only cleared when `any` (the depot is over capacity). Down launches are free.
+   *  `keep`: what stays up of each good. */
+  const clear = (n: number, any: boolean, keep = keepUp) => {
     while (n >= 1 && cap.down - launch.usedDown >= 1) {
-      const spare = (k: Resource) => (any || !liftedUp.has(k) ? Math.floor(orb[k] - keepUp(k)) : 0);
+      const spare = (k: Resource) => (any || !liftedUp.has(k) ? Math.floor(orb[k] - keep(k)) : 0);
       const k = [...LIFTABLE].sort((a, b) => spare(b) - spare(a))[0];
       const amt = Math.min(n, spare(k), Math.floor(cap.down - launch.usedDown));
       if (amt < 1) return;
@@ -635,12 +636,16 @@ function economyOf(state: GameState): Economy {
     }
     launch.moved[i] = l.up ? amt : -amt;
   }
-  // 3. spare capacity feeds each fed good's depot share from what the surface can spare (never makes room for it);
-  //    a drained good never goes up
+  // 3. spare capacity feeds each fed good's depot share from what the surface can spare; a drained good never goes up.
+  //    In a full depot, goods beyond their own share go down to make room (Tijmen's save, 2026-12-24: 5,000 alloys over
+  //    their share kept 900,000 food on the ground, two months from a starving army)
+  const shareKept = (k: Resource) => Math.max(keepUp(k), depotTarget(state, k));
   for (const k of LIFTABLE) {
     const b = depotTarget(state, k);
     if (!feeds(k) || orb[k] >= b) continue;
-    note(k, up(k, Math.ceil(b - orb[k]), feedReserve(surfaceUse, k), "none"), "feeds the depot");
+    const n = Math.ceil(b - orb[k]), keep = feedReserve(surfaceUse, k);
+    if (!blocked) clear(Math.floor(Math.min(n, cap.up - launch.usedUp, sur[k] - keep)) - Math.floor(room - used()), false, shareKept);
+    note(k, up(k, n, keep, "none"), "feeds the depot");
   }
   for (const k of RESOURCES) {
     net[k] = r2(sur[k] - state.stock[k]);
