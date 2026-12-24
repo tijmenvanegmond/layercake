@@ -589,3 +589,7 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - The system map draws each side's freighters beside their planet with a count, and a dotted line to where each one jumps next. The galaxy map shows a count per system, and the planet view shows them at the depot they dock at. The tooltip says what each one carries and when it jumps, and a docked one whose route is stuck says why.
 - Not yet: raiding freighters, or freighters taking a slot in battles.
 
+
+## Cliffs are rock, not a marker line (2026-12-24)
+- Tijmen: "I dont like the weird orange lines we have for them". The dashed orange line is gone. A cliff is a rock face in the high block's own colour, lit or shaded by the sun, with an overhanging lip and fallen rock at its foot. The hover tip stays.
+- Mountains, volcanoes, ice and crystal spires are solid stone above the cliff's foot, and a bare mountain's slope runs straight into its cliff (Tijmen on an earlier try, PR 81: "mountain texture should work with a cliff"). One-level steps look as before.
