@@ -5,8 +5,8 @@ import { sysOf } from "../rules/galaxy.ts";
 import { knownTechs } from "../rules/research.ts";
 import { FLIGHT } from "../rules/data.ts";
 import { migrate, SAVE_VERSION } from "./state.ts";
-import { landFirst, rockyPlanets, fly } from "../rules/testkit.ts";
-import { FACTION_KEYS, sendShip, tickEmpire, withColony } from "../rules/empire.ts";
+import { landFirst, openEmpire, rockyPlanets, fly, withShip } from "../rules/testkit.ts";
+import { FACTION_KEYS, scoutAt, sendShip, spareShips, tickEmpire, withColony } from "../rules/empire.ts";
 
 test("a version 9 save gains an empty research queue and keeps its techs", () => {
   let e = newEmpire(3);
@@ -386,7 +386,7 @@ test("a version 33 save loads: a colony ship in orbit flies now, its satellites 
   let e = newEmpire(6);
   const [a, b] = rockyPlanets(e);
   e = landFirst(fly(sendShip(e, a)), a);
-  e = fly(sendShip({ ...e, ships: e.ships + 1 }, b));
+  e = fly(sendShip(withShip(e), b));
   const old = JSON.parse(JSON.stringify({ version: 33, empire: e, colony: a }));
   old.empire.colonies = old.empire.colonies.map((x: any) => { const { ship: _s, ...st } = x.state; return { ...x, state: { ...st, scansLeft: x.state.phase === "orbit" ? 2 : 0 } }; });
   delete old.empire.probes; delete old.empire.charts;
@@ -489,4 +489,25 @@ test("a version 40 save loads: city foci are specializations now, and what stand
   assert.ok(got.blocks.slice(0, 4).every((b) => b.building === "lab"));
   assert.deepEqual(got.queue[0].action, { kind: "focus", id: "foundry", block: 3 });
   assert.equal(s.empire.rivals.flatMap((r) => r.colonies)[0].state.blocks[0].focus, "foundry");
+});
+
+test("a version 41 save loads: colony ships waiting, in flight and in orbit become real ships, and the one in flight arrives when it would have", () => {
+  let e = openEmpire(6);
+  const [a, b, c] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  e = fly(sendShip(withShip(e), b));
+  const old: any = JSON.parse(JSON.stringify({ version: 41, empire: e, colony: a }));
+  const flying = { kind: "colony", from: a, to: c, depart: e.month, arrive: e.month + 3, path: [0] };
+  Object.assign(old.empire, { ships: 5, warships: [], navy: [], fleet: [flying] }); // two spare, one in flight, one in orbit, one landed
+  delete old.empire.colonies[1].ship;
+  for (const r of old.empire.rivals) r.ships = 1;
+  const s = migrate(old)!, em = s.empire;
+  assert.equal(s.version, SAVE_VERSION);
+  assert.ok(!("ships" in em) && em.rivals.every((r) => !("ships" in r)));
+  assert.deepEqual([em.warships.length, spareShips(em).length, scoutAt(em, b)?.planet, em.fleet.length], [4, 2, b, 0]);
+  assert.ok(em.warships.every((w) => em.navy.some((f) => f.id === w.fleet)), "each in a fleet, to be given orders");
+  assert.equal(em.rivals.flatMap((r) => r.warships).length, 0, "rivals had none to spare");
+  let next = em;
+  for (let k = 0; k < 3; k++) next = tickEmpire(next);
+  assert.equal(next.colonies.find((x) => x.planet === c)?.state.phase, "orbit", "there on time");
 });

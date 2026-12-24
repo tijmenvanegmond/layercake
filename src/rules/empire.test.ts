@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { apply } from "./engine.ts";
 import { COLONY_SHIP, FREIGHTER, GALAXY, POP, TRAVEL, YARD_QUEUE } from "./data.ts";
 import { generateGalaxy, laneNeighbours, pid, sysOf } from "./galaxy.ts";
-import { hops, travelTime, buildGate, checkBuildGate, gateTargets, buildShip, buildFreighter, cancelYard, checkBuildFreighter, moveYard, shipMonths, yardQueue, shipyardsAt, checkBuildShip, checkPact, checkSend, checkSurvey, colonyOn, droneGoal, sendShip, setPact, shipInOrbit, shipsLeft, survey, surveyable, tickEmpire, withColony } from "./empire.ts";
+import { hops, travelTime, buildGate, checkBuildGate, gateTargets, buildShip, buildFreighter, cancelYard, checkBuildFreighter, moveYard, shipMonths, yardQueue, shipyardsAt, checkBuildShip, checkPact, checkSend, checkSurvey, colonyOn, droneGoal, sendShip, setPact, shipInOrbit, spareShips, survey, surveyable, tickEmpire, withColony } from "./empire.ts";
 import { build, fly, landFirst, richColony, rockyPlanets, openEmpire } from "./testkit.ts";
 import type { Empire } from "./empire.ts";
 
@@ -15,10 +15,11 @@ test("a new empire has a system and no colonies", () => {
 
 test("the colony ship can be redirected until it lands", () => {
   let e = openEmpire(1);
-  const [a, b] = rockyPlanets(e);
+  const [b, a] = rockyPlanets(e);
   e = sendShip(e, a);
-  assert.equal(e.colonies.length, 0, "in flight first");
-  assert.equal(e.fleet[0].arrive - e.fleet[0].depart, travelTime(e.galaxy, e.fleet[0].from, a));
+  assert.equal(e.colonies.length, 0, "spooling up first");
+  const w = e.warships[0];
+  assert.deepEqual([w.planet, w.dest], [pid(0, 0), a], "spooling up over the world it was waiting at");
   assert.match(checkSend(e, a)!, /on its way/);
   e = fly(e);
   assert.equal(shipInOrbit(e)?.planet, a);
@@ -78,11 +79,11 @@ test("colony ships are built at a grown city and found a second colony", () => {
   assert.match(checkBuildShip(small, a)!, /city of level/);
   assert.equal(checkBuildShip(e, a), null);
   e = buildShip(e, a);
-  assert.equal(shipsLeft(e), 0, "still on the slipway");
+  assert.equal(spareShips(e).length, 0, "still on the slipway");
   assert.equal(shipyardsAt(e, a).free, 0, "the slipway is busy (more would queue)");
   assert.equal(colonyOn(e, a)!.state.orbitStock.alloys, 200 - COLONY_SHIP.cost.alloys!, "paid from orbit");
   e = build(e);
-  assert.equal(shipsLeft(e), 1);
+  assert.equal(spareShips(e).length, 1);
   e = fly(sendShip(e, b));
   assert.equal(e.colonies.length, 2, "a spare ship founds a new colony instead of redirecting");
   e = landFirst(e, b);

@@ -613,7 +613,7 @@ export const WARSHIP = {
  *  three times the hull, hit harder, slow, and need a Drydock (shipyard level 2). Battleships (2026-12-12) are the
  *  siege ships: eight frigates of hull, very slow, and the heaviest bombs (a ship bombs for its attack); they need a
  *  Fleet Yard (level 3). `yard`: the shipyard size a class needs. A fleet flies at its slowest ship. */
-export type ShipClass = "frigate" | "cruiser" | "battleship" | "transport";
+export type ShipClass = "frigate" | "cruiser" | "battleship" | "transport" | "colony";
 export const SHIP_CLASS_IDS: ShipClass[] = ["frigate", "cruiser", "battleship", "transport"];
 export interface ShipClassDef {
   id: ShipClass; name: string; cost: Partial<Stock>; buildMonths: number; hp: number; attack: number; perHop: number;
@@ -639,6 +639,11 @@ export const SHIP_CLASSES: Record<ShipClass, ShipClassDef> = {
   // parks and can be shot down with whoever is aboard; empty, it comes back for the next army. No guns.
   transport: { id: "transport", name: "Transport", cost: { alloys: 30, minerals: 40 }, buildMonths: 2, hp: 40, attack: 0, perHop: 2,
     upkeep: { alloys: 0.25 }, repair: 5, desc: "Carries an army: troops board it from the ground and drop or land from it. No guns: keep an escort", yard: 1, cover: [0, 0], hold: 10 },
+  // Tijmen 2026-12-24 ("we need colony ships to be real ships"): it waits, jumps and can be shot like every ship
+  // (settlers.ts). Slow, no guns, and it lives off its own stores: no upkeep. Built by its own order (COLONY_SHIP: it
+  // needs a grown city and colonists), so it isn't in SHIP_CLASS_IDS.
+  colony: { id: "colony", name: "Colony ship", cost: COLONY_SHIP.cost, buildMonths: COLONY_SHIP.buildMonths, hp: 60, attack: 0, perHop: 4,
+    upkeep: {}, repair: 5, desc: "Carries colonists to a new world: scans it from orbit, then lands as its first city. No guns: keep an escort", yard: 1, cover: [0, 0] },
 };
 /** Warships in orbit slots (berths.ts, Tijmen 2026-12-11): in low orbit each ship holds a slot, covers a few blocks
  *  either side of it (ShipClassDef.cover: drop cover, pods), and bombs the block right under it: `wear` damage

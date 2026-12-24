@@ -19,7 +19,7 @@ import { atWarWith, factionOf, shipsOf, sideOf, sides } from "./factions.ts";
 import { idxOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import { jumpAngle } from "./nav.ts";
-import { classOf, jumping, layerOf, overPlanet, platformsOf, unitAttack } from "./war.ts";
+import { classOf, isColonyShip, jumping, layerOf, overPlanet, platformsOf, unitAttack } from "./war.ts";
 import type { Unit, Warship } from "./war.ts";
 import { fleetPower } from "./navy.ts";
 import { ringSize, slotOf } from "./berths.ts";
@@ -156,6 +156,7 @@ export function highPosts(e: Empire, planet: number): Post[] {
         out.push(...ships.map((w) => ({ side: id, id: w.id, fleet: w.fleet, from: w.slot!, to: aim.block, role: "hold" as const })));
         continue;
       }
+      if (ships.every(isColonyShip)) continue; // it waits where it is (or flies round its world, settlers.ts)
       const reach = Math.max(1, Math.min(...ships.map(coverRange)));
       const c = foes.length ? heaviest(foes, n, lead) : undefined;
       let to = lead, role: Role = "hold";

@@ -1,7 +1,7 @@
 // Fleet markers on the maps: pixel ships in the side's colour (heaviest first, up to three in a V) with a chip that
 // says how many ships and how strong. Drawn around (0, 0): the caller places the marker with a translate.
 import { fleetPower } from "../rules/navy.ts";
-import { classOf } from "../rules/war.ts";
+import { classOf, isColonyShip } from "../rules/war.ts";
 import type { Warship } from "../rules/war.ts";
 import { SHIP_ART, spriteUrl } from "./sprites.ts";
 import { esc } from "./esc.ts";
@@ -42,15 +42,19 @@ function chip(n: number, power: number, color: string, x: number, y: number, o: 
     + `<text x="${f1(x + 4)}" y="${f1(y + 10)}" fill="${o.hostile ? "#ffb0a8" : color}">${text}</text></g>`;
 }
 
+/** How many ships and how strong, short; colony ships on their own have no guns to count. */
+export const forceText = (ws: readonly Warship[]) => (ws.every(isColonyShip) ? `🚀${ws.length}` : `⚔${ws.length} ◆${fleetPower(ws)}`);
+
 export function fleetMarker(o: MarkerOpts) {
   const s = o.scale ?? 2, heading = o.heading ?? 0, ships = heavyFirst(o.ships), n = ships.length, power = fleetPower(ships);
+  const bare = n === 1 && isColonyShip(ships[0]); // the rocket says it all
   const cls = ["fmark", o.attrs?.startsWith("data-efleet") ? "enemy" : "", o.sel ? "sel" : "", o.hostile ? "hostile" : "", o.threat ? "threat" : ""].filter(Boolean).join(" ");
   let out = `<g class="${cls}" ${o.attrs ?? ""}><title>${esc(o.title)}</title>`;
   if (o.style === "badge") {
     const r = 9;
     if (o.sel) out += `<circle class="fsel" cx="0" cy="0" r="${r + 4}"/>`;
     out += `<circle class="fdisc" cx="0" cy="0" r="${r}" stroke="${o.hostile ? "#ff5b5b" : o.color}"/>`
-      + `<g transform="rotate(${heading.toFixed(0)})">${sprite(ships[0], o.color, 1.2)}</g>` + chip(n, power, o.color, r + 2, -6.5, o);
+      + `<g transform="rotate(${heading.toFixed(0)})">${sprite(ships[0], o.color, 1.2)}</g>` + (bare ? "" : chip(n, power, o.color, r + 2, -6.5, o));
     return out + `</g>`;
   }
   const slots: [number, number][] = [[5, 0], [-6, -8], [-6, 8]];
@@ -59,14 +63,14 @@ export function fleetMarker(o: MarkerOpts) {
   if (o.sel) out += `<circle class="fsel" cx="0" cy="0" r="${f1(r)}"/>`;
   out += `<circle class="fhit" cx="0" cy="0" r="${f1(r * 0.8)}"/><g class="fbody" transform="rotate(${heading.toFixed(0)})">${body}</g>`;
   const cw = 8 + `${o.threat ? "! " : ""}${n} ◆${power}`.length * 6.4;
-  out += chip(n, power, o.color, -cw / 2, r * 0.95, o);
+  if (!bare) out += chip(n, power, o.color, -cw / 2, r * 0.95, o);
   if (o.label) out += `<text class="fname-tag" x="0" y="${f1(-r * 0.8)}" fill="${o.color}">${esc(o.label)}</text>`;
   return out + `</g>`;
 }
 
 /** The sprite each kind of civilian ship flies as, in every view (Tijmen 2026-12-18: one look for ships on the
  *  galaxy, system and planet views). */
-export const CIV_ART: Record<string, string> = { colony: "colony", survey: "survey", freight: "freighter", trade: "freighter", troops: "transport", probe: "probe" };
+export const CIV_ART: Record<string, string> = { survey: "survey", freight: "freighter", trade: "freighter", troops: "transport", probe: "probe" };
 /** One ship as a pixel sprite pointing along `heading` (degrees, 0 = right), centred on (0, 0). */
 export function shipIcon(kind: string | string[], color: string, heading: number, scale = 1.4, flip = false): string {
   const rows = typeof kind === "string" ? SHIP_ART[CIV_ART[kind] ?? kind] ?? SHIP_ART.frigate : kind, w = rows[0].length * scale, h = rows.length * scale;
