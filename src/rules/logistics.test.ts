@@ -500,3 +500,32 @@ test("a front under a high-orbit blockade is still fed by ironclads", () => {
   assert.equal(sent("clipper"), 0);
   assert.ok(sent("ironclad") > 0);
 });
+
+test("no jump gate back: routes and top-ups don't fly, a needed load does and its freighter stays to serve there", () => {
+  let { e, a, b } = twoSystems();
+  const out = { sys: sysOf(a), toward: sysOf(b), by: "player" }, back = { sys: sysOf(b), toward: sysOf(a), by: "player" };
+  const gates = (e: Empire, ...g: typeof out[]): Empire => ({ ...e, galaxy: { ...e.galaxy, gates: g } });
+  e = gates({ ...e, credits: 1000, hulls: [newHull(1, a), newHull(2, a)] }, out);
+  const routed = addRoute(e, { from: a, to: b, resource: "food", rule: { kind: "fixed", amount: 25 } });
+  assert.equal(dispatch(routed).fleet.filter((f) => f.route !== undefined).length, 0);
+  assert.match(routeStatus(routed, routed.routes[0]).text, /no jump gate back/);
+  // troops over there: food goes, and the freighter's home is there from now on
+  let front = setOrbit(setOrbit(e, a, { food: 2000 }), b, { food: 0 });
+  front = { ...front, colonies: front.colonies.map((c) => (c.planet === b ? { ...c, state: { ...c.state, units: 60 } } : c)) };
+  const news: LogEntry[] = [];
+  const sent = dispatch(front, news), gone = sent.hulls.filter((h) => h.home === b);
+  assert.ok(gone.length > 0);
+  assert.equal(news.filter((n) => /no jump gate leads back/.test(n.text)).length, 1, "said once");
+  assert.equal(hullWhere(gone[0], sent.month).planet, a, "drawn where it loads");
+  assert.ok(gone.every((h) => Number.isFinite(h.busyUntil) && h.busyUntil === h.trip!.arrive));
+  // other needs never take a colony's last freighter
+  const needy = { ...setOrbit(setOrbit(e, a, { minerals: 500 }), b, { food: 0, minerals: 0 }), yards: [{ planet: b, left: 3, kind: "miner" as const, waiting: { minerals: 100 } }] };
+  assert.equal(dispatch(needy).hulls.filter((h) => h.home === a).length, 1);
+  // a gate back: the freighter hauls for its new home, fetching goods from the old one
+  let linked = gates({ ...needy, hulls: gone.slice(0, 1), month: gone[0].busyUntil }, out, back);
+  linked = dispatch(linked);
+  const f = freights(linked).find((x) => x.hull === gone[0].id)!;
+  assert.equal(f.from, a); assert.equal(f.to, b);
+  assert.equal(linked.hulls[0].home, b);
+  assert.equal(linked.hulls[0].busyUntil, f.arrive);
+});
