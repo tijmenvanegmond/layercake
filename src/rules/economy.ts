@@ -1,6 +1,6 @@
 // A colony's economy: synergies, yields, staffing, power, launches and food. economy() is memoised per state.
 import { AUTO_LIFT, CLIMATE, CITY, DEPOT, HAPPY, LANDER, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SKY_LINKS, SYNERGIES, TERRAIN_BONUSES, LEVELS } from "./data.ts";
-import { actionName, baseYield, bodyOf, BUILDING_BY_ID, buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, hasBuilding, isCliff, isOrbital, matches, ORBITAL_BY_ID, orbitals, techSum, TERRAIN_BY_ID, waitingFor, focusMult, isHub, levelOf } from "./ring.ts";
+import { actionName, baseYield, bodyOf, BUILDING_BY_ID, buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, hasBuilding, isCliff, isOrbital, matches, ORBITAL_BY_ID, orbitals, techSum, TERRAIN_BY_ID, waitingFor, creditsOf, focusMult, isHub, levelOf } from "./ring.ts";
 import { bandAt, climateKey, shoresOf, windOf } from "./climate.ts";
 import { coreRichness, fadeOf, heatOf, tapFactor } from "./core.ts";
 import { intactOf, repairPlan } from "./damage.ts";
@@ -100,7 +100,7 @@ export interface Economy {
   shortages: Resource[];
   synergies: ActiveSynergy[];
   power: Power;
-  /** Credits a month from Market Cities and their neighbours (lit blocks only); empire.ts adds them to the treasury. */
+  /** Credits a month from Market Cities, their neighbours and Crystal Harvesters (lit blocks only); empire.ts adds them to the treasury. */
   credits: number;
   /** Auto repair this month: points mended per block and the minerals it costs (already in net), and what it would
    *  cost with minerals to spare. */
@@ -662,15 +662,15 @@ function economyOf(state: GameState): Economy {
     orbitSynergies: orbitSynergies(state.orbit),
     skyLinks: skyLinks(mine, state.orbit),
     net, orbitNet, orbitShortages, launch, workersSupply: r2(supply), workersDemand: demand, staffing, housing, pops, upkeep: { ...upkeep, depot: r2(rations) }, surfaceUse, shortages, synergies: syn, power,
-    credits: landed ? focusCredits(mine, syn, new Set(darkBlocks)) : 0,
+    credits: landed ? blockCredits(mine, syn, new Set(darkBlocks)) : 0,
     repair,
   };
 }
 
-/** Credits a month from Market Cities (CityFocusDef.credits) and the synergies that pay credits, on lit blocks. */
-function focusCredits(blocks: Block[], syn: ActiveSynergy[], dark: Set<number>): number {
+/** Credits a month from Market Cities and buildings (creditsOf), and the synergies that pay credits, on lit blocks. */
+function blockCredits(blocks: Block[], syn: ActiveSynergy[], dark: Set<number>): number {
   let c = 0;
-  blocks.forEach((b, i) => { if (b.district === "city" && b.focus && !dark.has(i)) c += (FOCUS_BY_ID[b.focus]?.credits ?? 0) * focusMult(b) * intactOf(b); });
+  blocks.forEach((b, i) => { if (!dark.has(i)) c += creditsOf(b) * intactOf(b); });
   for (const s of syn) if (s.synergy.credits && !dark.has(s.a)) c += s.synergy.credits;
   return r2(c);
 }

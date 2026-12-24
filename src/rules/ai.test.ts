@@ -162,6 +162,12 @@ test("rivals specialize: by what a colony has and lacks in peace, a Citadel firs
   assert.equal(specPicks(s, false, w)[0], "farming");
   assert.ok(!specPicks(s, false, w).includes("citadel"), "no Citadel in peace");
   assert.equal(specPicks(s, true, w)[0], "citadel");
+  // a Mining City is worth more over oil, and a rival short of power builds the rig once it has one
+  const dry = { ...s, blocks: s.blocks.map((b, i) => (i > 0 && i < 4 ? { ...b, district: "mine", deposit: "none", vision: 2 as const } : b)) };
+  const wet = { ...dry, blocks: dry.blocks.map((b, i) => (i > 0 && i < 4 ? { ...b, deposit: "oil" } : b)) }, dim = { ...w, energy: 3, minerals: 0.2 };
+  assert.ok(specPicks(wet, false, dim).indexOf("mining") < specPicks(dry, false, dim).indexOf("mining"));
+  const town = { ...wet, blocks: wet.blocks.map((b, i) => (i === 0 ? { ...b, level: 3, focus: "mining" } : i > 1 && i < 6 ? { ...b, owned: true, district: "industry", level: 1 } : b)) };
+  assert.ok(aiRank(town).some((o) => o.a.kind === "building" && o.a.id === "oil_rig"));
   const has = { ...s, blocks: s.blocks.map((b, i) => (i ? b : { ...b, level: 3, focus: "farming" })) };
   assert.notEqual(specPicks(has, false, w)[0], "farming");
   // its plans for the level 2 city are picks, all of them allowed

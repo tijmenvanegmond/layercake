@@ -52,7 +52,7 @@ const P = {
 const PAL: Record<string, string> = {
   w: P.wall, v: P.wall3, u: P.wall2, r: P.roof, R: P.roof2, o: P.silo, s: P.steel, S: P.steel2, k: P.dark, b: P.brick, B: P.brick2,
   g: P.crop, G: P.crop2, y: P.wheat, p: P.blue, P: P.blue2, l: P.leaf, d: P.leaf3, m: P.trunk, i: P.wood, e: P.white, h: P.grey,
-  x: P.ore_pile, q: P.ore, t: P.cell, n: P.mountain, N: P.mountain2,
+  x: P.ore_pile, q: P.ore, O: P.oil, Z: P.crystal_spires, t: P.cell, n: P.mountain, N: P.mountain2,
 };
 const GLOW: Record<string, string> = { Y: P.lit, c: P.glass, z: P.cry };
 const ALT: Record<string, [string, string]> = {
@@ -67,6 +67,18 @@ type Sprite = { rows: string[]; smoke?: [number, number, string][]; frames?: str
 const TURBINE = [
   ["..e..", "..e..", "..S..", ".e.e.", "e.h.e", "..h..", "..h..", "..h..", "..h..", ".hhh."],
   ["e...e", ".e.e.", "..S..", "..e..", "..e..", "..h..", "..h..", "..h..", "..h..", ".hhh."],
+];
+/** An oil pumpjack: the beam nods on its post, horse head left, counterweight right, crude at the wellhead. */
+const PUMPJACK = [
+  ["kk...", "krr..", "k.rrr", "O.S.k", "O.S.k", "kkkkk"],
+  [".....", "krrrr", "k.S.k", "O.S.k", "OS.S.", "kkkkk"],
+  ["...rr", "..rrk", "krr.k", "k.S..", "OS.S.", "kkkkk"],
+  [".....", "krrrr", "k.S.k", "O.S.k", "OS.S.", "kkkkk"],
+];
+/** A crystal harvester: a gantry over a cluster of crystal, its cutter running along the beam. */
+const HARVESTER = [
+  ["sssss", "sk..s", "sj..s", "S.z.S", "SzZ.S", "SzZzS", "kkkkk"],
+  ["sssss", "s..ks", "s..js", "S.z.S", "SzZ.S", "SzZzS", "kkkkk"],
 ];
 const COMPOUND = ["kkkskkkk", "kShYhShk", "SSSkkSSS"];
 const RADAR = [
@@ -128,6 +140,8 @@ const BUILDING: Record<string, Sprite> = {
   battery: { rows: ["E.E.E", "t.t.t", "t.t.t", "t.t.t", "sssss"] },
   hydroponics: { rows: [".ccc.", "cclcc", "cldlc", "sssss"] },
   refinery: { rows: ["....A", "....F", "....s", ".oo.s", "oooos", "oooos", "sSsSs"] },
+  oil_rig: { rows: PUMPJACK[0], frames: PUMPJACK },
+  crystal_harvester: { rows: HARVESTER[0], frames: HARVESTER },
   wind_turbine: { rows: TURBINE[0], frames: TURBINE, spin: true },
   power_plant: { rows: ["..e..", ".eee.", "vvvvv", "vYvYv", "vvvvv"], smoke: [[2, 5, "steam"]] },
   vertical_farm: { rows: [".vvv.", ".lgl.", ".vvv.", ".gla.", ".vvv.", ".lgl.", ".vvv.", ".viv."] },

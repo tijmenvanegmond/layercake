@@ -619,3 +619,9 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - A specialized city's "Change specialization" cards are folded until clicked.
 - Orbit slots: high and low above each other over the skyline; click the other one to switch to it.
 - The Tidal Generator had no sprite on the ring; it has one now.
+
+## Oil Rigs and Crystal Harvesters (2026-12-24)
+- Tijmen: "mining building especially for oil/crystals?". Both go on a mine over their own deposit, behind a Mining City; a bare mine still works any deposit a little, so a find is useful to everyone.
+- Oil Rig: +6 power, +3 for a Power Plant next door (Fuel line), +1 alloy for industry next door (Petrochemicals). It slowly warms the planet, more than a Power Plant does.
+- Crystal Harvester: +3 research and +2 credits, +2 research for a Research Campus next door (Lens works).
+- My calls (reversible): no new goods (oil is power, crystals are research and credits), and fields don't run dry. The build menu only shows them on a mine whose deposit fits.
