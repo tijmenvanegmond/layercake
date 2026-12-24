@@ -255,7 +255,11 @@ test("Sun Mirrors like open scorched ground beside them; band buildings only go 
   const full = apply(m, { kind: "district", id: "energy", block: 1 });
   assert.equal(power(m, 2) - power(full, 2), CLIMATE.mirror, "building on it takes the mirrors' ground");
   assert.match(check(world(spec, COLD, EXTREME), { kind: "building", id: "sun_mirrors", block: 2 }) ?? "", /only goes on scorched ground/);
-  const lab = apply(world(["plains/city@1", "plains"], COLD, EXTREME), { kind: "building", id: "cryo_lab", block: 0 });
+  // the strong ones wait for their specialized city; Sun Mirrors (above) don't
+  assert.equal(check(world(["plains/city@3", "plains/industry@1"], HOT, EXTREME), { kind: "building", id: "solar_furnace", block: 1 }), "Needs a Foundry City");
+  const town = world(["plains/city@1", "plains", "plains/city@1", "plains"], COLD, EXTREME), build = { kind: "building", id: "cryo_lab", block: 0 } as const;
+  assert.equal(check(town, build), "Needs a Science City");
+  const lab = apply({ ...town, blocks: town.blocks.map((x, i) => (i === 2 ? { ...x, level: 3, focus: "science" } : x)) }, build);
   const research = (c: Climate) => economy({ ...lab, climate: c, pops: 50 }).blocks[0].yield.research;
   assert.deepEqual([research(COLD), research({ ...COLD, warm: 30 })], [5, 2.5]);
 });
