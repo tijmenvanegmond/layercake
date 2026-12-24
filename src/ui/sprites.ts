@@ -1,6 +1,7 @@
 // Pixel sprites for orbit: the orbital structures (one per level, growing as they upgrade) and the warship classes.
 // Palette strings like the ring art (pixel.ts); each sprite is drawn once to a canvas and used as a data URL in the
 // SVG (orbit) or blitted onto the battle canvas (battle.ts). Ships take their side's colour on the `c`/`C` pixels.
+import { FREIGHT } from "../rules/data.ts";
 import type { Resource } from "../rules/types.ts";
 
 const PAL: Record<string, string> = {
@@ -480,36 +481,37 @@ export const SHIP_ART: Record<string, string[]> = {
 
 /** The freighter classes (data.ts HULLS), facing right: box trains, a spine in the side's colour with racks of containers
  *  (`X`/`x`) along it (Tijmen 2026-12-24, picked from three looks: "I like C, with the change that they show freight type
- *  colors on their little containers"). Longer racks, then a slim one with big engine pods, then plated all round. */
+ *  colors on their little containers", then "25 per, 4,6,8,12 haulers?"): 4, 6, 8 and 12 containers, one per
+ *  FREIGHT.container of the hold; the third with big engine pods, the last plated all round. */
 const FREIGHTER_ROWS: Record<string, string[]> = {
   freighter: [
-    ".kkkkkkkkkkk....",
-    ".kXXkXXkXXk.....",
-    "fkXxkXxkXxkkkkk.",
-    "FkcCcCcCcCkhhbSk",
-    "fkXxkXxkXxkkkkk.",
-    ".kXXkXXkXXk.....",
-    ".kkkkkkkkkkk...."],
+    ".kkkkkkkk.....",
+    ".kXXkXXk......",
+    "fkXxkXxkkkkk..",
+    "FkcCcCckhhbSk.",
+    "fkXxkXxkkkkk..",
+    ".kXXkXXk......",
+    ".kkkkkkkk....."],
   bulk: [
-    ".kkkkkkkkkkkk.......",
-    ".kXXkXXkXXkXXk......",
-    "fkXxkXxkXxkXxkkkkk..",
-    "Fkkkkkkkkkkkkkhhhbk.",
-    "FkcCcCcCcCcCckhhhbSk",
-    "Fkkkkkkkkkkkkkhhhbk.",
-    "fkXxkXxkXxkXxkkkkk..",
-    ".kXXkXXkXXkXXk......",
-    ".kkkkkkkkkkkk......."],
+    ".kkkkkkkkkkk.....",
+    ".kXXkXXkXXk......",
+    "fkXxkXxkXxkkkkk..",
+    "Fkkkkkkkkkkkhhbk.",
+    "FkcCcCcCcCkkhhbSk",
+    "Fkkkkkkkkkkkhhbk.",
+    "fkXxkXxkXxkkkkk..",
+    ".kXXkXXkXXk......",
+    ".kkkkkkkkkkk....."],
   clipper: [
-    "kkkk..................",
-    "kSskk...kkkkkkkk......",
-    ".fkSsk..kXXkXXkk......",
-    "FFkkkkkkkXxkXxkkkkk...",
-    "fFkcCcCcCcCcCcCkhhbbkk",
-    "FFkkkkkkkXxkXxkkkkk...",
-    ".fkSsk..kXXkXXkk......",
-    "kSskk...kkkkkkkk......",
-    "kkkk.................."],
+    "kkk....................",
+    "kSsk.kkkkkkkkkkkkk.....",
+    "fkSk.kXXkXXkXXkXXk.....",
+    "FFkkkkXxkXxkXxkXxkkkk..",
+    "fFkcCcCcCcCcCcCcCkhbbkk",
+    "FFkkkkXxkXxkXxkXxkkkk..",
+    "fkSk.kXXkXXkXXkXXk.....",
+    "kSsk.kkkkkkkkkkkkk.....",
+    "kkk...................."],
   ironclad: [
     ".kkkkkkkkkkkkkkkkk......",
     "kSsssSsssSsssSsssSkk....",
@@ -524,16 +526,15 @@ const FREIGHTER_ROWS: Record<string, string[]> = {
     ".kkkkkkkkkkkkkkkkk......"],
 };
 const GOODS: Partial<Record<Resource, string>> = { minerals: "iI", food: "vV", alloys: "uU" };
-/** A freighter's art with its containers in the colour of what it carries, as many of them as its load fills (`full`,
- *  0..1, from the cab back), the rest of its racks empty. "mixed": one of each, for cards. */
-export function freighterRows(cls: string, cargo: Resource | "mixed" | null = null, full = 1): string[] {
+/** A freighter's art with one container (FREIGHT.container goods) in the colour of its cargo for each it has aboard,
+ *  filled from the cab back, the rest of its racks empty. "mixed": some of each, for cards. */
+export function freighterRows(cls: string, cargo: Resource | "mixed" | null = null, amount = 0): string[] {
   const rows = FREIGHTER_ROWS[cls] ?? FREIGHTER_ROWS.freighter;
-  // where each container column starts (every rack has the same columns)
+  // where each pair of containers starts, from the cab back
   const cols = [...new Set(rows.flatMap((r) => [...r.matchAll(/X[Xx]/g)].map((m) => m.index)))].sort((a, b) => b - a);
-  const filled = cargo === null ? 0 : Math.max(1, Math.ceil(full * cols.length - 1e-9));
-  const mix = Object.values(GOODS);
+  const filled = Math.ceil(amount / FREIGHT.container), mix = Object.values(GOODS);
   return rows.map((r, y) => r.replace(/X[Xx]/g, (m, x: number) => {
-    const n = cols.indexOf(x), pal = cargo === "mixed" ? mix[(n + (y > rows.length / 2 ? 1 : 0)) % mix.length] : cargo && n < filled ? GOODS[cargo] : undefined;
+    const n = 2 * cols.indexOf(x) + (y > rows.length / 2 ? 1 : 0), pal = cargo === "mixed" ? mix[n % mix.length] : cargo && n < filled ? GOODS[cargo] : undefined;
     return pal ? [...m].map((ch) => pal[ch === "X" ? 0 : 1]).join("") : "mm";
   }));
 }

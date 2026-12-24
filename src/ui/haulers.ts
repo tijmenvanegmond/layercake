@@ -11,15 +11,14 @@ import type { GameState, Resource } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { RES_SHORT } from "./util.ts";
 
-/** `cargo`: the goods aboard now, and how full they make it (0..1). */
-export interface Hauler { side: string; color: string; h: Hull; at: HullSpot; cargo: { resource: Resource; amount: number; full: number } | null }
+/** `cargo`: the goods aboard now. */
+export interface Hauler { side: string; color: string; h: Hull; at: HullSpot; cargo: { resource: Resource; amount: number } | null }
 /** What a freighter has aboard this month (its flight under way, out or home). */
 function aboard(fleet: readonly Flight[], h: Hull, month: number): Hauler["cargo"] {
-  const c = fleet.find((f) => f.hull === h.id && f.depart <= month && f.arrive > month)?.cargo;
-  return c ? { ...c, full: Math.min(1, c.amount / h.hold) } : null;
+  return fleet.find((f) => f.hull === h.id && f.depart <= month && f.arrive > month)?.cargo ?? null;
 }
 /** A freighter's sprite, its containers in the colour of its goods. */
-export const haulerArt = (x: Hauler) => freighterRows(hullDef(x.h).id, x.cargo?.resource, x.cargo?.full);
+export const haulerArt = (x: Hauler) => freighterRows(hullDef(x.h).id, x.cargo?.resource, x.cargo?.amount);
 
 const YOU = "#ffd36b";
 const pname = (p: number) => planetOf(ui.empire.galaxy, p)?.name ?? "?";
@@ -35,7 +34,7 @@ export function haulers(e: Empire = ui.empire): Hauler[] {
 }
 
 /** Loaded ones first, then the heaviest class: the ship that stands for a group, and the order they are drawn in. */
-export const heavyFirst = (list: readonly Hauler[]) => [...list].sort((a, b) => Number(!!b.cargo) - Number(!!a.cargo) || b.h.hold - a.h.hold || hullDef(a.h).perHop - hullDef(b.h).perHop);
+export const heavyFirst = (list: readonly Hauler[]) => [...list].sort((a, b) => Number(!!b.cargo) - Number(!!a.cargo) || hullDef(b.h).hold - hullDef(a.h).hold);
 /** What a group of freighters is called: by its class, or just freighters when they differ. */
 export function haulerName(hs: readonly Hull[]): string {
   const names = new Set(hs.map((h) => hullDef(h).name));

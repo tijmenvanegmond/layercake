@@ -28,7 +28,6 @@ export interface Hull {
   id: number;
   /** The colony it docks at and serves. */
   home: number;
-  hold: number;
   /** HULLS id when not the plain freighter. */
   kind?: string;
   /** Month it is docked at home again (<= now: docked). */
@@ -72,7 +71,7 @@ export interface Route {
 
 export const newHull = (id: number, home: number, kind?: string): Hull => {
   const h = HULLS.find((x) => x.id === kind);
-  return h && h.id !== "freighter" ? { id, home, hold: h.hold, busyUntil: 0, kind: h.id } : { id, home, hold: FREIGHTER.hold, busyUntil: 0 };
+  return h && h.id !== "freighter" ? { id, home, busyUntil: 0, kind: h.id } : { id, home, busyUntil: 0 };
 };
 export const HULL_BY_ID: Record<string, HullDef> = Object.fromEntries(HULLS.map((h) => [h.id, h]));
 /** The class of a freighter. */
@@ -83,7 +82,7 @@ const older = (h: Hull, than: HullDef) => HULLS.indexOf(hullDef(h)) < HULLS.inde
 /** The freighters of a colony that an upgrade waits for: older than the newest class it knows. */
 export const outdated = (e: Empire, c: Colony) => { const best = newestHull(c.state.techs); return best === HULLS[0] ? [] : e.hulls.filter((h) => h.home === c.planet && older(h, best)); };
 /** The biggest load a freighter based here carries (a plain freighter's when it has none yet). */
-export const holdAt = (e: Empire, planet: number) => Math.max(0, ...hullsAt(e, planet).map((h) => h.hold)) || FREIGHTER.hold;
+export const holdAt = (e: Empire, planet: number) => Math.max(0, ...hullsAt(e, planet).map((h) => hullDef(h).hold)) || FREIGHTER.hold;
 const landedAt = (e: Empire, p: number): Colony | null => e.colonies.find((c) => c.planet === p && c.state.phase === "colony") ?? null;
 /** Credits per unit carried: free inside a system, a fee per unit between systems. */
 export const freightRate = (from: number, to: number) => (sysOf(from) === sysOf(to) ? 0 : FREIGHT.creditsPerUnit * INTERSTELLAR_FREIGHT_MULT);
@@ -191,7 +190,7 @@ export function asksOf(e: Empire, c: Colony): { need: Partial<Stock>; keep: Part
   for (const r of e.routes) {
     if (r.from !== c.planet) continue;
     // a trip's worth of goods (selling or carrying; buying flies out empty). Its fee is paid in credits.
-    const trip = r.rule.kind === "fixed" ? r.rule.amount : holdAt(e, c.planet);
+    const trip = r.rule.kind === "fixed" ? r.rule.amount : Math.min(holdAt(e, c.planet), depotTarget(c.state, r.resource));
     if (r.trade?.side !== "buy") need[r.resource] = (need[r.resource] ?? 0) + trip;
   }
   // an older freighter based here refits into the newest class
@@ -291,7 +290,7 @@ export function refitHulls(e: Empire, news: LogEntry[]): Empire {
     done.set(h.id, to); paid.set(c.planet, to.refit);
   }
   if (!done.size) return e;
-  const hulls = e.hulls.map((h) => { const to = done.get(h.id); return to ? { ...h, kind: to.id, hold: to.hold } : h; });
+  const hulls = e.hulls.map((h) => { const to = done.get(h.id); return to ? { ...h, kind: to.id } : h; });
   for (const to of new Set(done.values())) {
     if (!e.hulls.some((h) => hullDef(h) === to)) news.push({ tick: e.month, text: `Your freighters are becoming ${to.name}s, one by one as they dock at home`, kind: "good" });
     if (!hulls.some((h) => older(h, to))) news.push({ tick: e.month, text: `All your freighters are ${to.name}s now`, kind: "good" });
@@ -340,7 +339,7 @@ export function dispatch(e: Empire, news: LogEntry[] = []): Empire {
   /** Hull h flies home -> from (empty), loads up to n of k, flies to `to`, then home. Returns what it loaded. */
   const fly = (h: Hull, from: number, to: number, k: Resource, n: number, route?: number, side?: "sell" | "buy", rate = freightRate(from, to)) => {
     const src = stocks.get(from)!, loads = side !== "buy";
-    n = Math.floor(Math.min(n, h.hold, loads ? src[k] : Infinity));
+    n = Math.floor(Math.min(n, hullDef(h).hold, loads ? src[k] : Infinity));
     const fee = (x: number) => x * rate;
     if (fee(n) > credits + 1e-9) n = Math.floor(credits / rate + 1e-9);
     if (n < 1) return 0;
@@ -368,9 +367,9 @@ export function dispatch(e: Empire, news: LogEntry[] = []): Empire {
     return n;
   };
   /** The idle hull in this system closest to `from` that can take a load from there to `to` (the biggest of equals). */
-  const nearestHull = (system: number, from: number, to: number, stay = never) => idle(system).filter((h) => able(h, from, to, stay)).sort((a, b) => legs(e, a, a.home, from) - legs(e, b, b.home, from) || b.hold - a.hold)[0];
+  const nearestHull = (system: number, from: number, to: number, stay = never) => idle(system).filter((h) => able(h, from, to, stay)).sort((a, b) => legs(e, a, a.home, from) - legs(e, b, b.home, from) || hullDef(b).hold - hullDef(a).hold)[0];
   /** An idle freighter of colony `r.from` for a route (the biggest that can fly it). */
-  const routeHull = (r: Route) => hulls.filter((x) => x.home === r.from && x.busyUntil <= e.month && able(x, r.from, r.to)).sort((a, b) => b.hold - a.hold)[0];
+  const routeHull = (r: Route) => hulls.filter((x) => x.home === r.from && x.busyUntil <= e.month && able(x, r.from, r.to)).sort((a, b) => hullDef(b).hold - hullDef(a).hold)[0];
 
   // 1. lane routes: each colony's own freighters, highest priority first (one trip per route per month)
   for (const r of [...e.routes].sort((a, b) => b.priority - a.priority || a.id - b.id)) {

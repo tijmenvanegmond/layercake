@@ -402,7 +402,7 @@ function civBody(f: Flight) {
   const hull = f.hull === undefined ? undefined : ui.empire.hulls.find((h) => h.id === f.hull);
   let html = `<div class="row ptitle"><span class="fwhere">${esc(from)} → ${esc(to)} · ${months(left)} · ${done}%</span>${ZOOM_BTN(`civ:${civKey(f)}`)}</div>`;
   if (f.cargo) html += `<div class="fcargo">${f.cargo.amount} ${RES_SHORT[f.cargo.resource]} aboard</div>`;
-  if (hull) html += `<div class="shipdesc">${hullDef(hull).name} ${hull.id}, hold ${hull.hold}, docks at ${esc(pname(hull.home))}${f.route !== undefined ? " · on a freight route" : " · balancing depots"}</div>`;
+  if (hull) html += `<div class="shipdesc">${hullDef(hull).name} ${hull.id}, hold ${hullDef(hull).hold}, docks at ${esc(pname(hull.home))}${f.route !== undefined ? " · on a freight route" : " · balancing depots"}</div>`;
   if (f.kind === "colony") html += `<div class="shipdesc">Settles ${esc(to)} when it arrives</div>`;
   return html;
 }

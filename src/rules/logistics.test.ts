@@ -207,7 +207,7 @@ test("a keep route tops the destination up to its level, counting cargo on the w
   e = addRoute(e, { from: a, to: b, resource: "food", rule: { kind: "keep", level: FREIGHT.keepLevels[0] } });
   e = dispatch({ ...e, month: e.month + 1 });
   assert.equal(freights(e).find((f) => f.route)!.cargo!.amount, 10, "just the gap");
-  e = { ...e, hulls: [...e.hulls, { id: 99, home: a, hold: FREIGHTER.hold, busyUntil: 0 }] };
+  e = { ...e, hulls: [...e.hulls, { id: 99, home: a, busyUntil: 0 }] };
   e = dispatch(e);
   assert.equal(freights(e).filter((f) => f.route).length, 1, "the second freighter sees the 10 on the way");
 });
@@ -442,8 +442,8 @@ test("refits: older freighters become the newest class where they dock, one a mo
   assert.equal(asksOf(e, colonyOn(e, a)!).need.alloys, cost, "the depot asks for the alloys");
   e = refitHulls(setOrbit(e, a, { alloys: 100 }), news);
   assert.equal(orb(e, a).alloys, 100 - cost);
-  assert.deepEqual(e.hulls.map((h) => h.hold).sort(), [25, 25, 60], "one at a time");
-  assert.equal(holdAt(e, a), 60);
+  assert.deepEqual(e.hulls.map((h) => hullDef(h).id).sort(), ["bulk", "freighter", "freighter"], "one at a time");
+  assert.equal(holdAt(e, a), 150);
   e = refitHulls(e, news);
   assert.equal(outdated(e, colonyOn(e, a)!).length, 1, "the one under way waits until it is home");
   assert.equal(refitHulls(e, news), e);
@@ -458,13 +458,13 @@ test("refits: older freighters become the newest class where they dock, one a mo
 test("clippers cross lanes in half the time, there and back", () => {
   let { e, a, b } = twoSystems();
   const trip = (kind?: string) => {
-    let x = addRoute({ ...e, credits: 1000, hulls: [newHull(1, a, kind)] }, { from: a, to: b, resource: "food", rule: { kind: "fixed", amount: 50 } });
+    let x = addRoute({ ...e, credits: 1000, hulls: [newHull(1, a, kind)] }, { from: a, to: b, resource: "food", rule: { kind: "fixed", amount: 200 } });
     x = dispatch(x);
     return { f: freights(x)[0], months: x.hulls[0].busyUntil - x.month, rate: routeThroughput(x, x.routes[0]) };
   };
   const plain = trip(), clipper = trip("clipper"), bulk = trip("bulk");
-  assert.equal(plain.f.cargo!.amount, 25);
-  assert.equal(bulk.f.cargo!.amount, 50);
+  assert.equal(plain.f.cargo!.amount, 100);
+  assert.equal(bulk.f.cargo!.amount, 150);
   assert.equal(bulk.months, plain.months);
   assert.equal(plain.months - clipper.months, 4, "two months a lane saved each way");
   assert.ok(clipper.rate > bulk.rate && bulk.rate > plain.rate);

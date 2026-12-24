@@ -1,6 +1,6 @@
 // The system map: the star, orbits and planets, and the side panel for picking a world.
 import { allSides, checkSend, colonyOn, eta, landed, systemOrbit, launchSite, RIVAL_BY_ID, rivalOn, routeThroughput, shipInOrbit, shipsLeft, travelTime } from "../rules/empire.ts";
-import { deliveriesTo, docked, holdAt, hullsAt, newestHull, outdated, routeMonths, routeStatus } from "../rules/logistics.ts";
+import { deliveriesTo, docked, holdAt, hullDef, hullsAt, newestHull, outdated, routeMonths, routeStatus } from "../rules/logistics.ts";
 import type { Route } from "../rules/logistics.ts";
 import { haulerName } from "./haulers.ts";
 import { hostOf, quote } from "../rules/trade.ts";
@@ -213,7 +213,7 @@ export function routeRow(r: Route, k: number | null) {
 /** Freighters at a colony: how many, docked or away (they're built at the shipyard). */
 export function hullLine(k: number) {
   const hs = hullsAt(ui.empire, k), home = hs.filter((h) => docked(ui.empire, h)).length;
-  const holds = [...new Set(hs.map((h) => h.hold))].sort((a, b) => a - b).join("/") || holdAt(ui.empire, k);
+  const holds = [...new Set(hs.map((h) => hullDef(h).hold))].sort((a, b) => a - b).join("/") || holdAt(ui.empire, k);
   // older ones still to refit into the newest class (logistics.ts refitHulls)
   const c = colonyOn(ui.empire, k), old = c ? outdated(ui.empire, c).length : 0, to = c ? newestHull(c.state.techs) : null;
   const upgrade = old && to ? ` <span class="refit" title="${old} of ${hs.length} still to become ${to.name}s: one a month as they dock here, ${to.refit.alloys}⚙ each from this depot">⬆ ${hs.length - old}/${hs.length} ${to.name}</span>` : "";

@@ -1,7 +1,7 @@
 // The shipyard panel: one place to build every ship a colony's orbit can make, and what its slipways are working on.
 // The planet view's Fleets tab and the system map (pick one of your colonies) show the same panel, and the system map
 // lists every yard in the system so a ship is two clicks away from anywhere you can see it.
-import { BELT, BODIES, COLONY_SHIP, GATE, RING, SHIP_CLASS_IDS, SHIP_CLASSES, SURVEY_SHIP } from "../rules/data.ts";
+import { BELT, BODIES, COLONY_SHIP, FREIGHT, GATE, RING, SHIP_CLASS_IDS, SHIP_CLASSES, SURVEY_SHIP } from "../rules/data.ts";
 import type { ShipClass } from "../rules/data.ts";
 import { checkBuildDrone, checkBuildGate, checkBuildFreighter, checkBuildMiner, surveyCost, checkBuildRing, checkBuildShip, checkBuildWarship, colonyOn, holdOf, empireTechs, HULL_BY_ID, landed, newestHull, shipMonths, shipyardsAt, yardQueue, warshipMonths, yardCheck } from "../rules/empire.ts";
 import type { Yard } from "../rules/empire.ts";
@@ -73,7 +73,7 @@ function cards(k: number): Card[] {
   // only the newest freighter class: it replaces the ones before it (data.ts HULLS)
   const h = newestHull(techs);
   out.push({ name: h.name, art: shipArt(h.id, 2), cost: h.cost, months: h.buildMonths, why: checkBuildFreighter(e, k, h.id), attrs: `data-buildfreighter="${k}" data-hull="${h.id}"`,
-    tip: `${h.desc}. Hold ${h.hold}, ${h.perHop} mo a lane` });
+    tip: `${h.desc}. Hold ${h.hold} (${h.hold / FREIGHT.container} containers), ${h.perHop} mo a lane` });
   out.push({ name: "Survey drone", art: shipArt("probe", 3), cost: surveyCost(e), months: SURVEY_SHIP.prepMonths, why: checkBuildDrone(e, k), attrs: `data-builddrone="${k}"`,
     tip: "A little survey ship: it flies round this world scanning (high orbit the surface, low orbit underground) on its battery, and can fly on to other worlds. To chart a new system, use Survey on the galaxy map" });
   out.push({ name: "Mining ship", art: minerSprite(2), cost: BELT.miner, months: BELT.minerMonths, why: checkBuildMiner(e, k), attrs: `data-buildminer="${k}"`,

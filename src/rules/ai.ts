@@ -1,7 +1,7 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
 import { shiftSoon } from "./climate.ts";
-import { CITY_FOCI, CLIMATE, CORE, DISTRICTS, FLIGHT, FREIGHT, FREIGHTER, HAPPY, LEVELS, MARKET, ORBITALS, POP, RECRUIT, TECHS, TERRAIN_ACTIONS } from "./data.ts";
+import { CITY_FOCI, CLIMATE, CORE, DISTRICTS, FLIGHT, FREIGHT, HAPPY, LEVELS, MARKET, ORBITALS, POP, RECRUIT, TECHS, TERRAIN_ACTIONS } from "./data.ts";
 import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, hoverOver, isMilitary, launchCapacity, levelOf, LIFTABLE, linksAt, maxLevelOf, orbitLinkChange, order, planOf, setLift, setPlan, setPower } from "./engine.ts";
 import type { Economy } from "./engine.ts";
 import type { Action, Block, GameState, Mult, Output, Resource, TroopId, Yield } from "./types.ts";
@@ -383,7 +383,7 @@ export function aiExport(s: GameState): GameState {
   let free = launchCapacity(s).up - (s.lifts ?? []).filter((l) => l.up).reduce((t, l) => t + l.amount, 0);
   for (const k of [...LIFTABLE].sort((a, b) => s.stock[b] - s.stock[a])) {
     const cur = (s.lifts ?? []).find((l) => l.up && l.resource === k)?.amount ?? 0;
-    const stocked = s.orbitStock[k] >= 8 * FREIGHTER.hold; // enough up there to sell for a while: let another pile have the launches
+    const stocked = s.orbitStock[k] >= 8 * FREIGHT.container; // enough up there to sell for a while: let another pile have the launches
     if (cur === 0 && free >= 1 && s.stock[k] >= MARKET.aiExport && !stocked) {
       const n = Math.min(free, 10);
       s = setLift(s, { resource: k, amount: n, up: true }); free -= n;
@@ -413,9 +413,9 @@ export function aiTrade(x: Empire): Empire {
       if (hc.state.phase !== "colony" || !x.known.includes(sysOf(hc.planet))) continue;
       // it buys from your depots, but never sells into them unasked (that would spend your credits)
       for (const c of homes) for (const k of LIFTABLE) for (const side of (h.id === PLAYER ? ["buy"] : ["sell", "buy"]) as ("sell" | "buy")[]) {
-        // the biggest load its freighters there can carry and the seller can spare, at least a plain freighter's
+        // the biggest load its freighters there can carry and the seller can spare, at least a container
         const can = Math.min(holdAt(x, c.planet), side === "sell" ? spare(c.state, k, true) : h.embargo.includes(k) ? 0 : spare(hc.state, k, h.id !== PLAYER));
-        if (can < FREIGHTER.hold) continue;
+        if (can < FREIGHT.container) continue;
         const r = { from: c.planet, to: hc.planet, resource: k, rule: { kind: "fixed" as const, amount: Math.max(...FREIGHT.amounts.filter((n) => n <= can)) }, trade: { side } };
         const score = gain({ ...r, id: -1, priority: 0 }) / (1 + travelTime(x.galaxy, c.planet, hc.planet) / 24);
         if (score > (best?.score ?? 0) && gain({ ...r, id: -1, priority: 0 }) >= MARKET.aiMargin && !checkRoute(x, r)) best = { r, score };
