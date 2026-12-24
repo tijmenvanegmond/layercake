@@ -76,11 +76,11 @@ export function gunShots(e: Empire, by: string, planet: number): GunShot[] {
  *  slot goes up to high orbit. In high orbit a fleet new there stacks on one slot (no cap): where it came in (war.ts
  *  seats arrivals), else the first free one out of reach of enemy plasma; `monthly` (the month's tick), every ship in high
  *  orbit then takes a step toward its post (formations.ts: pincer, intercept or spread out). Orbitals don't take a slot from ships (Tijmen 2026-12-12): a ship parks
- *  in front of an orbital in the same slot, so only other ships count. A ship spooling up for a jump keeps its slot until it is gone. */
+ *  in front of an orbital in the same slot, so only other ships count. A ship setting off keeps its slot until it is gone. */
 export function berth(e0: Empire, monthly = false): Empire {
   // a colony ship scouting a world is where its flight has it (settlers.ts): it neither takes a berth nor needs one
   const e = followFlights(e0);
-  const all = sides(e).flatMap((id) => { const f = factionOf(e, id)!, busy = scouting(f); return f.warships.filter((w) => !busy(w)).map((w) => ({ id, w })); });
+  const all = sides(e).flatMap((id) => { const f = factionOf(e, id)!, busy = scouting(f); return f.warships.filter((w) => !busy(w) && !w.flying).map((w) => ({ id, w })); });
   const parked = all;
   const planets = [...new Set(parked.map(({ w }) => overPlanet(w)))];
   const placed = new Map<string, Map<number, Warship>>(); // side -> ship id -> ship after

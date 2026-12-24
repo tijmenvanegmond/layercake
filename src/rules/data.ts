@@ -114,6 +114,9 @@ export const BUILDINGS: BuildingDef[] = [
     effect: { add: { workers: -1, energy: 6 } }, desc: "+6 power from the oil field; fuels a Power Plant or industry next door. Slowly warms the planet" },
   { id: "crystal_harvester", name: "Crystal Harvester", short: "Cry", districts: ["mine"], spec: "mining", deposit: "crystals", cost: 200, credits: 2,
     effect: { add: { workers: -1, energy: -1, research: 3 } }, desc: "+3 research and +2 credits from the crystals; feeds a Research Campus next door" },
+  // Tijmen 2026-12-24: "ship jumping a later game thing, for a special jumpfuel unit"
+  { id: "fuel_refinery", name: "Fuel Refinery", short: "Fue", districts: ["industry"], tech: "jump_drive", cost: 300,
+    effect: { add: { workers: -1, energy: -3, fuel: 2 } }, desc: "+2 jump fuel for 3 power; twice that beside an Oil Rig" },
   { id: "power_plant", name: "Power Plant", short: "Pwr", districts: ["energy"], cost: 150,
     effect: { mult: { energy: 0.5 } }, desc: "+50% power here" },
   // Tijmen 2026-12-16: "windmills (higher up the more energy)", then "it should've been a wind turbine". Needs no fuel and
@@ -277,6 +280,8 @@ export const SYNERGIES: SynergyDef[] = [
     onB: { add: { energy: 3 } }, desc: "Oil Rig next to a Power Plant: +3 power" },
   { id: "petrochemicals", name: "Petrochemicals", a: { building: "oil_rig" }, b: { district: "industry" },
     onB: { add: { alloys: 1 } }, desc: "Oil Rig next to industry: +1 alloy" },
+  { id: "deep_wells", name: "Deep wells", a: { building: "oil_rig" }, b: { building: "fuel_refinery" },
+    onB: { add: { fuel: 2 } }, desc: "Oil Rig next to a Fuel Refinery: +2 jump fuel" },
   { id: "lens_works", name: "Lens works", a: { building: "crystal_harvester" }, b: { building: "lab" },
     onB: { add: { research: 2 } }, desc: "Crystal Harvester next to a Research Campus: +2 research" },
   { id: "skyline", name: "Skyline", a: { building: "arcology" }, b: { building: "arcology" },
@@ -383,6 +388,8 @@ export const TECHS: TechDef[] = [
     desc: "Space Shipyards can build a Ring habitat: a spinning ring you live inside, extended two segments at a time." },
   { id: "tender_fleets", name: "Tender Fleets", branch: "interstellar", cost: 220, requires: ["colony_pods", "bulk_haulers"],
     desc: "Every new colony arrives with a second freighter.", mods: { tenders: 1 } },
+  { id: "jump_drive", name: "Jump Drive", branch: "interstellar", cost: 450, requires: ["tender_fleets", "freight_lines"],
+    desc: "Ships can jump to any charted system without a gate, there in a month, for jump fuel. Unlocks the Fuel Refinery that makes it." },
   // Orbit & logistics
   { id: "wide_field", name: "Wide-Field Optics", branch: "orbit", cost: 60, desc: "Surveys reach 1 block further.", mods: { surveyScan: 1 } },
   { id: "orbital_logistics", name: "Orbital Logistics", branch: "orbit", cost: 100, desc: "Unlocks the Spaceport (needs a Market City) and the Zero-G Foundry." },
@@ -396,7 +403,7 @@ export const TECHS: TechDef[] = [
   { id: "freight_lines", name: "Freight Lines", branch: "orbit", cost: 140, requires: ["orbital_logistics"],
     desc: "Launch capacity +50% at every colony, convoys between systems pay half the lane fee: room for farm and forge worlds to trade.", mods: { launchMult: 0.5, convoyFee: -0.5 } },
   { id: "jump_clippers", name: "Jump Clippers", branch: "orbit", cost: 240, requires: ["bulk_haulers", "freight_lines"],
-    desc: "Jump Clippers replace your Bulk Haulers: 8 containers, and lanes take them half as long." },
+    desc: "Jump Clippers replace your Bulk Haulers: 8 containers, and they fly twice as fast where there is no gate. With the Jump Drive, one can jump food to troops about to starve." },
   { id: "ironclads", name: "Ironclads", branch: "orbit", cost: 380, requires: ["jump_clippers", "war_orbital_defence"],
     desc: "Ironclads replace your Jump Clippers: 12 containers, and armour that takes them past enemy warships and through a high-orbit blockade." },
   { id: "mass_drivers", name: "Mass Drivers", branch: "orbit", cost: 220, requires: ["elevator_theory"],
@@ -537,8 +544,9 @@ export const LANDER = {
   unpackMonths: 2,
   perk: "Unpacks into a level 2 city, cheap: +2 housing, +1 reach, a school; keeps the reactor and hydroponics, the hull goes",
 };
-/** Flight times in months: a base, plus distance from the star (in AU) to fly in and out of a system, plus each FTL lane hop. */
-export const TRAVEL = { base: 1, perAU: 0.6, perHop: 4 };
+/** Flight times in months: a base, plus distance from the star (in AU) to fly in and out of a system, plus each FTL lane hop.
+ *  `slow`: a lane without a jump gate takes this many times a ship's perHop. */
+export const TRAVEL = { base: 1, perAU: 0.6, perHop: 4, slow: 5 };
 /** Moving through a system (src/rules/nav.ts). Distances are in system-map units: planets orbit 110-470 out from the
  *  star (log scale of their AU), and every lane ends at a jump point on the system's edge (jumpR), toward the system it
  *  leads to. Warships fly from their planet out to the jump point, along the lane (SHIP_CLASSES perHop months), and in
@@ -552,9 +560,9 @@ export const NAV = {
   /** Where an unknown planet counts as orbiting (estimates by system only). */
   typicalR: 300,
 };
-/** A jump gate, built by a shipyard at the jump point toward a neighbouring system: ships jump out along a lane only
- *  through one (anyone's); each way needs its own. */
-export const GATE = { cost: { alloys: 60, minerals: 100 } as Partial<Stock>, months: 6 };
+/** A jump gate, built by a shipyard at the jump point toward a neighbouring system: it jumps every ship (anyone's) out
+ *  along that lane in `lane` months, without fuel; each way needs its own. */
+export const GATE = { lane: 1, cost: { alloys: 60, minerals: 100 } as Partial<Stock>, months: 6 };
 /** The galaxy: systems spaced around a ring, joined to their ring neighbours plus a few long FTL lanes across. */
 export const GALAXY = { systems: 12, chords: 3, minChordGap: 3 };
 /** A survey ship reveals one unknown system on an FTL lane from a system you know. */
@@ -601,6 +609,8 @@ export const FREIGHT = {
   shareMin: 10,
   /** Automatic convoys between systems wait for a load of at least this much (or all that is asked, if less). */
   convoyMin: 20,
+  /** The longest round trip (months) they make: for goods something waits for, and to top up a depot's share. */
+  convoyFar: { need: 60, keep: 24 },
   /** Routes allowed out of one colony. */
   perColony: 4,
 };
@@ -630,6 +640,8 @@ export const SHIP_CLASS_IDS: ShipClass[] = ["frigate", "cruiser", "battleship", 
 export interface ShipClassDef {
   id: ShipClass; name: string; cost: Partial<Stock>; buildMonths: number; hp: number; attack: number; perHop: number;
   upkeep: Partial<Stock>; repair: number; desc: string; yard: number;
+  /** Jump fuel it burns a lane when it jumps without a gate (jump.ts). */
+  fuel: number;
   /** Blocks it covers either side of its slot, [low orbit, high orbit]: it blockades
    *  them, meets the drop pods over them, and fires at enemies within that many slots (formations.ts). */
   cover: [number, number];
@@ -642,20 +654,20 @@ export interface ShipClassDef {
 }
 export const SHIP_CLASSES: Record<ShipClass, ShipClassDef> = {
   frigate: { id: "frigate", name: "Frigate", cost: WARSHIP.cost, buildMonths: WARSHIP.buildMonths, hp: WARSHIP.hp, attack: WARSHIP.attack, perHop: 1.5,
-    upkeep: WARSHIP.upkeep, repair: WARSHIP.repair, desc: "Cheap and fast: raids, pickets and blockades", yard: 1, cover: [2, 3] },
+    upkeep: WARSHIP.upkeep, repair: WARSHIP.repair, desc: "Cheap and fast: raids, pickets and blockades", yard: 1, cover: [2, 3], fuel: 2 },
   cruiser: { id: "cruiser", name: "Cruiser", cost: { alloys: 140, minerals: 80 }, buildMonths: 7, hp: 90, attack: 25, perHop: 3,
-    upkeep: { alloys: 2 }, repair: 8, desc: "Line ship: heavy hull and guns, slow. Needs a Drydock", yard: 2, cover: [2, 4] },
+    upkeep: { alloys: 2 }, repair: 8, desc: "Line ship: heavy hull and guns, slow. Needs a Drydock", yard: 2, cover: [2, 4], fuel: 4 },
   battleship: { id: "battleship", name: "Battleship", cost: { alloys: 320, minerals: 160 }, buildMonths: 12, hp: 240, attack: 55, perHop: 4.5,
-    upkeep: { alloys: 4.5 }, repair: 12, desc: "Siege ship: heaviest hull and bombs, and a salvo every few months that reaches across the planet. Needs a Fleet Yard", yard: 3, cover: [3, 5], salvo: 3 },
+    upkeep: { alloys: 4.5 }, repair: 12, desc: "Siege ship: heaviest hull and bombs, and a salvo every few months that reaches across the planet. Needs a Fleet Yard", yard: 3, cover: [3, 5], salvo: 3, fuel: 10 },
   // Tijmen 2026-12-18 ("make troop ships real ships"): a transport is a ship like any other. It joins a fleet, flies,
   // parks and can be shot down with whoever is aboard; empty, it comes back for the next army. No guns.
   transport: { id: "transport", name: "Transport", cost: { alloys: 30, minerals: 40 }, buildMonths: 2, hp: 40, attack: 0, perHop: 2,
-    upkeep: { alloys: 0.25 }, repair: 5, desc: "Carries an army: troops board it from the ground and drop or land from it. No guns: keep an escort", yard: 1, cover: [0, 0], hold: 10 },
+    upkeep: { alloys: 0.25 }, repair: 5, desc: "Carries an army: troops board it from the ground and drop or land from it. No guns: keep an escort", yard: 1, cover: [0, 0], hold: 10, fuel: 2 },
   // Tijmen 2026-12-24 ("we need colony ships to be real ships"): it waits, jumps and can be shot like every ship
   // (settlers.ts). Slow, no guns, and it lives off its own stores: no upkeep. Built by its own order (COLONY_SHIP: it
   // needs a grown city and colonists), so it isn't in SHIP_CLASS_IDS.
   colony: { id: "colony", name: "Colony ship", cost: COLONY_SHIP.cost, buildMonths: COLONY_SHIP.buildMonths, hp: 60, attack: 0, perHop: 4,
-    upkeep: {}, repair: 5, desc: "Carries colonists to a new world: scans it from orbit, then lands as its first city. No guns: keep an escort", yard: 1, cover: [0, 0] },
+    upkeep: {}, repair: 5, desc: "Carries colonists to a new world: scans it from orbit, then lands as its first city. No guns: keep an escort", yard: 1, cover: [0, 0], fuel: 4 },
 };
 /** Warships in orbit slots (berths.ts, Tijmen 2026-12-11): in low orbit each ship holds a slot, covers a few blocks
  *  either side of it (ShipClassDef.cover: drop cover, pods), and bombs the block right under it: `wear` damage
@@ -663,12 +675,13 @@ export const SHIP_CLASSES: Record<ShipClass, ShipClassDef> = {
 export const BERTH = { wear: 1 };
 /** Fleets in high orbit (formations.ts, 2026-12-17). `speed`: a ship moves one slot a month per this many blocks of
  *  the ring (at least `minSpeed`). `warn`: months ahead a fleet sees an enemy fleet coming and goes to meet it where it comes in. `platformCover`: blocks a defence platform covers either side of its own. */
-/** Ships always hold an orbit (Tijmen 2026-12-19). A jump goes from high orbit to high orbit round another body: the
- *  ship spools up in its slot for the months the trip would take (at least `minSpool`), where it can still be shot, then
- *  is there at once. A ship sees the half of the planet facing it from high orbit (`high`: blocks either side, as a
- *  share of the ring) and `low` blocks either side from low orbit; it fires only at what it sees (battleship salvos
- *  excepted). */
-export const JUMP = { minSpool: 1 };
+/** Jumping without a gate (jump.ts, Tijmen 2026-12-24 "a later game thing, for a special jumpfuel unit"): with the `tech`,
+ *  ships in high orbit charge `charge` months in their slot, then are at once over a world of any charted system. Each burns its
+ *  class's `fuel` for every lane between the two systems. A depot has a `tank` for fuel beside its other goods, and one with
+ *  warships parked over it asks for fuel enough for `ready` lanes. */
+export const JUMP = { tech: "jump_drive", charge: 1, tank: 300, ready: 3 };
+/** A ship sees the half of the planet facing it from high orbit (`high`: blocks either side, as a share of the ring) and
+ *  `low` blocks either side from low orbit; it fires only at what it sees (battleship salvos excepted). */
 export const SIGHT = { high: 0.25, low: 2 };
 export const FORM = { speed: 5, minSpeed: 2, warn: 2, platformCover: 2 };
 /** Zones of control (zones.ts, Tijmen 2026-12-18 "ships should occupy the orbitals next to them"): every warship and armed
@@ -964,6 +977,8 @@ export interface HullDef {
   refit: Partial<Stock>;
   /** Months per lane (TRAVEL.perHop for the older classes). */
   perHop: number;
+  /** Jump fuel it burns a lane when it jumps (none: this class can't; jump.ts). */
+  fuel?: number;
   /** Armoured: enemy warships don't stop or sink it, and it docks under a blockade from high orbit (not from low orbit). */
   armoured?: boolean;
   /** What is new about it, for its card. */
@@ -972,8 +987,8 @@ export interface HullDef {
 export const HULLS: HullDef[] = [
   { id: "freighter", name: "Freighter", ...FREIGHTER, refit: {}, perHop: TRAVEL.perHop, desc: "Hauls goods between depots by itself" },
   { id: "bulk", name: "Bulk Hauler", hold: 6 * FREIGHT.container, cost: { alloys: 60, minerals: 40 }, buildMonths: 3, tech: "bulk_haulers", refit: { alloys: 20 }, perHop: TRAVEL.perHop, desc: "Half as much again in the hold" },
-  { id: "clipper", name: "Jump Clipper", hold: 8 * FREIGHT.container, cost: { alloys: 80, minerals: 50 }, buildMonths: 3, tech: "jump_clippers", refit: { alloys: 30 }, perHop: TRAVEL.perHop / 2, desc: "Crosses lanes in half the time, with a bigger hold" },
-  { id: "ironclad", name: "Ironclad", hold: 12 * FREIGHT.container, cost: { alloys: 140, minerals: 80 }, buildMonths: 4, tech: "ironclads", refit: { alloys: 50 }, perHop: TRAVEL.perHop / 2, armoured: true, desc: "The biggest hold, and flies past enemy warships and through a high-orbit blockade" },
+  { id: "clipper", name: "Jump Clipper", hold: 8 * FREIGHT.container, cost: { alloys: 80, minerals: 50 }, buildMonths: 3, tech: "jump_clippers", refit: { alloys: 30 }, perHop: TRAVEL.perHop / 2, fuel: 4, desc: "Flies twice as fast between the stars, with a bigger hold; jumps on fuel when troops would starve" },
+  { id: "ironclad", name: "Ironclad", hold: 12 * FREIGHT.container, cost: { alloys: 140, minerals: 80 }, buildMonths: 4, tech: "ironclads", refit: { alloys: 50 }, perHop: TRAVEL.perHop / 2, fuel: 6, armoured: true, desc: "The biggest hold, and flies past enemy warships and through a high-orbit blockade" },
 ];
 
 /** Asteroid belts are mined by mining ships: built at a Space Shipyard like a freighter, then told to work a belt (or a
@@ -1053,9 +1068,9 @@ export const SYSTEM = {
 };
 
 
-export const START_STOCK: Stock = { minerals: 400, food: 40, alloys: 0, research: 0 };
+export const START_STOCK: Stock = { minerals: 400, food: 40, alloys: 0, research: 0, fuel: 0 };
 /** What the colony ship leaves parked in orbit when it lands: enough for a first orbital or two. */
-export const START_ORBIT: Stock = { minerals: 120, food: 10, alloys: 40, research: 0 };
+export const START_ORBIT: Stock = { minerals: 120, food: 10, alloys: 40, research: 0, fuel: 0 };
 
 /** Power: energy is not stored like goods. Each colony is one grid: generators (positive energy) give supply, everything
  *  else (negative energy) draws load. Batteries cover a shortfall while they hold charge; when load is still over supply,
@@ -1393,7 +1408,7 @@ export const MARKET = {
   /** Credits every faction starts with. */
   startCredits: 200,
   /** Price in credits of one unit when supply meets demand. */
-  base: { minerals: 1, food: 1.5, alloys: 4 } as Partial<Record<Resource, number>>,
+  base: { minerals: 1, food: 1.5, alloys: 4, fuel: 10 } as Partial<Record<Resource, number>>,
   /** Price = base * ((want + depth) / (have + depth)) ^ elasticity, kept within [min, max] times base. */
   depth: 100,
   elasticity: 0.8,
@@ -1431,7 +1446,7 @@ export const BUILD_ROLE: Record<string, string> = {
   arcology: "Room for more workers", observatory: "Research, more the higher it stands", spaceport: "Cheaper orbit overhead, some alloys", lab: "Makes research",
   park: "Keeps people happy", foundry: "More alloys from minerals", recycler: "Minerals out of scrap", purifier: "More food from clean water",
   smelter: "Turns ore into alloys on site", battery: "Stores power for the lean months", hydroponics: "Half as much food again here", refinery: "Half as much ore again here",
-  oil_rig: "Pumps up power, fuels its neighbours", crystal_harvester: "Research, and gems to sell",
+  oil_rig: "Pumps up power, fuels its neighbours", crystal_harvester: "Research, and gems to sell", fuel_refinery: "Makes the fuel ships jump on",
   power_plant: "Half as much power again here", wind_turbine: "Power, more the higher it stands", tidal: "Power from the tide, best by a shore", vertical_farm: "Grows food inside the city",
   core_tap: "Huge output, drains the core", sun_mirrors: "Power, more beside open scorched ground", solar_furnace: "Alloys melted by the sun", cryo_lab: "The strongest research building",
   flak_battery: "Shoots down landing troops", rocket_battery: "Hits ships in low orbit", plasma_battery: "Hits ships in low and high orbit", bunker: "Makes the block hard to take",

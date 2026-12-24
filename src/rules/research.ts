@@ -18,7 +18,7 @@ const R = (e: Empire): Research => e.research ?? newResearch();
 
 const landedColonies = (e: Empire) => e.colonies.filter((c) => c.state.phase === "colony");
 /** Every tech any colony knows (the empire's techs). */
-export const knownTechs = (e: Empire) => [...new Set(e.colonies.flatMap((c) => c.state.techs))];
+export const knownTechs = (e: Pick<Empire, "colonies">) => [...new Set(e.colonies.flatMap((c) => c.state.techs))];
 
 export type TechStatus = "known" | "queued" | "available" | "locked" | "soon";
 export function techStatus(e: Empire, id: string): TechStatus {

@@ -1,5 +1,5 @@
 // A colony's economy: synergies, yields, staffing, power, launches and food. economy() is memoised per state.
-import { AUTO_LIFT, CLIMATE, CITY, DEPOT, HAPPY, LANDER, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SKY_LINKS, SYNERGIES, TERRAIN_BONUSES, LEVELS } from "./data.ts";
+import { AUTO_LIFT, CLIMATE, CITY, DEPOT, HAPPY, JUMP, LANDER, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SKY_LINKS, SYNERGIES, TERRAIN_BONUSES, LEVELS } from "./data.ts";
 import { actionName, baseYield, bodyOf, BUILDING_BY_ID, buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, hasBuilding, isCliff, isOrbital, matches, ORBITAL_BY_ID, orbitals, techSum, TERRAIN_BY_ID, waitingFor, creditsOf, focusMult, isHub, levelOf } from "./ring.ts";
 import { bandAt, climateKey, mirrorsOf, sealName, sealOf, shoresOf, windOf } from "./climate.ts";
 import { coreRichness, fadeOf, heatOf, tapFactor } from "./core.ts";
@@ -311,6 +311,8 @@ export const r2 = (x: number) => Math.round(x * 100) / 100;
 
 /** Goods that can be launched (research is data: it is always on the surface). */
 export const LIFTABLE: Resource[] = RESOURCES.filter((k) => k !== "research");
+/** Goods that share a depot's room (jump fuel has a tank of its own, JUMP.tank). */
+export const DEPOT_GOODS: Resource[] = LIFTABLE.filter((k) => k !== "fuel");
 export const zero = () => Object.fromEntries(RESOURCES.map((k) => [k, 0])) as Record<Resource, number>;
 
 /** Launch capacity per month (units up, units down). Capacity comes in tiers, cheapest first: elevators, spaceports,
@@ -364,8 +366,8 @@ export type Held = "blockade" | "capacity" | "power" | "depot full" | "surface e
 // ------------------------------------------------------------------ depot shares: feed or drain
 /** A good's share of this depot, in percent. */
 export const shareOf = (s: GameState, k: Resource) => s.shares?.[k] ?? DEPOT.shares[k] ?? 0;
-/** What a colony's depot holds of a good when full: its share of the capacity. */
-export const depotTarget = (s: GameState, k: Resource) => Math.floor((depotCapacity(s) * shareOf(s, k)) / 100);
+/** What a colony's depot holds of a good when full: its share of the capacity (fuel: the tank). */
+export const depotTarget = (s: GameState, k: Resource) => k === "fuel" ? JUMP.tank : Math.floor((depotCapacity(s) * shareOf(s, k)) / 100);
 /** Whether the planet feeds a good's depot share from its surface or drains it to the surface. */
 export const planOf = (s: GameState, k: Resource): Plan => s.plan?.[k] ?? (s.beachhead && k === "food" ? "drain" : "feed"); // a foothold grows nothing: food only comes down
 /** Surface stock a feeding planet keeps for itself (it lifts the rest). */
@@ -390,16 +392,16 @@ export function setPlan(s: GameState, k: Resource, p: Plan): GameState {
 }
 /** Set every good's share of the depot at once (percent, in DEPOT.shareStep steps, together at most 100). */
 export function setShares(s: GameState, shares: Partial<Record<Resource, number>>): GameState {
-  const out = Object.fromEntries(LIFTABLE.map((k) => [k, Math.max(0, Math.round((shares[k] ?? shareOf(s, k)) / DEPOT.shareStep) * DEPOT.shareStep)]));
+  const out = Object.fromEntries(DEPOT_GOODS.map((k) => [k, Math.max(0, Math.round((shares[k] ?? shareOf(s, k)) / DEPOT.shareStep) * DEPOT.shareStep)]));
   if (Object.values(out).reduce((t, v) => t + v, 0) > 100) throw new Error("The shares add up to more than 100%");
   return { ...s, shares: out };
 }
 /** Set a good's share of the depot (percent, in DEPOT.shareStep steps); the shares together stay at most 100. */
 export function setShare(s: GameState, k: Resource, pct: number): GameState {
-  if (!LIFTABLE.includes(k)) throw new Error(`${k} can't be launched`);
-  const others = LIFTABLE.reduce((t, x) => t + (x === k ? 0 : shareOf(s, x)), 0);
+  if (!DEPOT_GOODS.includes(k)) throw new Error(`${k} has no share of the depot`);
+  const others = DEPOT_GOODS.reduce((t, x) => t + (x === k ? 0 : shareOf(s, x)), 0);
   const v = Math.max(0, Math.min(100 - others, Math.round(pct / DEPOT.shareStep) * DEPOT.shareStep));
-  return { ...s, shares: { ...Object.fromEntries(LIFTABLE.map((x) => [x, shareOf(s, x)])), [k]: v } };
+  return { ...s, shares: { ...Object.fromEntries(DEPOT_GOODS.map((x) => [x, shareOf(s, x)])), [k]: v } };
 }
 
 /**
@@ -550,7 +552,7 @@ function economyOf(state: GameState): Economy {
   const orb = Object.fromEntries(RESOURCES.map((k) => [k, orbitStock[k] + orbitNet[k]])) as Record<Resource, number>;
   const lifts = state.phase === "colony" && !launchesBlocked(state) ? state.lifts ?? [] : []; // a low-orbit blockade stops every launch
   const room = depotCapacity(state);
-  const used = () => LIFTABLE.reduce((t, r) => t + Math.max(0, orb[r]), 0);
+  const used = () => DEPOT_GOODS.reduce((t, r) => t + Math.max(0, orb[r]), 0);
   const wants: Partial<Stock> = { ...waitingFor(state) }; // orders placed since the empire last set state.wants count too
   for (const [k, v] of Object.entries(state.wants ?? {}) as [Resource, number][]) wants[k] = Math.max(v, wants[k] ?? 0);
   // what stays in orbit: needs and (a fed good) the depot share; a drained good's share is there to go down
@@ -564,7 +566,7 @@ function economyOf(state: GameState): Economy {
   const clear = (n: number, any: boolean, keep = keepUp) => {
     while (n >= 1 && cap.down - launch.usedDown >= 1) {
       const spare = (k: Resource) => (any || !liftedUp.has(k) ? Math.floor(orb[k] - keep(k)) : 0);
-      const k = [...LIFTABLE].sort((a, b) => spare(b) - spare(a))[0];
+      const k = [...DEPOT_GOODS].sort((a, b) => spare(b) - spare(a))[0];
       const amt = Math.min(n, spare(k), Math.floor(cap.down - launch.usedDown));
       if (amt < 1) return;
       orb[k] -= amt; sur[k] += amt; launch.usedDown += amt; n -= amt;
@@ -583,11 +585,12 @@ function economyOf(state: GameState): Economy {
       return Math.max(0, x);
     };
     // room: send down goods nobody waits for; what orbit waits for may also push out goods only a manual order brought up
-    if (makeRoom !== "none" && can() >= 1 && room - used() < can()) {
+    const roomFor = () => (k === "fuel" ? JUMP.tank - orb.fuel : room - used());
+    if (k !== "fuel" && makeRoom !== "none" && can() >= 1 && room - used() < can()) {
       clear(Math.ceil(can() - (room - used())), false);
       if (makeRoom === "any" && room - used() < can()) clear(Math.ceil(can() - (room - used())), true);
     }
-    const amt = Math.max(0, Math.floor(Math.min(can(), room - used())));
+    const amt = Math.max(0, Math.floor(Math.min(can(), roomFor())));
     const e = liftEnergy(cap.tiers, launch.usedUp, amt);
     sur[k] -= amt; orb[k] += amt;
     launch.usedUp += amt; launch.energy += e;
@@ -652,7 +655,7 @@ function economyOf(state: GameState): Economy {
     const b = depotTarget(state, k);
     if (!feeds(k) || orb[k] >= b) continue;
     const n = Math.ceil(b - orb[k]), keep = feedReserve(surfaceUse, k);
-    if (!blocked) clear(Math.floor(Math.min(n, cap.up - launch.usedUp, sur[k] - keep)) - Math.floor(room - used()), false, shareKept);
+    if (!blocked && k !== "fuel") clear(Math.floor(Math.min(n, cap.up - launch.usedUp, sur[k] - keep)) - Math.floor(room - used()), false, shareKept);
     note(k, up(k, n, keep, "none"), "feeds the depot");
   }
   for (const k of RESOURCES) {
@@ -746,7 +749,7 @@ export function popGrowth(state: GameState, eco: Economy = economy(state)): { ch
   return { change: r2(g), food: r2(g * POP.foodPerPop), why: why.join(", ") || "growing" };
 }
 
-/** The orbit here is a depot: how many units it holds at most (all goods together). */
+/** The orbit here is a depot: how many units it holds at most (all goods together, fuel aside). */
 const capacityMemo = new WeakMap<GameState, number>(); // asked for over and over while launches are worked out
 export function depotCapacity(s: GameState) {
   let c = capacityMemo.get(s);
@@ -756,4 +759,4 @@ export function depotCapacity(s: GameState) {
 function depotCapacityOf(s: GameState) {
   return Math.round((DEPOT.base + orbitals(s.orbit).reduce((t, o) => t + (ORBITAL_BY_ID[o.id]?.storage ?? 0), 0)) * (1 + techSum(s.techs, "depotMult")));
 }
-export const depotUsed = (s: GameState) => LIFTABLE.reduce((t, k) => t + Math.max(0, s.orbitStock[k]), 0);
+export const depotUsed = (s: GameState) => DEPOT_GOODS.reduce((t, k) => t + Math.max(0, s.orbitStock[k]), 0);

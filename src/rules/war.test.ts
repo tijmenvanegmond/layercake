@@ -50,7 +50,7 @@ test("battles over a planet: focused fire, the bigger fleet wins, defenders hit 
   // fleets in different systems, or over different planets of one system, don't fight
   r = battle(ships(2, 5), [...ships(2, 6, 10), newWarship(21, 5, pid(5, 1))], new Set(), new Set());
   assert.equal(r.fights.length, 0);
-  // a ship spooling up for a jump is still there, and fights
+  // a ship setting off is still there, and fights
   r = battle(ships(1, 5), [{ ...newWarship(20, 5, pid(5, 0)), to: 7, depart: 0, arrive: 3 }], new Set(), new Set());
   assert.equal(r.fights.length, 1);
 });
@@ -67,7 +67,7 @@ test("high orbit screens low orbit", () => {
 test("the blockade goes as deep as the enemy fleet sits: high cuts freight, low also stops the yards and launches and raids", () => {
   let { e, a } = richColony();
   const home = sysOf(a);
-  e = withColony(e, a, setLift({ ...colonyOn(e, a)!.state, orbitStock: { minerals: 50, food: 0, alloys: 100, research: 0 } }, { resource: "minerals", amount: 10, up: true }));
+  e = withColony(e, a, setLift({ ...colonyOn(e, a)!.state, orbitStock: { minerals: 50, food: 0, alloys: 100, research: 0, fuel: 0 } }, { resource: "minerals", amount: 10, up: true }));
   const at = (layer: 0 | 1) => {
     // the war's month alone: on its own turn a rival goes straight down from an undefended high orbit to lay a siege
     const x = warMonth(withRival(e, { war: { since: 0 }, relation: -80, warships: [newWarship(500, home, a, layer)] }), []);
@@ -97,7 +97,7 @@ test("defence platforms fight for their planet and keep it from being blockaded 
   assert.equal(e.rivals[0].warships[0].hp, WARSHIP.hp - ORBITALS[ORBITALS.findIndex((o) => o.id === "defence")].guns!.attack * (1 + WAR.defence) * WAR.pace - WARSHIP.attrition, "hit by the platform (it defends its home), and out of supply");
   assert.equal(colonyOn(e, a)!.state.orbitDamage![`${k}-1`], WARSHIP.attack * WAR.pace);
   const raider = e.rivals[0].warships[0];
-  assert.ok(raider.to !== undefined && raider.to !== sysOf(a), "outgunned by the platform, the lone raider spools up to pull back and repair");
+  assert.ok(raider.to !== undefined && raider.to !== sysOf(a), "outgunned by the platform, the lone raider sets off to pull back and repair");
   assert.equal(e.rivals[0].navy[0].repairing, true);
   e = months(e, raider.arrive! - e.month + 1);
   assert.ok(!e.rivals[0].warships.some((w) => w.at === sysOf(a)), "gone: jumped away, or shot down while it spooled");
@@ -111,7 +111,7 @@ test("defence platforms fight for their planet and keep it from being blockaded 
   assert.equal(colonyOn(e, a)!.state.blockaded, true);
 });
 
-test("ships change layer at once, and jump to another planet of the system after spooling up", () => {
+test("ships change layer at once, and fly to another planet of the system", () => {
   let { e, a } = richColony();
   const home = sysOf(a), other = pid(home, a % 100 === 0 ? 1 : 0);
   e = { ...e, warships: [newWarship(1, home, a, 1), newWarship(2, home, a, 1)] };
@@ -121,7 +121,7 @@ test("ships change layer at once, and jump to another planet of the system after
   const down = station(e, a, 1, a, 0);
   assert.ok(down.warships.every((w) => w.planet === a && w.layer === 0), "down to low orbit at once");
   e = station(e, a, 1, other, 1);
-  assert.ok(e.warships.every((w) => w.planet === a && w.layer === 1 && w.dest === other && w.arrive! > e.month), "spooling up in high orbit where they are");
+  assert.ok(e.warships.every((w) => w.planet === a && w.layer === 1 && w.dest === other && w.arrive! > e.month), "setting off from high orbit");
   e = months(e, e.warships[0].arrive! - e.month);
   assert.ok(e.warships.every((w) => w.planet === other && w.layer === 1 && w.to === undefined));
 });
@@ -166,9 +166,9 @@ test("freighters flying through an enemy-held system are destroyed", () => {
   assert.equal(path.length, 3);
   const hull = e.hulls[0];
   e = { ...e, hulls: [{ ...hull, busyUntil: 99 }],
-    fleet: [{ kind: "freight", from: a, to: pid(path[2], 0), depart: 0, arrive: 10, cargo: { resource: "alloys", amount: 25 }, hull: hull.id, path }] };
+    fleet: [{ kind: "freight", from: a, to: pid(path[2], 0), depart: 0, arrive: 4, cargo: { resource: "alloys", amount: 25 }, hull: hull.id, path }] };
   e = withRival(e, { war: { since: 0 }, relation: -80, warships: ships(1, path[1], 500) });
-  e = months(e, 6);
+  e = months(e, 2);
   assert.equal(e.fleet.length, 0);
   assert.equal(e.hulls.length, 0, "the hull is lost with its cargo");
   assert.ok(e.news.some((n) => /destroyed/.test(n.text)));
@@ -212,7 +212,7 @@ test("war and peace: declaring, and peace only after a while", () => {
 
 test("a hostile rival arms itself by the same shipyard rules", () => {
   let { e } = richColony();
-  const lots = { minerals: 2000, food: 500, alloys: 2000, research: 0 };
+  const lots = { minerals: 2000, food: 500, alloys: 2000, research: 0, fuel: 0 };
   e = withRival(e, { relation: WAR.aiArmBelow - 5 });
   e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, colonies: r.colonies.map((c) => ({ ...c, state: withShipyard({ ...c.state, orbitStock: lots }) })) } : r)) };
   e = months(e, 2);

@@ -9,10 +9,10 @@
 //   until settleTrades() runs for every faction at once; the return leg is ordinary freight, so war can intercept both.
 import { FREIGHT, MARKET } from "./data.ts";
 import { economy, LIFTABLE, waitingFor } from "./engine.ts";
-import { pathBetween, sysOf } from "./galaxy.ts";
+import { pathBetween, sysOf, travelTime } from "./galaxy.ts";
 import type { GameState, LogEntry, Resource, Stock } from "./types.ts";
 import type { Colony, Empire, Flight, Rival } from "./empire.ts";
-import { holdAt } from "./logistics.ts";
+import { holdAt, hullDef } from "./logistics.ts";
 import type { Route } from "./logistics.ts";
 
 /** "player", or a rival's id. */
@@ -110,7 +110,6 @@ export function checkTrade(e: Empire, r: Omit<Route, "id" | "priority">): string
   if (!LIFTABLE.includes(r.resource)) return "Unknown cargo";
   if (r.trade!.side === "sell" ? !(r.rule.kind === "fixed" && FREIGHT.amounts.includes(r.rule.amount))
     : r.rule.kind === "fixed" ? !FREIGHT.amounts.includes(r.rule.amount) : !FREIGHT.keepLevels.includes(r.rule.level)) return "Unknown rule";
-  if (!pathBetween(e.galaxy, sysOf(r.from), sysOf(r.to)).length) return "No jump gate on the way to them";
   return null;
 }
 /** What keeps a trade route from flying this month (for the dispatcher and the route status), or null. */
@@ -183,8 +182,8 @@ export function settleTrades(e: Empire, news: LogEntry[]): Empire {
         }
       }
       // the return leg: ordinary freight home, with what it bought (or what it couldn't sell)
-      // (back the way it came, as fast as it came)
-      const ret: Flight = { kind: "freight", from: f.to, to: f.from, depart: e.month, arrive: e.month + f.arrive - f.depart, path: [...(f.path ?? [])].reverse() };
+      const hull = (v.id === PLAYER ? e.hulls : rival(v.id).hulls).find((h) => h.id === f.hull), perHop = hull && hullDef(hull).perHop;
+      const ret: Flight = { kind: "freight", from: f.to, to: f.from, depart: e.month, arrive: e.month + travelTime(e.galaxy, f.to, f.from, [], perHop), path: pathBetween(e.galaxy, sysOf(f.to), sysOf(f.from), [], perHop) };
       if (f.hull !== undefined) ret.hull = f.hull;
       if (f.route !== undefined) ret.route = f.route;
       if (back >= 1) ret.cargo = { resource: d.resource, amount: back };

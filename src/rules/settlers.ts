@@ -1,6 +1,6 @@
 // Colony ships (Tijmen 2026-12-24: "we need colony ships to be real ships"). A colony ship is a ship like any other
-// (SHIP_CLASSES.colony, war.ts): built in a shipyard, it waits in orbit in a fleet of its own until you send it, spools up
-// and jumps like every ship, can be escorted (merged into a fleet), shot at and lost with its colonists.
+// (SHIP_CLASSES.colony, war.ts): built in a shipyard, it waits in orbit in a fleet of its own until you send it, flies
+// like every ship, can be escorted (merged into a fleet), shot at and lost with its colonists.
 //
 // - Over a world you could settle it starts scouting: that world opens as a colony in its "orbit" phase (flight.ts: the
 //   ship flies round, scans on its battery, lands), and Colony.ship names the ship flying there. The flight decides which
@@ -13,7 +13,7 @@ import { bodyOfClass, newGame, techSum } from "./engine.ts";
 import { colonyOn, empireTechs, HOME, landed, othersOn, rivalName, sideName, systemsOf } from "./factions.ts";
 import type { Colony, Empire, Faction, Rival } from "./factions.ts";
 import { aloft } from "./flight.ts";
-import { pathBetween, pid, planetOf, sysOf } from "./galaxy.ts";
+import { pid, planetOf, sysOf } from "./galaxy.ts";
 import { newHull } from "./logistics.ts";
 import { detachShip } from "./navy.ts";
 import { charted, newProbe } from "./probes.ts";
@@ -39,10 +39,9 @@ export const spareShips = (f: Holds): Warship[] => { const busy = scoutIds(f); r
 // ------------------------------------------------------------------ sending one
 /** Months until a colony ship would be over `planet`. */
 const tripOf = (e: Empire, w: Warship, planet: number) => fleetTime(e.galaxy, w.at, sysOf(planet), [w], overPlanet(w), planet);
-const reaches = (e: Empire, from: number, planet: number) => pathBetween(e.galaxy, sysOf(from), sysOf(planet)).length > 0;
 /** The colony ship that would go to `planet`: the nearest ready one, else the nearest one scouting another world. */
 export function shipFor(e: Empire, planet: number): Warship | undefined {
-  const near = (ws: Warship[]) => ws.filter((w) => reaches(e, overPlanet(w), planet)).sort((a, b) => tripOf(e, a, planet) - tripOf(e, b, planet) || a.id - b.id)[0];
+  const near = (ws: Warship[]) => [...ws].sort((a, b) => tripOf(e, a, planet) - tripOf(e, b, planet) || a.id - b.id)[0];
   return near(spareShips(e)) ?? near(e.warships.filter(scouting(e)));
 }
 /** Where a new ship would set off from: the landed colony closest (in months) to the target, or your home system's first world. */
@@ -73,11 +72,10 @@ export function checkSend(e: Empire, planet: number, from?: number): string | nu
   if (here) return landed(here) ? "You already have a colony here" : "Your ship is already here";
   if (e.warships.some((w) => isColonyShip(w) && jumping(w) && w.dest === planet)) return "Your ship is already on its way here";
   if (from === undefined && !spareShips(e).length && !e.warships.some(scouting(e))) return "No colony ship ready: build one at a colony with a grown city";
-  if (from === undefined ? !shipFor(e, planet) : !reaches(e, from, planet)) return "No jump gate on the way: build one at a shipyard";
   return null;
 }
 /** Send a colony ship to settle `planet`: the nearest one ready (it leaves its escort, if it has one), else the one scouting
- *  another world. It spools up where it is, then is there. */
+ *  another world.  */
 export function sendShip(e: Empire, planet: number): Empire {
   const why = checkSend(e, planet);
   if (why) throw new Error(why);

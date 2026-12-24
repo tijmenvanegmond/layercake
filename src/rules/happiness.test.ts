@@ -18,7 +18,7 @@ function colony(spec: string[], pops: number, food = 500): GameState {
     level: d === "city" ? 1 : 0, border: d === "city" ? 9 : 0, growth: 0, owned: true, vision: 2 as const }));
   return { seed: 0, planetClass: "barren", phase: "colony", blocks, techs: [], tick: HAPPY.pioneer.months, log: [], nextEvent: 1e9,
     orbit: blocks.map(() => [null, null]), lifts: [], queue: [], pops,
-    stock: { minerals: 500, food, alloys: 0, research: 0 }, orbitStock: { minerals: 0, food: 0, alloys: 0, research: 0 } };
+    stock: { minerals: 500, food, alloys: 0, research: 0, fuel: 0 }, orbitStock: { minerals: 0, food: 0, alloys: 0, research: 0, fuel: 0 } };
 }
 const pts = (s: GameState, what: string) => happiness(s).why.find((w) => w.what === what)?.pts ?? 0;
 

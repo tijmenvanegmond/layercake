@@ -1,22 +1,22 @@
 // How a rival at odds with you gets its army over your world. Pure, like the rest of the rules.
 //
-// - The road: ships only jump through gates, and gates are one-way, so a sour rival first opens a way to you: a gate at
+// - The road: without gates an army would be years on its way, so a sour rival first opens a road to you: a gate at
 //   the end of its territory nearest you, then a colony in the next system, and so on (roadTo; rivals.ts builds it).
 //   It doesn't threaten war before the road is open.
 // - The offensive (Rival.invasion), once at war: it picks one of your colonies and a base (its own colony nearest it).
 //   Warships and loaded troop ships gather in the open over the base; once the siege months are over (WAR.siege) and there are
-//   enough of both, they all jump together, the warships go down to low orbit (war.ts) and the troops drop
+//   enough of both, they all go together, the warships go down to low orbit (war.ts) and the troops drop
 //   (invasions.ts landings). Empty transports go back for more while a foothold stands. A colony taken, or a landing beaten,
 //   ends it, and the next one waits (Rival.invadeAfter).
 import { GROUND, POP, WAR } from "./data.ts";
 import { holdOf } from "./armies.ts";
 import { landed, r2, rivalName, systemsOf } from "./factions.ts";
 import type { Colony, Empire, Rival } from "./factions.ts";
-import { laneNeighbours, pathBetween, planetOf, sysOf } from "./galaxy.ts";
+import { gateRoad, laneNeighbours, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import { draft, draftable, garrisonCap, strongEnough } from "./ground.ts";
 import type { LogEntry, TroopId, Troops } from "./types.ts";
-import { aboard, armed, besieging, isTransport, jumpShips, jumping, overPlanet, platformsOf, SEATS, unitAttack } from "./war.ts";
+import { aboard, armed, besieging, flying, isTransport, jumpShips, jumping, overPlanet, platformsOf, SEATS, unitAttack } from "./war.ts";
 import type { Unit, Warship } from "./war.ts";
 
 /** The next step of a road from systems `from` to any of `to`: along the fewest lanes (gates or not, never through
@@ -38,8 +38,8 @@ export function roadTo(g: Galaxy, from: ReadonlySet<number>, to: ReadonlySet<num
   }
   return null;
 }
-/** Can ships of a side holding `from` jump to one of `to` with the gates there are? */
-export const roadOpen = (g: Galaxy, from: ReadonlySet<number>, to: ReadonlySet<number>) => [...from].some((a) => [...to].some((b) => a === b || pathBetween(g, a, b).length > 0));
+/** Is there a road with a gate on every lane from a system in `from` to one in `to`? */
+export const roadOpen = (g: Galaxy, from: ReadonlySet<number>, to: ReadonlySet<number>) => [...from].some((a) => [...to].some((b) => a === b || gateRoad(g, a, b).length > 0));
 
 const force = (us: readonly Unit[]) => us.reduce((t, u) => t + u.hp * unitAttack(u), 0);
 const load = (ws: readonly Warship[]) => ws.reduce((t, w) => {
@@ -58,9 +58,9 @@ export function transportsFor(c: Colony, hold: number): number {
 function pickTarget(e: Empire, r: Rival, hold: number): { target: number; base: number } | null {
   let best: { target: number; base: number; score: number } | null = null;
   for (const c of e.colonies.filter(landed)) {
-    const guards = e.warships.filter((w) => armed(w) && w.at === sysOf(c.planet)).length;
+    const guards = e.warships.filter((w) => armed(w) && !flying(w) && w.at === sysOf(c.planet)).length;
     for (const b of r.colonies.filter(landed)) {
-      const hops = b.planet === c.planet ? 0 : pathBetween(e.galaxy, sysOf(b.planet), sysOf(c.planet)).length;
+      const hops = b.planet === c.planet ? 0 : gateRoad(e.galaxy, sysOf(b.planet), sysOf(c.planet)).length;
       if (!hops && b.planet !== c.planet) continue;
       const score = hops + transportsFor(c, hold) + guards - r.warships.filter((w) => armed(w) && overPlanet(w) === c.planet).length;
       if (!best || score < best.score) best = { target: c.planet, base: b.planet, score };
@@ -100,8 +100,7 @@ function send(g: Galaxy, all: Warship[], ships: readonly Warship[], planet: numb
 export function transportsShort(e: Empire, r: Rival): number {
   const v = r.invasion, c = v && e.colonies.find((x) => x.planet === v.target);
   if (!c) return 0;
-  // ones left over your world with no gate home don't count: they won't carry anyone again
-  const useful = r.warships.filter((w) => isTransport(w) && (aboard(w) > 0 || sysOf(v.base) === w.at || pathBetween(e.galaxy, w.at, sysOf(v.base)).length > 0)).length;
+  const useful = r.warships.filter(isTransport).length;
   return transportsFor(c, holdOf(e, r.id)) - useful - r.yards.filter((y) => y.kind === "warship" && y.cls === "transport").length;
 }
 
@@ -124,7 +123,7 @@ export function offensive(e: Empire, r: Rival, month: number, news: LogEntry[]):
     const coming = r.warships.some((w) => aboard(w) > 0 && (jumping(w) ? (w.dest ?? -1) : overPlanet(w)) === v!.target);
     if (!theirs) r = end(foothold ? WAR.digest : 0);
     else if (v.sent !== undefined && month > v.sent && !coming && !foothold) r = end(GROUND.retryMonths);
-    else if (v.sent === undefined && (!r.colonies.some((c) => landed(c) && c.planet === v!.base) || !(v.base === v.target || pathBetween(g, sysOf(v.base), sysOf(v.target)).length))) r = end(0);
+    else if (v.sent === undefined && (!r.colonies.some((c) => landed(c) && c.planet === v!.base) || !(v.base === v.target || gateRoad(g, sysOf(v.base), sysOf(v.target)).length))) r = end(0);
     v = r.invasion;
   }
   const hold = holdOf(e, r.id);
@@ -158,7 +157,7 @@ export function offensive(e: Empire, r: Rival, month: number, news: LogEntry[]):
   if (besieging(r, month) || guns.length < WAR.aiReady || !army.length || (v.base !== v.target && escort.length < WAR.aiEscort)) return r;
   // your warships in its systems first: it won't leave them behind (war.ts sends it at them)
   const homes = systemsOf(r.colonies);
-  if (e.warships.some((w) => armed(w) && homes.has(w.at) && w.at !== sysOf(v!.target))) return r;
+  if (e.warships.some((w) => armed(w) && !flying(w) && homes.has(w.at) && w.at !== sysOf(v!.target))) return r;
   const guard: Unit[] = [...e.warships.filter((w) => armed(w) && overPlanet(w) === v!.target), ...platformsOf(e.colonies.filter((c) => c === target))];
   const strong = army.length >= Math.min(transportsFor(target, hold), GROUND.aiGather) && strongEnough(target.state, load(army)) && force(guns) >= force(guard) * WAR.aiMargin;
   // after a long wait it goes with what it has: the troop ships wait in high orbit while the warships wear you down
@@ -166,6 +165,6 @@ export function offensive(e: Empire, r: Rival, month: number, news: LogEntry[]):
   if (v.base === v.target) return { ...r, invasion: { ...v, sent: month } }; // already there: landings() takes them down
   const ws = send(g, r.warships, [...escort, ...army], v.target, month);
   const arrive = ws.find((w) => w.id === army[0].id)!.arrive ?? month;
-  news.push({ tick: month, text: `The ${rivalName(r)}'s invasion fleet is jumping to ${name(v.target)}: ${escort.length} warships and ${army.length} troop ship${army.length > 1 ? "s" : ""}, there in ${arrive - month} months`, kind: "bad" });
+  news.push({ tick: month, text: `The ${rivalName(r)}'s invasion fleet is on its way to ${name(v.target)}: ${escort.length} warships and ${army.length} troop ship${army.length > 1 ? "s" : ""}, there in ${arrive - month} months`, kind: "bad" });
   return { ...r, warships: ws, invasion: { ...v, sent: arrive } };
 }

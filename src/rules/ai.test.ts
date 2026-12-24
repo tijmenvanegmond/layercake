@@ -128,7 +128,7 @@ test("needs: what piles up is worth little, what runs short a lot", () => {
 test("aiSwitch: with no minerals coming in it switches industry off until a mine pays, then back on", () => {
   // a flat ring, a city and three industrial districts eating every mineral there is, and ground for a mine next door
   const s = flatRing([0]);
-  const hungry = { ...s, blocks: s.blocks.map((b, i) => (i >= 1 && i <= 3 ? { ...b, deposit: "none", district: "industry", level: 1, owned: true } : i === 4 ? { ...b, terrain: "mountain", deposit: "minerals", owned: true } : { ...b, deposit: "none" })), stock: { ...s.stock, minerals: 0 }, orbitStock: { minerals: 0, food: 0, alloys: 0, research: 0 }, off: [] };
+  const hungry = { ...s, blocks: s.blocks.map((b, i) => (i >= 1 && i <= 3 ? { ...b, deposit: "none", district: "industry", level: 1, owned: true } : i === 4 ? { ...b, terrain: "mountain", deposit: "minerals", owned: true } : { ...b, deposit: "none" })), stock: { ...s.stock, minerals: 0 }, orbitStock: { minerals: 0, food: 0, alloys: 0, research: 0, fuel: 0 }, off: [] };
   assert.ok(economy(hungry).net.minerals < 1, "the test wants a colony eating all its minerals");
   const off = aiSwitch(hungry);
   assert.equal(off.off!.length, 1);
@@ -148,7 +148,7 @@ test("a rival world short of food drains its depot's food share, and feeds again
 
 test("at war with a War Factory up, it saves its research for mechs", () => {
   let s = newGame(3, 20, "continental");
-  s = { ...s, phase: "colony", stock: { minerals: 0, food: 100, alloys: 0, research: 150 }, techs: ["war_orbital_defence"],
+  s = { ...s, phase: "colony", stock: { minerals: 0, food: 100, alloys: 0, research: 150, fuel: 0 }, techs: ["war_orbital_defence"],
     blocks: s.blocks.map((b, k) => (k === 0 ? { ...b, owned: true, district: "military", level: 1, building: "war_factory" } : b)) };
   assert.deepEqual(aiMonth(s, true, false).techs, s.techs, "too little for Ground Forces: it waits");
   assert.ok(aiMonth(s, false, false).techs.length > 1, "in peace it takes whatever it can");
@@ -156,9 +156,9 @@ test("at war with a War Factory up, it saves its research for mechs", () => {
 });
 
 test("rivals specialize: by what a colony has and lacks in peace, a Citadel first when arming, and never the same twice first", () => {
-  const flat = flatRing([0]), lots = { minerals: 9000, food: 900, alloys: 900, research: 0 };
+  const flat = flatRing([0]), lots = { minerals: 9000, food: 900, alloys: 900, research: 0, fuel: 0 };
   const s: GameState = { ...flat, stock: lots, blocks: flat.blocks.map((b, i) => (i === 0 ? { ...b, level: 2 } : i < 4 ? { ...b, owned: true, district: "farm", level: 1 } : b)) };
-  const w = { food: 3, energy: 0.3, minerals: 1, alloys: 1, research: 0.5, housing: 0.1, floor: 3 };
+  const w = { food: 3, energy: 0.3, minerals: 1, alloys: 1, research: 0.5, fuel: 0, housing: 0.1, floor: 3 };
   assert.equal(specPicks(s, false, w)[0], "farming");
   assert.ok(!specPicks(s, false, w).includes("citadel"), "no Citadel in peace");
   assert.equal(specPicks(s, true, w)[0], "citadel");

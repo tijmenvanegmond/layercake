@@ -75,11 +75,12 @@ export function entrySlot(g: Galaxy, n: number, planet: number, came: number): n
   const from = -1 - came;
   return slotFacing(n, idxOf(from) < idxOf(planet) ? -Math.PI / 2 : Math.PI / 2);
 }
-/** Where a jumping ship comes from, for entrySlot: the last system before its target, else the planet it left. */
+/** Where a ship on a trip comes from, for entrySlot: the last system before its target, else the planet it left. */
 export function cameFrom(w: Warship): number | undefined {
   const p = w.path;
   if (p && p.length >= 2) return p[p.length - 2];
-  return w.planet !== undefined ? -1 - w.planet : undefined;
+  const from = w.from ?? w.planet;
+  return from !== undefined ? -1 - from : undefined;
 }
 
 /** Enemy fleets of `by`'s foes due over `planet` within FORM.warn months: where they come in, and the ships. */

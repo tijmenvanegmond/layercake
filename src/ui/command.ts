@@ -126,7 +126,7 @@ export function commandTo(s: number, planet: number | undefined, layer: Layer | 
     // the army goes where its transports go: every fleet carrying it is sent, high orbit over the target
     const from = ui.army, to = planet ?? armyTarget(s), fs = carriersOf(from);
     if (!fs.length) { sfx.error(); toast("Its transports are in no fleet", "bad"); return true; }
-    const why = fs.map((x) => checkSendFleet(ui.empire, x.id, sysOf(to), false)).find((x) => x) ?? null;
+    const why = fs.map((x) => checkSendFleet(ui.empire, x.id, sysOf(to))).find((x) => x) ?? null;
     if (why) { sfx.error(); toast(why, "bad"); return true; }
     for (const x of fs) ui.empire = sendFleet(ui.empire, x.id, sysOf(to), to, 1);
     save(); sfx.click();
@@ -137,7 +137,7 @@ export function commandTo(s: number, planet: number | undefined, layer: Layer | 
   }
   const f = fleetById(ui.fleet);
   if (!f) return false;
-  const why = checkSendFleet(ui.empire, f.id, s, queue);
+  const why = checkSendFleet(ui.empire, f.id, s);
   if (why) { sfx.error(); toast(why, "bad"); return true; }
   const eta = etaTo(ui.empire, f.id, s, queue);
   const aimed = !queue && planet !== undefined && layer !== undefined && tile !== undefined;
@@ -455,7 +455,7 @@ export function galaxyPlan() {
     const h = ui.hoverSys;
     if (h !== null && ui.empire.known.includes(h)) {
       const from = ui.shift ? endOf(ui.empire, f.id) : (lead?.to ?? lead?.at ?? h);
-      const why = checkSendFleet(ui.empire, f.id, h, ui.shift);
+      const why = checkSendFleet(ui.empire, f.id, h);
       if (h !== from) {
         const path = pathBetween(ui.empire.galaxy, from, h);
         if (path.length) out += `<path class="plan-ghost ${why ? "bad" : ""}" d="${d(path.map(at))}"/>`;
@@ -468,7 +468,7 @@ export function galaxyPlan() {
     out += `<circle class="sel-ring army" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="34"/>`;
     if (h !== null && h !== sysOf(p) && ui.empire.known.includes(h)) {
       const to = armyTarget(h), fs = carriersOf(p);
-      const why = !fs.length ? "Its transports are in no fleet" : fs.map((x) => checkSendFleet(ui.empire, x.id, h, false)).find((x) => x) ?? null;
+      const why = !fs.length ? "Its transports are in no fleet" : fs.map((x) => checkSendFleet(ui.empire, x.id, h)).find((x) => x) ?? null;
       const path = pathBetween(ui.empire.galaxy, sysOf(p), h);
       if (path.length) out += `<path class="plan-ghost ${why ? "bad" : ""}" d="${d(path.map(at))}"/>`;
       out += label(at(h), why ?? `🪖 ${pname(to)} · ${months(Math.max(...fs.map((x) => etaTo(ui.empire, x.id, h) || 0)))}`, why ? "bad" : "ghost");

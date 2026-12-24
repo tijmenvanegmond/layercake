@@ -25,7 +25,7 @@
 // - A colony with no city and no strength left falls: its blocks go to the side that beat it.
 import { sameWorld } from "./climate.ts";
 import { BUILDINGS, CITY, CLIFF, DAMAGE, DISTRICTS, GROUND, LEVELS, POP, RECRUIT, TECHS, TROOPS } from "./data.ts";
-import { buildingsOn, defenceOf, economy, FOCUS_BY_ID, focusMult, isMilitary, levelOf, logged, neighbours, ringDist, settle, structure, synergiesOf, techSum, TERRAIN_BY_ID, bombShare, wound } from "./engine.ts";
+import { buildingsOn, defenceOf, economy, FOCUS_BY_ID, focusMult, isMilitary, levelOf, logged, neighbours, ringDist, settle, structure, synergiesOf, techSum, TERRAIN_BY_ID, bombShare, wound, zero } from "./engine.ts";
 import type { Block, BuildingDef, DistrictDef, GameState, Stack, TroopId, TroopDef, Troops, UnitId } from "./types.ts";
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -316,9 +316,9 @@ export function beachhead(fresh0: GameState, enemyView: GameState, enemyBy: stri
     if (i === block) return { ...seen, ...structure(e), taken: true, takenAt: fresh.tick };
     return own(e) ? { ...seen, ...structure(e), holder: enemyBy, owned: false } : seen;
   });
-  const zero = { minerals: 0, food: 0, alloys: 0, research: 0 };
+  const none = zero();
   const { ship: _none, ...ground } = fresh;
-  return settle({ ...ground, phase: "colony", blocks, units: 0, troops: {}, stacks: [{ id: 1, block, units, troops }], beachhead: true, techs, stock: { ...zero }, orbitStock: { ...zero } });
+  return settle({ ...ground, phase: "colony", blocks, units: 0, troops: {}, stacks: [{ id: 1, block, units, troops }], beachhead: true, techs, stock: none, orbitStock: none });
 }
 
 // ------------------------------------------------------------------ ground stacks
