@@ -15,15 +15,15 @@ test("through a gate: outside orbit, the opening, the inside, the light; and out
   }
 });
 
-test("ships never fly through the ring itself, only its opening, in every look", () => {
+test("ships never fly through the ring itself, only its opening", () => {
   const R = 60, n = 2 * (R + 2);
-  for (const look of ["habitat", "crown", "twin"] as const) for (const angle of [0, 0.7, -2]) {
-    const px = gatePixels(n, R, angle, "#ffd36b", 0, "ring", 1, look);
+  for (const angle of [0, 0.7, -2]) {
+    const px = gatePixels(n, R, angle, "#ffd36b", 0, "ring");
     for (const way of ["in", "out"] as const) for (let f = 0; f <= 1; f += 0.005) {
       const p = through(angle, way, f);
       if (r(p) < CORE || r(p) > 1.02) continue;
       const i = Math.floor(p[0] * R + n / 2), j = Math.floor(p[1] * R + n / 2);
-      assert.equal(px[(j * n + i) * 4 + 3], 0, `${look} ${angle} ${way} ${f}`);
+      assert.equal(px[(j * n + i) * 4 + 3], 0, `${angle} ${way} ${f}`);
     }
   }
 });
