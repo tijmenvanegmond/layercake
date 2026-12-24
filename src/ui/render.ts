@@ -16,6 +16,7 @@ import { fleetsPanel, forcesPanel } from "./command.ts";
 import { queueEtas } from "../rules/research.ts";
 import { renderPlanet } from "./planet.ts";
 import { renderOver } from "./over.ts";
+import { esc } from "./esc.ts";
 import { refreshTip } from "./tip.ts";
 import "./restip.ts"; // the bar's graphs
 import { renderMenu } from "./menu.ts";
@@ -406,6 +407,9 @@ export const TOOL_TEXT: Record<BlockTool, [string, string]> = {
   extend: ["Grow the ring", "Pick a block: a new segment goes in after it, and one after its partner across the ring."],
 };
 
+/** Where a block's or orbital's month comes from, as the tooltip of its yield line (the list was a wall of text beside the
+ *  block's picture, Tijmen 2026-12-24). */
+const sourcesTip = (sources: string[]) => (sources.length ? ` title="${esc(["Where it comes from", ...sources].join("\n"))}"` : "");
 export function renderInfo(eco: Economy) {
   const target = ui.hover ?? ui.pinned;
   let html = target || ui.tool ? "" : ringLine(ui.state);
@@ -424,7 +428,7 @@ export function renderInfo(eco: Economy) {
     if (id) {
       const oe = eco.orbit[block][level]!;
       html += `<h3>${ORBITAL_BY_ID[id].name} <span class="sub">${layerName(level, true)} · block ${block + 1}</span></h3>`;
-      html += `<div>${oe.dark ? `<span class="neg">🔌 No power</span>` : yieldList(oe.yield)}</div><ul>${oe.sources.map((s) => `<li>${s}</li>`).join("")}</ul>`;
+      html += `<div${sourcesTip(oe.sources)}>${oe.dark ? `<span class="neg">🔌 No power</span>` : yieldList(oe.yield)}</div>`;
     } else html += `<h3>${layerName(level)} · block ${block + 1}</h3><div class="zero">free</div>`;
   } else if (target) {
     const i = target.block, b = ui.state.blocks[i], be = eco.blocks[i];
@@ -433,12 +437,11 @@ export function renderInfo(eco: Economy) {
     if (stack.some(Boolean)) html += `<div class="zero">🛰 ${([1, 0] as const).filter((l) => stack[l]).map((l) => `${layerName(l, true)} ${ORBITAL_BY_ID[stack[l]!].name}`).join(" · ")}</div>`;
     if (b.vision === 0) html += `<div class="zero">Unknown ground</div>`;
     else {
-      html += `<div>${TERRAIN_BY_ID[b.terrain].name} h${b.height} · ${b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "?"}${b.district ? ` · ${districtName(b)}${b.district === "city" ? ` L${b.level}` : ""}` : ""}${buildingsOn(b).map((id) => ` · ${BUILDING_BY_ID[id].name}`).join("")}${b.focus && b.district === "city" ? ` · ${FOCUS_BY_ID[b.focus]?.name ?? ""}` : ""}</div>`;
+      html += `<div>${b.district ? [b.focus && b.district === "city" ? `${FOCUS_BY_ID[b.focus]?.name ?? "City"} L${b.level}` : `${districtName(b)}${b.district === "city" ? ` L${b.level}` : ""}`, ...buildingsOn(b).map((id) => BUILDING_BY_ID[id].name)].join(" · ") : `${TERRAIN_BY_ID[b.terrain].name} h${b.height} · ${b.vision >= 2 ? DEPOSIT_BY_ID[b.deposit].name : "?"}`}</div>`;
       if (b.district === "city") html += `<div class="zero">Border ${Math.min(b.border, reachOf(b))}/${reachOf(b)}${b.border < reachOf(b) ? ` · grows in ${growthNeeded(b) - b.growth} mo` : ""}</div>`;
       if (b.district) {
         if (be.dark) html += `<div class="neg">🔌 ${(ui.state.off ?? []).includes(i) ? "Switched off" : "No power"}</div>`;
-        else html += `<div>${yieldList(be.yield)}${be.efficiency < 1 ? ` <span class="neg">(${Math.round(be.efficiency * 100)}% efficiency)</span>` : ""}</div>`;
-        if (be.sources.length) html += `<ul>${be.sources.map((s) => `<li>${s}</li>`).join("")}</ul>`;
+        else html += `<div${sourcesTip(be.sources)}>${yieldList(be.yield)}${be.efficiency < 1 ? ` <span class="neg">(${Math.round(be.efficiency * 100)}% efficiency)</span>` : ""}</div>`;
       }
     }
   }
