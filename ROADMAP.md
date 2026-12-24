@@ -641,3 +641,9 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Frozen (Cold Works): greenhouses, which need power for heating unless a generator, industry, vent or volcano stands next door. Mines on ice sheets and ice shelves give meltwater (food) and half the ore. The Cryo Lab is the strongest research building, on frozen cities only.
 - A buried city or a heated greenhouse left without power takes damage every month (up to 60%), repaired as usual after.
 - My calls (reversible): when a world warms, buildings stay; a greenhouse stops needing heat, a city on land that turns scorched digs in and needs cooling, and a Cryo Lab off frozen ground gives half. Cities on frozen land stay as they were, with no heating.
+
+## Oil Rigs and Crystal Harvesters (2026-12-24)
+- Tijmen: "mining building especially for oil/crystals?". Both go on a mine over their own deposit, behind a Mining City; a bare mine still works any deposit a little, so a find is useful to everyone.
+- Oil Rig: +6 power, +3 for a Power Plant next door (Fuel line), +1 alloy for industry next door (Petrochemicals). It slowly warms the planet, more than a Power Plant does.
+- Crystal Harvester: +3 research and +2 credits, +2 research for a Research Campus next door (Lens works).
+- My calls (reversible): no new goods (oil is power, crystals are research and credits), and fields don't run dry. The build menu only shows them on a mine whose deposit fits.

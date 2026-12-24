@@ -6,7 +6,7 @@ import { tooDamaged } from "./damage.ts";
 import { altitude, checkFly, fly } from "./flight.ts";
 import { economy, LIFTABLE, linkKey, linksAt, onTether, r2, skyLinks } from "./economy.ts";
 import type { ActiveSkyLink, ActiveSynergy } from "./economy.ts";
-import { freeSlot, SLOTS, actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ruinFind, scanBlocked, scanOf, scanWith, settle, slotsOf, TECH_BY_ID, techBlocked, techMult, techSum, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, waitingFor, levelOf, maxLevelOf, isLandingSite, nextLevel, reachOf, fitsDistrict, picksSpec, specialized } from "./ring.ts";
+import { freeSlot, SLOTS, actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ruinFind, scanBlocked, scanOf, scanWith, settle, slotsOf, DEPOSIT_BY_ID, hasDeposit, TECH_BY_ID, techBlocked, techMult, techSum, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, waitingFor, levelOf, maxLevelOf, isLandingSite, nextLevel, reachOf, fitsDistrict, picksSpec, specialized } from "./ring.ts";
 import { RESOURCES } from "./types.ts";
 import type { Action, Block, DistrictDef, GameState, OrbitalDef, Order, Output, Resource, Stock } from "./types.ts";
 
@@ -361,6 +361,7 @@ export function check(state: GameState, a: Action): string | null {
       if (bd.terrain && !bd.terrain.includes(b.terrain) && !(bd.anyTerrainTech && state.techs.includes(bd.anyTerrainTech)))
         return `${bd.name} only goes on ${bd.terrain.map((t) => TERRAIN_BY_ID[t].name.toLowerCase()).join(" or ")}${bd.anyTerrainTech ? ` (${TECH_BY_ID[bd.anyTerrainTech].name}: anywhere)` : ""}`;
       if (bd.band && bandOf(state, b) !== bd.band) return `${bd.name} only goes on ${bd.band} ground`;
+      if (bd.deposit && !hasDeposit(bd, b)) return b.vision >= 2 ? `${bd.name} needs ${DEPOSIT_BY_ID[bd.deposit].name.toLowerCase()} underneath` : "Deep scan this block first";
       if (bd.wind && windOf(state.climate) <= 0) return "No air here: nothing to turn a turbine";
       if (bd.tidal && !shoresOf(state.blocks, a.block)) return `${bd.name} needs a shore beside it`;
       if (bd.core && !coreMax(state)) return "No molten core here to tap";

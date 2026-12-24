@@ -46,8 +46,13 @@ export const unlocksOf = (id: string) => BUILDINGS.filter((x) => x.spec === id);
 export const isMilitary = (b: Block) => b.district === "military" || (b.district === "city" && !!b.focus && !!FOCUS_BY_ID[b.focus]?.military);
 /** Can building `bd` go on this block's district (a Citadel takes the military district's buildings too)? */
 export const fitsDistrict = (bd: { districts: string[] }, b: Block) => !!b.district && (bd.districts.includes(b.district) || (isMilitary(b) && bd.districts.includes("military")));
+/** Is what this building digs for (BuildingDef.deposit) known to lie under the block? True for any other building. */
+export const hasDeposit = (bd: { deposit?: string }, b: Block) => !bd.deposit || (b.vision >= 2 && b.deposit === bd.deposit);
 /** How many times a city's focus counts (LEVELS.perkFocus at the top level). */
 export const focusMult = (b: Block) => (b.district === "city" && levelOf(b) >= LEVELS.perk ? LEVELS.perkFocus : 1);
+/** Credits a month a block makes by itself: its city's specialization and its buildings. */
+export const creditsOf = (b: Block) => (b.district === "city" && b.focus ? (FOCUS_BY_ID[b.focus]?.credits ?? 0) * focusMult(b) : 0)
+  + buildingsOn(b).reduce((t, id) => t + (BUILDING_BY_ID[id]?.credits ?? 0), 0);
 /** What a district's next level (or level `to`) adds, in words. */
 export const levelPerk = (district: string, to: number) => {
   const p = LEVEL_PERKS.find((x) => x.level === to);
