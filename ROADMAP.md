@@ -670,9 +670,9 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 
 ## Jump gates are ringworlds ships fly into (2026-12-24)
 - Tijmen: "make the jump gate structures, maybe special building free ringworld? Were ships must travel trough it (from out side orbit to inside, to the other gateway point."
-- A gate is now a closed, empty ringworld at the jump point. Every ship (yours, rivals', freighters) comes to the orbit outside, flies over the ring to the middle orbit from wherever it is (Tijmen: "they can go over so from each orbit to the middle orbit"), and leaves through the light in the middle. It comes out of the light at the far end and over the ring to the outside orbit there.
-- Click a picked gate (or zoom into it) to look at it close up: the ships going through, who comes next, and a click on the light shows the far end. While a shipyard builds one you see the ring close.
-- The look: a bare ringworld on a ring habitat's hull. Its first middle, a violet whirl, went (Tijmen: "no swirl, something else, in the middle of a ring"); four others to pick from in `gatelook.ts`, a window on the far sky is in the game until then.
+- A gate is now a closed, empty ringworld at the jump point. Every ship (yours, rivals', freighters) comes to the orbit outside, flies over the ring to the middle orbit from wherever it is (Tijmen: "they can go over so from each orbit to the middle orbit"), and is shot out of the accelerator in the middle. At the far end the accelerator slows it down, and it goes over the ring to the outside orbit there.
+- Click a picked gate (or zoom into it) to look at it close up: the ships going through, who comes next, and a click on the middle shows the far end. While a shipyard builds one you see the ring close.
+- The look: a bare ringworld on a ring habitat's hull, with an accelerator in the middle (Tijmen: "I imagine there is an accelerator in the middle or something") aimed at the next system. Three to pick from in `gatelook.ts`; the coil gun is in the game until then.
 - My calls (reversible): same price, still one month and free, still one-way. The far end without a gate has a small exit (four buoys): ships come out there, none go in, and a gate built there makes the lane two-way.
 - Saves: nothing to convert, old gates are rings right away and ships under way keep their months.
 - Not yet: holding, blockading or capturing a gate.
