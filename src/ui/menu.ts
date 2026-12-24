@@ -1,11 +1,11 @@
 // The context build menu: click a block or an orbit slot and see only what can go there.
 // Options that almost fit (short of goods, a missing tech, a busy builder) are greyed with the reason; the rest are hidden.
-// A block with a district opens on its card (level, slots, this month's yield, jobs, power, focus, synergies, defence);
+// A block with a district opens on its card (level, slots, this month's yield, jobs, power, specialization, synergies, defence);
 // hovering a choice shows its full stats in the one pixel tooltip (what it makes and uses, what the colony gains, the
 // level track for a level-up).
 import { blockClimate } from "../rules/climate.ts";
 import { BUILDINGS, CITY_FOCI, DISTRICTS, LANDER, LEVELS, ORBITALS, TERRAIN_ACTIONS, DAMAGE } from "../rules/data.ts";
-import { buildingsOn, districtName, isLandingSite, nextLevel, SLOTS, fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, heightBonus, levelOf, levelPerk, maxLevelOf, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, buildEtas, queueEta, queuedOn, TERRAIN_BY_ID, damageOf, damageStage } from "../rules/engine.ts";
+import { buildingsOn, districtName, isLandingSite, nextLevel, SLOTS, fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, heightBonus, picksSpec, unlocksOf, levelOf, levelPerk, maxLevelOf, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, TECH_BY_ID, preview, buildEtas, queueEta, queuedOn, TERRAIN_BY_ID, damageOf, damageStage } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { Action, Block, Effect, GameState, Layer, Resource, Stock, Yield } from "../rules/types.ts";
 import { ui } from "./state.ts";
@@ -44,9 +44,11 @@ function candidates(s: GameState, t: Target): [string, Action[]][] {
   }
   const b = s.blocks[block];
   return [
-    ["Level", b.district ? [{ kind: "upgrade", block }] : []],
+    // level 3 of a city is the choice itself: a card per specialization (Tijmen 2026-12-24)
+    picksSpec(b) ? [`Level ${LEVELS.focus}: pick a specialization`, CITY_FOCI.map((f) => ({ kind: "upgrade", block, focus: f.id }) as Action)]
+      : ["Level", b.district ? [{ kind: "upgrade", block }] : []],
     ["City", [{ kind: "district", id: "city", block }]],
-    ["Focus", b.district === "city" ? CITY_FOCI.map((f) => ({ kind: "focus", id: f.id, block }) as Action) : []],
+    [b.focus ? "Change specialization" : "Pick a specialization", b.district === "city" && levelOf(b) >= LEVELS.focus ? CITY_FOCI.map((f) => ({ kind: "focus", id: f.id, block }) as Action) : []],
     ["Districts", DISTRICTS.filter((d) => d.id !== "city").map((d) => ({ kind: "district", id: d.id, block }))],
     ["Buildings", b.district ? BUILDINGS.map((x) => ({ kind: "building", id: x.id, block })) : []],
     ["Shape the land", [...TERRAIN_ACTIONS.map((x) => ({ kind: "terrain", id: x.id, block }) as Action), { kind: "dig", block }]],
@@ -139,14 +141,17 @@ function delta(s: GameState, a: Action, why: string | null): { y: Yield; credits
   const credits = a.kind === "focus" || a.kind === "upgrade" ? Math.round((economy(apply(base, a)).credits - economy(base).credits) * 10) / 10 : 0;
   return { y: p as Yield, credits };
 }
+const specTitle = (id: string) => `<span class="sw" style="background:${FOCUS_BY_ID[id].color}"></span>${FOCUS_BY_ID[id].name}`;
+/** The specialization a choice picks, if it does. */
+const specOf = (a: Action) => (a.kind === "focus" ? a.id : a.kind === "upgrade" ? a.focus : undefined);
 const blockOf = (s: GameState, a: Action) => s.blocks["block" in a ? a.block : 0];
 function title(s: GameState, a: Action): string {
   const b = blockOf(s, a);
   switch (a.kind) {
     case "deorbit": return `Scrap ${ORBITAL_BY_ID[s.orbit[a.block][a.layer]!].name} (half back)`;
-    case "upgrade": return isLandingSite(b) ? `Unpack into a city L${nextLevel(b)}` : b.district === "city" ? `Grow city to L${levelOf(b) + 1}` : `Level up to L${levelOf(b) + 1}`;
+    case "upgrade": return a.focus ? specTitle(a.focus) : isLandingSite(b) ? `Unpack into a city L${nextLevel(b)}` : b.district === "city" ? `Grow city to L${levelOf(b) + 1}` : `Level up to L${levelOf(b) + 1}`;
     case "demolish": { const top = buildingsOn(b).at(-1); return top ? `Demolish ${BUILDING_BY_ID[top].name}` : "Demolish district"; }
-    case "focus": return b.focus ? `Refocus: ${FOCUS_BY_ID[a.id].name}` : FOCUS_BY_ID[a.id].name;
+    case "focus": return specTitle(a.id);
     case "district": return a.id === "city" && !b.owned ? "Found a new city" : actionName(a);
     case "orbital": return ORBITAL_BY_ID[a.id].from ? `Upgrade to ${ORBITAL_BY_ID[a.id].name} <small>L${ORBITAL_BY_ID[a.id].level}</small>` : actionName(a);
     default: return actionName(a);
@@ -159,8 +164,9 @@ function itemHtml(s: GameState, a: Action, k: number, why: string | null) {
   const timeText = time ? `⏱${time}${wait ? `+${wait}` : ""}` : "";
   const b = blockOf(s, a);
   const links = s.phase === "colony" ? linkChips(why ? rich(s) : s, a) : "";
-  const perk = a.kind === "upgrade" && b.district ? `<small class="mp">${pips(levelOf(b), maxOf(b), true)} ${levelPerk(isLandingSite(b) ? "lander" : b.district, nextLevel(b))}</small>` : "";
-  return `<button class="mi ${why ? "off" : ""}${a.kind === "upgrade" ? " lvup" : ""}" data-mi="${k}">`
+  const spec = specOf(a);
+  const perk = spec ? `<small class="mp">Unlocks ${unlocksOf(spec).map((x) => x.name).join(", ")}</small>` : a.kind === "upgrade" && b.district ? `<small class="mp">${pips(levelOf(b), maxOf(b), true)} ${levelPerk(isLandingSite(b) ? "lander" : b.district, nextLevel(b))}</small>` : "";
+  return `<button class="mi ${why ? "off" : ""}${a.kind === "upgrade" || spec ? " lvup" : ""}" data-mi="${k}">`
     + `<span class="mh"><span class="mn">${title(s, a)}</span><span class="mc">${costChips(costOf(s, a))}${timeText ? `<span class="ch tm">${timeText}</span>` : ""}</span></span>`
     + perk + (chips ? `<small class="md">${chips}</small>` : "") + (links ? `<small class="md">${links}</small>` : "")
     + `${why ? `<small class="why">✗ ${why}</small>` : ""}</button>`;
@@ -180,7 +186,8 @@ function levelTrack(b: Block, s: GameState): string {
 function itemTip(s: GameState, a: Action): string {
   const why = check(s, a), b = blockOf(s, a);
   const time = buildTime(s, a), c = costOf(s, a), dl = delta(s, a, why);
-  let head = title(s, a), desc = "", own = "";
+  const head = title(s, a);
+  let desc = "", own = "";
   switch (a.kind) {
     case "district": { const d = DISTRICT_BY_ID[a.id]; own = effectRows({ add: d.yield }); desc = d.garrison || d.fort ? `Holds ${d.garrison ?? 0} more infantry; ${d.fort ?? 0} month longer to take` : ""; break; }
     case "building": {
@@ -190,13 +197,15 @@ function itemTip(s: GameState, a: Action): string {
       if (hb) own += row(`⛰ Height ${b.height}`, yieldChips(hb) || `<span class="ch">nothing at sea level</span>`);
       break;
     }
-    case "focus": { const f = FOCUS_BY_ID[a.id], k = focusMult(b); desc = f.desc + (k > 1 ? ` (×${k} at L${LEVELS.perk})` : ""); own = effectRows(f.effect, (f.credits ?? 0)); break; }
     case "orbital": { const o = ORBITAL_BY_ID[a.id]; desc = o.desc ?? ""; own = effectRows(o.effect); break; }
     case "terrain": desc = TERRAIN_ACTIONS.find((x) => x.id === a.id)!.desc; break;
-    case "upgrade": head = `${title(s, a)}`; break;
   }
+  const spec = specOf(a), f = spec ? FOCUS_BY_ID[spec] : undefined;
+  if (f) { const k = focusMult(b); desc = f.desc + (k > 1 ? ` (×${k} at L${LEVELS.perk})` : ""); own = effectRows(f.effect, f.credits ?? 0); }
   let html = `<div class="th"><b>${head}</b></div>`;
   if (desc) html += `<div class="tl">${desc}</div>`;
+  // what it unlocks, everywhere in the colony
+  if (spec) html += `<div class="th sub"><b>Unlocks in this colony</b></div>${unlocksOf(spec).map((x) => row(x.name, `<span class="zero">${x.tech && !s.techs.includes(x.tech) ? `🔒 ${TECH_BY_ID[x.tech].name}` : x.districts.map((d) => DISTRICT_BY_ID[d].name).join(", ")}</span>`)).join("")}`;
   if (a.kind === "upgrade" && b.district) html += `<div class="th sub"><b>Levels</b>${pips(levelOf(b), maxOf(b), true)}</div>${levelTrack(b, s)}`;
   if (own) html += `<div class="th sub"><b>Its own numbers</b></div>${own}`;
   const links = s.phase === "colony" ? linkChangeHtml(why ? rich(s) : s, a) : "";

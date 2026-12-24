@@ -85,27 +85,27 @@ export const DISTRICTS: DistrictDef[] = [
 export const BUILDINGS: BuildingDef[] = [
   { id: "arcology", name: "Arcology", short: "Arc", districts: ["city"], cost: 200, tech: "arcology_project",
     effect: { add: { workers: 3, energy: -1 } }, desc: "+3 workers" },
-  { id: "observatory", name: "Observatory", short: "Obs", districts: ["city"], cost: 150,
+  { id: "observatory", name: "Observatory", short: "Obs", districts: ["city"], spec: "science", cost: 150,
     effect: { add: { research: 1, energy: -1 } }, desc: "+1 research, +1 more per height level" },
-  { id: "spaceport", name: "Spaceport", short: "Spt", districts: ["city"], cost: 250, tech: "orbital_logistics", orbitDiscount: 0.3,
+  { id: "spaceport", name: "Spaceport", short: "Spt", districts: ["city"], spec: "market", cost: 250, tech: "orbital_logistics", orbitDiscount: 0.3,
     effect: { add: { alloys: 1, energy: -2 } }, desc: "+1 alloy; orbit over this block costs 30% less" },
-  { id: "lab", name: "Research Campus", short: "Lab", districts: ["city"], cost: 150,
+  { id: "lab", name: "Research Campus", short: "Lab", districts: ["city"], spec: "science", cost: 150,
     effect: { add: { workers: -1, research: 3, energy: -1 } }, desc: "+3 research" },
   { id: "park", name: "Biosphere Park", short: "Prk", districts: ["city"], cost: 100,
     effect: { add: { workers: 1, food: 1 } }, happy: 8, desc: "+1 worker, +1 food, +8 happiness" },
-  { id: "foundry", name: "Foundry", short: "Fnd", districts: ["industry"], cost: 200,
+  { id: "foundry", name: "Foundry", short: "Fnd", districts: ["industry"], spec: "foundry", cost: 200,
     effect: { add: { workers: -1, minerals: -1, alloys: 2 } }, desc: "+2 alloys from 1 mineral" },
   { id: "recycler", name: "Recycler", short: "Rcy", districts: ["industry"], cost: 150,
     effect: { add: { minerals: 2 } }, desc: "+2 minerals" },
   { id: "purifier", name: "Water Purifier", short: "Pur", districts: ["farm"], cost: 100,
     effect: { add: { food: 2, energy: -1 } }, desc: "+2 food for 1 power" },
-  { id: "smelter", name: "Smelter", short: "Sme", districts: ["mine"], cost: 200,
+  { id: "smelter", name: "Smelter", short: "Sme", districts: ["mine"], spec: "foundry", cost: 200,
     effect: { add: { minerals: -2, energy: -1, alloys: 2 } }, desc: "Turns 2 minerals into 2 alloys on site" },
   { id: "battery", name: "Battery Bank", short: "Bat", districts: ["energy"], cost: 100, battery: 40,
     effect: {}, desc: "Stores 40 power: covers shortfalls and launches, refills from spare power" },
-  { id: "hydroponics", name: "Hydroponics Bay", short: "Hyd", districts: ["farm"], cost: 150,
+  { id: "hydroponics", name: "Hydroponics Bay", short: "Hyd", districts: ["farm"], spec: "farming", cost: 150,
     effect: { mult: { food: 0.5 } }, desc: "+50% food here" },
-  { id: "refinery", name: "Ore Refinery", short: "Ref", districts: ["mine"], cost: 150,
+  { id: "refinery", name: "Ore Refinery", short: "Ref", districts: ["mine"], spec: "mining", cost: 150,
     effect: { mult: { minerals: 0.5 } }, desc: "+50% minerals here" },
   { id: "power_plant", name: "Power Plant", short: "Pwr", districts: ["energy"], cost: 150,
     effect: { mult: { energy: 0.5 } }, desc: "+50% power here" },
@@ -116,12 +116,12 @@ export const BUILDINGS: BuildingDef[] = [
   // Climate (2026-12-18): power from the tide on a generator out at sea, the more shore beside it the better
   { id: "tidal", name: "Tidal Generator", short: "Tid", districts: ["energy"], cost: 80, terrain: ["water"], tidal: true,
     effect: { add: { energy: 1 } }, desc: "+1 power, +2 more for each shore beside it" },
-  { id: "vertical_farm", name: "Vertical Farm", short: "VFm", districts: ["city"], cost: 150, tech: "vertical_farms",
+  { id: "vertical_farm", name: "Vertical Farm", short: "VFm", districts: ["city"], spec: "farming", cost: 150, tech: "vertical_farms",
     effect: { add: { food: 3, energy: -1 } }, desc: "+3 food in the city" },
   // planet tapping (core.ts): a bore down to the molten core. Big output, but it drains the planet's core for everyone on it
   // (2026-12-12, Tijmen "core draining isn't worth it": a burst of alloys, twice the drain; 2026-12-16 "too weak, no big
   // impact": twice the output again, the best single building in the game while the core lasts, and it drains it faster)
-  { id: "core_tap", name: "Core Tap", short: "Tap", districts: ["mine", "energy"], cost: 300, tech: "core_tap",
+  { id: "core_tap", name: "Core Tap", short: "Tap", districts: ["mine", "energy"], spec: "mining", cost: 300, tech: "core_tap",
     terrain: ["volcano"], anyTerrainTech: "mantle_bores", core: true,
     effect: { add: { alloys: 8, minerals: 6, energy: 8 } }, desc: "+8 alloys, +6 minerals, +8 power smelted from the molten core, up to +50% while it is full, more on a volcanic world. Drains the core 3 a month" },
   // defences and barracks (ground war, ground.ts): military districts only
@@ -129,36 +129,42 @@ export const BUILDINGS: BuildingDef[] = [
     effect: { add: { energy: -1 } }, desc: "Shoots down 8% more of every landing on this planet, and hits enemy warships in low orbit up to 2 slots either side" },
   { id: "rocket_battery", name: "Rocket Battery", short: "Rkt", districts: ["military"], cost: 160, skyGuns: { attack: 8, arc: 4 },
     effect: { add: { energy: -1 } }, desc: "Rockets arc up at enemy warships in low orbit, up to 4 slots either side" },
-  { id: "plasma_battery", name: "Plasma Battery", short: "Pls", districts: ["military"], cost: 240, tech: "war_orbital_defence", skyGuns: { attack: 14, arc: 2, high: true },
+  { id: "plasma_battery", name: "Plasma Battery", short: "Pls", districts: ["military"], spec: "citadel", cost: 240, tech: "war_orbital_defence", skyGuns: { attack: 14, arc: 2, high: true },
     effect: { add: { energy: -3 } }, desc: "Fires up into low and high orbit: hits enemy warships up to 2 slots either side" },
   { id: "bunker", name: "Bunker", short: "Bnk", districts: ["military"], cost: 100, fort: 2,
     effect: {}, desc: "The enemy needs 2 months more to take this block" },
-  { id: "shield_dome", name: "Shield Dome", short: "Shd", districts: ["military"], cost: 220, tech: "war_orbital_defence", shield: 3,
+  { id: "shield_dome", name: "Shield Dome", short: "Shd", districts: ["military"], spec: "citadel", cost: 220, tech: "war_orbital_defence", shield: 3,
     effect: { add: { energy: -2 } }, desc: "No landings within 3 blocks either side, and the enemy needs a month more to take them" },
   { id: "barracks", name: "Barracks", short: "Brk", districts: ["military"], cost: 120, garrison: 3, unlocks: ["engineer"],
     effect: { add: { food: -1 } }, desc: "+3 infantry in the garrison; recruit engineers on this planet" },
-  { id: "war_factory", name: "War Factory", short: "WF", districts: ["military"], cost: 200, unlocks: ["armor", "mech"],
+  { id: "war_factory", name: "War Factory", short: "WF", districts: ["military"], spec: "citadel", cost: 200, unlocks: ["armor", "mech"],
     effect: { add: { alloys: -1 } }, desc: "Recruit tanks on this planet, and mechs once you know Mech Walkers" },
-  { id: "commando_school", name: "Commando School", short: "Cmd", districts: ["military"], cost: 180, tech: "war_ground_forces", unlocks: ["commando"],
+  { id: "commando_school", name: "Commando School", short: "Cmd", districts: ["military"], spec: "citadel", cost: 180, tech: "war_ground_forces", unlocks: ["commando"],
     effect: { add: { energy: -1 } }, desc: "Recruit commandos on this planet" },
   { id: "artillery_park", name: "Artillery Park", short: "Art", districts: ["military"], cost: 130, unlocks: ["artillery"],
     effect: { add: { minerals: -1 } }, desc: "Recruit artillery on this planet: guns that shell enemy troops a block away" },
 ];
 
-/** City focus (Tijmen 2026-12-10, "maybe city specialisations"): a city of level LEVELS.slot2 picks one. The
- *  effect is on the city itself; each focus also has neighbour synergies below (Match.focus), so placement matters. */
+/** City specializations (Tijmen 2026-12-24: "I want the lvl3 city lvl up to be a specialization choice, mining, agriculture,
+ *  science, citadel, foundry, each should unlock their associated buildings"): growing a city to LEVELS.focus picks one.
+ *  The effect is on the city itself, its neighbour synergies are below (Match.focus), and it unlocks the BUILDINGS with its
+ *  `spec` everywhere in its colony (ring.ts specialized). Forge, Academy and Military City became Foundry, Science and
+ *  Citadel; Market stayed as a sixth (Tijmen: "leave it"). */
 export const CITY_FOCI: CityFocusDef[] = [
-  { id: "forge", name: "Forge City", short: "Frg", color: "#e0703a", desc: "+2 alloys from 1 mineral; neighbouring industry +50% alloys",
-    effect: { add: { alloys: 2, minerals: -1, energy: -1 } } },
-  { id: "academy", name: "Academy City", short: "Acd", color: "#6fa8e8", desc: "+3 research; +2 more next to a mine (core samples)",
+  { id: "mining", name: "Mining City", short: "Min", color: "#b98a5e", desc: "+3 minerals; a mine next door +50% minerals",
+    effect: { add: { minerals: 3, energy: -1 } } },
+  { id: "farming", name: "Farm City", short: "Frm", color: "#79b84a", desc: "+3 food; a farm next door +50% food",
+    effect: { add: { food: 3, energy: -1 } } },
+  { id: "science", name: "Science City", short: "Sci", color: "#6fa8e8", desc: "+3 research; +2 more next to a mine (core samples)",
     effect: { add: { research: 3, energy: -1 } } },
-  { id: "market", name: "Market City", short: "Mkt", color: "#e8c95a", desc: "+3 credits a month; +2 next to a farm, +1 next to industry; +5 happiness",
-    effect: {}, credits: 3, happy: 5 },
-  // Tijmen 2026-12-18 ("specialize cities at lvl 2 -> military => build military buildings too"): the Citadel became the
-  // Military City. It takes military buildings in its slots and recruits armies like a military district (id kept for saves).
-  { id: "citadel", name: "Military City", short: "Mil", color: "#b08070", military: true,
+  // takes military buildings in its slots and recruits armies like a military district (Tijmen 2026-12-18)
+  { id: "citadel", name: "Citadel", short: "Cit", color: "#b08070", military: true,
     desc: "Takes military buildings and recruits armies like a military district; +4 infantry, 2 months more to take, flak; +2 infantry next to a military district",
     effect: { add: { workers: -1 } }, garrison: 4, fort: 2, flak: 0.04 },
+  { id: "foundry", name: "Foundry City", short: "Fnd", color: "#e0703a", desc: "+2 alloys from 1 mineral; neighbouring industry +50% alloys",
+    effect: { add: { alloys: 2, minerals: -1, energy: -1 } } },
+  { id: "market", name: "Market City", short: "Mkt", color: "#e8c95a", desc: "+3 credits a month; +2 next to a farm, +1 next to industry; +5 happiness",
+    effect: {}, credits: 3, happy: 5 },
 ];
 /** District levels (Tijmen 2026-12-11: "a level system which adds extras instead of a separate unlock for 2 buildings";
  *  "maybe only 3 for districts, 5 for cities"). Every district starts at level 1 and levels up with an "upgrade" order:
@@ -176,24 +182,24 @@ export const LEVELS = {
   output: [0, 1, 1.5, 1.5],
   /** The level that brings the second building slot. */
   slot2: 3,
-  /** The city level that picks a focus (Tijmen 2026-12-18: specialise at level 2). */
-  focus: 2,
+  /** The city level that is a choice of specialization (Tijmen 2026-12-24; was a separate focus from level 2). */
+  focus: 3,
   /** Hub level (districts at hub, cities at cityHub): synergies landing on the block count hubBoost more (gains only),
    *  and it takes hubFort months longer to take. */
   hub: 3, cityHub: 4, hubBoost: 0.5, hubFort: 1,
-  /** A city's top level: its focus counts perkFocus times. */
+  /** A city's top level: its specialization counts perkFocus times. */
   perk: 5, perkFocus: 2,
   /** City levels from techLevel up need this tech. */
   tech: "dense_zoning", techLevel: 5,
-  /** A focus costs this many minerals (also to change it). */
+  /** Changing a city's specialization costs this many minerals (a level 3 city from before that has none picks free). */
   focusCost: 200,
 };
 /** What each district level adds, for the menu (the numbers are in LEVELS and CITY). */
 export const LEVEL_PERKS: { level: number; text?: string; military?: string; city: string }[] = [
-  { level: 2, text: "+50% output (and jobs)", military: "Second building slot, +50% garrison, recruits bigger armies", city: "+2 housing, +1 reach, picks a focus" },
-  { level: 3, text: "Second building slot; hub: synergies here +50%, a month longer to take", military: "Third building slot; hub: synergies here +50%, a month longer to take", city: "+2 housing, +1 reach, second building slot" },
+  { level: 2, text: "+50% output (and jobs)", military: "Second building slot, +50% garrison, recruits bigger armies", city: "+2 housing, +1 reach, a school: +2 research" },
+  { level: 3, text: "Second building slot; hub: synergies here +50%, a month longer to take", military: "Third building slot; hub: synergies here +50%, a month longer to take", city: "+2 housing, +1 reach, second building slot, picks a specialization that unlocks its buildings" },
   { level: 4, city: "+2 housing, +1 reach, hub: synergies here +50%, a month longer to take" },
-  { level: 5, city: "+2 housing, +1 reach, its focus counts double" },
+  { level: 5, city: "+2 housing, +1 reach, its specialization counts double" },
 ];
 
 /** Excavating ruins pays out one of these (seeded per block: a deep scan shows which). */
@@ -312,17 +318,21 @@ export const SYNERGIES: SynergyDef[] = [
     onB: { add: { research: 1 } }, desc: "Mine next to rare crystals: +1 research (Lateral Drilling)" },
   { id: "side_oil", name: "Side well", a: { deposit: "oil" }, b: { district: "mine" }, tech: "lateral_drilling", both: true,
     onB: { add: { energy: 1 } }, desc: "Mine next to an oil field: +1 power (Lateral Drilling)" },
-  // city foci (CITY_FOCI)
-  { id: "factory_town", name: "Factory town", a: { focus: "forge" }, b: { district: "industry" },
-    onB: { mult: { alloys: 0.5 } }, desc: "Forge City next to industry: +50% alloys there" },
-  { id: "core_samples", name: "Core samples", a: { focus: "academy" }, b: { district: "mine" },
-    onA: { add: { research: 2 } }, desc: "Academy City next to a mine: +2 research" },
+  // city specializations (CITY_FOCI)
+  { id: "factory_town", name: "Factory town", a: { focus: "foundry" }, b: { district: "industry" },
+    onB: { mult: { alloys: 0.5 } }, desc: "Foundry City next to industry: +50% alloys there" },
+  { id: "core_samples", name: "Core samples", a: { focus: "science" }, b: { district: "mine" },
+    onA: { add: { research: 2 } }, desc: "Science City next to a mine: +2 research" },
   { id: "market_days", name: "Market days", a: { focus: "market" }, b: { district: "farm" }, credits: 2,
     desc: "Market City next to a farm: +2 credits" },
   { id: "wholesale", name: "Wholesale", a: { focus: "market" }, b: { district: "industry" }, credits: 1,
     desc: "Market City next to industry: +1 credit" },
+  { id: "farm_belt", name: "Farm belt", a: { focus: "farming" }, b: { district: "farm" },
+    onB: { mult: { food: 0.5 } }, desc: "Farm City next to a farm: +50% food there" },
+  { id: "pit_town", name: "Pit town", a: { focus: "mining" }, b: { district: "mine" },
+    onB: { mult: { minerals: 0.5 } }, desc: "Mining City next to a mine: +50% minerals there" },
   { id: "bastion", name: "Bastion", a: { focus: "citadel" }, b: { district: "military" }, garrison: 2,
-    onA: { add: { workers: 1 } }, desc: "Military City next to a military district: +2 infantry, the drill yard's noise is muffled" },
+    onA: { add: { workers: 1 } }, desc: "Citadel next to a military district: +2 infantry, the drill yard's noise is muffled" },
   { id: "hum", name: "Grid hum", a: { district: "energy" }, b: { building: "park" }, bad: true,
     onB: { add: { workers: -1 } }, desc: "Generator next to a park: park -1 worker" },
 ];
@@ -353,7 +363,7 @@ export const TECHS: TechDef[] = [
     desc: "Every new colony arrives with a second freighter.", mods: { tenders: 1 } },
   // Orbit & logistics
   { id: "wide_field", name: "Wide-Field Optics", branch: "orbit", cost: 60, desc: "Surveys reach 1 block further.", mods: { surveyScan: 1 } },
-  { id: "orbital_logistics", name: "Orbital Logistics", branch: "orbit", cost: 100, desc: "Unlocks the Spaceport and the Zero-G Foundry." },
+  { id: "orbital_logistics", name: "Orbital Logistics", branch: "orbit", cost: 100, desc: "Unlocks the Spaceport (needs a Market City) and the Zero-G Foundry." },
   { id: "compressed_storage", name: "Compressed Storage", branch: "orbit", cost: 120, requires: ["orbital_logistics"],
     desc: "Every depot holds 50% more.", mods: { depotMult: 0.5 } },
   { id: "bulk_haulers", name: "Bulk Haulers", branch: "orbit", cost: 150, requires: ["orbital_logistics"],
@@ -369,9 +379,9 @@ export const TECHS: TechDef[] = [
   { id: "ocean_platforms", name: "Ocean Platforms", branch: "surface", cost: 40, desc: "Districts can be built on water." },
   { id: "soil_science", name: "Soil Science", branch: "surface", cost: 50, desc: "Farms on fertile soil: +1 food." },
   { id: "arcology_project", name: "Arcology Project", branch: "surface", cost: 60, desc: "Unlocks the Arcology." },
-  { id: "dense_zoning", name: "Dense Zoning", branch: "surface", cost: 80, requires: ["arcology_project"], desc: "Cities can grow to level 5, where their focus counts double." },
+  { id: "dense_zoning", name: "Dense Zoning", branch: "surface", cost: 80, requires: ["arcology_project"], desc: "Cities can grow to level 5, where their specialization counts double." },
   { id: "land_reclamation", name: "Land Reclamation", branch: "surface", cost: 120, requires: ["ocean_platforms"], desc: "Empty water can be drained into fertile soil." },
-  { id: "vertical_farms", name: "Vertical Farms", branch: "surface", cost: 130, requires: ["soil_science", "arcology_project"], desc: "Unlocks the Vertical Farm, a city building." },
+  { id: "vertical_farms", name: "Vertical Farms", branch: "surface", cost: 130, requires: ["soil_science", "arcology_project"], desc: "Unlocks the Vertical Farm, a city building (needs a Farm City)." },
   { id: "dense_living", name: "Dense Living", branch: "surface", cost: 200, requires: ["arcology_project"], desc: "Arcologies: +2 workers." },
   { id: "construction_drones", name: "Construction Drones", branch: "surface", cost: 110, requires: ["arcology_project"], mods: { builders: 1 },
     desc: "Every colony has one more builder: one more order goes up at the same time." },
@@ -495,7 +505,7 @@ export const LANDER = {
   unpackCost: 120,
   /** Months the unpacking takes (an ordinary level 2 takes 4). */
   unpackMonths: 2,
-  perk: "Unpacks into a level 2 city, cheap: +2 housing, +1 reach, a focus; keeps the reactor and hydroponics, the hull goes",
+  perk: "Unpacks into a level 2 city, cheap: +2 housing, +1 reach, a school; keeps the reactor and hydroponics, the hull goes",
 };
 /** Flight times in months: a base, plus distance from the star (in AU) to fly in and out of a system, plus each FTL lane hop. */
 export const TRAVEL = { base: 1, perAU: 0.6, perHop: 4 };
@@ -709,7 +719,7 @@ export const WAR = {
 
 /** Ground war on a planet's ring (ground.ts). Units are troops: cities raise them, troop ships carry them. */
 /** Ground troops (ground.ts). Cities raise infantry for the garrison; every kind is recruited at a military district or
- *  Military City (`recruit`: how many come at once, months, and goods from the surface). All but infantry need their
+ *  Citadel (`recruit`: how many come at once, months, and goods from the surface). All but infantry need their
  *  building somewhere on the planet (BuildingDef.unlocks). `seats`: room each takes aboard a transport. */
 export const TROOPS: TroopDef[] = [
   { id: "infantry", name: "Infantry", power: 1, seats: 1, desc: "The bulk of every army, and the first to take hits: a screen for the rest",
@@ -778,7 +788,7 @@ export const HAPPY = {
   /** Each city level above 1 (more amenities): this much, up to `comfortCap`. */
   comfort: 2,
   comfortCap: 12,
-  /** Parks and Market cities together add at most this much. */
+  /** Parks and Market Cities together add at most this much. */
   cap: 16,
   /** Blocks shed for want of power; the food store empty and short; a food surplus. */
   brownout: 10,
@@ -817,13 +827,13 @@ export const HAPPY = {
   systemRate: 0.4,
   /** A rival whose pops move to you: its relation drops this much per pop. */
   poached: 1,
-  /** Rivals mind their people: below `unhappy` they build parks and like Market foci; at `levyOff` unrest the levy ends. */
+  /** Rivals mind their people: below `unhappy` they build parks; at `levyOff` unrest the levy ends. */
   ai: { unhappy: 45, levyOff: 0.4 },
 };
 
 
 /** Recruiting (Tijmen 2026-12-18 "you recruit armies at military districts", 2026-12-24 "how you recruit them"): a
- *  military district (or a Military City) trains one order of TROOPS[..].recruit at a time and keeps up to `queue` in line.
+ *  military district (or a Citadel) trains one order of TROOPS[..].recruit at a time and keeps up to `queue` in line.
  *  Paid from the surface when ordered, drafted from the pops when ready, and it stands on the block as a stack. Infantry
  *  orders grow with the district (LEVELS.output) and Ground Forces' troopUnits. Rivals keep `aiKeep` of each kind per
  *  building that unlocks it, and `aiReserve` minerals in hand. */
@@ -1041,7 +1051,7 @@ export const BUILD_TIME = {
   district: 3, city: 4, building: 4, terrain: 3, dig: 2,
   /** A district level (a city growing too): base + the new level. */
   upgrade: 2,
-  /** Giving a city its focus. */
+  /** Changing a city's specialization. */
   focus: 2,
   /** Orbital: base + perLevel x the layer (0 low, 1 high; higher is slower). */
   orbital: 4, orbitalPerLevel: 4,
@@ -1099,6 +1109,8 @@ export const CITY = {
   cliffSteps: 2,
   upgradeCost: [0, 0, 250, 450, 700, 1000],
   perLevel: { workers: 2, energy: -1 },
+  /** Research a city makes from `schoolLevel` up: the way into the tree before a Science City (2026-12-24). */
+  school: 2, schoolLevel: 2,
 };
 
 // ------------------------------------------------------------------ events

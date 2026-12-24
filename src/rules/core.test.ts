@@ -37,7 +37,9 @@ test("Lava Foundations: generators and mines go on a volcano; cities, farms, ind
 test("Core Taps go on a volcano's mine or generator until Mantle Bores, and need a core to tap", () => {
   const s = planet(["plains/city", "volcano/energy/-/2", "mountain/mine", "plains/farm"], ["lava_foundations"]);
   assert.match(check(s, { kind: "building", id: "core_tap", block: 1 })!, /Needs Core Tap/);
-  const t = { ...s, techs: [...s.techs, "core_tap"] };
+  const bare = { ...s, techs: [...s.techs, "core_tap"] };
+  assert.match(check(bare, { kind: "building", id: "core_tap", block: 1 })!, /Needs a Mining City/);
+  const t = { ...bare, blocks: bare.blocks.map((b, i) => (i ? b : { ...b, level: 3, focus: "mining" })) };
   assert.equal(check(t, { kind: "building", id: "core_tap", block: 1 }), null);
   assert.match(check(t, { kind: "building", id: "core_tap", block: 2 })!, /only goes on volcano \(Mantle Bores: anywhere\)/);
   assert.match(check(t, { kind: "building", id: "core_tap", block: 3 })!, /needs Mining or Generator/);
@@ -146,7 +148,8 @@ test("shared planets draw on one core: every faction's taps come off the same he
 });
 
 test("rivals tap the core while it is hot and stop putting up taps once it has cooled", () => {
-  const s = { ...planet(["plains/city", "volcano/energy/-/2", "plains/farm", "plains/energy", "plains/energy", "plains/city"], ALL), tick: 3 };
+  const p = planet(["plains/city", "volcano/energy/-/2", "plains/farm", "plains/energy", "plains/energy", "plains/city"], ALL);
+  const s = { ...p, tick: 3, blocks: p.blocks.map((b, i) => (i ? b : { ...b, focus: "mining" })) };
   const taps = (x: GameState) => aiRank(x).filter((o) => o.a.kind === "building" && o.a.id === "core_tap").length;
   assert.ok(taps(s) > 0, "a hot core: a Core Tap is on its list");
   assert.equal(taps({ ...s, core: coreMax(s) * (CORE.aiStop - 0.05) }), 0, "a cooled core: no new taps");

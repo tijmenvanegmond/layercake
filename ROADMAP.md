@@ -606,3 +606,8 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Recruiting: one card per unit under Forces. Buildings unlock units instead of making one every few months. Up to 3 orders wait per military district, and a cancelled one is paid back.
 - Every ground unit is redrawn as one family, with walk and fire frames, and lands its own way.
 - Heavy units no longer shrug off small hits: damage stays on them and mends over a few months.
+
+## Level 3 cities specialize (2026-12-24)
+- Tijmen: "I want the lvl3 city lvl up to be a specialaztion choise, mining,archiculture,science, citadel, foundry each should unlock their acoisated buildings (ea move science buildings behind it)". On losing Market: "leave it", so it stays as a sixth.
+- Growing a city to level 3 is the choice. Behind each: Mining (Ore Refinery, Core Tap), Farm (Hydroponics Bay, Vertical Farm), Science (Research Campus, Observatory), Citadel (War Factory, Commando School, Shield Dome, Plasma Battery), Foundry (Foundry, Smelter), Market (Spaceport).
+- My calls (reversible): one specialized city unlocks its buildings for its whole colony; buildings that stand keep working; changing costs 200 minerals. Barracks, Bunker, Flak, Rockets and Artillery stay open to all. Level 2 cities have a school (+2 research) so research starts before a Science City.

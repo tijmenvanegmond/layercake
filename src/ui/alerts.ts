@@ -2,7 +2,8 @@
 // and clicking it takes you there. Worked out once per empire change (the empire object is replaced on every change).
 import { RIVAL_BY_ID } from "../rules/empire.ts";
 import type { Empire } from "../rules/empire.ts";
-import { economy } from "../rules/engine.ts";
+import { economy, levelOf } from "../rules/engine.ts";
+import { LEVELS } from "../rules/data.ts";
 import { planetOf, sysOf } from "../rules/galaxy.ts";
 import { colonyView, deliveriesTo } from "../rules/logistics.ts";
 import { shipsOf } from "../rules/navy.ts";
@@ -38,6 +39,9 @@ export function alerts(e: Empire): Alert[] {
     const coming = deliveriesTo(e, c.planet);
     const stuck = s.queue.find((o) => Object.entries(o.waiting ?? {}).some(([r, v]) => (v ?? 0) > 0 && s.stock[r as Resource] < 1 && !coming.some((f) => f.cargo?.resource === r)));
     if (stuck) list.push({ kind: "warn", text: `${at}: a build waits for goods`, go: { colony: c.planet, tab: "colony" } });
+    // cities from before level 3 was a choice, and ones taken from others
+    if (s.blocks.some((b, i) => b.owned && !b.holder && b.district === "city" && !b.focus && levelOf(b) >= LEVELS.focus && !s.queue.some((o) => o.action.kind === "focus" && o.action.block === i)))
+      list.push({ kind: "warn", text: `${at}: a city can pick its specialization (free)`, go: { colony: c.planet } });
     if (!s.queue.length) list.push({ kind: "info", text: `${at}: builder idle`, go: { colony: c.planet, tab: "colony" } });
   }
   if (e.colonies.some((c) => c.state.phase === "colony") && !e.research?.queue.length) list.push({ kind: "warn", text: "🔬 Nothing being researched", go: { research: true } });

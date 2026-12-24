@@ -22,7 +22,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 40;
+export const SAVE_VERSION = 41;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -301,7 +301,15 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   38: (s) => ({ ...s, version: 39, empire: gatesV39(s.empire) }),
   // v39 -> v40: recruiting orders say which unit they train (Tijmen 2026-12-24): what was in training is infantry
   39: (s) => ({ ...s, version: 40, empire: { ...trainingV40(s.empire), rivals: (s.empire.rivals ?? []).map(trainingV40) } }),
+  // v40 -> v41: city foci became specializations (Tijmen 2026-12-24). A city keeps its own under the new name, and every
+  // building that stands stays. One of level 3 or more without any picks free (the "focus" order).
+  40: (s) => ({ ...s, version: 41, empire: { ...specsV41(s.empire), rivals: (s.empire.rivals ?? []).map(specsV41) } }),
 };
+/** Forge and Academy City are Foundry and Science City now; the Military City is the Citadel (same id). */
+const SPEC_V41: Record<string, string> = { forge: "foundry", academy: "science" };
+const specsV41 = (f: any) => ({ ...f, colonies: (f.colonies ?? []).map((c: any) => (c.state?.blocks ? { ...c, state: { ...c.state,
+  blocks: c.state.blocks.map((b: any) => (SPEC_V41[b.focus] ? { ...b, focus: SPEC_V41[b.focus] } : b)),
+  ...(c.state.queue ? { queue: c.state.queue.map((o: any) => (o.action.kind === "focus" && SPEC_V41[o.action.id] ? { ...o, action: { ...o.action, id: SPEC_V41[o.action.id] } } : o)) } : {}) } } : c)) });
 const trainingV40 = (f: any) => ({ ...f, colonies: (f.colonies ?? []).map((c: any) => (c.state?.training
   ? { ...c, state: { ...c.state, training: c.state.training.map((t: any) => ({ ...t, unit: t.unit ?? "infantry" })) } } : c)) });
 /** v38 -> v39: a gate at both ends, built by that side, of every lane a side uses: on the way of anything in flight (ships,

@@ -1,7 +1,7 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
 import { blockClimate } from "../rules/climate.ts";
 import { DEPOT, FLIGHT, SHIP_CLASS_IDS, SHIP_CLASSES, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { buildingsOn, districtName, mateOf, actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setShares, LIFTABLE, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, speedOf, sweepCost, TECH_BY_ID, TERRAIN_BY_ID, setRepair } from "../rules/engine.ts";
+import { buildingsOn, districtName, mateOf, actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setShares, LIFTABLE, BUILDING_BY_ID, check, picksSpec, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, speedOf, sweepCost, TECH_BY_ID, TERRAIN_BY_ID, setRepair } from "../rules/engine.ts";
 import { BOMBARDS } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
 import { checkDetach, checkScrap, checkTransfer, detachShip, scrapShip, shipName, transferShip, checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
@@ -270,7 +270,9 @@ svg.addEventListener("click", (e) => {
   }
   const a = actionFor(ui.tool, t);
   const why = a ? check(ui.state, a) : null;
-  if (a && !why) doAction(a);
+  // a city's level 3 is a choice: its cards, not a refusal
+  if (a?.kind === "upgrade" && why && picksSpec(ui.state.blocks[t.block])) { ui.tool = null; openMenu(t, e.clientX, e.clientY); sfx.click(); }
+  else if (a && !why) doAction(a);
   else { if (a && why) reject(t, why); ui.pinned = t; }
   render();
 });

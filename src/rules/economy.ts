@@ -227,6 +227,7 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], tech
       const per = CITY.perLevel as Yield, add: Yield = {};
       for (const [k, v] of Object.entries(per) as [keyof Yield, number][]) add[k] = v * (b.level - 1);
       apply(i, { add }, `City level ${b.level}`);
+      if (b.level >= CITY.schoolLevel) apply(i, { add: { research: CITY.school } }, `School: +${CITY.school} research`);
     }
     for (const tb of TERRAIN_BONUSES) {
       if (tb.tech && !techs.includes(tb.tech)) continue;

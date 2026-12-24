@@ -194,11 +194,11 @@ test("a landed colony ship is a Landing Site: the ship's kit, then one cheap upg
   assert.ok(LANDER.unpackCost < CITY.upgradeCost[2]);
   assert.equal(buildTime(s, { kind: "upgrade", block: 0 }), LANDER.unpackMonths);
   assert.ok(LANDER.unpackMonths < buildTime(city, { kind: "upgrade", block: 0 }));
-  assert.match(check(s, { kind: "focus", id: CITY_FOCI[0].id, block: 0 })!, /level 2/);
+  assert.match(check(s, { kind: "focus", id: CITY_FOCI[0].id, block: 0 })!, /level 3/);
   s = apply(s, { kind: "upgrade", block: 0 });
   assert.deepEqual([s.blocks[0].level, isLandingSite(s.blocks[0]), districtName(s.blocks[0]), slotsOf(s.blocks[0]), s.blocks[0].border], [LANDER.unpackTo, false, "City", 1, LANDER.unpackTo + CITY.baseReach]);
   assert.equal(s.stock.minerals, 5000 - LANDER.unpackCost);
-  assert.equal(check(s, { kind: "focus", id: CITY_FOCI[0].id, block: 0 }), null);
+  assert.equal(check(s, { kind: "upgrade", block: 0, focus: CITY_FOCI[0].id }), null);
   // the city keeps the reactor and hydroponics; the hull (its fort) is cut up for it; the next level is an ordinary one
   const grown = apply(city, { kind: "upgrade", block: 0 });
   assert.equal((y(s).food ?? 0) - (y(grown).food ?? 0), LANDER.effect.add.food);
@@ -217,7 +217,7 @@ test("cities claim land: reach = level + 2, a cliff costs two steps, upgrades wi
   assert.deepEqual(owned(), [0, 1, 2, 3, 8, 9, 10, 11], "right: the cliff up to block 3 costs 2 steps (4 in all)");
   assert.match(check(s, { kind: "district", id: "farm", block: 4 })!, /borders/);
   assert.match(check(s, { kind: "upgrade", block: 1 })!, /district you hold/);
-  s = apply(s, { kind: "upgrade", block: 0 }); // reach 5: down the cliff from 3 to 4 costs 2 more, only 1 left
+  s = apply(s, { kind: "upgrade", block: 0, focus: "mining" }); // reach 5: down the cliff from 3 to 4 costs 2 more, only 1 left
   assert.deepEqual(owned(), [0, 1, 2, 3, 7, 8, 9, 10, 11]);
   s = apply(s, { kind: "upgrade", block: 0 }); // reach 6
   assert.deepEqual(owned(), [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11]);
@@ -431,9 +431,9 @@ test("buildings need the right district, and building costs minerals", () => {
   const s = planet(["plains/city", "plains/farm", "plains"], { minerals: 160 });
   assert.match(check(s, { kind: "building", id: "lab", block: 2 })!, /district first/);
   assert.match(check(s, { kind: "building", id: "lab", block: 1 })!, /City/);
-  const s2 = apply(s, { kind: "building", id: "lab", block: 0 });
-  assert.equal(s2.blocks[0].building, "lab");
-  assert.equal(s2.stock.minerals, 10);
+  const s2 = apply(s, { kind: "building", id: "park", block: 0 });
+  assert.equal(s2.blocks[0].building, "park");
+  assert.equal(s2.stock.minerals, 60);
   assert.equal(s.blocks[0].building, null, "apply must not mutate");
   assert.match(check(s2, { kind: "district", id: "farm", block: 2 })!, /minerals/);
 });
@@ -667,6 +667,7 @@ test("research unlocks: arcology, spaceport (cheaper orbit), zero-g foundry, ele
   assert.match(check(s, { kind: "orbital", id: "zero_g", block: 0, layer: 0 })!, /Orbital Logistics/);
   assert.match(check(s, { kind: "orbital", id: "elevator", block: 0, layer: 0 })!, /Elevator Theory/);
   s = apply(s, { kind: "research", id: "orbital_logistics" });
+  s = { ...s, blocks: s.blocks.map((b, i) => (i === 1 ? { ...b, focus: "market" } : b)) };
   s = apply(s, { kind: "building", id: "spaceport", block: 0 });
   assert.deepEqual(orbitalCost(s, "solar", 0, 0), { alloys: Math.round(30 * 0.7) });
   assert.deepEqual(orbitalCost(s, "solar", 1, 0), { alloys: 30 });
@@ -819,34 +820,68 @@ test("a hub (district level 3) takes half again from the synergies that land on 
   assert.equal(rawYields(l3.blocks)[1].add.alloys! - rawYields(l2.blocks)[1].add.alloys!, 2 * LEVELS.hubBoost);
 });
 
-test("city focus: from city level 2 (Tijmen 2026-12-18), each focus pays and has a neighbour synergy; level 5 doubles it", () => {
-  const base = (left: string) => planet([left, "plains/city", "plains/-", "plains/-"], { minerals: 5000 });
-  let s = base("plains/industry");
-  assert.match(check(s, { kind: "focus", id: "forge", block: 1 })!, /level 2/);
-  s = apply(s, { kind: "upgrade", block: 1 });
-  const before = economy(s);
-  const forge = apply(s, { kind: "focus", id: "forge", block: 1 });
-  assert.ok(economy(forge).net.alloys > before.net.alloys + 2, "forge city + factory town beat the focus alone");
+test("a city's level 3 is a choice of specialization (Tijmen 2026-12-24): each pays, has a neighbour synergy, and level 5 doubles it", () => {
+  const base = (left: string) => apply(planet([left, "plains/city", "plains/-", "plains/-"], { minerals: 5000 }), { kind: "upgrade", block: 1 });
+  const s = base("plains/industry");
+  assert.match(check(s, { kind: "upgrade", block: 1 })!, /pick a specialization/);
+  assert.match(check(s, { kind: "upgrade", block: 1, focus: "forge" })!, /No specialization/);
+  assert.match(check(s, { kind: "focus", id: "foundry", block: 1 })!, /level 3/, "not before level 3");
+  assert.match(check(s, { kind: "upgrade", block: 0, focus: "foundry" })!, /No specialization/, "only cities");
+  const up = (x: GameState, focus: string) => apply(x, { kind: "upgrade", block: 1, focus });
+  // the same city at level 3 with none, to measure against
+  const plain = (x: GameState): GameState => { const u = up(x, "science"); return { ...u, blocks: u.blocks.map((b, i) => (i === 1 ? { ...b, focus: undefined } : b)) }; };
+  const forge = up(s, "foundry");
+  assert.deepEqual([forge.blocks[1].level, forge.blocks[1].focus], [3, "foundry"]);
+  assert.ok(economy(forge).net.alloys > economy(plain(s)).net.alloys + 2, "foundry city + factory town beat its own yield alone");
   assert.ok(economy(forge).synergies.some((x) => x.synergy.id === "factory_town"));
-  assert.match(check(forge, { kind: "focus", id: "forge", block: 1 })!, /Already/);
-  // academy next to a mine
-  let ac = apply(base("mountain/mine"), { kind: "upgrade", block: 1 });
-  const r0 = economy(ac).net.research;
-  ac = apply(ac, { kind: "focus", id: "academy", block: 1 });
-  assert.equal(economy(ac).net.research, r0 + 5);
-  // market next to a farm: credits, not goods
-  let mk = apply(base("plains/farm"), { kind: "upgrade", block: 1 });
-  assert.equal(economy(mk).credits, 0);
-  mk = apply(mk, { kind: "focus", id: "market", block: 1 });
-  const market = CITY_FOCI.find((f) => f.id === "market")!.credits!;
-  assert.equal(economy(mk).credits, market + 2);
-  // level 5: the focus counts double (the synergy does not)
+  // the next level is an ordinary one
+  assert.equal(check({ ...forge, stock: { ...forge.stock, alloys: 500 } }, { kind: "upgrade", block: 1 }), null);
+  // science next to a mine, mining next to a mine
+  const m = base("mountain/mine");
+  assert.equal(economy(up(m, "science")).net.research, economy(plain(m)).net.research + 5);
+  assert.ok(economy(up(m, "mining")).net.minerals > economy(plain(m)).net.minerals + 3);
+  assert.ok(economy(up(m, "mining")).synergies.some((x) => x.synergy.id === "pit_town"));
+  // next to a farm: a Farm City grows more, a Market City sells
+  const fa = base("plains/farm");
+  assert.ok(economy(up(fa, "farming")).net.food > economy(plain(fa)).net.food + 3);
+  let mk = up(fa, "market");
+  const credits = CITY_FOCI.find((f) => f.id === "market")!.credits!;
+  assert.equal(economy(mk).credits, credits + 2);
+  // level 5: it counts double (the synergy does not)
   const top = { ...mk, blocks: mk.blocks.map((b, i) => (i === 1 ? { ...b, level: LEVELS.perk } : b)) };
   assert.equal(focusMult(top.blocks[1]), LEVELS.perkFocus);
-  assert.equal(economy(top).credits, market * LEVELS.perkFocus + 2);
-  // demolishing the district clears the focus
+  assert.equal(economy(top).credits, credits * LEVELS.perkFocus + 2);
+  // changing it costs minerals; a level 3 city without one (an old save) picks free
+  assert.match(check(mk, { kind: "focus", id: "market", block: 1 })!, /Already/);
+  assert.deepEqual(costOf(mk, { kind: "focus", id: "science", block: 1 }).surface, { minerals: LEVELS.focusCost });
+  assert.deepEqual(costOf(plain(m), { kind: "focus", id: "science", block: 1 }).surface, {});
+  // demolishing the district clears it
   mk = { ...mk, blocks: mk.blocks.map((b, i) => (i === 1 ? { ...b, building: null } : b)) };
   assert.equal(apply(mk, { kind: "demolish", block: 1 }).blocks[1].focus, undefined);
+});
+
+test("a specialization unlocks its buildings across its colony; what stands outlives it, and a level 2 city's school gives the first research", () => {
+  let s = planet(["mountain/mine", "plains/city", "plains/city", "plains/farm"], { minerals: 9000 });
+  const lab = { kind: "building", id: "lab", block: 2 } as const;
+  assert.match(check(s, lab)!, /Needs a Science City/);
+  assert.match(check(s, { kind: "building", id: "refinery", block: 0 })!, /Needs a Mining City/);
+  assert.equal(check(s, { kind: "building", id: "purifier", block: 3 }), null, "the basics stay open");
+  const before = economy(s).net.research;
+  s = apply(s, { kind: "upgrade", block: 1 });
+  assert.equal(economy(s).net.research, before + CITY.school);
+  s = apply(s, { kind: "upgrade", block: 1, focus: "science" });
+  s = apply(s, lab); // the other, level 1 city takes it
+  assert.match(check(s, { kind: "building", id: "refinery", block: 0 })!, /Needs a Mining City/);
+  s = apply(s, { kind: "focus", id: "mining", block: 1 });
+  assert.equal(s.blocks[2].building, "lab");
+  assert.ok(economy(s).blocks[2].yield.research! >= 3, "it works on");
+  assert.equal(check(s, { kind: "building", id: "refinery", block: 0 }), null);
+  // an enemy holding the city shuts it
+  const lost = { ...s, blocks: s.blocks.map((b, i) => (i === 1 ? { ...b, holder: "x", owned: false } : b)) };
+  assert.match(check(lost, { kind: "building", id: "refinery", block: 0 })!, /Needs a Mining City/);
+  // every specialization unlocks something, and only cities' specializations are asked for
+  for (const f of CITY_FOCI) assert.ok(BUILDINGS.some((x) => x.spec === f.id), f.id);
+  assert.ok(BUILDINGS.every((x) => !x.spec || CITY_FOCI.some((f) => f.id === x.spec)));
 });
 
 test("citadel: a fortress city holds more infantry, shoots down landings and is slower to take, more so next to a military district", () => {
@@ -860,7 +895,7 @@ test("citadel: a fortress city holds more infantry, shoots down landings and is 
   assert.equal(stepCost(c.blocks, 2, 1), step + f.fort!);
 });
 
-test("the AI fills free building slots, levels up districts and gives its grown cities a focus", () => {
+test("the AI fills free building slots, levels up districts and specializes its grown cities", () => {
   let levelled = 0, foci = 0;
   for (const seed of [2, 4, 5]) {
     let s = newGame(seed, 24, "barren");

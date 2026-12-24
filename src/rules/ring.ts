@@ -36,9 +36,15 @@ export const maxLevelOf = (b: Block) => (b.district === "city" ? CITY.maxLevel :
 export const isHub = (b: Block) => !!b.district && levelOf(b) >= (b.district === "city" ? LEVELS.cityHub : LEVELS.hub);
 /** Building slots on a block's district (1, or 2 from level LEVELS.slot2; a Military district one per level). */
 export const slotsOf = (b: Block) => (b.district ? DISTRICT_BY_ID[b.district]?.slots?.[levelOf(b)] ?? (levelOf(b) >= LEVELS.slot2 ? 2 : 1) : 0);
-/** A military district, or a city with a military focus (Military City): it takes military buildings and recruits armies. */
+/** Does this city's next level up pick its specialization? (One that has it already, bombed down or from an old save, keeps it.) */
+export const picksSpec = (b: Block) => b.district === "city" && !b.focus && nextLevel(b) === LEVELS.focus;
+/** Has the colony a city of this specialization? It unlocks that kind's buildings on every block of it (BuildingDef.spec). */
+export const specialized = (s: Pick<GameState, "blocks">, id: string) => s.blocks.some((b) => b.owned && !b.holder && b.district === "city" && b.focus === id);
+/** The buildings a specialization unlocks. */
+export const unlocksOf = (id: string) => BUILDINGS.filter((x) => x.spec === id);
+/** A military district, or a city with a military specialization (Citadel): it takes military buildings and recruits armies. */
 export const isMilitary = (b: Block) => b.district === "military" || (b.district === "city" && !!b.focus && !!FOCUS_BY_ID[b.focus]?.military);
-/** Can building `bd` go on this block's district (a Military City takes the military district's buildings too)? */
+/** Can building `bd` go on this block's district (a Citadel takes the military district's buildings too)? */
 export const fitsDistrict = (bd: { districts: string[] }, b: Block) => !!b.district && (bd.districts.includes(b.district) || (isMilitary(b) && bd.districts.includes("military")));
 /** How many times a city's focus counts (LEVELS.perkFocus at the top level). */
 export const focusMult = (b: Block) => (b.district === "city" && levelOf(b) >= LEVELS.perk ? LEVELS.perkFocus : 1);
@@ -288,7 +294,7 @@ export function actionName(a: Action): string {
     case "orbital": return ORBITAL_BY_ID[a.id].scanner ? `Survey drone (${a.layer ? "high orbit, surface" : "low orbit, underground"})` : ORBITAL_BY_ID[a.id].name;
     case "deorbit": return "Scrap";
     case "research": return TECH_BY_ID[a.id].name;
-    case "upgrade": return "Level up";
+    case "upgrade": return a.focus ? `Level up: ${FOCUS_BY_ID[a.focus].name}` : "Level up";
     case "focus": return FOCUS_BY_ID[a.id].name;
     case "dig": return "Dig";
     case "demolish": return "Demolish";

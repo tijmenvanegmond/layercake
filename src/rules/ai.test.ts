@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { aiBuild, aiExport, aiFocus, aiFood, aiLand, aiMonth, aiRank, aiShipyard, aiSwitch, aiTrade, needs } from "./ai.ts";
+import { aiBuild, aiExport, aiFocus, aiFood, aiLand, aiMonth, aiRank, aiShipyard, aiSwitch, aiTrade, needs, specPicks } from "./ai.ts";
 import { FLIGHT, MARKET } from "./data.ts";
 import { check, apply, countOrbital, economy, hoverOver, launchCapacity, newGame, planOf, setPlan, tick } from "./engine.ts";
 import { colonyOn } from "./empire.ts";
@@ -153,4 +153,18 @@ test("at war with a War Factory up, it saves its research for mechs", () => {
   assert.deepEqual(aiMonth(s, true, false).techs, s.techs, "too little for Ground Forces: it waits");
   assert.ok(aiMonth(s, false, false).techs.length > 1, "in peace it takes whatever it can");
   assert.ok(aiMonth({ ...s, stock: { ...s.stock, research: 400 } }, true, false).techs.includes("war_ground_forces"));
+});
+
+test("rivals specialize: by what a colony has and lacks in peace, a Citadel first when arming, and never the same twice first", () => {
+  const flat = flatRing([0]), lots = { minerals: 9000, food: 900, alloys: 900, research: 0 };
+  const s: GameState = { ...flat, stock: lots, blocks: flat.blocks.map((b, i) => (i === 0 ? { ...b, level: 2 } : i < 4 ? { ...b, owned: true, district: "farm", level: 1 } : b)) };
+  const w = { food: 3, energy: 0.3, minerals: 1, alloys: 1, research: 0.5, housing: 0.1, floor: 3 };
+  assert.equal(specPicks(s, false, w)[0], "farming");
+  assert.ok(!specPicks(s, false, w).includes("citadel"), "no Citadel in peace");
+  assert.equal(specPicks(s, true, w)[0], "citadel");
+  const has = { ...s, blocks: s.blocks.map((b, i) => (i ? b : { ...b, level: 3, focus: "farming" })) };
+  assert.notEqual(specPicks(has, false, w)[0], "farming");
+  // its plans for the level 2 city are picks, all of them allowed
+  const picks = aiRank(s).flatMap((o) => (o.a.kind === "upgrade" && o.a.block === 0 ? [o.a] : []));
+  assert.ok(picks.length && picks.every((a) => a.focus && !check(s, a)));
 });

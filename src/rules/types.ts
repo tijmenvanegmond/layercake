@@ -68,6 +68,8 @@ export interface BuildingDef {
   effect: Effect;
   desc: string;
   tech?: string;
+  /** Only in a colony with a city of this specialization (CITY_FOCI id). What already stands keeps working without. */
+  spec?: string;
   /** Orbital structures over this block cost this fraction less. */
   orbitDiscount?: number;
   /** Ground war (ground.ts): extra share of landing troops this building's flak shoots down. */
@@ -153,7 +155,7 @@ export interface Match {
   district?: string;
   /** Either of the block's buildings. */
   building?: string;
-  /** A city's focus (CityFocusDef id). */
+  /** A city's specialization (CityFocusDef id). */
   focus?: string;
 }
 
@@ -178,7 +180,7 @@ export interface SynergyDef {
   both?: boolean;
 }
 
-/** What an upgraded city specialises in (Block.focus). Its effect lands on the city's block; its synergies are in SYNERGIES
+/** What a city of level LEVELS.focus specializes in (Block.focus); it unlocks the BuildingDefs with its `spec`. Its effect lands on the city's block; its synergies are in SYNERGIES
  *  (Match.focus), so where the city stands on the ring matters. */
 export interface CityFocusDef {
   id: string;
@@ -485,7 +487,7 @@ export interface Block {
   /** The colony ship landed here (LANDER): a Landing Site (a level 1 city with the ship's kit) until it is unpacked into
    *  a city of level LANDER.unpackTo, which keeps the reactor and hydroponics (isLandingSite: not yet unpacked). */
   lander?: boolean;
-  /** A city's specialisation (CITY_FOCI id), from level LEVELS.slot2. */
+  /** A city's specialisation (CITY_FOCI id), from level LEVELS.focus. */
   focus?: string;
   /** District level (1..LEVELS.max; 0 without a district; levelOf reads it). A city claims blocks within `level` steps. */
   level: number;
@@ -663,8 +665,9 @@ export type Action =
   | { kind: "fly"; block: number; land?: boolean }
   /** The colony ship in orbit: drop to low orbit (deep scans) or climb to high (surface surveys). */
   | { kind: "altitude"; low: boolean }
-  | { kind: "upgrade"; block: number }
-  /** Give a city of level LEVELS.slot2 a focus (or change it). */
+  /** Level up; a city reaching LEVELS.focus picks its specialization with it (`focus`, ring.ts picksSpec). */
+  | { kind: "upgrade"; block: number; focus?: string }
+  /** Change the specialization of a city of level LEVELS.focus or more. */
   | { kind: "focus"; id: string; block: number }
   | { kind: "orbital"; id: string; block: number; layer: Layer }
   | { kind: "deorbit"; block: number; layer: Layer }

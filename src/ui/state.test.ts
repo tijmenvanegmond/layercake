@@ -223,7 +223,7 @@ test("a version 22 save loads with district levels: a two-slot district becomes 
   const s = migrate(JSON.parse(JSON.stringify({ version: 22, empire: { ...e, colonies }, colony: a })))!;
   assert.equal(s.version, SAVE_VERSION);
   const got = s.empire.colonies[0].state;
-  assert.deepEqual([got.blocks[city].level, got.blocks[city].focus], [3, "forge"]);
+  assert.deepEqual([got.blocks[city].level, got.blocks[city].focus], [3, "foundry"], "the old Forge City is a Foundry City (v41)");
   assert.deepEqual([got.blocks[ind].level, got.blocks[ind].building2], [3, "recycler"]);
   assert.equal(got.blocks[farm].level, 1);
   assert.ok(got.blocks.every((b) => !("slots" in b)));
@@ -471,4 +471,22 @@ test("a version 39 save loads: armies in training are infantry, yours and the ri
   assert.equal(s.version, SAVE_VERSION);
   assert.deepEqual(s.empire.colonies[0].state.training, [{ block: 2, left: 3, unit: "infantry" }]);
   assert.deepEqual(s.empire.rivals.flatMap((r) => r.colonies)[0].state.training, [{ block: 1, left: 1, unit: "infantry" }]);
+});
+
+test("a version 40 save loads: city foci are specializations now, and what stands stays standing", () => {
+  let e = newEmpire(6);
+  const [a] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const old = JSON.parse(JSON.stringify({ version: 40, empire: e, colony: a }));
+  const st = old.empire.colonies[0].state, at = ["market", "academy", "citadel", undefined];
+  at.forEach((focus, i) => { st.blocks[i] = { ...st.blocks[i], owned: true, district: "city", level: 3, building: "lab", building2: null, focus }; });
+  st.queue = [{ action: { kind: "focus", id: "forge", block: 3 }, left: 1 }];
+  const rc = old.empire.rivals.flatMap((r: any) => r.colonies)[0];
+  rc.state.blocks[0].focus = "forge";
+  const s = migrate(old)!, got = s.empire.colonies[0].state;
+  assert.equal(s.version, SAVE_VERSION);
+  assert.deepEqual(got.blocks.slice(0, 4).map((b) => b.focus), ["market", "science", "citadel", undefined]);
+  assert.ok(got.blocks.slice(0, 4).every((b) => b.building === "lab"));
+  assert.deepEqual(got.queue[0].action, { kind: "focus", id: "foundry", block: 3 });
+  assert.equal(s.empire.rivals.flatMap((r) => r.colonies)[0].state.blocks[0].focus, "foundry");
 });

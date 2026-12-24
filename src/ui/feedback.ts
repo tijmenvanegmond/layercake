@@ -169,6 +169,7 @@ function actionFx(before: GameState, after: GameState, a: Exclude<Action, { kind
     case "upgrade":
       flashPath(bandPath(i, "district"), "#ffd36b"); burst(x, y, "#ffd36b", 22, 70); ring(x, y, "#ffd36b", 80, 4); sfx.building();
       floatText(x, y - 26, `${b.district === "city" ? "City level" : "Level"} ${b.level}!`, "#ffd36b", { size: 22 });
+      if (a.focus) floatText(x, y - 50, FOCUS_BY_ID[a.focus].name, FOCUS_BY_ID[a.focus].color, { size: 20 });
       break;
   }
   return [x, y];

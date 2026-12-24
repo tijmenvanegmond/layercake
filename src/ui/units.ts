@@ -3,6 +3,7 @@
 // troop rows, and those cards. The rules are ../rules/ground.ts (recruit, TROOPS).
 import { RECRUIT, TROOPS } from "../rules/data.ts";
 import { checkRecruit, recruitPops, recruitSite, recruitSize, TROOP_BY_ID, trainingOn, unitLock, unlockedBy } from "../rules/ground.ts";
+import { FOCUS_BY_ID, specialized } from "../rules/engine.ts";
 import type { GameState, Resource, TroopDef, Troops, UnitId } from "../rules/types.ts";
 import { esc } from "./esc.ts";
 import { RES_SHORT } from "./util.ts";
@@ -139,7 +140,7 @@ export function recruitCards(planet: number, s: GameState): string {
   const b = s.blocks[at];
   const cards = TROOPS.map((t) => {
     const lock = unitLock(s, t.id), why = checkRecruit(s, at, t.id), n = recruitSize(s, b, t.id), by = unlockedBy(t.id);
-    const tip = `${t.name}: ${t.desc}. Strength ${t.power} each${t.seats > 1 ? `, ${t.seats} seats on a transport` : ""}. ${recruitPops(s, b, t.id)} pops, ${t.recruit.months} months, on block ${at + 1}${by && !lock ? ` (${by.name})` : ""}${why ? `. ✗ ${why}` : ""}`;
+    const tip = `${t.name}: ${t.desc}. Strength ${t.power} each${t.seats > 1 ? `, ${t.seats} seats on a transport` : ""}. ${recruitPops(s, b, t.id)} pops, ${t.recruit.months} months, on block ${at + 1}${by && !lock ? ` (${by.name})` : ""}${why ? `. ✗ ${why}` : ""}${lock && by?.spec && !specialized(s, by.spec) ? ` (it needs a ${FOCUS_BY_ID[by.spec].name})` : ""}`;
     return `<button class="rcard${why ? " off" : ""}${lock ? " locked" : ""}" data-recruit="${planet}:${at}:${t.id}" title="${esc(tip)}"><span class="rpic">${unitImg(t.id, isHeavy(t.id) ? 3 : 4)}</span>`
       + `<b>${t.name}${n > 1 ? ` ×${n}` : ""}</b><span class="rcost">${lock ? `🔒 ${lock.replace(/^(Build a|Research) /, "")}` : `${costText(t)}<span>⏱${t.recruit.months}</span>`}</span></button>`;
   }).join("");
