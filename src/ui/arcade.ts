@@ -14,7 +14,7 @@ import { sfx, shake } from "./fx.ts";
 import { hideOverlay, makeOverlay } from "./overlay.ts";
 import { TROOPS } from "../rules/data.ts";
 import type { UnitId } from "../rules/types.ts";
-import { drawUnit, HEAVY, isHeavy, UNIT_ART, UNIT_EDGE, unitText } from "./units.ts";
+import { drawUnit, HEAVY, isHeavy, MECH_CROUCH, UNIT_ART, UNIT_EDGE, unitText } from "./units.ts";
 
 const ROW = 5, AH = 70; // rows of 5 units from the deposit band out to the edge of the view (r 150..500)
 /** Rows under the deposit band, down to r 40: on a ring habitat that is out past its rim, where its orbits are
@@ -55,7 +55,7 @@ const DROP: Record<PodKind, { t: number; fall: (u: number) => number; side: numb
   commando: { t: 1.4, fall: (u) => 1 - (1 - u) ** 1.5, side: 2.6, sway: 0, tall: GLIDER.length, hot: 0 },
   artillery: { t: 1.7, fall: (u) => 1 - (1 - u) ** 2, side: 0.5, sway: 0.5, tall: 7, hot: 0 },
   armor: { t: 1.4, fall: (u) => (u < 0.5 ? 0.68 * (u / 0.5) ** 1.6 : 0.68 + 0.32 * easeOut((u - 0.5) / 0.5)), side: 0.7, sway: 0, tall: 9, hot: 0.6 },
-  mech: { t: 0.95, fall: (u) => u * u, side: 0.35, sway: 0, tall: 13, hot: 0.97 },
+  mech: { t: 0.95, fall: (u) => u * u, side: 0.35, sway: 0, tall: 16, hot: 0.97 },
 };
 /** Seconds after landing before a unit steps aside for the next. */
 const CLEAR = 0.8;
@@ -388,7 +388,7 @@ function drawPod(s: Show, p: Pod, t: number, fr: number, put: (x: number, y: num
       } else {
         // the flash and the dent of the landing, down on its knees for a moment, then up
         if (landed < 0.12) for (let c = -9; c <= 9; c++) put(x + c / sub, y, MUZZLE);
-        if (landed < 0.4) unit([...idle.slice(0, 8), ...UNIT_ART.mech.walk[0].slice(10)], y); else unit(idle, y);
+        if (landed < 0.4) unit(MECH_CROUCH, y); else unit(idle, y);
       }
       break;
     default:

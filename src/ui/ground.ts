@@ -96,7 +96,7 @@ export function stacksSvg(planet: number, s: GameState): string {
   const seen = new Map<number, number>(); // (higher over a mech: it stands taller)
   for (const { by, x } of list) {
     const k = seen.get(x.block) ?? 0; seen.set(x.block, k + 1);
-    const a = ang(n, x.block), r = top(s, x.block) + ((x.troops.mech ?? 0) > 0 ? 82 : 66) + k * 20, [cx, cy] = xy(r, a);
+    const a = ang(n, x.block), r = top(s, x.block) + ((x.troops.mech ?? 0) > 0 ? 98 : 66) + k * 20, [cx, cy] = xy(r, a);
     const mine = by === "player", sel = mine && x.id === ui.stack, color = colorOf(by), count = heads(x);
     const w = 18 + String(count).length * 7;
     const tip = `${nameOf(by)} troops on block ${x.block + 1}: ${unitText(x)} (strength ${Math.round(strength(x))})${x.to !== undefined ? `, headed for block ${x.to + 1}` : ""}${mine ? (sel ? ". Right-click a block to send them, orbit to call transports" : ". Click to pick") : ""}`;

@@ -12,7 +12,7 @@ import type { Warship } from "../rules/war.ts";
 import { systemXY } from "./galaxy.ts";
 import { planetPos } from "./system.ts";
 import { ang, bands, CX, CY, layerName, T0, xy } from "./util.ts";
-import { HEAVY, isHeavy, recruitCards, unitChips, unitText } from "./units.ts";
+import { HEAVY, isHeavy, unitChips, unitText } from "./units.ts";
 import type { Act } from "./units.ts";
 import { groundStrength, musterRow, stacksSvg } from "./ground.ts";
 import { landingBlock } from "./arcade.ts";
@@ -104,7 +104,7 @@ export function armyOnRing(planet: number, s: GameState): Soldier[] {
 }
 
 /** A colony's garrison, opened under its row in the Forces tab: what it holds (how it is raised in the tip), the levy
- *  and raising an army, mustering in a ground war, a chip per other side holding land here, and with a war on the
+ *  and boarding, mustering in a ground war, a chip per other side holding land here, and with a war on the
  *  ring, the invasion panel. */
 export function garrisonBody(k: number) {
   const s = colonyOn(ui.empire, k)?.state;
@@ -116,7 +116,7 @@ export function garrisonBody(k: number) {
     + (transportsOver(ui.empire, "player", k).length
       ? (() => { const why = checkBoardGarrison(ui.empire, k); return `<button data-boardg="${k}" ${why ? `disabled title="${why}"` : `title="Board the garrison onto the transports in low orbit (${seatsLow(ui.empire, k)} seats free): then pick the army and right-click where it goes"`}>⬆ Board</button>`; })()
       : `<button data-goyard title="Transports carry armies to other worlds: build them at the shipyard">⛴ Transports ›</button>`) + `</div>`;
-  html += recruitCards(k, s) + musterRow(k);
+  html += musterRow(k);
   const chips = othersOn(ui.empire, k).map((o) => {
     const r = ui.empire.rivals.find((x) => x.id === o.by)!, held = s.blocks.filter((b) => b.holder === o.by).length, who = holderName(o.by).replace(" troops", "");
     const touching = fronts(s, o.by);

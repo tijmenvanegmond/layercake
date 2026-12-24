@@ -28,7 +28,7 @@ import { CX, CY, RES_SHORT } from "./util.ts";
 import { esc } from "./esc.ts";
 import { minerCount, minerRow } from "./mining.ts";
 import { blockadeLine, garrisonBody } from "./war.ts";
-import { unitChips, unitText } from "./units.ts";
+import { recruitCards, unitChips, unitText } from "./units.ts";
 import { stackBody, stackDoing } from "./ground.ts";
 import { garrisonCap } from "../rules/ground.ts";
 import { underWay } from "../rules/bodies.ts";
@@ -210,6 +210,7 @@ export function forcesPanel(): string {
   const close = rows.filter((r) => r.near), far = rows.filter((r) => !r.near);
   for (const [k, label] of SECTIONS) {
     const list = by(k, close);
+    if (k === "armies" && c) html += recruitSection(ownHere(c));
     if (!list.length) continue;
     const shut = ui.folded.has(k) && !list.some((r) => r.picked);
     html += osec(k, label, k === "mining" ? minerCount(list.map((r) => r.miner!)) : `${list.length}`, shut);
@@ -226,6 +227,15 @@ export function forcesPanel(): string {
     }
   }
   return html + `</div>`;
+}
+/** Recruiting, a section of its own above the armies (Tijmen 2026-12-24: "just be under forces, not under garrison"): the
+ *  cards of each colony in view that has somewhere to recruit, named when there are several. */
+function recruitSection(planets: number[]): string {
+  const at = planets.map((k) => ({ k, s: colonyOn(ui.empire, k)!.state })).map((x) => ({ ...x, cards: recruitCards(x.k, x.s) })).filter((x) => x.cards);
+  if (!at.length) return "";
+  const n = at.reduce((t, x) => t + (x.s.training?.length ?? 0), 0);
+  return osec("recruit", "Recruit", n ? `⏳${n}` : "")
+    + (ui.folded.has("recruit") ? "" : at.map((x) => (at.length > 1 ? `<div class="osub">${esc(pname(x.k))}</div>` : "") + x.cards).join(""));
 }
 /** Every row the Forces tab can show, with whether it belongs to the view. */
 function forceRows(c: Ctx): ORow[] {
@@ -254,7 +264,7 @@ function forceRows(c: Ctx): ORow[] {
     const s = colonyOn(ui.empire, k)!.state, open = ui.garrison === k;
     const war = othersOn(ui.empire, k).some((o) => ui.empire.rivals.find((r) => r.id === o.by)?.war);
     const st = war ? `<span class="st bad">⚔ Ground war</span>` : s.levy ? `<span class="st warn">📯 Levy</span>` : `<span class="st dim">Defending</span>`;
-    out.push({ kind: "armies", near: true, picked: open, html: openRow(`<button class="orow army ${open ? "on" : ""}" data-garrison="${k}" title="${open ? "Close" : "Open: levy, muster, raise an army"}">`
+    out.push({ kind: "armies", near: true, picked: open, html: openRow(`<button class="orow army ${open ? "on" : ""}" data-garrison="${k}" title="${open ? "Close" : "Open: levy, muster, board"}">`
       + `<span class="on">Garrison · ${esc(pname(k))}</span><span class="os">🪖${Math.floor(s.units ?? 0)}/${Math.floor(garrisonCap(s))}</span><span class="ol">${st} <span class="where">every block you hold</span></span></button>`, open ? garrisonBody(k) : "") });
   }
   for (const col of ui.empire.colonies) for (const x of col.state.stacks ?? []) {

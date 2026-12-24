@@ -593,6 +593,7 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 ## Mechs and the unit overhaul (2026-12-24)
 - Tijmen: "Mechs!, lets do a small unit overhaul, their sprites and general how you recruit them", then "different drop animations for diffrent units".
 - Mechs: the top ground unit (War Factory + Mech Walkers research). As strong as 8 infantry, one at a time, dear, and 4 seats on a transport. On their own they walk over cliffs. Artillery hits them twice as hard.
+- Then Tijmen on the first mech: "I dontl ike the mech sprite, redo it". It is now an upright, broad-shouldered robot with a visor, a missile rack and a gun in its fist. And "recruitment should just be under foreces, not under garrison": Recruit is its own section there.
 - Recruiting: one card per unit under Forces. Buildings unlock units instead of making one every few months. Up to 3 orders wait per military district, and a cancelled one is paid back.
 - Every ground unit is redrawn as one family, with walk and fire frames, and lands its own way.
 - Heavy units no longer shrug off small hits: damage stays on them and mends over a few months.

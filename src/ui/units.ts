@@ -51,25 +51,30 @@ const GUN_FIRE = [
   "g..kgk....",
   "....k.....",
 ];
-// the mech: a hunched cockpit with a missile rack on its back and a long gun under its chin, on reverse-kneed legs
+// the mech (redrawn, Tijmen 2026-12-24): it stands upright, broad in the shoulders, a visor for a face, a missile rack on
+// its back shoulder and a long gun in its fist, on heavy armoured legs
 const MECH = [
-  ".kkk.......",
-  ".gfgf.hh...",
-  ".kkkhcccc..",
-  "..dccccvvv.",
-  ".dccccccvv.",
-  ".ddcccccc..",
-  "..dddkggsss",
-  "....gkkg...",
+  "kkk...hh......",
+  "gsg..hccc.....",
+  "kkkk.kvvv.....",
+  ".hhhhkkkhhh...",
+  "hcccdhccdccc..",
+  "hccddcccddcc..",
+  "dddkdcccdddd..",
+  ".gg.kdddkgggg.",
+  ".gg..kkk.kssss",
+  ".kk.gkkkg.kg..",
 ];
-const MECH_FIRE = [MECH[0], MECH[1], MECH[2], MECH[3], MECH[4], MECH[5], "..dddkggssf", MECH[7]];
+const MECH_FIRE = [...MECH.slice(0, 7), ".gg.kdddkgggf.", ".gg..kkk.kssff", ".kk.gkkkg.kgf."];
 const LEGS = {
-  stand: ["...gg.gg...", "..gg...gg..", "..kk...kk..", "...gg...gg.", "..kkkk.kkkk"],
-  apart: ["..ggg.ggg..", ".gg.....gg.", "gk......kk.", ".gg......gg", "kkkk....kkk"],
-  lift: ["...gg.ggg..", "...gg...gg.", "...kk..kkk.", "....gg.kk..", "...kkkk...."],
-  pass: ["....ggg....", "...gggg....", "...kkgg....", "....gggg...", "...kkkkkk.."],
+  stand: ["...hcc.hcc....", "...ccd.ccd....", "...gk...gk....", "...hcc..hcc...", "..kccd..ccdk..", "..kkkk..kkkk.."],
+  apart: ["..hcc..hcc....", "..ccd..hccd...", ".gk......gk...", ".hcc.....hcc..", "kccd.....ccdk.", "kkkk.....kkkk."],
+  lift: ["...hcc.hcc....", "...ccd.hccd...", "...gk...gk....", "...hcc.hcc....", "..kccd.kkkk...", "..kkkk........"],
+  pass: ["....hcchc.....", "....ccdcd.....", "....gk.gk.....", "....hcchc.....", "...kccdcdk....", "...kkkkkkk...."],
 };
 const mech = (legs: string[], top = MECH) => [...top, ...legs];
+/** The mech down on its knees as it lands. */
+export const MECH_CROUCH = [...MECH, ...LEGS.apart.slice(3)];
 export const UNIT_ART: Record<UnitId, Art> = {
   infantry: person(".hh..", ".hn..", "dccgs", "dcc.."),
   engineer: person(".oo..", ".ono.", "gocgg", "gooc."),
