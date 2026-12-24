@@ -44,7 +44,7 @@ export function warFeedback(was: Empire, now: Empire) {
   // warships lost: an explosion where their fleet was
   sides.forEach((sd, k) => {
     const alive = new Set(sd.now.map((w) => w.id));
-    const lost = sd.was.filter((w: Warship) => w.to === undefined && !alive.has(w.id));
+    const lost = sd.was.filter((w: Warship) => !w.flying && !alive.has(w.id));
     for (const [n, w] of lost.entries()) {
       const p = fleetAt(sd.id, k, w.at);
       if (!p) continue;

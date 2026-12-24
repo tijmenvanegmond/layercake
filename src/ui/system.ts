@@ -1,5 +1,5 @@
 // The system map: the star, orbits and planets, and the side panel for picking a world.
-import { allSides, checkSend, colonyOn, landed, systemOrbit, RIVAL_BY_ID, rivalOn, routeThroughput, shipFor, spareShips } from "../rules/empire.ts";
+import { allSides, checkSend, colonyOn, knowsJump, landed, systemOrbit, RIVAL_BY_ID, rivalOn, routeThroughput, shipFor, spareShips } from "../rules/empire.ts";
 import { deliveriesTo, docked, holdAt, hullDef, hullsAt, newestHull, outdated, routeMonths, routeStatus } from "../rules/logistics.ts";
 import type { Route } from "../rules/logistics.ts";
 import { haulerName } from "./haulers.ts";
@@ -12,7 +12,7 @@ import { FREIGHT, STARS, SYSTEM } from "../rules/data.ts";
 import { holderColor, sharedLine, systemFleets } from "./war.ts";
 import { idxOf, laneNeighbours, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import { orbitSpan } from "../rules/nav.ts";
-import { CLASS_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { CLASS_BY_ID, LIFTABLE, shownGoods, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { GameState, Resource, SystemPlanet } from "../rules/types.ts";
 import { ui, viewable } from "./state.ts";
 import type { SideTab } from "./state.ts";
@@ -188,10 +188,11 @@ function terrainBar(p: SystemPlanet) {
   const tip = `${CLASS_BY_ID[p.planetClass].desc}. Expected terrain: ${Object.entries(w).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t, v]) => `${TERRAIN_BY_ID[t].name} ${Math.round((v / total) * 100)}%`).join(", ")}`;
   return `<div class="terrbar" title="${tip}">${segs}</div>`;
 }
-const RES_LIST = ["minerals", "food", "alloys", "research"] as const;
+/** Goods and research, jump fuel only where one of these colonies has a use for it. */
+const resList = (...of: GameState[]): Resource[] => [...LIFTABLE.filter((k) => of.some((st) => shownGoods(st).includes(k))), "research"];
 function stockLine(st: GameState) {
-  return `<div title="On the surface">🏔 ${RES_LIST.map((k) => `${RES_SHORT[k]} ${fmt(st.stock[k])}`).join(" · ")}</div>`
-    + `<div title="In orbit: ships, freight and orbitals use this">🛰 ${RES_LIST.filter((k) => k !== "research").map((k) => `${RES_SHORT[k]} ${fmt(st.orbitStock[k])}`).join(" · ")}</div>`;
+  return `<div title="On the surface">🏔 ${resList(st).map((k) => `${RES_SHORT[k]} ${fmt(st.stock[k])}`).join(" · ")}</div>`
+    + `<div title="In orbit: ships, freight and orbitals use this">🛰 ${resList(st).filter((k) => k !== "research").map((k) => `${RES_SHORT[k]} ${fmt(st.orbitStock[k])}`).join(" · ")}</div>`;
 }
 
 const pname = (id: number) => planetOf(ui.empire.galaxy, id)!.name;
@@ -219,7 +220,7 @@ export function hullLine(k: number) {
   // older ones still to refit into the newest class (logistics.ts refitHulls)
   const c = colonyOn(ui.empire, k), old = c ? outdated(ui.empire, c).length : 0, to = c ? newestHull(c.state.techs) : null;
   const upgrade = old && to ? ` <span class="refit" title="${old} of ${hs.length} still to become ${to.name}s: one a month as they dock here, ${to.refit.alloys}⚙ each from this depot">⬆ ${hs.length - old}/${hs.length} ${to.name}</span>` : "";
-  return `<div class="hulls"><span title="${hs.length} ${haulerName(hs)}, ${home} docked, hold ${holds}">🚚 ${home}/${hs.length} docked</span>${upgrade} <button data-goyard class="ib" title="Build freighters at the shipyard">＋</button></div>`;
+  return `<div class="hulls"><span title="${hs.length} ${haulerName(hs)}, ${home} docked, hold ${holds}">🚚 ${home}/${hs.length} docked</span>${upgrade} ${knowsJump(ui.empire) ? `<button data-jumpfreight class="ib ${ui.empire.jumpFreight ? "on" : ""}" title="${ui.empire.jumpFreight ? "Freighters fly to save jump fuel, but a Clipper jumps with food when troops would starve first. Click: never jump" : "Freighters never burn jump fuel. Click: let a Clipper jump with food when troops would starve first"}">⛽</button> ` : ""}<button data-goyard class="ib" title="Build freighters at the shipyard">＋</button></div>`;
 }
 
 function freightPanel(k: number) {
@@ -229,7 +230,7 @@ function freightPanel(k: number) {
   html += routes.map((r) => routeRow(r, k)).join("");
   html += tradeForm(k);
   if (!others.length) return html;
-  return html + `<div class="row" style="margin-top:4px">Lane route: <select id="rt-res">${RES_LIST.filter((r) => r !== "research").map((r) => `<option value="${r}">${RES_SHORT[r]} ${r}</option>`).join("")}</select>
+  return html + `<div class="row" style="margin-top:4px">Lane route: <select id="rt-res">${resList(...ui.empire.colonies.map((c) => c.state)).filter((r) => r !== "research").map((r) => `<option value="${r}">${RES_SHORT[r]} ${r}</option>`).join("")}</select>
     to <select id="rt-to">${others.map((c) => `<option value="${c.planet}">${pname(c.planet)} (${routeMonths(ui.empire, { from: k, to: c.planet })} mo)</option>`).join("")}</select></div>
     <div class="row"><select id="rt-rule">${FREIGHT.amounts.map((a) => `<option value="fixed:${a}">carry ${a} a trip</option>`).join("")}${FREIGHT.keepLevels.map((a) => `<option value="keep:${a}">keep ${a} stocked there</option>`).join("")}</select>
     <button data-addroute="${k}">Add route</button></div>`;
@@ -243,7 +244,7 @@ function tradeForm(k: number) {
   const ps = tradePartners();
   if (!ps.length) return "";
   return `<div class="row" style="margin-top:6px">💱 <select id="tr-side"><option value="sell">Sell</option><option value="buy">Buy</option></select>
-    <select id="tr-res">${RES_LIST.filter((r) => r !== "research").map((r) => `<option value="${r}">${RES_SHORT[r]} ${r}</option>`).join("")}</select>
+    <select id="tr-res">${resList(...ui.empire.colonies.map((c) => c.state)).filter((r) => r !== "research").map((r) => `<option value="${r}">${RES_SHORT[r]} ${r}</option>`).join("")}</select>
     at <select id="tr-to">${ps.map(({ r, planet }) => `<option value="${planet}">${pname(planet)} · ${RIVAL_BY_ID[r.id].name} (${routeMonths(ui.empire, { from: k, to: planet })} mo)</option>`).join("")}</select></div>
     <div class="row"><select id="tr-rule">${FREIGHT.amounts.map((a) => `<option value="fixed:${a}">${a} a trip</option>`).join("")}${FREIGHT.keepLevels.map((a) => `<option value="keep:${a}">buy until ${a} here</option>`).join("")}</select>
     <button data-addtrade="${k}">Add trade route</button></div>`;
@@ -260,7 +261,7 @@ export function deliveryLines(k: number) {
 export function systemOrbitLine(s: number) {
   const o = systemOrbit(ui.empire, s);
   if (!o.colonies) return "";
-  const res = RES_LIST.filter((k) => k !== "research");
+  const res = resList(...ui.empire.colonies.map((c) => c.state)).filter((k) => k !== "research");
   const moving = res.filter((k) => o.moving[k] > 0);
   const depots = o.depots.map((d) => {
     const pct = Math.min(100, Math.round((d.used / d.capacity) * 100));

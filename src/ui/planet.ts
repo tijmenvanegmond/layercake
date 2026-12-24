@@ -4,12 +4,12 @@ import { idxOf, pid } from "../rules/galaxy.ts";
 import { DRONE, FLIGHT, LAYERS } from "../rules/data.ts";
 import { ORBITAL_ART, SHIP_ART, spriteUrl } from "./sprites.ts";
 import { debrisOrbit, orbitMiners } from "./mining.ts";
-import { dockSlot, haulerArt, haulers, haulerTitle, heavyFirst } from "./haulers.ts";
+import { dockSlot, inOrbit, haulerArt, haulers, haulerTitle, heavyFirst } from "./haulers.ts";
 import type { Hauler } from "./haulers.ts";
 import { domesSvg } from "./siege.ts";
 import { colonyOn, dropTargets, landersOf, over, RIVAL_BY_ID, rivalOn, scoutAt } from "../rules/empire.ts";
 import { glide, glideAttrs } from "./glide.ts";
-import { aboard, classOf, jumping, layerOf, maxHp, overPlanet } from "../rules/war.ts";
+import { aboard, classOf, layerOf, maxHp, overPlanet } from "../rules/war.ts";
 import { chargeGlow } from "./fleetart.ts";
 import { coverMask, highPosts, incoming, sightMask } from "../rules/formations.ts";
 import type { Role } from "../rules/formations.ts";
@@ -365,18 +365,18 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
   return out + orbitFleets(n, shown) + (ui.colony !== null ? orbitMiners(ui.colony) + orbitHaulers(n, ui.colony) : "") + colonyShipSvg(n);
 }
 
-/** Freighters over this planet (haulers.ts): docked at the depot, or spooling up beside it for their next jump; each
+/** Freighters over this planet (haulers.ts): docked at the depot, or charging a jump beside it; each
  *  side's in a little row just inside the depot's orbit, the busy ones a step further along. */
 function orbitHaulers(n: number, planet: number): string {
-  const here = haulers().filter((x) => x.at.planet === planet);
+  const here = haulers().filter((x) => x.at.planet === planet && inOrbit(x));
   if (!here.length) return "";
   const { slot, layer } = dockSlot(ui.state), a0 = ang(n, slot), R = layerR(layer) - 18;
   const sides = new Map<string, Hauler[]>();
-  for (const x of here) sides.set(`${x.side}|${x.at.jumping ? 1 : 0}`, [...(sides.get(`${x.side}|${x.at.jumping ? 1 : 0}`) ?? []), x]);
+  for (const x of here) sides.set(`${x.side}|${x.at.jump ? 1 : 0}`, [...(sides.get(`${x.side}|${x.at.jump ? 1 : 0}`) ?? []), x]);
   let out = "", k = 0;
   for (const list of sides.values()) {
     const a = a0 + (k++ - (sides.size - 1) / 2) * (10 / rad(R)), [x, y] = xy(R, a), c = list[0].color;
-    out += `<g class="ohauler${list[0].at.jumping ? "" : " idle"}">` + (list[0].at.jumping ? chargeGlow(x, y, 13, c, Math.min(...list.map((h) => h.at.left))) : "");
+    out += `<g class="ohauler${list[0].at.jump ? "" : " idle"}">` + (list[0].at.jump ? chargeGlow(x, y, 13, c, Math.min(...list.map((h) => h.at.left))) : "");
     heavyFirst(list).slice(0, 3).forEach((s, j) => { const [hx, hy] = xy(R - j * 15, a + j * 0.01); out += shipSprite(haulerArt(s), c, hx, hy, HAULER_PX, spriteA(a, layer), list[0].side !== "player"); });
     if (list.length > 1) out += `<text class="ostack" x="${(x + 10).toFixed(1)}" y="${(y - 8).toFixed(1)}" fill="${c}">${list.length}</text>`;
     out += `<title>${haulerTitle(list)}</title></g>`;
@@ -395,7 +395,7 @@ function orbiters(): Orbiter[] {
   // last, so it is drawn (and clicked) over a drone in the same spot
   const w = scoutAt(ui.empire, p);
   if (ui.state.phase === "orbit" && ui.state.ship && !ui.foreign && w)
-    out.push({ key: "colship", fleet: w.fleet, picked: pickedScout() === p, sh: ui.state.ship, art: "colony", name: `Your colony ship (hull ${w.hp}/${maxHp(w)})`, ...(jumping(w) ? { jump: (w.arrive ?? 0) - ui.empire.month } : {}) });
+    out.push({ key: "colship", fleet: w.fleet, picked: pickedScout() === p, sh: ui.state.ship, art: "colony", name: `Your colony ship (hull ${w.hp}/${maxHp(w)})`, ...(w.jump ? { jump: (w.arrive ?? 0) - ui.empire.month } : {}) });
   return out;
 }
 /** Where a ship round the ring is drawn now (in blocks, fractional) and which way it flies: it glides between months
@@ -449,7 +449,7 @@ function colonyShipSvg(n: number): string {
     const months = sh.to === null ? 0 : Math.ceil(ringDist(n, sh.at, sh.to) / speedOf(sh)) + (sh.land ? FLIGHT.descent[layer] : 0);
     const going = sh.descent !== undefined ? `, coming down on block ${sh.at + 1}: lands in ${mo(sh.descent)}`
       : sh.to !== null ? `, ${sh.land ? "landing on" : "flying to"} block ${sh.to + 1} in ${mo(months)}` : "";
-    const leaving = o.jump === undefined ? "" : `, jumps off in ${mo(o.jump)}`;
+    const leaving = o.jump === undefined ? "" : `, jumps in ${mo(o.jump)}`;
     const tip = `${o.name} in ${layerName(layer).toLowerCase()}, battery ${Math.floor(sh.battery)}/${full}${going}${leaving} · click to pick`;
     const [x, y] = shipXY(n, o);
     out += `<g class="oship mine orbiter${picked ? " picked" : ""}" data-orbiter="${o.key}" ${o.civ ? `data-civ="${o.civ}"` : `data-scout="${o.fleet}"`}>`
@@ -527,7 +527,7 @@ function orbitFleets(n: number, shown: GameState): string {
         const lead = Math.min(...stack.map((w) => w.id));
         out += `<g class="oship${mine ? " mine" : ""}"${mine ? ` data-ship="${stack.map((w) => w.id).join(",")}"` : ""} ${glideAttrs(`${side.who}:${lead}`, layerR(layer) + out2, a)}>`;
         if (mine) { const [x, y] = xy(layerR(layer) + out2, a); out += `<circle class="${picked ? "oship-sel" : "oship-hit"}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="16"/>`; }
-        const spool = stack.find(jumping);
+        const spool = stack.find((w) => w.jump);
         if (spool) { const [x, y] = xy(layerR(layer) + out2, a); out += chargeGlow(x, y, 19, side.color, (spool.arrive ?? 0) - ui.empire.month); }
         top.forEach((w, j) => {
           const [x, y] = xy(layerR(layer) + out2 + (j - (top.length - 1) / 2) * 9, a + (j - (top.length - 1) / 2) * 0.012);

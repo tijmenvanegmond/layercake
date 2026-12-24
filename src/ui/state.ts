@@ -638,6 +638,8 @@ export const ui = {
   /** ticks per second, 0 = paused */
   speed: 1,
   won: false,
+  /** The next move of the picked fleet is a jump on fuel (its Jump button). */
+  jumping: false,
   /** The research window is open. */
   research: false,
   /** How the ring is drawn: pixel art bent round the planet (or the classic solid bands), and whether the sun

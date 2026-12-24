@@ -288,7 +288,7 @@ function invasionLine(r: Rival) {
   const name = (p: number) => planetOf(ui.empire.galaxy, p)?.name ?? "?", left = v.sent === undefined ? 0 : v.sent - ui.empire.month;
   const army = r.warships.filter((w) => aboard(w) > 0).length, guns = r.warships.filter(armed).length;
   const [text, tip] = v.sent === undefined ? ["gathering", `Gathering an invasion fleet ${ui.empire.known.includes(sysOf(v.base)) ? `over ${name(v.base)}` : "beyond your charts"}: ${guns} warships, ${army} loaded troop ships so far`]
-    : left > 0 ? [`${name(v.target)} in ${left} mo`, `Their invasion fleet is jumping to ${name(v.target)}`]
+    : left > 0 ? [`${name(v.target)} in ${left} mo`, `Their invasion fleet is on its way to ${name(v.target)}`]
     : [`at ${name(v.target)}`, `Their invasion fleet is over ${name(v.target)}`];
   return ` · <span class="neg" title="${tip}">🪂 ${text}</span>`;
 }

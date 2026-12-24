@@ -7,7 +7,7 @@ import { phoneAfterRender } from "./phone.ts";
 import { othersOn } from "../rules/empire.ts";
 import { shipTo } from "./fleet.ts";
 import { AUTO_LIFT, BASE_YIELD, HAPPY, POP, BUILD_TIME, BUILDERS, CITY, DIG, FLIGHT, GOAL, LAUNCH, RING, SCAN, TERRAIN_ACTIONS, DAMAGE } from "../rules/data.ts";
-import { buildingsOn, districtName, nextLevel, bodyOfClass, popGrowth, actionName, depotCapacity, depotTarget, depotUsed, drainLevel, feedReserve, planOf, shareOf, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, buildEtas, builders, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID, damageSummary, sweepOf } from "../rules/engine.ts";
+import { buildingsOn, districtName, nextLevel, bodyOfClass, popGrowth, actionName, depotCapacity, depotTarget, depotUsed, drainLevel, feedReserve, planOf, shareOf, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, DEPOT_GOODS, shownGoods, buildEtas, builders, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID, damageSummary, sweepOf } from "../rules/engine.ts";
 import type { Economy, Held } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { GameState, Resource } from "../rules/types.ts";
@@ -124,7 +124,7 @@ function moodChip(st: GameState): string {
 
 export function renderBar(eco: Economy, st: GameState = ui.state) {
   const landedHere = st.phase === "colony";
-  const chips = RESOURCES.map((k) => chip(k, eco, landedHere, st));
+  const goods = shownGoods(st), chips = RESOURCES.filter((k) => k === "research" || goods.includes(k)).map((k) => chip(k, eco, landedHere, st));
   if (landedHere) chips.splice(1, 0, powerChip(eco));
   const res = chips.join("");
   const g = popGrowth(st, eco);
@@ -347,7 +347,7 @@ function renderLogistics(eco: Economy) {
   const st = ui.state;
   // the depot's capacity split into a share per good (one bar, a knob between each pair); per good the planet feeds
   // its share or drains it
-  const room = depotCapacity(st);
+  const room = depotCapacity(st), goods = shownGoods(st);
   const keep = (k: Resource) => {
     const p = planOf(st, k), t = depotTarget(st, k);
     const tip = p === "feed"
@@ -356,16 +356,16 @@ function renderLogistics(eco: Economy) {
     return `<button data-plan="${k}" class="ib ${p}" title="${tip}">${RES_SHORT[k]}${p === "feed" ? "⬆" : "⬇"} <span data-sharepct="${k}">${shareOf(st, k)}%</span></button>`;
   };
   let at = 0;
-  const segs = LIFTABLE.map((k) => { const w = shareOf(st, k), x = at; at += w; return `<span class="seg ${k}" data-seg="${k}" style="left:${x}%;width:${w}%"></span>`; }).join("");
-  const knobs = LIFTABLE.slice(0, -1).map((k, i) => {
-    const x = LIFTABLE.slice(0, i + 1).reduce((t, g) => t + shareOf(st, g), 0);
-    return `<span class="knob" data-knob="${i}" style="left:${x}%" title="Drag: ${k} | ${LIFTABLE[i + 1]}"></span>`;
+  const segs = DEPOT_GOODS.map((k) => { const w = shareOf(st, k), x = at; at += w; return `<span class="seg ${k}" data-seg="${k}" style="left:${x}%;width:${w}%"></span>`; }).join("");
+  const knobs = DEPOT_GOODS.slice(0, -1).map((k, i) => {
+    const x = DEPOT_GOODS.slice(0, i + 1).reduce((t, g) => t + shareOf(st, g), 0);
+    return `<span class="knob" data-knob="${i}" style="left:${x}%" title="Drag: ${k} | ${DEPOT_GOODS[i + 1]}"></span>`;
   }).join("");
-  const bar = `<div class="sharebar" data-sharebar="${LIFTABLE.map((k) => shareOf(st, k)).join(",")}" title="This depot's ${room} split per good: drag a knob to move room from one good to the next">${segs}${knobs}</div>`;
-  const table = `<table class="stocks"><tr><th></th>${LIFTABLE.map((k) => `<th title="${k}">${RES_SHORT[k]}</th>`).join("")}</tr>`
-    + `<tr><td title="Surface">🏔</td>${LIFTABLE.map((k) => `<td>${fmt(st.stock[k])}</td>`).join("")}</tr>`
-    + `<tr><td title="Orbit">🛰</td>${LIFTABLE.map((k) => `<td>${fmt(st.orbitStock[k])}</td>`).join("")}</tr>`
-    + `<tr class="now"><td title="This month: what goes up, or why nothing does">⇡</td>${LIFTABLE.map((k) => { const n = launchNow(st, eco, k); return `<td class="${n.cls}" title="${n.tip}">${n.text}</td>`; }).join("")}</tr>`
+  const bar = `<div class="sharebar" data-sharebar="${DEPOT_GOODS.map((k) => shareOf(st, k)).join(",")}" title="This depot's ${room} split per good: drag a knob to move room from one good to the next">${segs}${knobs}</div>`;
+  const table = `<table class="stocks"><tr><th></th>${goods.map((k) => `<th title="${k}">${RES_SHORT[k]}</th>`).join("")}</tr>`
+    + `<tr><td title="Surface">🏔</td>${goods.map((k) => `<td>${fmt(st.stock[k])}</td>`).join("")}</tr>`
+    + `<tr><td title="Orbit">🛰</td>${goods.map((k) => `<td>${fmt(st.orbitStock[k])}</td>`).join("")}</tr>`
+    + `<tr class="now"><td title="This month: what goes up, or why nothing does">⇡</td>${goods.map((k) => { const n = launchNow(st, eco, k); return `<td class="${n.cls}" title="${n.tip}">${n.text}</td>`; }).join("")}</tr>`
     + `</table>`;
   const orders = ui.state.lifts.map((l, i) => {
     const moved = Math.abs(L.moved[i] ?? 0), stalled = moved < l.amount;
@@ -377,19 +377,19 @@ function renderLogistics(eco: Economy) {
   const drained = list(L.imported);
   // what holds launches back, one line per cause, with the fix in the tip
   const causes = new Map<Held, Resource[]>();
-  for (const k of LIFTABLE) { const h = L.held[k]; if (h) causes.set(h.why, [...(causes.get(h.why) ?? []), k]); }
+  for (const k of goods) { const h = L.held[k]; if (h) causes.set(h.why, [...(causes.get(h.why) ?? []), k]); }
   const heldLines = [...causes].map(([why, ks]) => `<div class="neg hint" title="${HELD_SHORT[why]}. ${heldFix(why, eco)}">${HELD_ICON[why]} ${ks.map((k) => RES_SHORT[k]).join("")} held</div>`).join("");
   const auto = [...[...byWhy].map(([why, xs]) => `Auto ⬆ ${xs.join(" ")} (${why}).`), drained ? `Auto ⬇ ${drained} (drains the depot).` : ""].filter(Boolean).join(" ");
   // launch capacity in the heading; what went up or down this month and why is in the table's ⇡ row tips
   const caps = `Launches this month: ⬆ ${L.usedUp}/${L.capUp} (${src}), ⬇ ${L.usedDown}/${L.capDown}, ${L.energyPerUnit}⚡ a unit.${auto ? ` ${auto}` : ""}`;
   setHtml("logistics", `<h3>Surface ⇄ orbit <span class="sub" title="${caps.replace(/<[^>]+>/g, " ").replace(/"/g, "'")}">⬆${L.usedUp}/${L.capUp}</span></h3>${table}
-    <div class="keeps" title="This depot's ${room} split per good. ⬆ feed: this planet fills its share. ⬇ drain: the system fills it and the planet takes it down">${bar}<div class="plans">${LIFTABLE.map(keep).join("")}</div></div>
+    <div class="keeps" title="This depot's ${room} split per good. ⬆ feed: this planet fills its share. ⬇ drain: the system fills it and the planet takes it down">${bar}<div class="plans">${DEPOT_GOODS.map(keep).join("")}</div></div>
     ${heldLines}${ui.colony !== null ? depotLine(L) + hullLine(ui.colony) + deliveryLines(ui.colony) : ""}
     <details id="lf-manual" class="manual"><summary>Manual launches${ui.state.lifts.length ? ` (${ui.state.lifts.length})` : ""}</summary>
     ${orders}
     <div class="row"><select id="lf-dir"><option value="up">⬆ Up</option><option value="down">⬇ Down</option></select>
     <select id="lf-amt">${LAUNCH.amounts.map((a) => `<option>${a}</option>`).join("")}</select>
-    <select id="lf-res">${LIFTABLE.map((r) => `<option value="${r}">${RES_SHORT[r]} ${r}</option>`).join("")}</select>
+    <select id="lf-res">${goods.map((r) => `<option value="${r}">${RES_SHORT[r]} ${r}</option>`).join("")}</select>
     <button data-addlift>Set</button></div></details>`);
 }
 

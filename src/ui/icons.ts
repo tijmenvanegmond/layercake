@@ -17,6 +17,9 @@ const S: Record<string, Sprite> = {
     "........", "..kkkkk.", ".khhhhmk", "khhhhmmk", "kmmmmmsk", "kssssssk", "kkkkkkk.", "........"] },
   research: { pal: { c: "#7fb0ff", C: "#e0ecff", w: "#c8d4e8" }, rows: [
     ".kkkkkk.", "..kwwk..", "..kwwk..", "..kcck..", ".kcCcck.", "kccccCck", "kcCcccck", ".kkkkkk."] },
+  // a fuel cell glowing violet
+  fuel: { pal: { v: "#a05cff", V: "#e2c4ff", g: "#8f9ab8" }, rows: [
+    "..kkkk..", "..kggk..", ".kkkkkk.", ".kvVvvk.", ".kVVvvk.", ".kvvvvk.", ".kggggk.", ".kkkkkk."] },
   pops: { pal: { p: "#e9d0a8", c: "#7fa8ff", C: "#5a7fd0" }, rows: [
     "..kkkk..", ".kppppk.", ".kppppk.", "..kkkk..", ".kcccck.", "kcccccCk", "kcccccCk", "kkkkkkkk"] },
   battery: { pal: { g: "#6fdc6f", G: "#b8f8a8" }, rows: [
@@ -103,7 +106,7 @@ const S: Record<string, Sprite> = {
 
 /** Which emoji become which icon. */
 const EMOJI: Record<string, string> = {
-  "⛏": "minerals", "⚡": "energy", "🌾": "food", "⚙": "alloys", "🔬": "research", "👥": "pops", "👷": "pops", "💰": "credits", "🔋": "battery", "🔌": "plug",
+  "⛏": "minerals", "⚡": "energy", "🌾": "food", "⚙": "alloys", "🔬": "research", "⛽": "fuel", "👥": "pops", "👷": "pops", "💰": "credits", "🔋": "battery", "🔌": "plug",
   "🛰": "orbit", "🏔": "surface", "⛰": "surface", "⚒": "build", "🏗": "build", "⏳": "wait", "📦": "crate", "🚀": "rocket", "🏠": "home",
   "☀": "star", "🪐": "planet", "🌌": "galaxy", "🔊": "soundOn", "🔇": "soundOff", "⏸": "pause", "▶": "play", "⏩": "fast",
   "⬆": "up", "⬇": "down", "✕": "close", "✦": "synergy", "⚠": "warn", "🔒": "lock", "⏱": "clock", "🤖": "auto", "🚚": "freighter",

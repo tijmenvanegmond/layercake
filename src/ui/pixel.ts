@@ -45,14 +45,14 @@ const P = {
   crack: "#3a1420", crust: "#2a1c28", ember: "#ff6a2a", seam: "#3e3248", seam2: "#463a52", pebble: "#b0906c",
   ore2d: "#a85a30", oreHi: "#ffc880", cryHi: "#f0e0ff", sheen: "#4a4a6a",
   white: "#e0e4ec", grey: "#a8acb8", cell: "#5a6478", ore_pile: "#7a6e84",
-  hatch: "#7a2834", soot: "#3a3440", rubble: "#7e7468", rubble2: "#5a524c", scaff: "#e0b040",
+  hatch: "#7a2834", jfuel: "#6a3ab8", soot: "#3a3440", rubble: "#7e7468", rubble2: "#5a524c", scaff: "#e0b040",
 };
 
 /** Sprite letters. Upper-case-ish specials: W window (lit at night), Y warm light, c glass; ALT letters swap colour each frame. */
 const PAL: Record<string, string> = {
   w: P.wall, v: P.wall3, u: P.wall2, r: P.roof, R: P.roof2, o: P.silo, s: P.steel, S: P.steel2, k: P.dark, b: P.brick, B: P.brick2,
   g: P.crop, G: P.crop2, y: P.wheat, p: P.blue, P: P.blue2, l: P.leaf, d: P.leaf3, m: P.trunk, i: P.wood, e: P.white, h: P.grey,
-  x: P.ore_pile, q: P.ore, O: P.oil, Z: P.crystal_spires, t: P.cell, n: P.mountain, N: P.mountain2,
+  x: P.ore_pile, q: P.ore, O: P.oil, Z: P.crystal_spires, t: P.cell, n: P.mountain, N: P.mountain2, f: P.jfuel,
 };
 const GLOW: Record<string, string> = { Y: P.lit, c: P.glass, z: P.cry };
 const ALT: Record<string, [string, string]> = {
@@ -147,6 +147,8 @@ const BUILDING: Record<string, Sprite> = {
   battery: { rows: ["E.E.E", "t.t.t", "t.t.t", "t.t.t", "sssss"] },
   hydroponics: { rows: [".ccc.", "cclcc", "cldlc", "sssss"] },
   refinery: { rows: ["....A", "....F", "....s", ".oo.s", "oooos", "oooos", "sSsSs"] },
+  // a pressure ball of violet fuel between two columns
+  fuel_refinery: { rows: ["k...k", "k.f.k", "kfzfk", "kzffk", "k.f.k", "sssss", "kAkAk"], smoke: [[0, 7, "steam"]] },
   oil_rig: { rows: PUMPJACK[0], frames: PUMPJACK },
   crystal_harvester: { rows: HARVESTER[0], frames: HARVESTER },
   wind_turbine: { rows: TURBINE[0], frames: TURBINE, spin: true },

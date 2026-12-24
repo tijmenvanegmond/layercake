@@ -2,7 +2,7 @@
 // whole system (every colony's depot, logistics.ts), so the bar sums the depots, the cargo flying between them and
 // their monthly change, and how full each good is against the depots' shares for it. Research is the empire's.
 
-import { depotTarget, economy, LIFTABLE } from "../rules/engine.ts";
+import { depotTarget, economy, LIFTABLE, shownGoods } from "../rules/engine.ts";
 import { banked } from "../rules/research.ts";
 import { planetOf, sysOf } from "../rules/galaxy.ts";
 import { colonyView, systemOrbit } from "../rules/logistics.ts";
@@ -37,7 +37,7 @@ export function sysBarChips(s: number): string {
   const here = landedIn(ui.empire, s);
   if (!here.length) return "";
   const { o, net, short } = sysStock(s);
-  const goods = LIFTABLE.map((k) => {
+  const goods = LIFTABLE.filter((k) => here.some((c) => shownGoods(c.state).includes(k))).map((k) => {
     const n = net(k), v = o.held[k] + o.moving[k], room = roomFor(here, k), f = pct(v, room);
     return `<span class="res ${short(k) ? "short" : ""}" data-tipo="${k}">${RES_SHORT[k]}<span class="v"><span><b>${fmt(v)}</b>`
       + ` <span class="d">${Math.abs(n) >= 0.05 ? signed(n) : ""}</span></span><span class="orb fill ${f > 100 ? "short" : ""}"><span class="fbar"><span style="width:${Math.min(100, f)}%"></span></span>${f}%</span></span></span>`;

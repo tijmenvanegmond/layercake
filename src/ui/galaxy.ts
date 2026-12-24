@@ -14,7 +14,7 @@ import { fleetsPanel, forcesPanel, galaxyPlan } from "./command.ts";
 import { renderMovers } from "./movers.ts";
 import { CX, CY, fmt, galaxySvg, RES_SHORT, setHtml, tabStrip } from "./util.ts";
 import { market, PLAYER, tariff, tradeRoutesOf } from "../rules/trade.ts";
-import { LIFTABLE } from "../rules/engine.ts";
+import { LIFTABLE, shownGoods } from "../rules/engine.ts";
 import { MARKET } from "../rules/data.ts";
 
 const R = 430;
@@ -125,7 +125,7 @@ function convoyRows(name: (p: number) => string) {
 /** The trade panel: your treasury, every market you can see, your trade routes, rivals' routes to you, recent deals. */
 function tradeOverview() {
   const e = ui.empire, met = e.rivals.filter((r) => r.met);
-  const goods = LIFTABLE;
+  const goods = LIFTABLE.filter((k) => e.colonies.some((c) => shownGoods(c.state).includes(k)));
   const mine = market(e.colonies);
   const theirs = met.map((r) => ({ r, m: market(r.colonies, true) }));
   const name = (p: number) => planetOf(e.galaxy, p)!.name;

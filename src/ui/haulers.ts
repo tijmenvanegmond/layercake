@@ -1,6 +1,6 @@
-// Haulers as ships (Tijmen 2026-12-19 "same for haulers onto depots"): every freighter is over a planet, docked at its
-// depot or spooling up there for its next jump (logistics.ts hullWhere). The system map draws them beside their planet
-// with a dotted line where they jump next, the galaxy map a count per system, the planet view at the depot they dock at.
+// Haulers as ships (Tijmen 2026-12-19 "same for haulers onto depots"): every freighter is docked at its
+// depot or on its way (logistics.ts hullWhere). The maps draw the docked ones beside their planet (the galaxy map a count per
+// system) and the rest where they fly, the planet view at the depot they dock at.
 import { RIVAL_BY_ID } from "../rules/empire.ts";
 import type { Empire, Flight } from "../rules/empire.ts";
 import { pathBetween, planetOf, sysOf } from "../rules/galaxy.ts";
@@ -41,21 +41,21 @@ export function haulerName(hs: readonly Hull[]): string {
   return `${names.size === 1 ? [...names][0] : "Freighter"}${hs.length === 1 ? "" : "s"}`;
 }
 
-/** The systems a hauler's next jump goes through (its own system only when it stays in it). */
-export const jumpPath = (x: Hauler) => (x.at.to === undefined || sysOf(x.at.to) === sysOf(x.at.planet) ? [sysOf(x.at.planet)] : pathBetween(ui.empire.galaxy, sysOf(x.at.planet), sysOf(x.at.to)));
+/** Is it over its planet: docked, or charging a jump there? */
+export const inOrbit = (x: Hauler) => x.at.to === undefined || !!x.at.jump;
+/** The systems a hauler's leg goes through (its own system only when it stays in it). */
+export const legPath = (x: Hauler) => (x.at.to === undefined || sysOf(x.at.to) === sysOf(x.at.planet) ? [sysOf(x.at.planet)] : pathBetween(ui.empire.galaxy, sysOf(x.at.planet), sysOf(x.at.to), [], hullDef(x.h).perHop));
 
-/** One line on what a hauler is doing: docked, or spooling up with or without cargo, and why a docked one waits. */
+/** One line on what a hauler is doing: docked, or on its way with or without cargo, and why a docked one waits. */
 export function haulerLine(x: Hauler): string {
   const e = ui.empire, mine = x.side === "player";
-  if (!x.at.jumping) {
-    const base = x.h.trip?.base;
-    if (mine && base !== undefined && !pathBetween(e.galaxy, sysOf(x.h.home), sysOf(base)).length) return `stays at ${pname(x.h.home)}: no jump gate back to ${pname(base)} yet`;
+  if (x.at.to === undefined) {
     const stuck = mine ? e.routes.filter((r) => r.from === x.h.home).map((r) => ({ r, st: routeStatus(e, r) })).find((y) => y.st.stalled) : undefined;
     return `docked at ${pname(x.at.planet)}${stuck ? `, its route to ${pname(stuck.r.to)} waits: ${stuck.st.text}` : ", ready"}`;
   }
   const f = mine ? e.fleet.find((y) => y.hull === x.h.id && y.arrive > e.month) : undefined;
   const cargo = x.at.loaded && f?.cargo ? `${f.cargo.amount} ${RES_SHORT[f.cargo.resource]} ` : x.at.loaded ? "cargo " : "";
-  return `${x.at.loaded ? `loaded ${cargo}at` : "empty at"} ${pname(x.at.planet)}, jumps to ${pname(x.at.to!)} in ${x.at.left} mo`;
+  return `${x.at.loaded ? `with ${cargo}` : "empty "}from ${pname(x.at.planet)}, ${x.at.jump ? "jumps to" : "at"} ${pname(x.at.to)} in ${x.at.left} mo`;
 }
 
 /** A group's tooltip: who, how many, and what each one does (the first few). */

@@ -313,6 +313,8 @@ export const r2 = (x: number) => Math.round(x * 100) / 100;
 export const LIFTABLE: Resource[] = RESOURCES.filter((k) => k !== "research");
 /** Goods that share a depot's room (jump fuel has a tank of its own, JUMP.tank). */
 export const DEPOT_GOODS: Resource[] = LIFTABLE.filter((k) => k !== "fuel");
+/** The goods a colony's panels show: jump fuel only once it knows how to make it, or has some. */
+export const shownGoods = (s: GameState): Resource[] => LIFTABLE.filter((k) => k !== "fuel" || s.techs.includes(JUMP.tech) || s.stock.fuel + s.orbitStock.fuel > 0);
 export const zero = () => Object.fromEntries(RESOURCES.map((k) => [k, 0])) as Record<Resource, number>;
 
 /** Launch capacity per month (units up, units down). Capacity comes in tiers, cheapest first: elevators, spaceports,

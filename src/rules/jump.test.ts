@@ -58,9 +58,9 @@ test("a depot with warships over it asks for fuel, once the Jump Drive is known"
 test("freighters fly, but one jumps ahead with food when troops would starve first", () => {
   const { e: e0, a, near } = fleetAt(), b = pid(near, e0.galaxy.systems[near].planets.findIndex((p) => p.kind === "rocky"));
   const src = colonyOn(e0, a)!, s = src.state;
-  const front = { planet: b, state: { ...s, units: 120, stock: { ...s.stock, food: 5 }, orbitStock: { ...s.orbitStock, food: 0 }, orbit: s.orbit } };
+  const front = { planet: b, state: { ...s, units: 300, stock: { ...s.stock, food: 5 }, orbitStock: { ...s.orbitStock, food: 0 }, orbit: s.orbit } };
   let e: Empire = { ...e0, colonies: [src, front], credits: 5000, warships: [], navy: [], hulls: [1, 2, 3].map((id) => newHull(id, a, "clipper")), fleet: [] };
-  e = withFuel(e, a, 50); e = withColony(e, a, { ...colonyOn(e, a)!.state, orbitStock: { ...colonyOn(e, a)!.state.orbitStock, food: 900 } });
+  e = withFuel(e, a, 50); e = withColony(e, a, { ...colonyOn(e, a)!.state, orbitStock: { ...colonyOn(e, a)!.state.orbitStock, food: 3000 } });
   e = { ...e, colonies: e.colonies.map((c) => ({ ...c, state: { ...c.state, techs: colonyOn(e, a)!.state.techs } })) };
   assert.ok(travelTime(e.galaxy, a, b) > 10, "a long way without a gate");
   const food = (x: Empire) => convoys(x).filter((f) => f.to === b && f.cargo!.resource === "food");

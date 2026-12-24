@@ -4,6 +4,7 @@ import { colonyOn, gameOver } from "../rules/empire.ts";
 import type { Empire } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { checkWin, tickFeedback } from "./feedback.ts";
+import { jumpFeedback } from "./jumpfx.ts";
 import { warFeedback } from "./warfx.ts";
 import { drawSiege, siegeFeedback } from "./siege.ts";
 import { glideColonyShip } from "./planet.ts";
@@ -118,6 +119,7 @@ function step(now: number) {
       if (ui.view === "planet") tickFeedback(before, ui.state);
       newsFromElsewhere(was);
       warFeedback(was, ui.empire);
+      jumpFeedback(was, ui.empire);
       siegeFeedback(was, ui.empire);
     });
     timed("render", () => afterShow(() => render())); // troops hidden while their pods come down appear once they land
