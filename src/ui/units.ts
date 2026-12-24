@@ -52,17 +52,18 @@ const GUN_FIRE = [
   "....k.....",
 ];
 // the mech, a Strider (Tijmen 2026-12-24 picked "A hunter"): a low lunging cockpit, a
-// missile rack on its back, a long gun at the nose, on two legs stamped under it at their place in the stride
+// missile rack on its back, on two legs stamped under it at their place in the stride
 const HULL = [
-  ".kkk........",
-  ".gkgshh.....",
-  "..hhhccc....",
+  "kkkkk.......",
+  "gsgskhh.....",
+  "kkhhhccc....",
   ".hcccckvvv..",
-  ".dkccccckkcc",
-  "..ddkddddsss",
+  ".dkccccckkc.",
+  "..ddkdddd...",
   "...kkkggk...",
 ];
-const HULL_FIRE = [HULL[0], ".gkgfhh.....", ...HULL.slice(2, 4), ".dkccccckkcf", "..ddkddddssf", "...kkkggk..f"];
+// it fires the rack, not a gun (Tijmen: "maybe remove the nose gun")
+const HULL_FIRE = ["kkkkkff.....", "gsgsfffff...", ...HULL.slice(2)];
 // knee at the back, shin and claw reaching forward (Tijmen: "legs should bend the other way though")
 const LEG = [".hc.", "hcc.", "gk..", ".gk.", ".hcc", ".kgk"];
 /** The hull over two legs, each [x, how far off the ground]. */
