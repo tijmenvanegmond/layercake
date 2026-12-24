@@ -7,20 +7,22 @@
 /** What stands at a jump point: a ring, a ring being built (`built` of it done), or only the small exit a gate at the far
  *  end opens here. */
 export type GateKind = "ring" | "exit";
-/** The looks to pick from: a ringworld with bare land, a machine ring round a stream of jump fuel, a slim ring of solar wings. */
-export type GateLook = "land" | "coil" | "solar";
-const LOOK: GateLook = "land";
-/** Frames of the idle animation (the light in the middle turns, lamps run round the ring). */
+/** What hangs in the middle, to pick from (Tijmen 2026-12-24: "no swirl, something else, in the middle of a ring"): a window on
+ *  the far sky, a rippling pool, a small bright star, or a black hole. */
+export type GateHeart = "sky" | "pool" | "star" | "hole";
+const HEART: GateHeart = "sky";
+/** Frames of the idle animation (the middle stirs, lamps run round the ring). */
 export const GATE_FRAMES = 8;
-/** The orbit outside the ring where ships line up, the middle one inside it, and the light they leave through. */
-export const OUTSIDE = 1.35, INSIDE = 0.55, CORE = 0.28;
+/** The orbit outside the ring where ships line up and the middle one inside it. */
+export const OUTSIDE = 1.35, INSIDE = 0.55;
 
 type RGB = [number, number, number];
 const rgb = (hex: string): RGB => { const n = parseInt(hex.slice(1, 7), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
-const mul = (a: RGB, k: number): RGB => [a[0] * k, a[1] * k, a[2] * k];
-const FUEL = rgb("#c78bff"), DEEP = rgb("#3b1f6e"), WHITE = rgb("#ffffff"), OFF = rgb("#2a2a3a");
+const WHITE = rgb("#ffffff"), OFF = rgb("#2a2a3a");
 // the ring habitats' own hull colours (pixel.ts)
-const CRUST = rgb("#2a1c28"), DARK = rgb("#4a4e5c"), STEEL2 = rgb("#7c8090"), STEEL = rgb("#b8bcc8"), GREY = rgb("#a8acb8"), SOIL = rgb("#a8784e"), CELL = rgb("#4a78e0"), CELL2 = rgb("#2a4890");
+const CRUST = rgb("#2a1c28"), DARK = rgb("#4a4e5c"), STEEL2 = rgb("#7c8090"), STEEL = rgb("#b8bcc8"), GREY = rgb("#a8acb8"), SOIL = rgb("#a8784e");
+const SKY = ["#0c1a3a", "#12305c", "#1c5080"].map(rgb), SUN = rgb("#ffe9a8"), HALO = rgb("#6a5a54"), WORLD = rgb("#7ac070"), WORLD2 = rgb("#2e6a5a");
+const POOL = ["#1c4a8c", "#2f78c4", "#58b0ec", "#a8e0ff"].map(rgb), TEAL = ["#127a78", "#3cc8b8", "#c8fff0"].map(rgb), FIRE = ["#a03a20", "#e0682c", "#ffa840", "#ffe49a"].map(rgb);
 /** Land by segment: its ground, the shade under it, and what stands on it (trees, rocks, foam). */
 const LANDS = [["#6aa844", "#4a7a30", "#2a6a38"], ["#3a80c8", "#2a5c98", "#a8d8ff"], ["#6aa844", "#4a7a30", "#3a8a48"], ["#b8a060", "#8e7a48", "#d8c060"], ["#9a90a0", "#6e6678", "#e0e4ec"], ["#5aa858", "#3a7a38", "#246030"]].map((l) => l.map(rgb));
 const TAU = 2 * Math.PI;
@@ -35,73 +37,78 @@ function hull(row: number, x: number, seg: number, frame: number, own: RGB): RGB
   if (edge) return x === 0 ? DARK : STEEL2;
   return row === 4 ? DARK : (x === 2 || x === COLS - 3) && row !== 2 ? GREY : row < 4 ? STEEL2 : STEEL;
 }
-/** One art pixel of the ring (null: open space): `row` from its outer edge in, `x` along segment `seg`. */
-const RINGS: Record<GateLook, (row: number, x: number, seg: number, frame: number, own: RGB) => RGB | null> = {
-  land(row, x, seg, frame, own) {
-    if (row < 6) return hull(row, x, seg, frame, own);
-    const [top, under, tall] = LANDS[seg % LANDS.length], sea = seg % LANDS.length === 1, at = seg * COLS + x;
-    if (row === 6) return SOIL;
-    if (row < 9) return row === 7 ? under : sea && (x + frame) % 8 < 2 ? tall : top;
-    // hills, trees and peaks, never a building
-    const rock = seg % LANDS.length === 4, h = sea ? 0 : rock ? Math.max(0, 5 - Math.abs(x - 5) * 0.9, 4 - Math.abs(x - 11)) : hash(at >> 1) < 0.45 ? 1 + Math.floor(hash((at >> 1) + 40) * 3) : 0;
-    return row - 9 < h ? (rock ? (row - 9 > h - 2 ? tall : top) : tall) : null;
+/** One art pixel of the ring (null: open space): `row` from its outer edge in, `x` along segment `seg`. Bare land on a
+ *  habitat's hull: hills, trees and peaks, never a building. */
+function ring(row: number, x: number, seg: number, frame: number, own: RGB): RGB | null {
+  if (row < 6) return hull(row, x, seg, frame, own);
+  const [top, under, tall] = LANDS[seg % LANDS.length], sea = seg % LANDS.length === 1, rock = seg % LANDS.length === 4, half = (seg * COLS + x) >> 1;
+  if (row === 6) return SOIL;
+  if (row < 9) return row === 7 ? under : sea && (x + frame) % 8 < 2 ? tall : top;
+  const h = sea ? 0 : rock ? Math.max(0, 5 - Math.abs(x - 5) * 0.9, 4 - Math.abs(x - 11)) : hash(half) < 0.45 ? 1 + Math.floor(hash(half + 40) * 3) : 0;
+  return row - 9 < h ? (rock ? (row - 9 > h - 2 ? tall : top) : tall) : null;
+}
+/** One art pixel of the middle; x, y in rows from the centre (whole and a half), `f` the frame. */
+const HEARTS: Record<GateHeart, (x: number, y: number, f: number) => RGB | null> = {
+  sky(x, y, f) {
+    const r = Math.hypot(x, y), rays = Math.min(Math.abs(x), Math.abs(y)) < 1;
+    if (r > 17) return null;
+    if (r > 15) return r > 16 ? DARK : STEEL;
+    if (r < 2.5) return WHITE;
+    if (r < 3.7 || (rays && r < (f % 8 < 4 ? 6.5 : 7.5))) return SUN;
+    if (r < 6) return HALO;
+    if (Math.hypot(x - 7.5, y + 7) < 2.7) return x + y < 0.4 ? WORLD : WORLD2;
+    return hash(x * 17 + y * 131) < 0.045 ? (hash(x + y * 7) < 0.3 && f % 8 < 3 ? SKY[2] : WHITE) : SKY[r > 13.5 ? 2 : r > 10 ? 1 : 0];
   },
-  coil(row, x, seg, frame, own) {
-    if (row < 6) return hull(row, x, seg, frame, own);
-    if (row < 9) { const v = (seg * COLS + x - frame * 2 + 400) % 16; return row !== 7 ? (v < 6 ? FUEL : mul(FUEL, 0.6)) : v < 4 ? WHITE : FUEL; }
-    if (row < 11) return x === 0 || x === COLS - 1 ? CRUST : row === 9 ? DARK : STEEL2;
-    // an emitter on every segment, pointing at the light
-    const d = Math.abs(x - 7.5);
-    return d < 4 - (row - 11) * 0.9 ? (row > 13 ? ((frame + seg) % 4 === 0 ? WHITE : FUEL) : d < 1 ? own : row === 11 ? STEEL2 : STEEL) : null;
+  pool(x, y, f) {
+    const r = Math.hypot(x, y);
+    if (r > 16) return null;
+    if (r > 14) return r > 15 ? POOL[1] : POOL[3];
+    // rings run out from the middle; a glint lies on them top left
+    const k = ((r - f * 0.75) % 6 + 6) % 6, glint = Math.abs(Math.atan2(y, x) + 2.2) < 0.5;
+    return k < 1.1 ? (glint ? WHITE : POOL[3]) : k < 2.4 ? POOL[2] : r < 7 ? POOL[1] : POOL[r < 11.5 ? 1 : 0];
   },
-  solar(row, x, seg, frame, own) {
-    if (row < 6) return x < 2 || x > 13 ? null : x === 7 || x === 8 ? STEEL2 : row === 0 || row === 5 ? DARK : x % 3 === 1 ? CELL2 : CELL;
-    if (row < 7) return x === 7 || x === 8 ? STEEL : null;
-    if (row < 11) return row === 7 ? DARK : row === 10 ? STEEL : x % 4 === 1 || x % 4 === 2 ? (hash(seg * COLS + (x >> 2) + (frame >> 2) * 7) < 0.75 ? own : OFF) : STEEL2;
-    return row === 11 ? DARK : null;
+  star(x, y, f) {
+    const r = Math.hypot(x, y), a = Math.abs(x), b = Math.abs(y), p = [0, 0, 1, 1, 2, 2, 1, 1][f % 8];
+    if (r < 4.2) return WHITE;
+    if (r < 6) return TEAL[2];
+    if (Math.min(a, b) < 1 && Math.max(a, b) < 14 + p) return Math.max(a, b) < 10 ? TEAL[2] : TEAL[1];
+    if (r < 7.6 || (Math.abs(a - b) < 1.1 && r < 11 + p)) return TEAL[1];
+    return r < 9.4 ? TEAL[0] : null;
+  },
+  hole(x, y, f) {
+    const r = Math.hypot(x, y), d = Math.hypot(x, y / 0.2), hot = (v: number) => FIRE[Math.max(0, Math.min(3, Math.floor((v + 0.12 * Math.sin((Math.atan2(y / 0.2, x) + (f / GATE_FRAMES) * TAU) * 3)) * 4)))];
+    if (d < 18 && d > 8 && (y > 0 || r > 7)) return hot(1.15 - (d - 8) * 0.09);
+    if (r < 6.6) return [4, 3, 8];
+    return r < 8 ? FIRE[3] : r < 10 ? hot(0.8 - (r - 8) * 0.2) : null;
   },
 };
-/** The spokes and the frame round the light. */
-const SPOKES: Record<GateLook, number> = { land: 6, coil: 0, solar: 4 };
-function frameOf(look: GateLook, r: number, a: number, px: number): RGB | null {
-  if (r > CORE && r < CORE + 0.05) return r < CORE + 0.02 ? DARK : STEEL2;
-  const n = SPOKES[look], turn = n ? (((a / TAU) * n) % 1 + 1) % 1 : 0.5, off = (Math.min(turn, 1 - turn) / Math.max(1, n)) * TAU * r;
-  return n && r > CORE && r < 0.85 && off < Math.max(0.011, px * 0.5) ? DARK : null;
-}
-/** The light in the middle: a slow violet whirl. */
-function core(x: number, y: number, size: number, frame: number): RGB | null {
-  const q = (v: number) => (Math.floor(v / ROW) + 0.5) * ROW, r = Math.hypot(q(x), q(y));
-  if (Math.hypot(x, y) > size) return null;
-  const v = Math.sin(3 * Math.atan2(q(y), q(x)) + (r / size) * 6 - (frame / GATE_FRAMES) * TAU) + (0.5 - r / size) * 0.9;
-  return v > 1.05 ? WHITE : v > 0.35 ? FUEL : v > -0.4 ? mul(FUEL, 0.6) : DEEP;
-}
 /** One point of a gate: its colour and how solid it is, or null for open space. */
-function point(x: number, y: number, px: number, own: RGB, frame: number, kind: GateKind, built: number, look: GateLook): [RGB, number] | null {
-  const r = Math.hypot(x, y), a = Math.atan2(y, x);
+function point(x: number, y: number, px: number, own: RGB, frame: number, kind: GateKind, built: number, heart: GateHeart): [RGB, number] | null {
+  const r = Math.hypot(x, y), a = Math.atan2(y, x), mid = (k: number) => HEARTS[heart](Math.floor(x / k / ROW) + 0.5, Math.floor(y / k / ROW) + 0.5, frame);
   if (kind === "exit") {
-    // four buoys round a fainter light
+    // four buoys round a smaller, fainter middle
     const side = Math.abs(((a / TAU) * 4 + 4.5) % 1 - 0.5) * (TAU / 4) * r, lamp = Math.abs(r - 0.45), size = Math.max(0.06, px);
     if (lamp < size && side < size) return [lamp < 0.03 ? own : STEEL, 255];
-    const c = core(x, y, CORE * 0.75, frame);
+    const c = mid(0.75);
     return c && [c, 170];
   }
   const turn = (((a + Math.PI) / TAU) * SEGS + SEGS) % SEGS, seg = Math.floor(turn), done = built >= 1 || seg < Math.floor(built * SEGS);
-  const c = r <= 1 ? RINGS[look](Math.floor((1 - r) / ROW), Math.floor((turn - seg) * COLS), seg, frame, own) : null;
+  const c = r <= 1 ? ring(Math.floor((1 - r) / ROW), Math.floor((turn - seg) * COLS), seg, frame, own) : null;
   // the segments still to come are only girders
   if (!done) return r <= 1 && r > 0.84 && (r > 0.985 || r < 0.855 || (Math.floor((turn - seg) * COLS) + Math.floor((1 - r) / ROW)) % 8 === 0) ? [DARK, 200] : null;
   if (c) return [c, 255];
   if (built < 1) return null;
-  const m = frameOf(look, r, a, px) ?? core(x, y, CORE, frame);
+  const m = mid(1);
   return m && [m, 255];
 }
 
 /** A gate's pixels: n×n RGBA, the ring's outer edge `R` pixels from the middle. Small ones mix the art pixels they cover. */
-export function gatePixels(n: number, R: number, color: string, frame: number, kind: GateKind = "ring", built = 1, look: GateLook = LOOK): Uint8ClampedArray {
+export function gatePixels(n: number, R: number, color: string, frame: number, kind: GateKind = "ring", built = 1, heart: GateHeart = HEART): Uint8ClampedArray {
   const out = new Uint8ClampedArray(n * n * 4), own = rgb(color), px = 1 / R, fine = R < 1 / ROW ? 4 : 1;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const sum = [0, 0, 0, 0];
     for (let k = 0; k < fine * fine; k++) {
-      const p = point((i + ((k % fine) + 0.5) / fine - n / 2) / R, (j + (Math.floor(k / fine) + 0.5) / fine - n / 2) / R, px, own, frame, kind, built, look);
+      const p = point((i + ((k % fine) + 0.5) / fine - n / 2) / R, (j + (Math.floor(k / fine) + 0.5) / fine - n / 2) / R, px, own, frame, kind, built, heart);
       if (p) { for (let q = 0; q < 3; q++) sum[q] += p[0][q] * p[1]; sum[3] += p[1]; }
     }
     if (sum[3] < fine * fine * 60) continue;
