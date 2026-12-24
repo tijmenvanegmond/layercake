@@ -172,6 +172,12 @@ export function asksOf(e: Empire, c: Colony): { need: Partial<Stock>; keep: Part
   }
   return { need, keep: drainAsk(c.state) };
 }
+/** Food a colony with troops on it runs down a month that nothing there makes up for. */
+function frontShort(s: GameState): number {
+  if (armyFood(s) <= 0) return 0;
+  const eco = economy(s);
+  return Math.max(0, r2(-(eco.net.food + eco.orbitNet.food)));
+}
 const plus = (a: Partial<Stock>, b: Partial<Stock>) => { const out = { ...a }; for (const [k, v] of Object.entries(b) as [Resource, number][]) out[k] = (out[k] ?? 0) + v; return out; };
 /** Everything a colony's depot asks for (needs and drains). */
 export function requestsOf(e: Empire, c: Colony): Partial<Stock> {
@@ -184,7 +190,7 @@ export function nearbyFor(e: Empire, planet: number, asks?: Map<number, Partial<
   const out = zero();
   if (e.colonies.find((c) => c.planet === planet)?.state.blockaded) return out; // cut off from the rest of the system
   for (const c of landedIn(e, sysOf(planet))) {
-    if (c.planet === planet || c.state.blockaded) continue;
+    if (c.planet === planet || c.state.blockaded || c.state.beachhead) continue; // (a foothold's stores stay with its troops)
     const own = asks?.get(c.planet) ?? asksOf(e, c).need;
     for (const k of LIFTABLE) out[k] += Math.max(0, c.state.orbitStock[k] - (own[k] ?? 0));
   }
@@ -299,7 +305,36 @@ export function dispatch(e: Empire): Empire {
   const systems = new Set([...cols.keys()].map(sysOf));
   const tiers = new Map([...cols].map(([p, c]) => [p, asksOf(e, c)]));
   const all = new Map([...tiers].map(([p, a]) => [p, plus(a.need, a.keep)]));
-  const spare = (p: number, k: Resource) => stocks.get(p)![k] - (all.get(p)![k] ?? 0);
+  // (a foothold's stores stay with its troops: nothing is hauled away from it)
+  const kept = (p: number) => !!cols.get(p)!.state.beachhead;
+  const spare = (p: number, k: Resource) => (kept(p) ? 0 : stocks.get(p)![k] - (all.get(p)![k] ?? 0));
+  const beyondNeeds = (p: number, k: Resource) => (kept(p) ? 0 : stocks.get(p)![k] - (tiers.get(p)!.need[k] ?? 0));
+  // (each pair's lane path once: asked per depot, good and source, it was a fifth of a late month)
+  const times = new Map<string, number>();
+  const time = (q: number, p: number) => {
+    const key = `${q}>${p}`;
+    let t = times.get(key);
+    if (t === undefined) times.set(key, (t = pathBetween(e.galaxy, sysOf(q), sysOf(p), avoid).length ? travelTime(e.galaxy, q, p, avoid) : Infinity));
+    return t;
+  };
+  // troops eat first: a front's convoys leave before anything else is hauled. They keep what the troops there run down over
+  // the whole flight on the way, on top of the months in the depot (or a far army got six months of food every
+  // eighteen), in loads worth the trip. From the nearest depot with food to spare and a freighter to carry it.
+  if (systems.size > 1) for (const [p, c] of cols) {
+    const short = frontShort(c.state), k: Resource = "food";
+    if (!short || [...cols.keys()].some((q) => q !== p && sysOf(q) === sysOf(p) && beyondNeeds(q, k) >= short * UPKEEP_MONTHS)) continue; // (its own system can feed it: step 2)
+    const from = [...cols.keys()].filter((q) => sysOf(q) !== sysOf(p) && beyondNeeds(q, k) >= 1 && time(q, p) < Infinity).sort((a, b) => time(a, p) - time(b, p) || beyondNeeds(b, k) - beyondNeeds(a, k));
+    if (!from.length) continue;
+    const total = (tiers.get(p)!.need[k] ?? 0) + Math.ceil(short * time(from[0], p));
+    let need = total - stocks.get(p)![k] - inFlight(p, k);
+    if (need < Math.min(FREIGHT.convoyMin, total / 2)) continue;
+    for (const src of from) while (need >= 1 && beyondNeeds(src, k) >= Math.min(need, FREIGHT.convoyMin)) {
+      const h = nearestHull(sysOf(src), src) ?? nearestHull(sysOf(p), src);
+      const n = h ? fly(h, src, p, k, Math.min(need, beyondNeeds(src, k)), undefined, undefined, convoyRate(cols.get(src)!.state, src, p)) : 0;
+      if (n < 1) break;
+      need -= n;
+    }
+  }
   for (const s of systems) {
     const members = [...cols.keys()].filter((p) => sysOf(p) === s);
     if (members.length < 2) continue;
@@ -307,7 +342,7 @@ export function dispatch(e: Empire): Empire {
     // depots feeding that good: their whole stock beyond their needs; a depot that drains it too keeps its own)
     for (const pass of ["need", "keep"] as const) {
       const ask = pass === "need" ? (p: number) => tiers.get(p)!.need : (p: number) => all.get(p)!;
-      const free = pass === "need" ? (q: number, k: Resource) => stocks.get(q)![k] - (tiers.get(q)!.need[k] ?? 0) : spare;
+      const free = pass === "need" ? beyondNeeds : spare;
       for (const p of members) for (const k of LIFTABLE) {
         let need = (ask(p)[k] ?? 0) - stocks.get(p)![k] - inFlight(p, k);
         while (need >= 1) {
@@ -337,16 +372,8 @@ export function dispatch(e: Empire): Empire {
   // 4. convoys: what a system can't fill itself comes over the lanes from your other systems, by itself. Same tiers as
   //    in a system (needs from anything beyond the others' needs, drains only from depots that feed the good), nearest
   //    source first, loads of at least FREIGHT.convoyMin, a fee a unit; lanes through enemy-held systems are avoided.
-  // (each pair's lane path once: asked per depot, good and source, it was a fifth of a late month)
-  const times = new Map<string, number>();
-  const time = (q: number, p: number) => {
-    const key = `${q}>${p}`;
-    let t = times.get(key);
-    if (t === undefined) times.set(key, (t = pathBetween(e.galaxy, sysOf(q), sysOf(p), avoid).length ? travelTime(e.galaxy, q, p, avoid) : Infinity));
-    return t;
-  };
   if (systems.size > 1) for (const pass of ["need", "keep"] as const) {
-    const free = pass === "need" ? (q: number, k: Resource) => stocks.get(q)![k] - (tiers.get(q)!.need[k] ?? 0) : spare;
+    const free = pass === "need" ? beyondNeeds : spare;
     for (const p of cols.keys()) for (const k of LIFTABLE) {
       const ask = pass === "need" ? tiers.get(p)!.need : all.get(p)!;
       let need = (ask[k] ?? 0) - stocks.get(p)![k] - inFlight(p, k);
@@ -380,6 +407,51 @@ export function deliver(e: Empire, f: Flight): Empire {
   if (!f.cargo || !landedAt(e, f.to)) return e;
   const { resource: k, amount } = f.cargo;
   return { ...e, colonies: e.colonies.map((c) => (c.planet === f.to ? { ...c, state: { ...c.state, orbitStock: { ...c.state.orbitStock, [k]: r2(c.state.orbitStock[k] + amount) } } } : c)) };
+}
+
+// ------------------------------------------------------------------ feeding the troops
+export interface Larder {
+  /** Food the troops eat a month, and what the colony runs down a month in all (0: it feeds itself). */
+  eat: number; short: number;
+  /** Food within the troops' reach, and what convoys and haulers bring. */
+  held: number; coming: number;
+  /** Months until the food is gone with what is on its way (Infinity: it lasts), and whether they go without now. */
+  months: number; hungry: boolean;
+  /** What keeps more food from coming, and what to do about it (null: nothing does). */
+  why: string | null;
+}
+/** How long the troops on a colony of yours can eat, and what stops more food; null without troops there. */
+export function larder(e: Empire, planet: number): Larder | null {
+  const c = landedAt(e, planet);
+  if (!c || armyFood(c.state) <= 0) return null;
+  const s = c.state, eco = economy(s), eat = eco.upkeep.troops, short = frontShort(s);
+  const held = r2(s.stock.food + (launchesBlocked(s) ? 0 : s.orbitStock.food));
+  const flights = s.blockaded ? [] : e.fleet.filter((f) => f.cargo?.resource === "food" && f.to === planet);
+  const coming = flights.reduce((t, f) => t + f.cargo!.amount, 0), hungry = eco.upkeep.unfed > 0.01;
+  let months = Infinity;
+  if (short > 0) {
+    let left = held;
+    const last = Math.max(0, ...flights.map((f) => f.arrive - e.month));
+    for (let m = 1; months === Infinity && m <= 600; m++) {
+      left -= short;
+      if (left < 0) months = m - 1;
+      for (const f of flights) if (f.arrive - e.month === m) left += f.cargo!.amount;
+      // convoys keep coming: food that holds out until the last one on its way is a line that works
+      if (flights.length && m >= last && left >= 0) break;
+    }
+  }
+  return { eat, short, held, coming, months, hungry, why: months === Infinity && !hungry ? null : foodBlock(e, c) };
+}
+function foodBlock(e: Empire, c: Colony): string | null {
+  if (c.state.blockaded) return launchesBlocked(c.state) ? "An enemy fleet in low orbit cuts them off from the depot: win the orbit back" : "An enemy fleet keeps freighters away: win the orbit back";
+  const from = e.colonies.filter((x) => x.planet !== c.planet && x.state.phase === "colony" && !x.state.blockaded && !x.state.beachhead
+    && x.state.orbitStock.food - (asksOf(e, x).need.food ?? 0) >= 1);
+  if (!from.length) return "No depot of yours has food to spare: grow more, or let a farm world feed its depot";
+  if (!from.some((x) => sysOf(x.planet) === sysOf(c.planet) || pathBetween(e.galaxy, sysOf(x.planet), sysOf(c.planet), e.avoid).length)) return "No open lane for freighters: jump gates missing, or enemy warships on the way";
+  if (!e.hulls.length) return "You have no freighters: build some";
+  if (e.credits < 1) return "No credits left for the freight fee";
+  if (!e.hulls.some((h) => docked(e, h))) return "Every freighter is busy: build more";
+  return null;
 }
 
 // ------------------------------------------------------------------ overview

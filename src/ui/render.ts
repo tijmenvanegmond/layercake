@@ -302,7 +302,7 @@ function foodPanel(eco: Economy) {
   return `<h3>Food <span class="sub">🌾${Math.floor(stock)} · ${signed(Math.round(net * 100) / 100)}/mo</span></h3>`
     + `<div class="food">${row("Farms and land", blocks)}${row("Colony base", base)}`
     + row(`${Math.floor(eco.pops)} pops eat`, -eco.upkeep.pops, `${POP.food} food a month per pop`)
-    + row("Troops eat", -eco.upkeep.troops, `The garrison and your stacks here eat what the pops they were drafted from ate: ${POP.food * POP.infantry} per infantry, ${POP.food * POP.specialist} per specialist. They eat from the depot first (freighters can keep it stocked), then the store; with both empty, stacks lose strength`)
+    + row("Troops eat", -eco.upkeep.troops, `The garrison and your stacks here eat what the pops they were drafted from ate: ${POP.food * POP.infantry} per infantry, ${POP.food * POP.specialist} per specialist. They eat from the depot first (convoys keep it stocked), then the store; an enemy fleet in low orbit cuts them off from the depot. With nothing left, stacks lose strength`)
     + row("Fed from the depot", eco.upkeep.depot, "The troops' food comes out of the depot in orbit first")
     + row("New pops", -g.food, `Each new pop eats ${POP.foodPerPop} food from the store as it grows`)
     + `</div>${warn}`;

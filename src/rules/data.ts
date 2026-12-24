@@ -842,6 +842,9 @@ export const GROUND = {
   /** Armies eat (Tijmen 2026-12-18): a troop ship's pods come down with this many months of the troops' food, and while a
    *  colony's food runs out (depot and store), each of its stacks on the ring loses this share of its strength a month. */
   rations: 6,
+  /** ...and their transports leave this many months more in the depot overhead, enough for the first convoy to get there
+   *  from home (4 lanes take 17 months). Troops eat from the depot first, unless an enemy holds low orbit (2026-12-24). */
+  stores: 14,
   hunger: 0.1,
   /** Transports pick troops up and set them down from low orbit right over them (Tijmen 2026-12-19): a transport
    *  in a low slot this many blocks from the troops' block or less. */

@@ -29,7 +29,7 @@ import { esc } from "./esc.ts";
 import { minerCount, minerRow } from "./mining.ts";
 import { blockadeLine, garrisonBody } from "./war.ts";
 import { recruitCards, unitChips, unitText } from "./units.ts";
-import { stackBody, stackDoing } from "./ground.ts";
+import { larderChip, stackBody, stackDoing } from "./ground.ts";
 import { garrisonCap } from "../rules/ground.ts";
 import { underWay } from "../rules/bodies.ts";
 import type { Miner } from "../rules/bodies.ts";
@@ -279,7 +279,7 @@ function forceRows(c: Ctx): ORow[] {
   for (const col of ui.empire.colonies) for (const x of col.state.stacks ?? []) {
     const on = ui.colony === col.planet && ui.stack === x.id;
     out.push({ kind: "armies", near: near(c, [col.planet]), picked: on, html: openRow(`<button class="orow army ${on ? "on" : ""}" data-stackpick="${x.id}" data-gp="${col.planet}" title="${on ? "Close" : "Pick these troops on the ring: right-click a block to send them, or orbit to call transports up"}">`
-      + `<span class="on">Troops · ${esc(pname(col.planet))}</span><span class="os">🪖${pods(x)}</span><span class="ol"><span class="st ${x.to !== undefined ? "warn" : "dim"}">${x.to !== undefined ? `➜ block ${x.to + 1}` : "Holding"}</span> <span class="where">${esc(stackDoing(col.planet, x).replace(/^holding /, ""))}</span></span></button>`, on ? stackBody(col.planet, x) : "") });
+      + `<span class="on">Troops · ${esc(pname(col.planet))}</span><span class="os">🪖${pods(x)}</span><span class="ol"><span class="st ${x.to !== undefined ? "warn" : "dim"}">${x.to !== undefined ? `➜ block ${x.to + 1}` : "Holding"}</span> <span class="where">${esc(stackDoing(col.planet, x).replace(/^holding /, ""))}</span> ${larderChip(col.planet)}</span></button>`, on ? stackBody(col.planet, x) : "") });
   }
   const arms = armies();
   for (const a of arms) {

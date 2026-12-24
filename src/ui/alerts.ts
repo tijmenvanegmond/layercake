@@ -4,7 +4,7 @@ import { RIVAL_BY_ID } from "../rules/empire.ts";
 import type { Empire } from "../rules/empire.ts";
 import { economy } from "../rules/engine.ts";
 import { planetOf, sysOf } from "../rules/galaxy.ts";
-import { colonyView, deliveriesTo } from "../rules/logistics.ts";
+import { colonyView, deliveriesTo, larder } from "../rules/logistics.ts";
 import { shipsOf } from "../rules/navy.ts";
 import type { Resource } from "../rules/types.ts";
 import type { SideTab } from "./state.ts";
@@ -26,8 +26,13 @@ export function alerts(e: Empire): Alert[] {
     if (c.state.phase !== "colony") continue;
     const s = colonyView(e, c), eco = economy(s), at = name(c.planet);
     if (s.blockaded) list.push({ kind: "bad", text: `${at} is blockaded`, go: { colony: c.planet, tab: "colony" } });
-    if (eco.shortages.includes("food")) list.push({ kind: "bad", text: `${at} is starving`, go: { colony: c.planet, tab: "colony" } });
-    else if (eco.net.food < 0 && s.stock.food / -eco.net.food < 12)
+    // troops in the field: warned while there is still time to do something about it
+    const l = s.stacks?.length ? larder(e, c.planet) : null, troops = !!l && (l.hungry || l.months < 12);
+    if (troops) list.push({ kind: l.hungry || l.months < 6 ? "bad" : "warn", text: `${at}: 🌾 ${l.hungry ? "troops are starving" : `troops' food runs out in ${l.months} mo`}${l.why ? `. ${l.why}` : ""}`, go: { colony: c.planet, tab: "military" } });
+    // (a foothold is its troops: that one line says it)
+    const quiet = troops && s.beachhead;
+    if (!quiet && eco.shortages.includes("food")) list.push({ kind: "bad", text: `${at} is starving`, go: { colony: c.planet, tab: "colony" } });
+    else if (!quiet && eco.net.food < 0 && s.stock.food / -eco.net.food < 12)
       list.push({ kind: "warn", text: `${at}: 🌾 food runs out in ${Math.floor(s.stock.food / -eco.net.food)} mo`, go: { colony: c.planet, tab: "colony" } });
     const p = eco.power;
     if (p.shed.length) list.push({ kind: "bad", text: `${at}: ⚡ power short, ${p.shed.length} dark`, go: { colony: c.planet, tab: "colony" } });

@@ -606,3 +606,9 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Recruiting: one card per unit under Forces. Buildings unlock units instead of making one every few months. Up to 3 orders wait per military district, and a cancelled one is paid back.
 - Every ground unit is redrawn as one family, with walk and fire frames, and lands its own way.
 - Heavy units no longer shrug off small hits: damage stays on them and mends over a few months.
+
+## Feeding an invasion (2026-12-24)
+- Tijmen: "it seems almost impossible to sustain feed an invasion force". Food for a landing ran out months before the first freighter could get there.
+- Transports now leave 14 months of food in the depot above the landing, on top of the 6 the pods bring. Freighters feed armies before anything else, and keep enough food on the way for the length of the trip.
+- Hold low orbit and your army eats. Lose it and the army lives on what is on the ground, then starves. Rivals play by the same rules.
+- Troops in the field show their months of food left, and the alerts warn a year ahead with what is stopping the freighters.

@@ -92,9 +92,9 @@ export interface Economy {
   /** Room for pops: what blocks that give workers (cities) provide. */
   housing: number;
   pops: number;
-  /** Food eaten a month by the pops and by the garrison (already in net.food). */
-  /** Food eaten a month: by pops, by troops, and how much of the troops' share the depot (orbit) feeds. */
-  upkeep: { pops: number; troops: number; depot: number };
+  /** Food eaten a month: by pops, by troops, how much of the troops' share the depot (orbit) feeds, and how much of it
+   *  they go without (troops eat before pops do). */
+  upkeep: { pops: number; troops: number; depot: number; unfed: number };
   /** What the surface uses up a month, per good (blocks and the people eating): sizes a world's export reserve and imports. */
   surfaceUse: Partial<Stock>;
   shortages: Resource[];
@@ -359,7 +359,7 @@ export const shareOf = (s: GameState, k: Resource) => s.shares?.[k] ?? DEPOT.sha
 /** What a colony's depot holds of a good when full: its share of the capacity. */
 export const depotTarget = (s: GameState, k: Resource) => Math.floor((depotCapacity(s) * shareOf(s, k)) / 100);
 /** Whether the planet feeds a good's depot share from its surface or drains it to the surface. */
-export const planOf = (s: GameState, k: Resource): Plan => s.plan?.[k] ?? "feed";
+export const planOf = (s: GameState, k: Resource): Plan => s.plan?.[k] ?? (s.beachhead && k === "food" ? "drain" : "feed"); // a foothold grows nothing: food only comes down
 /** Surface stock a feeding planet keeps for itself (it lifts the rest). */
 export const feedReserve = (use: Partial<Stock>, k: Resource) => Math.max(AUTO_LIFT.keepSurface, Math.ceil(AUTO_LIFT.feedMonths * (use[k] ?? 0)));
 /** Surface stock a draining planet keeps topped up from its depot. */
@@ -367,16 +367,17 @@ export const drainLevel = (use: Partial<Stock>, k: Resource) => Math.max(AUTO_LI
 /** What a draining depot asks the system for: its share, and whatever its surface is short of on top. */
 export function drainAsk(s: GameState): Partial<Stock> {
   const out: Partial<Stock> = {};
-  if (s.phase !== "colony" || !s.plan) return out;
+  if (s.phase !== "colony" || !(s.plan || s.beachhead)) return out;
   const use = economy(s).surfaceUse;
-  for (const k of LIFTABLE) if (s.plan[k] === "drain") { const n = depotTarget(s, k) + Math.max(0, Math.ceil(drainLevel(use, k) - s.stock[k])); if (n >= 1) out[k] = n; }
+  // (a foothold that nobody gave a plan asks for no share: its troops' rations are a need of their own, logistics.ts)
+  for (const k of LIFTABLE) if (planOf(s, k) === "drain") { const n = (s.plan?.[k] ? depotTarget(s, k) : 0) + Math.max(0, Math.ceil(drainLevel(use, k) - s.stock[k])); if (n >= 1) out[k] = n; }
   return out;
 }
 /** Set whether the planet feeds or drains a good's depot share. */
 export function setPlan(s: GameState, k: Resource, p: Plan): GameState {
   if (!LIFTABLE.includes(k)) throw new Error(`${k} can't be launched`);
   const plan = { ...s.plan };
-  if (p === "feed") delete plan[k]; else plan[k] = p;
+  if (p === "feed" && !s.beachhead) delete plan[k]; else plan[k] = p;
   return { ...s, plan };
 }
 /** Set every good's share of the depot at once (percent, in DEPOT.shareStep steps, together at most 100). */
@@ -493,7 +494,8 @@ function economyOf(state: GameState): Economy {
   }
   const crew = people(dark), { housing, demand, pops, staffing } = crew;
   const supply = pops;
-  const upkeep = foodUpkeep(state, pops), rations = Math.min(Math.max(0, orbitStock.food), upkeep.troops);
+  // (an enemy holding low orbit cuts the troops off from the depot: they live on what is on the ground)
+  const upkeep = foodUpkeep(state, pops), rations = launchesBlocked(state) ? 0 : Math.min(Math.max(0, orbitStock.food), upkeep.troops);
   const staffed = staffedBy(crew);
 
   /** Sum yields into [surface, orbit]; research made in orbit is beamed down. */
@@ -516,6 +518,7 @@ function economyOf(state: GameState): Economy {
     return (effs[i] = dark.has(i) ? 0 : staffed(i) * (short.some((k) => (y[k] ?? 0) < 0) ? 0.5 : 1));
   }), dark);
   const [net, orbitNet] = split(ys);
+  const unfed = Math.max(0, r2(Math.min(upkeep.troops - rations, -(state.stock.food + net.food + upkeep.pops))));
   // auto repair spends what minerals the month leaves (damage.ts); the tick mends what it paid for
   const repair = repairPlan(state, state.stock.minerals + net.minerals);
   net.minerals -= repair.minerals;
@@ -542,9 +545,8 @@ function economyOf(state: GameState): Economy {
   const used = () => LIFTABLE.reduce((t, r) => t + Math.max(0, orb[r]), 0);
   const wants: Partial<Stock> = { ...waitingFor(state) }; // orders placed since the empire last set state.wants count too
   for (const [k, v] of Object.entries(state.wants ?? {}) as [Resource, number][]) wants[k] = Math.max(v, wants[k] ?? 0);
-  const plan = state.phase === "colony" ? state.plan ?? {} : {};
   // what stays in orbit: needs and (a fed good) the depot share; a drained good's share is there to go down
-  const feeds = (k: Resource) => plan[k] !== "drain";
+  const feeds = (k: Resource) => state.phase !== "colony" || planOf(state, k) !== "drain";
   const keepUp = (k: Resource) => Math.max(wants[k] ?? 0, feeds(k) ? depotTarget(state, k) : 0);
   // goods with a launch order up only go down to make room when the depot is over capacity
   const liftedUp = new Set(lifts.filter((l) => l.up && l.amount > 0).map((l) => l.resource));
@@ -660,7 +662,7 @@ function economyOf(state: GameState): Economy {
     orbit: state.orbit.map((stack, block) => stack.map((id, level) => (id ? all[at({ block, level })] : null))),
     orbitSynergies: orbitSynergies(state.orbit),
     skyLinks: skyLinks(mine, state.orbit),
-    net, orbitNet, orbitShortages, launch, workersSupply: r2(supply), workersDemand: demand, staffing, housing, pops, upkeep: { ...upkeep, depot: r2(rations) }, surfaceUse, shortages, synergies: syn, power,
+    net, orbitNet, orbitShortages, launch, workersSupply: r2(supply), workersDemand: demand, staffing, housing, pops, upkeep: { ...upkeep, depot: r2(rations), unfed }, surfaceUse, shortages, synergies: syn, power,
     credits: landed ? focusCredits(mine, syn, new Set(darkBlocks)) : 0,
     repair,
   };

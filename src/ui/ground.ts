@@ -3,6 +3,7 @@
 // muster, pick, stop and stand down. The rules are ../rules/ground.ts (march, orderMove, muster, standDown).
 import { checkBoard, checkCallTransports, othersOn, colonyOn, RIVAL_BY_ID, seatsLow, shellingOf } from "../rules/empire.ts";
 import { armyStrength, climbs, checkMove, checkMuster, fightMods, musterSite, routeOf, splitPart, stackAt, stacksOf, stepCost, strength, walkCost } from "../rules/ground.ts";
+import { larder } from "../rules/logistics.ts";
 import type { GameState, Stack, Troops } from "../rules/types.ts";
 import { unitChips, unitText } from "./units.ts";
 import { ui } from "./state.ts";
@@ -138,6 +139,14 @@ export function musterRow(k: number): string {
 export function stackDoing(k: number, x: Stack): string {
   const fire = shellingOf(ui.empire, k).find((sh) => sh.by === "player" && sh.from === x.block && (x.troops.artillery ?? 0) > 0);
   return (x.to === undefined ? `holding block ${x.block + 1}` : `block ${x.block + 1} ➜ ${x.to + 1}`) + (fire ? ` · shelling ${fire.block + 1}` : "");
+}
+/** How long the troops on colony `k` can eat: months of food left (✓ while it lasts), why and what fixes it in the tip. */
+export function larderChip(k: number): string {
+  const l = larder(ui.empire, k);
+  if (!l) return "";
+  const bad = l.hungry || l.months < 3, low = l.months < 12;
+  const tip = `${l.hungry ? "Out of food: these troops lose strength every month" : l.months === Infinity ? "Fed: the food lasts" : `Food for ${l.months} more months`}. They eat ${l.eat} a month; ${Math.floor(l.held)} in reach${l.coming ? `, ${Math.floor(l.coming)} on its way` : ""}.${l.why ? ` ${l.why}.` : ""}`;
+  return `<span class="st ${bad ? "bad" : low ? "warn" : "dim"}" title="${tip}">🌾${l.hungry ? "0 mo" : l.months === Infinity ? "✓" : `${l.months} mo`}</span>`;
 }
 /** A picked ground stack's orders, opened under its row: stop, back into the garrison, split, merge. */
 export function stackBody(k: number, x: Stack): string {

@@ -7,7 +7,7 @@ import { climateFor, climateMonth, laySea } from "./climate.ts";
 import { coreMonth } from "./core.ts";
 import { mend } from "./damage.ts";
 import { BODIES, EVENTS, EVENTS_EVERY, GROUND, POP, START_ORBIT, START_STOCK } from "./data.ts";
-import { economy, popGrowth, r2, zero } from "./economy.ts";
+import { economy, launchesBlocked, popGrowth, r2, zero } from "./economy.ts";
 import { bodyOf, CLASS_BY_ID, emptyOrbit, evenSize, growthNeeded, logged, pickWeighted, popNews, reachOf, rng, scansPending, settle, TERRAIN_BY_ID } from "./ring.ts";
 import { RESOURCES } from "./types.ts";
 import type { Block, GameState, LogEntry, Resource, TroopId, Vision } from "./types.ts";
@@ -79,17 +79,20 @@ export function tick(state: GameState): GameState {
     pops = r2(pops + home * POP.infantry);
     if (Math.floor(units) < Math.floor(state.units!)) log.push({ tick: t, text: `Hungry soldiers went home to farm (${Math.round(home * 10) / 10} infantry)`, kind: "bad" });
   }
-  // hungry stacks in the field (no food in the depot or the store) wear down: no one is at home to send back
+  // hungry stacks in the field (no food in the depot or the store) wear down, as far as they go without: no one is at
+  // home to send back. (Pops starving beside fed troops cost the troops nothing.)
   let stacks = state.stacks;
-  if (stacks?.length && eco.shortages.includes("food")) {
+  const unfed = eco.upkeep.troops > 0 ? eco.upkeep.unfed / eco.upkeep.troops : 0;
+  if (stacks?.length && unfed > 0.01) {
     // infantry go first; a stack of specialists alone loses one a month
     stacks = stacks.map((x) => {
-      if (x.units >= 0.5) return { ...x, units: r2(Math.max(0, x.units - Math.max(0.5, x.units * GROUND.hunger))) };
+      if (x.units >= 0.5) return { ...x, units: r2(Math.max(0, x.units - Math.max(0.5, x.units * GROUND.hunger) * unfed)) };
+      if (unfed < 0.5) return x;
       const k = (Object.keys(x.troops) as TroopId[]).find((id) => (x.troops[id] ?? 0) > 0);
       return k ? { ...x, units: 0, troops: { ...x.troops, [k]: x.troops[k]! - 1 } } : x;
     }).filter((x) => x.units >= 1 || Object.values(x.troops).some((v) => (v ?? 0) > 0));
     if (!stacks.length) stacks = undefined;
-    log.push({ tick: t, text: `Your troops in the field are out of food and losing strength: supply this colony's depot`, kind: "bad" });
+    log.push({ tick: t, text: `Your troops in the field are out of food and losing strength: ${launchesBlocked(state) ? "win back low orbit, it cuts them off from the depot" : "supply this colony's depot"}`, kind: "bad" });
   }
   // borders grow outward month by month, up to each city's reach
   let changed = false;
