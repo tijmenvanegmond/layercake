@@ -10,9 +10,9 @@ import { buildDrone, buildGate, checkBuildGate, checkBuildDrone, droneGoal, buil
 import { attackFleet, carriersOf, commandTo, pickArmy, pickCiv, pickFleet, pickGarrison, pickMiner, pickShip, refreshPlan, showForces } from "./command.ts";
 import { minerName } from "./mining.ts";
 import { focusOn } from "./camera.ts";
-import { civByKey, pickedProbe } from "./fleet.ts";
+import { civByKey, pickedProbe, pickedScout, shipTo } from "./fleet.ts";
 import { systemXY } from "./galaxy.ts";
-import { aboard, overPlanet } from "../rules/war.ts";
+import { aboard, isColonyShip, jumping, layerOf, overPlanet } from "../rules/war.ts";
 import type { Warship } from "../rules/war.ts";
 import { buildWarship, checkBuildWarship, checkDeclare, checkDrop, enemyOn, checkPeace, checkTribute, declareWar, payTribute, dropOdds, offerPeace, orderDrop } from "../rules/empire.ts";
 import { addRoute, buildShip, colonyOn, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID } from "../rules/empire.ts";
@@ -30,7 +30,7 @@ import { HOTKEYS, render, renderNewGame, TOOL_TEXT, toolKey } from "./render.ts"
 import { actionFor, clockRuns, resetEmpire, SIDE_TABS, rewind, rewindPoint, sameTarget, save, saveArt, ui, viewable } from "./state.ts";
 import { checkMove, checkRecruit, mergeStacks, muster, recruit, cancelRecruit, TROOP_BY_ID, musterSite, orderMove, setLevy, splitStack, standDown } from "../rules/ground.ts";
 import { moveHint, pickedStack } from "./ground.ts";
-import { checkProbeFly, checkProbeTo, checkRedirect, flyProbe, landed, probeHeight, redirectShip, sendProbe, withColony } from "../rules/empire.ts";
+import { checkProbeFly, checkProbeTo, flyProbe, landed, probeHeight, sendProbe, withColony } from "../rules/empire.ts";
 import { elementOf } from "./target.ts";
 import type { BlockTool, GalaxyTab, SideTab, Target, Tool } from "./state.ts";
 import type { Probe } from "../rules/probes.ts";
@@ -207,9 +207,9 @@ function act(a: Action) {
   if (a.kind === "land" || a.kind === "extend") ui.tool = null;
   checkWin();
 }
-/** What right-click flies on the planet in view: the picked survey drone over it, else the colony ship in orbit. */
+/** What right-click flies on the planet in view: the picked survey drone over it, else the colony ship scouting it. */
 function flier(): { drone: Probe | null } | null {
-  if (ui.view !== "planet" || ui.colony === null || ui.drop !== null || ui.fleet !== null || ui.army !== null || pickedStack()) return null;
+  if (ui.view !== "planet" || ui.colony === null || ui.drop !== null || (ui.fleet !== null && pickedScout() !== ui.colony) || ui.army !== null || pickedStack()) return null;
   const drone = pickedProbe();
   if (drone && drone.planet === ui.colony && !drone.trip) return { drone };
   return ui.state.phase === "orbit" && ui.state.ship && !ui.foreign ? { drone: null } : null;
@@ -229,7 +229,12 @@ svg.addEventListener("click", (e) => {
   if (goContext(e)) return;
   // a click on your colony ship or a survey drone in orbit picks it
   const orb = (e.target as Element).closest("[data-orbiter]");
-  if (orb && ui.drop === null) { closeMenu(); const k = orb.getAttribute("data-civ")!; if (ui.civ === k) pickFleet(null); else pickCiv(k); sfx.click(); render(); return; }
+  if (orb && ui.drop === null) {
+    closeMenu();
+    const k = orb.getAttribute("data-civ"), fleet = Number(orb.getAttribute("data-scout"));
+    if (k ? ui.civ === k : pickedScout() === ui.colony) pickFleet(null); else if (k) pickCiv(k); else pickFleet(fleet);
+    sfx.click(); render(); return;
+  }
   // a click on your warships in orbit picks one (again: the next one in the same stack)
   const sh = (e.target as Element).closest("[data-ship]");
   if (sh && !ui.tool && ui.drop === null) {
@@ -330,7 +335,7 @@ svg.addEventListener("contextmenu", (e) => {
     }
     closeMenu(); render(); return;
   }
-  if (!ui.tool && ui.drop === null && !ui.menu && ui.colony !== null && (ui.fleet !== null || ui.army !== null)) {
+  if (!ui.tool && ui.drop === null && !ui.menu && ui.colony !== null && (ui.fleet !== null || ui.army !== null) && !flier()) {
     const m = svg.getScreenCTM(), p = m ? new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()) : null;
     const layer: Layer = layerAt(p ? Math.hypot(p.x - CX, p.y - CY) : 0);
     // in low orbit, the tile under the mouse: the fleet's ships take the slots round it
@@ -479,7 +484,12 @@ document.addEventListener("click", (e) => {
     const id = Number(el.dataset.fleetreturn), why = checkReturn(ui.empire, id);
     if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = returnToBase(ui.empire, id); save(); sfx.click(); }
   }
-  else if (el.dataset.fleetstop) { ui.empire = orderFleet(ui.empire, Number(el.dataset.fleetstop), { kind: "hold" }); save(); sfx.click(); }
+  else if (el.dataset.fleetstop) {
+    // (a colony ship charging for a jump calls it off: sent to where it is)
+    const id = Number(el.dataset.fleetstop), lead = leadOf(ui.empire.warships, id);
+    ui.empire = lead && isColonyShip(lead) && jumping(lead) ? sendFleet(ui.empire, id, lead.at, overPlanet(lead), layerOf(lead)) : orderFleet(ui.empire, id, { kind: "hold" });
+    save(); sfx.click();
+  }
   else if (el.dataset.boardg) {
     const p = Number(el.dataset.boardg), why = checkBoardGarrison(ui.empire, p);
     if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = boardGarrison(ui.empire, p); save(); sfx.orbit(); toast("⬆ The garrison is aboard: pick the army to send it", "good"); }
@@ -763,10 +773,11 @@ export function colonize(k: number) {
   ui.selected = k;
   save();
   sfx.orbit();
-  const f = ui.empire.fleet[ui.empire.fleet.length - 1];
+  const w = shipTo(id), left = (w?.arrive ?? 0) - ui.empire.month;
   const [x, y] = planetPos(k);
   ring(x, y, CLASS_BY_ID[p.planetClass].color, 60, 3);
-  toast(`🚀 Colony ship launched to ${p.name} (${className(p)}, ${p.size} blocks): arrives in ${f.arrive - f.depart} months`, "good");
+  toast(w ? `🚀 Colony ship charging to jump to ${p.name} (${className(p)}, ${p.size} blocks): there in ${left} month${left === 1 ? "" : "s"}` : `🚀 Colony ship over ${p.name}: scan, then land`, "good");
+  if (!w) viewColony(id); // it was waiting right above
 }
 /** A jump point has no selection of its own: this is the one clicked last, so a second click goes through. */
 let pickedJump: string | null = null;
@@ -842,16 +853,15 @@ sysSvg.addEventListener("contextmenu", (e) => {
   commandTo(ui.at, pid(ui.at, Number(g.getAttribute("data-planet"))), 1, e.shiftKey);
   render();
 });
-/** With a survey drone or a colony ship in orbit picked, a right-click on a planet of the system map flies it there. */
+/** With a survey drone picked, a right-click on a planet of the system map flies it there. */
 function civRightClick(e: MouseEvent): boolean {
-  const g = (e.target as Element).closest("[data-planet]"), drone = pickedProbe(), orbit = ui.civ?.startsWith("orbit:") ? Number(ui.civ.slice(6)) : null;
-  if (!g || (!drone && orbit === null)) return false;
+  const g = (e.target as Element).closest("[data-planet]"), drone = pickedProbe();
+  if (!g || !drone) return false;
   e.preventDefault();
   const to = pid(ui.at, Number(g.getAttribute("data-planet"))), name = planetOf(ui.empire.galaxy, to)?.name ?? "?";
-  const why = drone ? checkProbeTo(ui.empire, drone.id, to) : checkRedirect(ui.empire, orbit!, to);
+  const why = checkProbeTo(ui.empire, drone.id, to);
   if (why) { sfx.error(); toast(why, "bad"); render(); return true; }
-  if (drone) { ui.empire = sendProbe(ui.empire, drone.id, to); toast(`🛰 Survey drone ${drone.id} flies to ${name}`, "info"); }
-  else { ui.empire = redirectShip(ui.empire, orbit!, to); ui.civ = null; toast(`🚀 The colony ship flies on to ${name}`, "info"); }
+  ui.empire = sendProbe(ui.empire, drone.id, to); toast(`🛰 Survey drone ${drone.id} flies to ${name}`, "info");
   save(); sfx.click(); render();
   return true;
 }
@@ -962,9 +972,11 @@ function zoomTo(what: string) {
     if (flyingNow) { if (ui.view !== "system" || ui.at !== sysOf(m.to!)) showSystem(sysOf(m.to!)); focusOn("system", [CX, CY], 1); }
     else lookAtPlanet(there);
   }
-  else if (kind === "civ" && (arg.startsWith("probe:") || arg.startsWith("orbit:"))) {
-    const d = arg.startsWith("probe:") ? ui.empire.probes.find((x) => x.id === Number(arg.slice(6))) : undefined, p = d ? d.planet : Number(arg.slice(6));
-    if (d?.trip) { const a = sysOf(d.planet), b = sysOf(d.trip.to); if (a === b) { if (ui.view !== "system" || ui.at !== a) showSystem(a); focusOn("system", [CX, CY], 1); } else onGalaxy(alongPath(d.trip.path, d.trip.depart, d.trip.arrive), b); return; }
+  else if (kind === "civ" && arg.startsWith("probe:")) {
+    const d = ui.empire.probes.find((x) => x.id === Number(arg.slice(6)));
+    if (!d) return;
+    const p = d.planet;
+    if (d.trip) { const a = sysOf(d.planet), b = sysOf(d.trip.to); if (a === b) { if (ui.view !== "system" || ui.at !== a) showSystem(a); focusOn("system", [CX, CY], 1); } else onGalaxy(alongPath(d.trip.path, d.trip.depart, d.trip.arrive), b); return; }
     if (ui.view !== "planet" || ui.colony !== p) viewColony(p);
   }
   else if (kind === "civ") {

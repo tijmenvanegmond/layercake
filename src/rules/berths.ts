@@ -11,6 +11,7 @@ import type { Empire } from "./factions.ts";
 import { atWarWith, factionOf, patchFaction, shipsOf, sideName, sideOf, sides } from "./factions.ts";
 import { planetOf } from "./galaxy.ts";
 import type { Block, BuildingDef, GameState, LogEntry } from "./types.ts";
+import { followFlights, scouting } from "./settlers.ts";
 import { layerOf, overPlanet } from "./war.ts";
 import type { Unit, Warship } from "./war.ts";
 
@@ -76,8 +77,10 @@ export function gunShots(e: Empire, by: string, planet: number): GunShot[] {
  *  seats arrivals), else the first free one out of reach of enemy plasma; `monthly` (the month's tick), every ship in high
  *  orbit then takes a step toward its post (formations.ts: pincer, intercept or spread out). Orbitals don't take a slot from ships (Tijmen 2026-12-12): a ship parks
  *  in front of an orbital in the same slot, so only other ships count. A ship spooling up for a jump keeps its slot until it is gone. */
-export function berth(e: Empire, monthly = false): Empire {
-  const all = sides(e).flatMap((id) => shipsOf(e, id).map((w) => ({ id, w })));
+export function berth(e0: Empire, monthly = false): Empire {
+  // a colony ship scouting a world is where its flight has it (settlers.ts): it neither takes a berth nor needs one
+  const e = followFlights(e0);
+  const all = sides(e).flatMap((id) => { const f = factionOf(e, id)!, busy = scouting(f); return f.warships.filter((w) => !busy(w)).map((w) => ({ id, w })); });
   const parked = all;
   const planets = [...new Set(parked.map(({ w }) => overPlanet(w)))];
   const placed = new Map<string, Map<number, Warship>>(); // side -> ship id -> ship after

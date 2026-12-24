@@ -2,10 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DRONE, FLIGHT } from "./data.ts";
 import { newGame } from "./engine.ts";
-import { buildDrone, checkBuildDrone, checkProbeTo, checkRedirect, colonyOn, droneGoal, flyProbe, probeHeight, redirectShip, sendProbe, sendShip, survey, surveyable, tickEmpire } from "./empire.ts";
+import { buildDrone, checkBuildDrone, checkProbeTo, checkSend, colonyOn, droneGoal, flyProbe, probeHeight, sendProbe, sendShip, survey, surveyable, tickEmpire } from "./empire.ts";
 import type { Empire } from "./empire.ts";
 import { pid } from "./galaxy.ts";
-import { build, fly, richColony, rockyPlanets, openEmpire } from "./testkit.ts";
+import { build, fly, richColony, rockyPlanets, openEmpire, withShip } from "./testkit.ts";
 
 const months = (e: Empire, n: number) => { for (let k = 0; k < n; k++) e = tickEmpire(e); return e; };
 
@@ -31,7 +31,7 @@ test("a colony ship arrives with its survey drones, which fly round, sweep on ba
   assert.ok(e.charts[b].some((v) => v === 2), "a deep sweep from low orbit, on the chart");
   // a colony ship arriving there starts from the chart
   const seen = e.charts[b].filter((v) => v > 0).length;
-  e = fly(sendShip({ ...e, ships: e.ships + 1 }, b));
+  e = fly(sendShip(withShip(e), b));
   assert.ok(colonyOn(e, b)!.state.blocks.filter((x) => x.vision > 0).length >= seen);
   assert.equal(e.charts[b], undefined, "the colony holds what was seen now");
 });
@@ -43,12 +43,12 @@ test("a colony ship in orbit flies on to another world, keeping what it scanned 
   e = months(e, 2); // its sweeps
   const seen = colonyOn(e, a)!.state.blocks.filter((x) => x.vision > 0).length;
   assert.ok(seen > 0);
-  assert.equal(checkRedirect(e, a, a), "Already here");
-  e = redirectShip(e, a, b);
-  assert.ok(!colonyOn(e, a));
-  assert.equal(e.charts[a].filter((v) => v > 0).length, seen);
-  assert.ok(e.fleet.some((f) => f.kind === "colony" && f.from === a && f.to === b));
+  assert.equal(checkSend(e, a), "Your ship is already here");
+  e = sendShip(e, b);
+  assert.ok(colonyOn(e, a), "it spools up over the world it was scanning, and goes on scanning till it jumps");
   e = fly(e);
+  assert.ok(!colonyOn(e, a));
+  assert.ok(e.charts[a].filter((v) => v > 0).length >= seen);
   assert.equal(colonyOn(e, b)!.state.phase, "orbit");
   assert.equal(colonyOn(e, b)!.state.ship!.battery, FLIGHT.battery);
 });

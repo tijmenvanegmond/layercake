@@ -1,6 +1,6 @@
 // One place for what needs you: shortages, stalled builds, idle research, enemy fleets. Each alert says where to go,
 // and clicking it takes you there. Worked out once per empire change (the empire object is replaced on every change).
-import { RIVAL_BY_ID } from "../rules/empire.ts";
+import { armed, RIVAL_BY_ID } from "../rules/empire.ts";
 import type { Empire } from "../rules/empire.ts";
 import { economy, levelOf } from "../rules/engine.ts";
 import { LEVELS } from "../rules/data.ts";
@@ -54,7 +54,7 @@ export function alerts(e: Empire): Alert[] {
   const homes = new Set(e.colonies.map((c) => sysOf(c.planet)));
   for (const r of e.rivals) {
     if (!r.war) continue;
-    const there = new Set(r.warships.filter((w) => w.to === undefined && homes.has(w.at)).map((w) => w.at));
+    const there = new Set(r.warships.filter((w) => armed(w) && w.to === undefined && homes.has(w.at)).map((w) => w.at));
     for (const sys of there) list.push({ kind: "bad", text: `⚔ ${RIVAL_BY_ID[r.id].name} fleet at ${e.galaxy.systems[sys].name}`, go: { sys } });
   }
   for (const f of e.navy) if (f.repairing && shipsOf(e.warships, f.id).length) list.push({ kind: "info", text: `⚔ ${f.name} is pulling back to repair`, go: { fleet: f.id } });

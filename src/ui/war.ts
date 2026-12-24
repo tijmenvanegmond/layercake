@@ -19,12 +19,13 @@ import { landingBlock } from "./arcade.ts";
 import type { GameState } from "../rules/types.ts";
 import { ui } from "./state.ts";
 import { rallyOrders } from "./navy.ts";
+import { shipTo } from "./fleet.ts";
 import { systemSpot } from "./movers.ts";
 
 const YOU = "#ffd36b";
 const hull = (ws: Warship[]) => `${Math.round((ws.reduce((t, w) => t + w.hp, 0) / ws.reduce((t, w) => t + maxHp(w), 0)) * 100)}%`;
 /** "3 frigates, 1 cruiser". */
-export const shipMix = (ws: readonly Warship[]) => SHIP_CLASS_IDS.map((c) => [c, ws.filter((w) => (w.cls ?? "frigate") === c).length] as const)
+export const shipMix = (ws: readonly Warship[]) => ([...SHIP_CLASS_IDS, "colony"] as const).map((c) => [c, ws.filter((w) => (w.cls ?? "frigate") === c).length] as const)
   .filter(([, n]) => n).map(([c, n]) => `${n} ${SHIP_CLASSES[c].name.toLowerCase()}${n > 1 ? "s" : ""}`).join(", ");
 /** Enemy (at-war) rivals you can see at a system: you see fleets in systems you know. */
 const enemiesAt = (s: number) => (ui.empire.known.includes(s) ? ui.empire.rivals.filter((r) => stationed(r.warships, s).length) : []);
@@ -148,7 +149,7 @@ export function foreignPanel(planet: number) {
   if (!r) {
     // a world nobody you know of holds: what it is, and how to learn more
     const p = planetOf(ui.empire.galaxy, planet)!, kind = p.kind === "moon" ? "Moon" : p.kind === "ring" ? "Ring habitat" : "World";
-    const cls = CLASS_BY_ID[p.planetClass], coming = ui.empire.fleet.some((f) => f.to === planet);
+    const cls = CLASS_BY_ID[p.planetClass], coming = !!shipTo(planet);
     return `<h3>${p.name}</h3><div style="font-size:12px">${kind} · ${cls?.name ?? p.planetClass} · ${ui.state.blocks.length} blocks</div>`
       + `<div class="hint" style="margin-top:6px">${coming ? "🚀 Your colony ship is on its way: it scans the ground before it lands." : "Unscanned: send a colony ship here to scan and settle it."}</div>`;
   }

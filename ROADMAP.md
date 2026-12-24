@@ -642,6 +642,14 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - A buried city or a heated greenhouse left without power takes damage every month (up to 60%), repaired as usual after.
 - My calls (reversible): when a world warms, buildings stay; a greenhouse stops needing heat, a city on land that turns scorched digs in and needs cooling, and a Cryo Lab off frozen ground gives half. Cities on frozen land stay as they were, with no heating.
 
+## Colony ships are real ships (2026-12-24)
+- Tijmen: "also we need colony ships to be real ships".
+- One ship from the yard to the ground: it waits in high orbit over its shipyard in a fleet of its own, you pick it and right-click a world (or pick the world and press Send), it charges and jumps through gates like every ship, then scouts and lands as before. Stop calls off a jump; hold one in reserve for as long as you like.
+- It has a hull and no guns. Merge it into a fleet for an escort (enemies shoot the escorts first). Destroyed, the colonists are lost.
+- Rivals fly theirs by the same rules: you see them charge in systems you know, the news tells you when you are at war, and you can shoot them down.
+- My calls (reversible): hull 60 (a frigate's is 30), no upkeep, survey drones stay as they were. The old ship counter is gone, and with it two bugs: losing a colony gave you a free colony ship, and conquering one used a waiting ship up.
+- Saves (v42): ships waiting, in flight or in orbit become real ships, and those in flight arrive in the month they would have.
+
 ## Oil Rigs and Crystal Harvesters (2026-12-24)
 - Tijmen: "mining building especially for oil/crystals?". Both go on a mine over their own deposit, behind a Mining City; a bare mine still works any deposit a little, so a find is useful to everyone.
 - Oil Rig: +6 power, +3 for a Power Plant next door (Fuel line), +1 alloy for industry next door (Petrochemicals). It slowly warms the planet, more than a Power Plant does.

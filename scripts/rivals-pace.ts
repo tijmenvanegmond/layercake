@@ -5,7 +5,7 @@ import { newEmpire, tickEmpire, landed, sendShip, colonyOn, withColony } from ".
 import { aiLand } from "../src/rules/ai.ts";
 import { fly, rockyPlanets, commandGround, dropAll } from "../src/rules/testkit.ts";
 import { sysOf } from "../src/rules/galaxy.ts";
-import { isTransport } from "../src/rules/empire.ts";
+import { armed, isTransport } from "../src/rules/empire.ts";
 import { expand, manage } from "./player.ts";
 const M = Number(process.env.M ?? 300);
 const EXPAND = process.env.EXPAND !== "0";
@@ -30,7 +30,7 @@ for (const seed of (process.env.SEEDS ?? "1,2,3,4,5,6,7,8").split(",").map(Numbe
     e = tickEmpire(e);
     const mo = e.month - start;
     if (e.rivals.some((r) => r.met)) hit("contact", mo);
-    if (e.rivals.some((r) => r.warships.length)) hit("arming", mo);
+    if (e.rivals.some((r) => r.warships.some(armed))) hit("arming", mo);
     if (e.rivals.some((r) => r.relation < -50)) hit("hostile", mo);
     if (e.rivals.some((r) => r.threat || r.war)) hit("warned", mo); // the build-up warning (or war itself, if none came first)
     if (e.rivals.some((r) => r.war)) hit("war", mo);

@@ -4,7 +4,7 @@ import { apply, check, economy, hoverOver, settle } from "./engine.ts";
 import { atWarWith, bestDrop, colonyOn, factionOf, holdOf, landersOf, newEmpire, orderDrop, othersOn, patchFaction, sendShip, tickEmpire, withColony } from "./empire.ts";
 import { sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
-import { newWarship, SEATS } from "./war.ts";
+import { isColonyShip, jumping, newWarship, SEATS } from "./war.ts";
 import type { Warship } from "./war.ts";
 import { groundOrders } from "./ground.ts";
 import type { Empire } from "./empire.ts";
@@ -17,8 +17,13 @@ export const openEmpire = (seed: number): Empire => { const e = newEmpire(seed);
 
 /** Run months until every ship (not freighters) has landed. */
 export function fly(e: Empire): Empire {
-  for (let k = 0; k < 200 && (e.fleet.some((f) => f.kind !== "freight") || e.probes.some((d) => d.trip)); k++) e = tickEmpire(e);
+  for (let k = 0; k < 200 && (e.fleet.some((f) => f.kind !== "freight") || e.warships.some((w) => isColonyShip(w) && jumping(w)) || e.probes.some((d) => d.trip)); k++) e = tickEmpire(e);
   return e;
+}
+/** A finished colony ship waiting over your first colony (or your home system's first world). */
+export function withShip(e: Empire): Empire {
+  const at = e.colonies.find((c) => c.state.phase === "colony")?.planet ?? 0;
+  return { ...e, warships: [...e.warships, newWarship(e.nextId, sysOf(at), at, 1, "colony")], nextId: e.nextId + 1 };
 }
 /** Run months until the shipyards are done. */
 export function build(e: Empire): Empire {

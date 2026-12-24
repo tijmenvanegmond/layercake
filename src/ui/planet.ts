@@ -7,9 +7,9 @@ import { debrisOrbit, orbitMiners } from "./mining.ts";
 import { dockSlot, haulerArt, haulers, haulerTitle, heavyFirst } from "./haulers.ts";
 import type { Hauler } from "./haulers.ts";
 import { domesSvg } from "./siege.ts";
-import { colonyOn, dropTargets, landersOf, over, RIVAL_BY_ID, rivalOn } from "../rules/empire.ts";
+import { colonyOn, dropTargets, landersOf, over, RIVAL_BY_ID, rivalOn, scoutAt } from "../rules/empire.ts";
 import { glide, glideAttrs } from "./glide.ts";
-import { aboard, classOf, jumping, layerOf, overPlanet } from "../rules/war.ts";
+import { aboard, classOf, jumping, layerOf, maxHp, overPlanet } from "../rules/war.ts";
 import { chargeGlow } from "./fleetart.ts";
 import { coverMask, highPosts, incoming, sightMask } from "../rules/formations.ts";
 import type { Role } from "../rules/formations.ts";
@@ -20,6 +20,7 @@ import { planetR } from "./system.ts";
 import { lightStep, orbUrl } from "./orbs.ts";
 import { baseOf } from "./camera.ts";
 import { cityPops } from "../rules/pops.ts";
+import { pickedScout } from "./fleet.ts";
 import { STARS } from "../rules/data.ts";
 import { buildingsOn, districtName, activeSynergies, linkKey, orbitSynergies, siteOf, heatOf, bodyOf, bodyOfClass, apply, isOrbital, queueEta, queuedOn, ruinFind, BUILDING_BY_ID, check, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, isCliff, levelOf, mateOf, ORBITAL_BY_ID, slotsOf, ringDist, scanOf, descended, speedOf, sweepOf, TERRAIN_BY_ID, territory, economy, wayRound } from "../rules/engine.ts";
 import type { Scan } from "../rules/engine.ts";
@@ -384,13 +385,17 @@ function orbitHaulers(n: number, planet: number): string {
 }
 
 /** What flies round the planet in view (flight.ts, probes.ts): your colony ship before it lands and your survey drones,
- *  each with the key that picks it (ui.civ) and the sprite it flies as. */
-interface Orbiter { key: string; civ: string; sh: ColonyShip; art: string; name: string }
+ *  each with what picks it (the ship's fleet, or a drone's ui.civ key) and the sprite it flies as. `jump`: the months until
+ *  the ship jumps off, while it charges. */
+interface Orbiter { key: string; civ?: string; fleet?: number; picked: boolean; jump?: number; sh: ColonyShip; art: string; name: string }
 function orbiters(): Orbiter[] {
   if (ui.colony === null || ui.view !== "planet") return [];
   const out: Orbiter[] = [], p = ui.colony;
-  if (ui.state.phase === "orbit" && ui.state.ship && !ui.foreign) out.push({ key: "colship", civ: `orbit:${p}`, sh: ui.state.ship, art: "colony", name: "Your colony ship" });
-  for (const d of ui.empire.probes) if (d.planet === p && !d.trip) out.push({ key: `probe${d.id}`, civ: `probe:${d.id}`, sh: d.ship, art: "probe", name: `Survey drone ${d.id}` });
+  for (const d of ui.empire.probes) if (d.planet === p && !d.trip) out.push({ key: `probe${d.id}`, civ: `probe:${d.id}`, picked: ui.civ === `probe:${d.id}`, sh: d.ship, art: "probe", name: `Survey drone ${d.id}` });
+  // last, so it is drawn (and clicked) over a drone in the same spot
+  const w = scoutAt(ui.empire, p);
+  if (ui.state.phase === "orbit" && ui.state.ship && !ui.foreign && w)
+    out.push({ key: "colship", fleet: w.fleet, picked: pickedScout() === p, sh: ui.state.ship, art: "colony", name: `Your colony ship (hull ${w.hp}/${maxHp(w)})`, ...(jumping(w) ? { jump: (w.arrive ?? 0) - ui.empire.month } : {}) });
   return out;
 }
 /** Where a ship round the ring is drawn now (in blocks, fractional) and which way it flies: it glides between months
@@ -423,7 +428,7 @@ function colonyShipSvg(n: number): string {
   let out = "";
   // the ship right-click flies (the picked drone, else the colony ship): its orbit lit, and the orbit spot under the
   // mouse it can fly to (Tijmen 2026-12-19: "a little highlight for orbits when selected and hovering over a reachable orbit")
-  const list = orbiters(), active = list.find((o) => o.civ === ui.civ && o.art === "probe") ?? list.find((o) => o.art === "colony");
+  const list = orbiters(), active = list.find((o) => o.picked && o.art === "probe") ?? list.find((o) => o.art === "colony");
   if (active && !onHull()) {
     const own = active.sh.low ? 0 : 1, hov = ui.orbitHover;
     out += `<circle class="orbit-hi" cx="${CX}" cy="${CY}" r="${rad(layerR(own)).toFixed(1)}"/>`;
@@ -434,7 +439,7 @@ function colonyShipSvg(n: number): string {
     }
   }
   for (const o of list) {
-    const sh = o.sh, layer = sh.low ? 0 : 1, R = layerR(layer), picked = ui.civ === o.civ;
+    const sh = o.sh, layer = sh.low ? 0 : 1, R = layerR(layer), picked = o.picked;
     if ((o.art === "colony" || picked) && sh.to !== null && sh.to !== sh.at) {
       const dir = wayRound(n, sh.at, sh.to), a0 = ang(n, sh.at), a1 = ang(n, sh.at + dir * ringDist(n, sh.at, sh.to));
       out += `<path class="ship-path${sh.land ? " land" : ""}" d="M${pt(R, a0)} A${rad(R).toFixed(1)},${rad(R).toFixed(1)} 0 ${Math.abs(a1 - a0) > Math.PI ? 1 : 0} ${dir > 0 ? 1 : 0} ${pt(R, a1)}"/>`;
@@ -444,10 +449,11 @@ function colonyShipSvg(n: number): string {
     const months = sh.to === null ? 0 : Math.ceil(ringDist(n, sh.at, sh.to) / speedOf(sh)) + (sh.land ? FLIGHT.descent[layer] : 0);
     const going = sh.descent !== undefined ? `, coming down on block ${sh.at + 1}: lands in ${mo(sh.descent)}`
       : sh.to !== null ? `, ${sh.land ? "landing on" : "flying to"} block ${sh.to + 1} in ${mo(months)}` : "";
-    const tip = `${o.name} in ${layerName(layer).toLowerCase()}, battery ${Math.floor(sh.battery)}/${full}${going} · click to pick`;
+    const leaving = o.jump === undefined ? "" : `, jumps off in ${mo(o.jump)}`;
+    const tip = `${o.name} in ${layerName(layer).toLowerCase()}, battery ${Math.floor(sh.battery)}/${full}${going}${leaving} · click to pick`;
     const [x, y] = shipXY(n, o);
-    out += `<g class="oship mine orbiter${picked ? " picked" : ""}" data-orbiter="${o.key}" data-civ="${o.civ}">`
-      + `<circle class="${picked ? "oship-sel" : "oship-hit"}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="14"/>${orbiterSprite(n, o)}<title>${tip}</title></g>`;
+    out += `<g class="oship mine orbiter${picked ? " picked" : ""}" data-orbiter="${o.key}" ${o.civ ? `data-civ="${o.civ}"` : `data-scout="${o.fleet}"`}>`
+      + `<circle class="${picked ? "oship-sel" : "oship-hit"}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="14"/>${o.jump === undefined ? "" : chargeGlow(x, y, 19, holderColor("player"), o.jump)}${orbiterSprite(n, o)}<title>${tip}</title></g>`;
   }
   return out;
 }
@@ -499,8 +505,8 @@ export function shipSprite(cls: string | string[], color: string, x: number, y: 
 /** Warships over this planet, as pixel ships on their layer's ring (in the gaps between slots), yours first. */
 function orbitFleets(n: number, shown: GameState): string {
   if (ui.colony === null) return "";
-  const planet = ui.colony;
-  const sides = [{ ws: over(ui.empire.warships, planet), color: holderColor("player"), who: "Your" },
+  const planet = ui.colony, scout = scoutAt(ui.empire, planet); // (drawn where it flies: colonyShipSvg)
+  const sides = [{ ws: over(ui.empire.warships, planet).filter((w) => w !== scout), color: holderColor("player"), who: "Your" },
     ...ui.empire.rivals.filter((r) => ui.empire.known.includes(sysOf(planet))).map((r) => ({ ws: over(r.warships, planet), color: holderColor(r.id), who: `${RIVAL_BY_ID[r.id].name}${r.war ? " (at war)" : ""}` }))];
   // what you see (Tijmen 2026-12-19): everything over a world of yours; elsewhere only what your ships there see
   const seen = colonyOn(ui.empire, planet) ? null : sightMask(sides[0].ws, n);

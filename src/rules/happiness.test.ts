@@ -10,7 +10,7 @@ import { flip } from "./ground.ts";
 import { happiness, migrate, moodMonth, revolt } from "./pops.ts";
 import { syncRing } from "./shared.ts";
 import type { Block, GameState } from "./types.ts";
-import { fly, richColony } from "./testkit.ts";
+import { fly, richColony, withShip } from "./testkit.ts";
 
 /** A hand-built colony past its pioneer years: "district" or "-" per block, all plains, all owned. */
 function colony(spec: string[], pops: number, food = 500): GameState {
@@ -155,7 +155,7 @@ test("a conquered city on a shared ring stays yours while your troops hold it; w
 function sideBySide(): { e: Empire; planet: number } {
   let { e } = richColony();
   const r = e.rivals[0], planet = r.colonies[0].planet;
-  e = { ...e, known: [...e.known, sysOf(planet)], ships: e.ships + 1, rivals: e.rivals.map((x, i) => (i === 0 ? { ...x, met: true, relation: 60 } : x)) };
+  e = { ...withShip(e), known: [...e.known, sysOf(planet)], rivals: e.rivals.map((x, i) => (i === 0 ? { ...x, met: true, relation: 60 } : x)) };
   e = fly(sendShip(e, planet));
   let s = colonyOn(e, planet)!.state;
   s = { ...s, blocks: s.blocks.map((b) => ({ ...b, vision: Math.max(b.vision, 1) as 0 | 1 | 2 })) };

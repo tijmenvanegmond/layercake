@@ -8,14 +8,14 @@ import { COLONY_SHIP, HAPPY, MARKET, RIVALS, SHARED } from "./data.ts";
 import { newGame, popNews, tick } from "./engine.ts";
 import { deserted, newFaction, dropColony, gone, HOME, landed, r2, RIVAL_BY_ID, rivalName, setColony, sharedViews, sideName, sideOf, sides, syncPlanets } from "./factions.ts";
 import type { Empire, Outcome, Rival } from "./factions.ts";
-import { generateGalaxy, planetOf, sysOf } from "./galaxy.ts";
+import { generateGalaxy, pid, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import { bombardment, groundWar, landings } from "./invasions.ts";
 import { berth, skyFire } from "./berths.ts";
 import { embarkMonth, landOrders } from "./armies.ts";
 import { zonesMonth } from "./zones.ts";
 import { dispatch, newHull, refitHulls, withNearby } from "./logistics.ts";
-import { besidesRepairs, navyMonth } from "./navy.ts";
+import { besidesRepairs, groupLoose, navyMonth } from "./navy.ts";
 import { migrate, moodMonth, revolt } from "./pops.ts";
 import type { Move } from "./pops.ts";
 import { armyStrength, flip } from "./ground.ts";
@@ -24,14 +24,16 @@ import { diplomacy, powerSales, rivalTurn } from "./rivals.ts";
 import { borders } from "./shared.ts";
 import { arrivals, bodiesMonth, shipyards } from "./ships.ts";
 import { droneScans, probesMonth } from "./probes.ts";
+import { followFlights, startScouting } from "./settlers.ts";
 import { settleTrades } from "./trade.ts";
 import type { GameState, LogEntry } from "./types.ts";
-import { armed, clampRel, rivalWar, warMonth } from "./war.ts";
-export { aboard, armed, isTransport, checkDeclare, checkMove, checkPeace, checkStation, checkTribute, declareWar, payTribute, tributeOf, warReady, fleetTime, moveFleet, offerPeace, over, station, stationed } from "./war.ts";
+import { armed, clampRel, newWarship, rivalWar, warMonth } from "./war.ts";
+export { aboard, armed, isColonyShip, isTransport, checkDeclare, checkMove, checkPeace, checkStation, checkTribute, declareWar, payTribute, tributeOf, warReady, fleetTime, moveFleet, offerPeace, over, station, stationed } from "./war.ts";
 export { addRoute, available, checkRoute, HULL_BY_ID, newestHull, removeRoute, routeThroughput, setPriority, systemOrbit } from "./logistics.ts";
 export { hops, travelTime } from "./galaxy.ts";
 export * from "./factions.ts";
 export * from "./ships.ts";
+export * from "./settlers.ts";
 export * from "./armies.ts";
 export * from "./rivals.ts";
 export * from "./invasions.ts";
@@ -42,9 +44,15 @@ export * from "./probes.ts";
 
 export function newEmpire(seed: number): Empire {
   const galaxy = generateGalaxy(seed);
-  return { ...newFaction(), galaxy, known: [HOME], ships: COLONY_SHIP.start, rivals: spawnRivals(galaxy), month: 0, news: [], research: newResearch(), credits: MARKET.startCredits, deals: [] };
+  return { ...newFaction(), galaxy, known: [HOME], ...startShips(galaxy), rivals: spawnRivals(galaxy), month: 0, news: [], research: newResearch(), credits: MARKET.startCredits, deals: [] };
 }
 
+/** The colony ships you start with: in high orbit over your home system's first planet, each a fleet, waiting to be sent. */
+function startShips(galaxy: Galaxy): Pick<Empire, "warships" | "navy" | "nextId"> {
+  const warships = Array.from({ length: COLONY_SHIP.start }, (_, k) => newWarship(1 + k, HOME, pid(HOME, 0), 1, "colony"));
+  const { navy, warships: ws } = groupLoose(galaxy, { colonies: [], warships, navy: [] }, false);
+  return { warships: ws, navy, nextId: 1 + warships.length };
+}
 /** Rivals start spread around the ring from you, each already landed on the best world of its home system. */
 export function spawnRivals(galaxy: Galaxy): Rival[] {
   const n = galaxy.systems.length;
@@ -56,7 +64,7 @@ export function spawnRivals(galaxy: Galaxy): Rival[] {
     const state = aiLand(newGame(p.seed, p.size, p.planetClass, p.sun));
     const planet = home * 100 + k;
     // like yours, its first colony comes with one freighter
-    return { ...newFaction(), id: def.id, known: [home], colonies: [{ planet, state }], ships: 1, met: false, relation: 0, pact: false, war: null, hulls: [newHull(1, planet)], nextId: 2,
+    return { ...newFaction(), id: def.id, known: [home], colonies: [{ planet, state }], met: false, relation: 0, pact: false, war: null, hulls: [newHull(1, planet)], nextId: 2,
       credits: MARKET.startCredits, partners: [] };
   });
 }
@@ -68,6 +76,7 @@ export function tickEmpire(e: Empire): Empire {
   // spare power (batteries full) is sold for credits
   const credits = r2(e.credits + powerSales(e.colonies));
   let next: Empire = { ...e, month, credits, colonies: e.colonies.map((c) => (landed(c) || c.state.ship ? { ...c, state: tick(c.state) } : c)) };
+  next = followFlights(next); // colony ships that touched down are used up
   next = landings(embarkMonth(landOrders(next), news), news);
   next = researchMonth(next, news, month);
   next = withNearby(shipyards(arrivals(dispatch(withNearby(refitHulls(next, news)), news), news), news, true));
@@ -87,11 +96,12 @@ export function tickEmpire(e: Empire): Empire {
   next = { ...next, rivals, galaxy };
   next = withNearby(settleTrades(next, news));
   next = diplomacy(next, news);
-  // your transports don't count as a fleet to the rivals' war plans
+  // your transports and colony ships don't count as a fleet to the rivals' war plans
   const unarmedOut = { ...next, warships: next.warships.filter(armed) };
   next = { ...next, rivals: next.rivals.map((r) => (gone(r) ? r : isolated(r, month, news, () => besidesRepairs(r, (x) => rivalWar(unarmedOut, x, news))))) };
   next = warMonth(next, news);
   next = navyMonth(next, news);
+  next = startScouting(followFlights(next), news);
   next = berth(next, true);
   next = zonesMonth(next, news);
   next = skyFire(next, news);
