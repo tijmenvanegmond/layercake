@@ -661,6 +661,26 @@ test("oil: wells make power, pipelines feed industry, digging it out pays alloys
   assert.equal(t.stock.alloys, s.stock.alloys + 60);
 });
 
+test("Oil Rig and Crystal Harvester: only on their own deposit, behind a Mining City, and they feed the block next door", () => {
+  const lots = { minerals: 5000, food: 500 }, on = (id: string, block: number) => ({ kind: "building", id, block }) as const;
+  let s = planet(["plains/mine/-/1/oil", "plains/industry", "plains/city", "plains/city/lab", "mountain/mine/-/3/crystals", "plains/mine/-/1/minerals"], lots);
+  assert.match(check(s, on("oil_rig", 0))!, /Mining City/);
+  s = { ...s, blocks: s.blocks.map((b, i) => (i === 2 ? { ...b, level: 3, focus: "mining" } : i === 4 ? { ...b, height: 1 } : b)) };
+  assert.equal(check(s, on("oil_rig", 0)), null);
+  assert.equal(check(s, on("crystal_harvester", 4)), null);
+  assert.match(check(s, on("oil_rig", 4))!, /oil field underneath/);
+  assert.match(check(s, on("crystal_harvester", 5))!, /rare crystals underneath/);
+  const unseen = { ...s, blocks: s.blocks.map((b, i) => (i === 0 ? { ...b, vision: 1 as const } : b)) };
+  assert.match(check(unseen, on("oil_rig", 0))!, /Deep scan/, "it doesn't give away what lies there");
+  const before = rawYields(s.blocks), rig = apply(s, on("oil_rig", 0)), cut = apply(s, on("crystal_harvester", 4));
+  assert.equal(rawYields(rig.blocks)[0].add.energy! - before[0].add.energy!, 6);
+  assert.equal(rawYields(rig.blocks)[1].add.alloys! - before[1].add.alloys!, 1, "petrochemicals next door");
+  assert.equal(rawYields(cut.blocks)[4].add.research! - before[4].add.research!, 3);
+  assert.equal(rawYields(cut.blocks)[3].add.research! - before[3].add.research!, 2, "lens works next door");
+  const lit = { ...cut, blocks: cut.blocks.map((b, i) => (i === 0 ? { ...b, building: "oil_rig" } : b)) };
+  assert.equal(economy(lit).credits, 2, "crystals sell");
+});
+
 test("research unlocks: arcology, spaceport (cheaper orbit), zero-g foundry, elevator", () => {
   let s = planet(["plains/city", "plains/city", "plains", "plains", "plains", "plains"], { minerals: 2000, alloys: 500, research: 500 });
   assert.match(check(s, { kind: "building", id: "arcology", block: 0 })!, /Arcology Project/);

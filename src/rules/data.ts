@@ -108,6 +108,12 @@ export const BUILDINGS: BuildingDef[] = [
     effect: { mult: { food: 0.5 } }, desc: "+50% food here" },
   { id: "refinery", name: "Ore Refinery", short: "Ref", districts: ["mine"], spec: "mining", cost: 150,
     effect: { mult: { minerals: 0.5 } }, desc: "+50% minerals here" },
+  // Tijmen 2026-12-24: "mining building especially for oil/crystals?". A bare mine still works either deposit a little;
+  // these work it properly: oil is power for its neighbours (and warms the world), crystals are research you can also sell.
+  { id: "oil_rig", name: "Oil Rig", short: "Oil", districts: ["mine"], spec: "mining", deposit: "oil", cost: 150,
+    effect: { add: { workers: -1, energy: 6 } }, desc: "+6 power from the oil field; fuels a Power Plant or industry next door. Slowly warms the planet" },
+  { id: "crystal_harvester", name: "Crystal Harvester", short: "Cry", districts: ["mine"], spec: "mining", deposit: "crystals", cost: 200, credits: 2,
+    effect: { add: { workers: -1, energy: -1, research: 3 } }, desc: "+3 research and +2 credits from the crystals; feeds a Research Campus next door" },
   { id: "power_plant", name: "Power Plant", short: "Pwr", districts: ["energy"], cost: 150,
     effect: { mult: { energy: 0.5 } }, desc: "+50% power here" },
   // Tijmen 2026-12-16: "windmills (higher up the more energy)", then "it should've been a wind turbine". Needs no fuel and
@@ -267,6 +273,12 @@ export const SYNERGIES: SynergyDef[] = [
     onB: { add: { alloys: 1 } }, desc: "City next to industry: +1 alloy" },
   { id: "pipeline", name: "Pipeline", a: { district: "mine", deposit: "oil" }, b: { district: "industry" },
     onB: { add: { alloys: 1, energy: 1 } }, desc: "Oil well next to industry: +1 alloy, +1 energy" },
+  { id: "fuel_line", name: "Fuel line", a: { building: "oil_rig" }, b: { building: "power_plant" },
+    onB: { add: { energy: 3 } }, desc: "Oil Rig next to a Power Plant: +3 power" },
+  { id: "petrochemicals", name: "Petrochemicals", a: { building: "oil_rig" }, b: { district: "industry" },
+    onB: { add: { alloys: 1 } }, desc: "Oil Rig next to industry: +1 alloy" },
+  { id: "lens_works", name: "Lens works", a: { building: "crystal_harvester" }, b: { building: "lab" },
+    onB: { add: { research: 2 } }, desc: "Crystal Harvester next to a Research Campus: +2 research" },
   { id: "skyline", name: "Skyline", a: { building: "arcology" }, b: { building: "arcology" },
     onA: { add: { workers: 1 } }, onB: { add: { workers: 1 } }, desc: "Arcologies side by side: +1 worker each" },
   { id: "star_lab", name: "Star lab", a: { building: "observatory" }, b: { building: "lab" },
@@ -1346,11 +1358,11 @@ export const CLIMATE = {
   /** Where no sunlight is known (tests, the old one-planet game): distance by zone. */
   zoneDistance: { hot: 0.6, temperate: 1, cold: 1.8 } as Record<Zone, number>,
   /** Warming (climateMonth, Tijmen 2026-12-18 "go ahead"): degrees a month each of these adds while lit (an
-   *  industrial district per level, a Power Plant, a Core Tap), times the air's `hold`; the world sheds `cool` of its
+   *  industrial district per level, a Power Plant, an Oil Rig, a Core Tap), times the air's `hold`; the world sheds `cool` of its
    *  warming a month, so a steady load settles at load / cool. Past each `rise` the sea comes up a level (a liquid sea
    *  only), and goes back down `fall` degrees below it. A drowned block comes back at `drownDamage`. Rivals put up no
    *  new Core Taps when the next rise is less than `aiWary` months off. */
-  load: { industry: 0.003, power_plant: 0.002, core_tap: 0.01 } as Record<string, number>,
+  load: { industry: 0.003, power_plant: 0.002, oil_rig: 0.003, core_tap: 0.01 } as Record<string, number>,
   hold: { none: 0.25, thin: 0.6, normal: 1, thick: 1.5, crushing: 2 } as Record<Atmo, number>,
   cool: 0.005,
   rise: [6, 14],
@@ -1419,6 +1431,7 @@ export const BUILD_ROLE: Record<string, string> = {
   arcology: "Room for more workers", observatory: "Research, more the higher it stands", spaceport: "Cheaper orbit overhead, some alloys", lab: "Makes research",
   park: "Keeps people happy", foundry: "More alloys from minerals", recycler: "Minerals out of scrap", purifier: "More food from clean water",
   smelter: "Turns ore into alloys on site", battery: "Stores power for the lean months", hydroponics: "Half as much food again here", refinery: "Half as much ore again here",
+  oil_rig: "Pumps up power, fuels its neighbours", crystal_harvester: "Research, and gems to sell",
   power_plant: "Half as much power again here", wind_turbine: "Power, more the higher it stands", tidal: "Power from the tide, best by a shore", vertical_farm: "Grows food inside the city",
   core_tap: "Huge output, drains the core", sun_mirrors: "Power, more beside open scorched ground", solar_furnace: "Alloys melted by the sun", cryo_lab: "The strongest research building",
   flak_battery: "Shoots down landing troops", rocket_battery: "Hits ships in low orbit", plasma_battery: "Hits ships in low and high orbit", bunker: "Makes the block hard to take",

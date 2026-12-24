@@ -649,3 +649,9 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Rivals fly theirs by the same rules: you see them charge in systems you know, the news tells you when you are at war, and you can shoot them down.
 - My calls (reversible): hull 60 (a frigate's is 30), no upkeep, survey drones stay as they were. The old ship counter is gone, and with it two bugs: losing a colony gave you a free colony ship, and conquering one used a waiting ship up.
 - Saves (v42): ships waiting, in flight or in orbit become real ships, and those in flight arrive in the month they would have.
+
+## Oil Rigs and Crystal Harvesters (2026-12-24)
+- Tijmen: "mining building especially for oil/crystals?". Both go on a mine over their own deposit, behind a Mining City; a bare mine still works any deposit a little, so a find is useful to everyone.
+- Oil Rig: +6 power, +3 for a Power Plant next door (Fuel line), +1 alloy for industry next door (Petrochemicals). It slowly warms the planet, more than a Power Plant does.
+- Crystal Harvester: +3 research and +2 credits, +2 research for a Research Campus next door (Lens works).
+- My calls (reversible): no new goods (oil is power, crystals are research and credits), and fields don't run dry. The build menu only shows them on a mine whose deposit fits.
