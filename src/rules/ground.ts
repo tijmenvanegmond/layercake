@@ -25,7 +25,7 @@
 // - A colony with no city and no strength left falls: its blocks go to the side that beat it.
 import { sameWorld } from "./climate.ts";
 import { BUILDINGS, CITY, CLIFF, DAMAGE, DISTRICTS, GROUND, LEVELS, POP, RECRUIT, TECHS, TROOPS } from "./data.ts";
-import { buildingsOn, defenceOf, economy, FOCUS_BY_ID, focusMult, isMilitary, levelOf, logged, neighbours, ringDist, settle, structure, synergiesOf, techSum, TERRAIN_BY_ID, wound } from "./engine.ts";
+import { buildingsOn, defenceOf, economy, FOCUS_BY_ID, focusMult, isMilitary, levelOf, logged, neighbours, ringDist, settle, structure, synergiesOf, techSum, TERRAIN_BY_ID, bombShare, wound } from "./engine.ts";
 import type { Block, BuildingDef, DistrictDef, GameState, Stack, TroopId, TroopDef, Troops, UnitId } from "./types.ts";
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -643,7 +643,7 @@ export function shell(views: GroundView[], atWar: (a: string, b: string) => bool
     f.state = sh.stack !== undefined ? { ...f.state, stacks: stacksOf(f.state).map((y) => (y.id === sh.stack ? takeLosses(y, sh.power) : y)) } : takeLosses(f.state, sh.power);
     // the shells land on somebody's ground: that block takes damage (damage.ts)
     const land = vs.find((v) => { const b = v.state.blocks[sh.block]; return !!b && !b.holder && (b.owned || !!b.taken); });
-    if (land) land.state = wound(land.state, sh.block, sh.power * DAMAGE.shell).s;
+    if (land) land.state = wound(land.state, sh.block, sh.power * DAMAGE.shell * bombShare(land.state, sh.block)).s;
   }
   return { views: vs.map((v) => ({ ...v, state: tidy(v.state) })), shells };
 }

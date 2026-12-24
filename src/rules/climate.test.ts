@@ -1,8 +1,8 @@
 // Climate: sea level, temperature by height, the air (climate.ts). Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { apply, check, economy, newGame, tick, wound } from "./engine.ts";
-import { bandAt, climateFor, keptClimate, seaState, tempAt, worldTemp } from "./climate.ts";
+import { apply, bombShare, check, economy, newGame, setPower, siteOf, tick, wound } from "./engine.ts";
+import { bandAt, climateFor, keptClimate, sealOf, seaState, tempAt, worldTemp } from "./climate.ts";
 import { CLIMATE } from "./data.ts";
 import { generateSystem } from "./system.ts";
 import type { Block, Climate, GameState } from "./types.ts";
@@ -58,13 +58,13 @@ test("the sea goes over new worlds: ocean worlds drown their lowlands, too hot b
   assert.ok(frozen.blocks.some((b) => b.terrain === "shelf"), "the sea is an ice shelf");
 });
 
-test("the climate keeps cities off scorched ground and fields off scorched or frozen ground", () => {
+test("without research the climate keeps cities off scorched ground and fields off scorched or frozen ground", () => {
   const hot = world(["plains/city@1", "plains@1", "mountain@3"], { temp: 60, atmo: "normal", sea: 0 });
-  assert.match(check(hot, { kind: "district", id: "city", block: 1 }) ?? "", /Scorched ground \(60°\): too hot for a city/);
+  assert.match(check(hot, { kind: "district", id: "city", block: 1 }) ?? "", /Needs Buried Cities: scorched ground \(60°\)/);
   assert.equal(check(hot, { kind: "district", id: "city", block: 2 }), null, "up on the peak it's only hot");
   assert.match(check(hot, { kind: "district", id: "farm", block: 1 }) ?? "", /nothing grows/);
   const cold = world(["plains/city@1", "plains@1", "plains@0"], { temp: -20, atmo: "normal", sea: 0 });
-  assert.match(check(cold, { kind: "district", id: "farm", block: 1 }) ?? "", /Frozen ground/);
+  assert.match(check(cold, { kind: "district", id: "farm", block: 1 }) ?? "", /Needs Cold Works: frozen ground/);
   assert.equal(check(cold, { kind: "district", id: "farm", block: 2 }), null, "lower down it's only cold");
   assert.equal(check(cold, { kind: "district", id: "city", block: 1 }), null, "cities can live in the cold");
 });
@@ -198,4 +198,64 @@ test("a shared world warms as one: every side's load adds up, every side's sea r
   assert.equal(x.climate!.warm, warm);
   assert.equal(y.climate!.warm, warm);
   assert.equal(x.warmAdd, undefined);
+});
+
+// ------------------------------------------------------------------ building on scorched and frozen land
+const HOT: Climate = { temp: 60, atmo: "normal", sea: 0 }, COLD: Climate = { temp: -20, atmo: "normal", sea: 0 };
+const EXTREME = ["buried_cities", "cold_works"];
+const power = (s: GameState, i: number) => economy(s).blocks[i].yield.energy ?? 0;
+
+test("Buried Cities: a city on scorched ground is dug in, lives on cooling and shrugs off half of the bombs", () => {
+  const s = apply(world(["plains/city@3", "plains@1", "plains/energy@1", "plains/energy@1"], HOT, EXTREME), { kind: "district", id: "city", block: 1 });
+  assert.deepEqual([sealOf(s.blocks, 1, HOT)!.kind, sealOf(s.blocks, 0, HOT)], ["buried", null]);
+  assert.equal(power(s, 1), power(s, 0) - CLIMATE.seal.power);
+  assert.deepEqual([bombShare(s, 1), bombShare(s, 0)], [CLIMATE.seal.bombs, 1]);
+  assert.match(check(s, { kind: "district", id: "farm", block: 1 }) ?? "", /already/);
+  const ship = { ...s, blocks: s.blocks.map((b, i) => (i === 1 ? { ...b, lander: true } : b)) };
+  assert.equal(sealOf(ship.blocks, 1, HOT), null, "the colony ship's hull is sealed already");
+});
+
+test("Cold Works: greenhouses on frozen ground need heating, unless a generator next door warms them", () => {
+  const s = world(["plains/city@0", "plains@1", "plains@1", "plains/energy@1", "plains@1"], COLD, EXTREME);
+  const lone = apply(s, { kind: "district", id: "farm", block: 1 }), warm = apply(s, { kind: "district", id: "farm", block: 2 });
+  assert.equal(power(lone, 1), -CLIMATE.seal.power);
+  assert.equal(power(warm, 2), 0);
+  assert.ok(sealOf(warm.blocks, 2, COLD)!.warm);
+  // the world warms: the glass stays up but needs no heat
+  assert.equal(sealOf(lone.blocks, 1, { ...COLD, warm: 30 }), null);
+});
+
+test("ice sheets and ice shelves can be mined for ore and meltwater, and a shelf farmed under glass", () => {
+  const spec = ["plains/city@0", "ice@1", "shelf@0"];
+  const before = world(spec, COLD);
+  assert.match(siteOf(before, 1)!.why, /research Cold Works/);
+  assert.match(check(before, { kind: "district", id: "mine", block: 2 }) ?? "", /Needs Cold Works/);
+  const s = world(spec, COLD, EXTREME);
+  for (const k of [1, 2]) {
+    const y = economy({ ...apply(s, { kind: "district", id: "mine", block: k }), pops: 50 }).blocks[k].yield;
+    assert.deepEqual([y.minerals, y.food], [2, 3]);
+  }
+  assert.equal(check(s, { kind: "district", id: "farm", block: 2 }), null);
+  assert.ok(check(s, { kind: "district", id: "city", block: 1 }), "a glacier still takes nothing but a mine");
+});
+
+test("a sealed district without power takes damage, up to a point, and says so once", () => {
+  let s = setPower(world(["plains/city@0", "plains/farm@1", "plains", "plains/farm@1", "plains/energy@1"], COLD, EXTREME), 1, false);
+  s = setPower(s, 3, false);
+  for (let k = 0; k < 20; k++) s = tick(s);
+  assert.equal(s.blocks[1].damage, CLIMATE.seal.harmCap);
+  assert.equal(s.blocks[3].damage, undefined, "kept warm by the generator next door");
+  assert.equal(s.log.filter((l) => /freezing/.test(l.text)).length, 1);
+});
+
+test("Sun Mirrors like open scorched ground beside them; band buildings only go on their band and halve off it", () => {
+  const spec = ["plains/city@3", "plains@1", "plains/energy@1", "plains@1"];
+  const s = world(spec, HOT, EXTREME), m = apply(s, { kind: "building", id: "sun_mirrors", block: 2 });
+  assert.equal(power(m, 2) - power(s, 2), 2 + 2 * CLIMATE.mirror);
+  const full = apply(m, { kind: "district", id: "energy", block: 1 });
+  assert.equal(power(m, 2) - power(full, 2), CLIMATE.mirror, "building on it takes the mirrors' ground");
+  assert.match(check(world(spec, COLD, EXTREME), { kind: "building", id: "sun_mirrors", block: 2 }) ?? "", /only goes on scorched ground/);
+  const lab = apply(world(["plains/city@1", "plains"], COLD, EXTREME), { kind: "building", id: "cryo_lab", block: 0 });
+  const research = (c: Climate) => economy({ ...lab, climate: c, pops: 50 }).blocks[0].yield.research;
+  assert.deepEqual([research(COLD), research({ ...COLD, warm: 30 })], [5, 2.5]);
 });

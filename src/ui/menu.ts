@@ -4,7 +4,7 @@
 // clicking one goes to what you can do with it. Under it a card per choice: picture, name, price and one line on what it is
 // for (data.ts BUILD_ROLE), or the one reason it can't be built. All the numbers are in the card's tooltip.
 // Options that almost fit (short of goods, a missing tech, a busy builder) are greyed with the reason; the rest are hidden.
-import { blockClimate } from "../rules/climate.ts";
+import { blockClimate, sealLine, sealName, sealOf } from "../rules/climate.ts";
 import { BUILD_ROLE, BUILDINGS, CITY_FOCI, DISTRICTS, LANDER, LEVELS, ORBITALS, TERRAIN_ACTIONS, DAMAGE } from "../rules/data.ts";
 import { buildingsOn, districtName, isLandingSite, nextLevel, SLOTS, fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, heightBonus, picksSpec, unlocksOf, levelOf, levelPerk, maxLevelOf, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, TECH_BY_ID, preview, buildEtas, queueEta, queuedOn, TERRAIN_BY_ID, damageOf, damageStage } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
@@ -107,7 +107,7 @@ export function damageLine(s: GameState, i: number): string {
   if (b.holder) return `<div class="neg">🔥 ${STAGE[st]} ${d}%</div>`;
   const p = economy(s).repair.points[i], wait = DAMAGE.calm - (s.tick - (b.hitAt ?? -1e9));
   const fix = s.noRepair ? "🔧 Auto repair is off (Colony tab)" : p ? `🔧 Repairing ${fmt(p)} a month for ${fmt(p * DAMAGE.minerals)}⛏`
-    : wait > 0 ? `🔧 Repairs start ${wait} mo after the fighting stops` : "🔧 Repairs wait for ⛏ minerals";
+    : wait > 0 ? `🔧 Repairs start ${wait} mo after the damage stops` : "🔧 Repairs wait for ⛏ minerals";
   return `<div class="neg">🔥 ${STAGE[st]} ${d}%: ${st === "ruined" ? "gives nothing" : `works at ${100 - d}%`}${d >= DAMAGE.noBuild ? ", nothing new goes up" : ""}</div><div class="zero">${fix}</div>`;
 }
 
@@ -117,7 +117,7 @@ const airOf = (b: Block) => (!b.district ? 14 : b.district !== "city" ? 17 : lev
 /** The level that opens building slot k. */
 const opensAt = (b: Block, k: number) => { for (let l = levelOf(b) + 1; l <= maxOf(b); l++) if (slotsOf({ ...b, level: l }) > k) return l; return 0; };
 const focusOf = (b: Block) => (b.district === "city" && b.focus ? FOCUS_BY_ID[b.focus] : undefined);
-const nameOf = (b: Block) => focusOf(b)?.name ?? (isLandingSite(b) ? districtName(b) : b.district === "city" ? "City" : `${DISTRICT_BY_ID[b.district!].name} district`);
+const nameOf = (s: GameState, i: number) => { const b = s.blocks[i]; return focusOf(b)?.name || sealName(sealOf(s.blocks, i, s.climate)) || (isLandingSite(b) ? districtName(b) : b.district === "city" ? "City" : `${DISTRICT_BY_ID[b.district!].name} district`); };
 
 /** The picture's frame, kept while a choice is hovered: the hovered building stands in the picture (renderMenu swaps only
  *  the image), but the parts still answer for what is really there. */
@@ -138,7 +138,7 @@ function blockLine(s: GameState, i: number, power: string): string {
   const links = eco.synergies.filter((x) => x.a === i || x.b === i), bad = links.filter((x) => x.synergy.bad).length;
   const goods = OUTPUTS.filter((r) => Math.abs(be?.yield[r] ?? 0) >= 0.05 && (r !== "energy" || be!.yield[r]! > 0)).map((r) => chip(be!.yield[r]!, RES_SHORT[r])).join("");
   const credits = f?.credits ? chip(f.credits * focusMult(b), "💰") : "";
-  return `<div class="bline" style="--dc:${f?.color ?? DISTRICT_BY_ID[b.district].color}"><span class="sw"></span><b>${nameOf(b)}</b><span title="Level ${L} of ${maxOf(b)}">${pips(L, maxOf(b))}</span>`
+  return `<div class="bline" style="--dc:${f?.color ?? DISTRICT_BY_ID[b.district].color}"><span class="sw"></span><b>${nameOf(s, i)}</b><span title="Level ${L} of ${maxOf(b)}">${pips(L, maxOf(b))}</span>`
     + linkBadge(links.length - bad, bad) + power + `</div>`
     + `<div class="cy">${be?.dark ? `<span class="ch neg">${(s.off ?? []).includes(i) ? "switched off" : "no power"}</span>` : goods + credits + (eff < 0.995 ? `<span class="ch neg">👷${Math.round(eff * 100)}%</span>` : "")}</div>`
     + damageLine(s, i);
@@ -155,8 +155,10 @@ function partTip(s: GameState, i: number, slot: number): string {
   if (slot < 0) {
     const d = DISTRICT_BY_ID[b.district], f = focusOf(b), L = levelOf(b);
     const def = defenceText(defenceOf(b), d.fort ?? 0, Math.round((d.garrison ?? 0) * (b.district === "city" ? 1 : LEVELS.output[L] ?? 1)));
-    let html = `<div class="th"><b>${nameOf(b)} <small>L${L}</small></b>${pips(L, maxOf(b))}</div>`;
+    let html = `<div class="th"><b>${nameOf(s, i)} <small>L${L}</small></b>${pips(L, maxOf(b))}</div>`;
     if (f) html += `<div class="tl">${f.desc}${focusMult(b) > 1 ? ` <b>×${focusMult(b)}</b>` : ""}</div>`;
+    const seal = sealOf(s.blocks, i, s.climate);
+    if (seal) html += `<div class="tl">${seal.against === "heat" ? "🔥" : "❄"} ${sealLine(seal)}</div>`;
     if (!b.holder && !be?.dark) html += `<div class="th sub"><b>Whole block, per month</b></div><div class="tc">${yieldChips(be?.yield, f?.credits ? f.credits * focusMult(b) : 0, be?.efficiency ?? 1) || `<span class="zero">nothing</span>`}</div>`;
     const links = blockLinkLines(eco.synergies, i).join("") + skyLinkLines(eco.skyLinks, i).join("");
     if (links) html += `<div class="th sub"><b>Neighbour links</b></div>${links}`;
@@ -219,6 +221,8 @@ const specTitle = (id: string) => `<span class="sw" style="background:${FOCUS_BY
 /** The specialization a choice picks, if it does. */
 const specOf = (a: Action) => (a.kind === "focus" ? a.id : a.kind === "upgrade" ? a.focus : undefined);
 const blockOf = (s: GameState, a: Action) => s.blocks["block" in a ? a.block : 0];
+/** How district `id` would be sealed on block i (climate.ts). */
+const sealed = (s: GameState, i: number, id: string) => sealOf(s.blocks.map((b, k) => (k === i ? { ...b, district: id, level: 1 } : b)), i, s.climate);
 function title(s: GameState, a: Action): string {
   const b = blockOf(s, a);
   switch (a.kind) {
@@ -226,7 +230,7 @@ function title(s: GameState, a: Action): string {
     case "upgrade": return a.focus ? specTitle(a.focus) : isLandingSite(b) ? `Unpack into a city L${nextLevel(b)}` : b.district === "city" ? `Grow city to L${levelOf(b) + 1}` : `Level up to L${levelOf(b) + 1}`;
     case "demolish": { const top = buildingsOn(b).at(-1); return top ? `Demolish ${BUILDING_BY_ID[top].name}` : "Demolish district"; }
     case "focus": return specTitle(a.id);
-    case "district": return a.id === "city" && !b.owned ? "Found a new city" : actionName(a);
+    case "district": { const x = sealed(s, a.block, a.id); return x ? (x.kind === "buried" ? `${b.owned ? "" : "Found a "}${sealName(x)}` : `${actionName(a)} <small>${sealName(x)}</small>`) : a.id === "city" && !b.owned ? "Found a new city" : actionName(a); }
     case "orbital": return ORBITAL_BY_ID[a.id].from ? `Upgrade to ${ORBITAL_BY_ID[a.id].name} <small>L${ORBITAL_BY_ID[a.id].level}</small>` : actionName(a);
     default: return actionName(a);
   }
@@ -236,8 +240,9 @@ function picOf(s: GameState, a: Action): Pic | null {
   const b = blockOf(s, a), spec = specOf(a);
   if (spec) return structurePic("city", FOCUS_BY_ID[spec].color);
   switch (a.kind) {
-    case "upgrade": return structurePic(b.district!, focusOf(b)?.color);
-    case "district": case "building": return structurePic(a.id);
+    case "upgrade": return structurePic(focusOf(b) ? "city" : sealOf(s.blocks, a.block, s.climate)?.kind ?? b.district!, focusOf(b)?.color);
+    case "district": return structurePic(sealed(s, a.block, a.id)?.kind ?? a.id);
+    case "building": return structurePic(a.id);
     case "orbital": return ORBITAL_ART[a.id] ? orbPic(ORBITAL_ART[a.id]) : null;
     case "terrain": { const x = TERRAIN_ACTIONS.find((y) => y.id === a.id)!; return groundPic(x.to, x.height ?? b.height); }
     case "dig": return groundPic("plains", Math.max(0, b.height - 1));
@@ -259,7 +264,7 @@ function roleOf(s: GameState, a: Action): string {
   if (spec) return `Unlocks ${unlocksOf(spec).map((x) => x.name).join(", ")}`;
   switch (a.kind) {
     case "upgrade": return levelPerk(isLandingSite(b) ? "lander" : b.district!, nextLevel(b)) ?? "";
-    case "district": return BUILD_ROLE[a.id] ?? "";
+    case "district": return BUILD_ROLE[sealed(s, a.block, a.id)?.kind ?? a.id] ?? "";
     case "building": return BUILD_ROLE[a.id] ?? BUILDING_BY_ID[a.id].desc;
     case "orbital": { const o = ORBITAL_BY_ID[a.id]; return (o.from ? "" : BUILD_ROLE[o.kind]) || o.desc || ""; }
     case "terrain": return BUILD_ROLE[a.id] ?? TERRAIN_ACTIONS.find((x) => x.id === a.id)!.desc;
@@ -298,7 +303,8 @@ function itemTip(s: GameState, a: Action): string {
   const head = title(s, a);
   let desc = "", own = "";
   switch (a.kind) {
-    case "district": { const d = DISTRICT_BY_ID[a.id]; own = effectRows({ add: d.yield }); desc = d.garrison || d.fort ? `Holds ${d.garrison ?? 0} more infantry; ${d.fort ?? 0} month longer to take` : ""; break; }
+    case "district": { const d = DISTRICT_BY_ID[a.id]; own = effectRows({ add: d.yield }); desc = d.garrison || d.fort ? `Holds ${d.garrison ?? 0} more infantry; ${d.fort ?? 0} month longer to take` : "";
+      const x = sealed(s, a.block, a.id); if (x) desc = sealLine(x); break; }
     case "building": {
       const x = BUILDING_BY_ID[a.id], hb = b.district ? heightBonus(b, a.id, s.techs, s.climate) : null;
       desc = x.desc; own = effectRows(x.effect);

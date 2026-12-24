@@ -2,12 +2,13 @@
 // based on its solar position + atmosphere"). A world has a temperature, an atmosphere and a sea level (GameState.climate).
 // - Blocks lower than the sea level are water. Shallow sea (one level deep) can be reclaimed to dry ground at the waterline.
 // - Each height level up is CLIMATE.lapse degrees colder, so a block's band (scorched .. frozen) depends on its height:
-//   hot worlds build on the peaks, cold worlds in the lowlands. Scorched ground takes no cities or fields, frozen no fields.
+//   hot worlds build on the peaks, cold worlds in the lowlands. Scorched ground only takes buried cities and no fields,
+//   frozen ground only greenhouses (sealOf): both live on power.
 // - At the sea's surface (height 0) the water boils off (salt flats, sea level 0) or freezes into an ice shelf.
 // - The air drives the wind (wind turbines) and shifts the temperature.
 // Rings, belts and hand-built test states have no climate (undefined) and behave as before. Pure.
-import { CLIMATE, STARS } from "./data.ts";
-import { BUILDING_BY_ID, buildingsOn, CLASS_BY_ID as CLS, DISTRICT_BY_ID, levelOf, logged, rng } from "./ring.ts";
+import { CLIMATE, STARS, TECHS } from "./data.ts";
+import { BUILDING_BY_ID, buildingsOn, CLASS_BY_ID as CLS, DISTRICT_BY_ID, isCliff, levelOf, logged, rng } from "./ring.ts";
 import type { Atmo, Band, Block, Climate, GameState, LogEntry, StarSystem, SystemPlanet } from "./types.ts";
 
 const round1 = (x: number) => Math.round(x * 10) / 10;
@@ -105,9 +106,39 @@ export function climateBlocks(s: GameState, b: Block, id: string): string | null
   if (!s.climate) return null;
   const band = bandOf(s, b), t = Math.round(tempAt(s.climate, Math.max(b.height, s.climate.sea)));
   const name = CLIMATE.bandName[band];
-  if (id === "city" && CLIMATE.noCity.includes(band)) return `${name} ground (${t}°): too hot for a city. Build higher up`;
-  if (id === "farm" && CLIMATE.noFarm.includes(band)) return `${name} ground (${t}°): nothing grows here${band === "frozen" ? ". Build lower down" : ". Build higher up"}`;
+  const needs = (tech: string) => (s.techs.includes(tech) ? null : `Needs ${TECHS.find((x) => x.id === tech)!.name}`);
+  if (id === "city" && CLIMATE.noCity.includes(band)) { const n = needs(CLIMATE.seal.tech.city); return n && `${n}: ${name.toLowerCase()} ground (${t}°)`; }
+  if (id === "farm" && band === "scorched") return `${name} ground (${t}°): nothing grows here. Build higher up`;
+  if (id === "farm" && CLIMATE.noFarm.includes(band)) { const n = needs(CLIMATE.seal.tech.farm); return n && `${n}: ${name.toLowerCase()} ground (${t}°)`; }
   return null;
+}
+
+/** A district shut in against its ground: a buried city or a greenhouse, whether it is kept cool or warm, the power that
+ *  takes (0 when a neighbour warms it), and which neighbour does. */
+export interface Seal { kind: "buried" | "glass"; against: "heat" | "cold"; power: number; warm: boolean }
+/** How block i's district is sealed against the climate, or null if it stands in the open (a ship's hull is sealed already).
+ *  It follows the ground: a world that warms takes the frost off a greenhouse, or drives a city underground. */
+export function sealOf(blocks: Block[], i: number, c: Climate | undefined): Seal | null {
+  const b = blocks[i];
+  if (!c || !b || b.lander || b.drowned || (b.district !== "city" && b.district !== "farm")) return null;
+  const band = bandAt(c, Math.max(b.height, c.sea));
+  if (b.district === "city" ? !CLIMATE.noCity.includes(band) : !CLIMATE.noFarm.includes(band) && b.terrain !== "shelf") return null;
+  const against = band === "scorched" ? "heat" : "cold", n = blocks.length, { power, perLevel, warmBy, warmGround } = CLIMATE.seal;
+  const near = [isCliff(blocks, (i + n - 1) % n) ? null : blocks[(i + n - 1) % n], isCliff(blocks, i) ? null : blocks[(i + 1) % n]];
+  const warm = against === "cold" && near.some((x) => !!x && ((!x.holder && !x.drowned && warmBy.includes(x.district ?? "")) || warmGround.includes(x.terrain)));
+  return { kind: b.district === "city" ? "buried" : "glass", against, power: warm ? 0 : power + perLevel * (levelOf(b) - 1), warm };
+}
+/** What a sealed district is called, or "". */
+export const sealName = (x: Seal | null) => (!x ? "" : x.kind === "buried" ? "Buried City" : "Greenhouses");
+/** A sealed district's terms in a line: what keeping it alive takes, and what a blackout does. */
+export function sealLine(x: Seal): string {
+  if (x.warm) return "Warmed by the block next door: no power for heating";
+  return `${x.power} power for ${x.against === "heat" ? "cooling" : "heating (none beside a generator, industry, vent or volcano)"}. Without power it takes damage${x.kind === "buried" ? ". Bombs do half" : ""}`;
+}
+/** Bare scorched blocks of yours beside block i, for its Sun Mirrors (0..2). */
+export function mirrorsOf(blocks: Block[], i: number, c: Climate | undefined): number {
+  const n = blocks.length;
+  return [(i + n - 1) % n, (i + 1) % n].filter((k) => { const b = blocks[k]; return b.owned && !b.holder && !b.district && bandAt(c, Math.max(b.height, c?.sea ?? 0)) === "scorched"; }).length;
 }
 
 /** Land on each side of block i (0..2): shores for a Tidal Generator. */

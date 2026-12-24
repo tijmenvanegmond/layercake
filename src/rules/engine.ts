@@ -5,7 +5,7 @@ import { build, check, effect } from "./actions.ts";
 import { aloft, flightMonth, newShip } from "./flight.ts";
 import { climateFor, climateMonth, laySea } from "./climate.ts";
 import { coreMonth } from "./core.ts";
-import { mend } from "./damage.ts";
+import { exposeMonth, mend } from "./damage.ts";
 import { BODIES, EVENTS, EVENTS_EVERY, GROUND, POP, START_ORBIT, START_STOCK } from "./data.ts";
 import { economy, launchesBlocked, popGrowth, r2, zero } from "./economy.ts";
 import { bodyOf, CLASS_BY_ID, emptyOrbit, evenSize, growthNeeded, logged, pickWeighted, popNews, reachOf, rng, scansPending, settle, TERRAIN_BY_ID } from "./ring.ts";
@@ -137,5 +137,6 @@ export function tick(state: GameState): GameState {
   if (changed || scansPending(next)) next = settle(next);
   next = coreMonth(next, new Set(eco.power.dark));
   next = climateMonth(next, new Set(eco.power.dark));
+  next = exposeMonth(next, new Set(eco.power.dark));
   return build(next);
 }
