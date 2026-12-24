@@ -42,6 +42,10 @@ export function burnFuel(cols: readonly Colony[], s: number, n: number): Colony[
   return cols.map((c) => (take.get(c.planet) ? { ...c, state: { ...c.state, orbitStock: { ...c.state.orbitStock, fuel: r2(c.state.orbitStock.fuel - take.get(c.planet)!) } } } : c));
 }
 export const knowsJump = (f: Pick<Empire, "colonies">) => empireTechs(f).includes(JUMP.tech);
+/** Can a side bring an army to one of these systems by jumping: it knows how, and has fuel in one system to take JUMP.army
+ *  worth of ships (class fuel) from there? */
+export const jumpReady = (g: Galaxy, colonies: Colony[], to: Iterable<number>) => knowsJump({ colonies })
+  && [...new Set(colonies.filter(landed).map((c) => sysOf(c.planet)))].some((a) => fuelIn(colonies, a) >= JUMP.army * Math.min(...[...to].map((b) => lanesApart(g, a, b))));
 
 /** Why a fleet can't jump to a system, or null. */
 export function checkJump(e: Empire, fleet: number, to: number): string | null {
@@ -62,11 +66,11 @@ export function jumpFleet(e: Empire, fleet: number, to: number, planet?: number)
   if (why) throw new Error(why);
   const ships = members(e.warships, fleet), dest = planet ?? anchorIn(to, e.colonies, e.rivals.filter((r) => r.war).flatMap((r) => r.colonies));
   const navy = e.navy.map((f) => (f.id === fleet ? { ...f, order: { kind: "hold" as const }, repairing: false, route: undefined, aim: undefined } : f));
-  return berth({ ...e, navy, ...charge(e, ships, dest, e.month) });
+  return berth({ ...e, navy, ...charge(e, ships, dest, e.month, e.galaxy) });
 }
 /** These ships (over one planet, with the fuel at hand) charge up and jump to `planet`: the side's ships and colonies after. */
-export function charge(f: { galaxy: Galaxy; colonies: Colony[]; warships: Warship[] }, ships: readonly Warship[], planet: number, month: number): { warships: Warship[]; colonies: Colony[] } {
+export function charge(f: { colonies: Colony[]; warships: Warship[] }, ships: readonly Warship[], planet: number, month: number, g: Galaxy): { warships: Warship[]; colonies: Colony[] } {
   const ids = new Set(ships.map((w) => w.id)), from = ships[0].at, to = sysOf(planet);
-  const warships = jumpShips(f.galaxy, f.warships, ids, to, month, planet, 1).map((w) => (ids.has(w.id) && jumping(w) ? { ...w, jump: true as const, arrive: month + JUMP.charge, path: [from, to] } : w));
-  return { warships, colonies: burnFuel(f.colonies, from, jumpFuel(f.galaxy, from, to, ships)) };
+  const warships = jumpShips(g, f.warships, ids, to, month, planet, 1).map((w) => (ids.has(w.id) && jumping(w) ? { ...w, jump: true as const, arrive: month + JUMP.charge, path: [from, to] } : w));
+  return { warships, colonies: burnFuel(f.colonies, from, jumpFuel(g, from, to, ships)) };
 }

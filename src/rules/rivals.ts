@@ -1,12 +1,13 @@
 // Rival empires: each takes its turn through the player's rules (asEmpire), plus diplomacy and pacts.
-import { aiExport, aiFocus, aiFood, aiMonth, aiShipyard, aiTrade } from "./ai.ts";
+import { aiExport, aiFocus, aiFood, aiMonth, aiRefinery, aiShipyard, aiTrade } from "./ai.ts";
 import { CITY, COLONY_SHIP, DIPLOMACY, GATE, LANDER, MARKET, RING, SHIP_CLASSES, SURVEY_SHIP, WAR, WARSHIP } from "./data.ts";
-import { check, economy, isLandingSite, LIFTABLE, order, planOf, setPlan, tick } from "./engine.ts";
+import { check, economy, hasBuilding, isLandingSite, LIFTABLE, order, planOf, setPlan, tick } from "./engine.ts";
 import { addStock, landed, newFaction, othersOn, r2, rivalName, systemsOf } from "./factions.ts";
 import type { Colony, Empire, Rival } from "./factions.ts";
 import { gated, gateRoad, laneNeighbours, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import { available, dispatch, refitHulls, withNearby } from "./logistics.ts";
+import { knowsJump } from "./jump.ts";
 import { offensive, roadOpen, roadTo, transportsShort } from "./offensives.ts";
 import { newResearch } from "./research.ts";
 import { arrivals, buildGate, buildRing, buildShip, checkBuildGate, gateTargets, lacks, buildWarship, checkBuildRing, checkBuildShip, checkBuildWarship, checkSurvey, shipyards, shipyardsAt, survey, surveyable } from "./ships.ts";
@@ -109,6 +110,12 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
     return addStock(aiMonth(addStock(s, "minerals", -held), fortify, focus.has(k)), "minerals", held);
   };
   let colonies = r.colonies.map((c, k) => ({ ...c, state: plan(c.state, k === 0, k) }));
+  // one Fuel Refinery once it arms with the Jump Drive known: an army that jumps needs no road (offensives.ts)
+  const makesFuel = (s: GameState) => s.blocks.some((b) => b.owned && !b.holder && hasBuilding(b, "fuel_refinery")) || s.queue.some((o) => o.action.kind === "building" && o.action.id === "fuel_refinery");
+  if ((r.war || arming) && knowsJump(r) && !colonies.some((c) => makesFuel(c.state))) {
+    const k = colonies.findIndex((c) => makesFuel(aiRefinery(c.state)));
+    if (k >= 0) colonies = colonies.map((c, j) => (j === k ? { ...c, state: aiRefinery(c.state) } : c));
+  }
   r = { ...r, credits: r2(r.credits + powerSales(colonies)) };
   colonies = colonies.map((c) => ({ ...c, state: tick(c.state) }));
   if (r.pact) colonies = colonies.map((c) => (landed(c) ? { ...c, state: addStock(c.state, "research", DIPLOMACY.pactResearch) } : c));

@@ -33,6 +33,7 @@ import type { Colony, Empire, Faction, Flight, Rival } from "./empire.ts";
 import type { GameState, Layer, LogEntry, Resource, Troops, UnitId } from "./types.ts";
 import { berth, ringSize } from "./berths.ts";
 import { hullDef } from "./logistics.ts";
+import { jumpReady } from "./jump.ts";
 import { roadOpen } from "./offensives.ts";
 import { cameFrom, coverMask, entrySlot, inRange } from "./formations.ts";
 
@@ -624,7 +625,7 @@ export function rivalWar(e: Empire, r: Rival, news: LogEntry[]): Rival {
     if (threat && !hostile) {
       news.push({ tick: e.month, text: `The ${rivalName(r)} stood their fleet down`, kind: "good" });
       threat = undefined;
-    } else if (!threat && hostile && warReady(e, r) && roadOpen(g, colonySystems(r.colonies), mine)) {
+    } else if (!threat && hostile && warReady(e, r) && (roadOpen(g, colonySystems(r.colonies), mine) || jumpReady(g, r.colonies, mine))) {
       // the build-up: mass the fleet in the open at its system nearest you, and name a price
       threat = { at: e.month + WAR.warning, staging: stagingOf(g, r, mine), tribute: tributeOf(e) };
       news.push({ tick: e.month, text: `The ${rivalName(r)} are massing warships ${seenAt(e, threat.staging)} and demand ¢${threat.tribute}: pay, or war in about ${WAR.warning} months`, kind: "bad" });

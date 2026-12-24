@@ -679,7 +679,9 @@ export const BERTH = { wear: 1 };
  *  ships in high orbit charge `charge` months in their slot, then are at once over a world of any charted system. Each burns its
  *  class's `fuel` for every lane between the two systems. A depot has a `tank` for fuel beside its other goods, and one with
  *  warships parked over it asks for fuel enough for `ready` lanes. */
-export const JUMP = { tech: "jump_drive", charge: 1, tank: 300, ready: 3 };
+export const JUMP = { tech: "jump_drive", charge: 1, tank: 300, ready: 3,
+  /** Ship fuel (the sum of the classes') a rival wants to be able to move before it counts on jumping to war. */
+  army: 16 };
 /** A ship sees the half of the planet facing it from high orbit (`high`: blocks either side, as a share of the ring) and
  *  `low` blocks either side from low orbit; it fires only at what it sees (battleship salvos excepted). */
 export const SIGHT = { high: 0.25, low: 2 };

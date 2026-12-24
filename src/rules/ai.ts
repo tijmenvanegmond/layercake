@@ -2,7 +2,7 @@
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
 import { shiftSoon } from "./climate.ts";
 import { BUILDINGS, CITY_FOCI, CLIMATE, CORE, DISTRICTS, FLIGHT, FREIGHT, HAPPY, LEVELS, MARKET, ORBITALS, POP, RECRUIT, TECHS, TERRAIN_ACTIONS } from "./data.ts";
-import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, hoverOver, isMilitary, launchCapacity, levelOf, DEPOT_GOODS, linksAt, maxLevelOf, orbitLinkChange, order, picksSpec, planOf, setLift, setPlan, setPower, specialized, unlocksOf, hasDeposit } from "./engine.ts";
+import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, hoverOver, isMilitary, launchCapacity, levelOf, DEPOT_GOODS, linksAt, maxLevelOf, orbitLinkChange, order, picksSpec, planOf, setLift, setPlan, setPower, specialized, unlocksOf, hasBuilding, hasDeposit } from "./engine.ts";
 import type { Economy } from "./engine.ts";
 import type { Action, Block, GameState, Mult, Output, Resource, TroopId, Yield } from "./types.ts";
 import { checkRecruit, demobilise, recruit, recruitSite, standDown, unlockedBy } from "./ground.ts";
@@ -395,6 +395,15 @@ export function aiShipyard(s: GameState): GameState {
   const a = { kind: "orbital", id: "shipyard", ...slot } as const;
   if (check(s, a) && !/^Needs /.test(check(s, a)!)) return s;
   return { ...order({ ...s, nearby: lots.orbitStock }, a), nearby: s.nearby };
+}
+
+/** A Fuel Refinery (jump.ts), beside an Oil Rig if it has one: a rival at odds with somebody wants one (rivals.ts). */
+export function aiRefinery(s: GameState): GameState {
+  if (s.phase !== "colony") return s;
+  const spots = s.blocks.map((_, block) => block).filter((block) => !check(s, { kind: "building", id: "fuel_refinery", block }));
+  const oil = (k: number) => [k - 1, k + 1].filter((j) => { const b = s.blocks[(j + s.blocks.length) % s.blocks.length]; return !b.holder && hasBuilding(b, "oil_rig"); }).length;
+  const block = spots.sort((a, b) => oil(b) - oil(a))[0];
+  return block === undefined ? s : order(s, { kind: "building", id: "fuel_refinery", block });
 }
 
 // ------------------------------------------------------------------ trade

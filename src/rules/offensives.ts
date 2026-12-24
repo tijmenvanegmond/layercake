@@ -2,19 +2,20 @@
 //
 // - The road: without gates an army would be years on its way, so a sour rival first opens a road to you: a gate at
 //   the end of its territory nearest you, then a colony in the next system, and so on (roadTo; rivals.ts builds it).
-//   It doesn't threaten war before the road is open.
+//   It doesn't threaten war before the road is open, or before it has the Jump Drive and the fuel for it (jump.ts).
 // - The offensive (Rival.invasion), once at war: it picks one of your colonies and a base (its own colony nearest it).
 //   Warships and loaded troop ships gather in the open over the base; once the siege months are over (WAR.siege) and there are
 //   enough of both, they all go together, the warships go down to low orbit (war.ts) and the troops drop
 //   (invasions.ts landings). Empty transports go back for more while a foothold stands. A colony taken, or a landing beaten,
-//   ends it, and the next one waits (Rival.invadeAfter).
-import { GROUND, POP, WAR } from "./data.ts";
+//   ends it, and the next one waits (Rival.invadeAfter). With the fuel for all of them they jump: there in a month, road or no road.
+import { GROUND, JUMP, POP, WAR } from "./data.ts";
 import { holdOf } from "./armies.ts";
 import { landed, r2, rivalName, systemsOf } from "./factions.ts";
 import type { Colony, Empire, Rival } from "./factions.ts";
 import { gateRoad, laneNeighbours, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import { draft, draftable, garrisonCap, strongEnough } from "./ground.ts";
+import { charge, fuelIn, jumpFuel, knowsJump, lanesApart } from "./jump.ts";
 import type { LogEntry, TroopId, Troops } from "./types.ts";
 import { aboard, armed, besieging, flying, isTransport, jumpShips, jumping, overPlanet, platformsOf, SEATS, unitAttack } from "./war.ts";
 import type { Unit, Warship } from "./war.ts";
@@ -53,6 +54,11 @@ export function transportsFor(c: Colony, hold: number): number {
   return GROUND.aiGather;
 }
 
+/** How far its army has to go from one of its worlds to another: systems along the gates, or lanes if it can jump; null: it can't. */
+function wayTo(g: Galaxy, r: Rival, from: number, to: number): number | null {
+  const a = sysOf(from), b = sysOf(to);
+  return gateRoad(g, a, b).length || (knowsJump(r) && fuelIn(r.colonies, a) >= JUMP.army * lanesApart(g, a, b) ? lanesApart(g, a, b) + 1 : null);
+}
 /** Your colony it goes for and the colony it gathers at: few jumps, a small garrison, few warships there,
  *  and rather where its own ships already are. */
 function pickTarget(e: Empire, r: Rival, hold: number): { target: number; base: number } | null {
@@ -60,8 +66,8 @@ function pickTarget(e: Empire, r: Rival, hold: number): { target: number; base: 
   for (const c of e.colonies.filter(landed)) {
     const guards = e.warships.filter((w) => armed(w) && !flying(w) && w.at === sysOf(c.planet)).length;
     for (const b of r.colonies.filter(landed)) {
-      const hops = b.planet === c.planet ? 0 : gateRoad(e.galaxy, sysOf(b.planet), sysOf(c.planet)).length;
-      if (!hops && b.planet !== c.planet) continue;
+      const hops = b.planet === c.planet ? 0 : wayTo(e.galaxy, r, b.planet, c.planet);
+      if (hops === null) continue;
       const score = hops + transportsFor(c, hold) + guards - r.warships.filter((w) => armed(w) && overPlanet(w) === c.planet).length;
       if (!best || score < best.score) best = { target: c.planet, base: b.planet, score };
     }
@@ -123,7 +129,7 @@ export function offensive(e: Empire, r: Rival, month: number, news: LogEntry[]):
     const coming = r.warships.some((w) => aboard(w) > 0 && (jumping(w) ? (w.dest ?? -1) : overPlanet(w)) === v!.target);
     if (!theirs) r = end(foothold ? WAR.digest : 0);
     else if (v.sent !== undefined && month > v.sent && !coming && !foothold) r = end(GROUND.retryMonths);
-    else if (v.sent === undefined && (!r.colonies.some((c) => landed(c) && c.planet === v!.base) || !(v.base === v.target || gateRoad(g, sysOf(v.base), sysOf(v.target)).length))) r = end(0);
+    else if (v.sent === undefined && (!r.colonies.some((c) => landed(c) && c.planet === v!.base) || !(v.base === v.target || wayTo(g, r, v.base, v.target) !== null))) r = end(0);
     v = r.invasion;
   }
   const hold = holdOf(e, r.id);
@@ -163,8 +169,12 @@ export function offensive(e: Empire, r: Rival, month: number, news: LogEntry[]):
   // after a long wait it goes with what it has: the troop ships wait in high orbit while the warships wear you down
   if (!strong && month - v.since < WAR.patience) return r;
   if (v.base === v.target) return { ...r, invasion: { ...v, sent: month } }; // already there: landings() takes them down
-  const ws = send(g, r.warships, [...escort, ...army], v.target, month);
+  // with fuel for all of them they jump there; without a road they wait for it
+  const a = sysOf(v.base), b = sysOf(v.target), jump = a !== b && knowsJump(r) && fuelIn(r.colonies, a) >= jumpFuel(g, a, b, [...escort, ...army]);
+  if (!jump && !gateRoad(g, a, b).length) return r;
+  const { warships: ws, colonies } = jump ? charge(r, [...escort, ...army], v.target, month, g) : { warships: send(g, r.warships, [...escort, ...army], v.target, month), colonies: r.colonies };
   const arrive = ws.find((w) => w.id === army[0].id)!.arrive ?? month;
-  news.push({ tick: month, text: `The ${rivalName(r)}'s invasion fleet is on its way to ${name(v.target)}: ${escort.length} warships and ${army.length} troop ship${army.length > 1 ? "s" : ""}, there in ${arrive - month} months`, kind: "bad" });
-  return { ...r, warships: ws, invasion: { ...v, sent: arrive } };
+  if (jump) news.push({ tick: month, text: `The ${rivalName(r)}'s invasion fleet is charging to jump to ${name(v.target)}: ${escort.length} warships and ${army.length} troop ship${army.length > 1 ? "s" : ""}, there next month`, kind: "bad" });
+  else news.push({ tick: month, text: `The ${rivalName(r)}'s invasion fleet is on its way to ${name(v.target)}: ${escort.length} warships and ${army.length} troop ship${army.length > 1 ? "s" : ""}, there in ${arrive - month} months`, kind: "bad" });
+  return { ...r, warships: ws, colonies, invasion: { ...v, sent: arrive } };
 }
