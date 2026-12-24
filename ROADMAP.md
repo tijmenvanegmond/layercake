@@ -606,3 +606,38 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Recruiting: one card per unit under Forces. Buildings unlock units instead of making one every few months. Up to 3 orders wait per military district, and a cancelled one is paid back.
 - Every ground unit is redrawn as one family, with walk and fire frames, and lands its own way.
 - Heavy units no longer shrug off small hits: damage stays on them and mends over a few months.
+
+## Level 3 cities specialize (2026-12-24)
+- Tijmen: "I want the lvl3 city lvl up to be a specialaztion choise, mining,archiculture,science, citadel, foundry each should unlock their acoisated buildings (ea move science buildings behind it)". On losing Market: "leave it", so it stays as a sixth.
+- Growing a city to level 3 is the choice. Behind each: Mining (Ore Refinery, Core Tap), Farm (Hydroponics Bay, Vertical Farm), Science (Research Campus, Observatory, Cryo Lab), Citadel (War Factory, Commando School, Shield Dome, Plasma Battery), Foundry (Foundry, Smelter, Solar Furnace), Market (Spaceport).
+- My calls (reversible): one specialized city unlocks its buildings for its whole colony; buildings that stand keep working; changing costs 200 minerals. Barracks, Bunker, Flak, Rockets and Artillery stay open to all. Level 2 cities have a school (+2 research) so research starts before a Science City.
+
+## Calmer build menus and the block's picture (Tijmen 2026-12-24: "it doesn't need to show all the loads, maybe only on hover. We could do rich cards. Also the tile info should be a full width (of menu) sprite of the tile with hoverable buildings"; calls below are mine, all reversible)
+
+- A build card is a picture, a name, a price and one line on what it is for; what you can't pay is red, what you can't build says its one reason instead of the line, and those come last. A small ✦ or ⚠ with a number says the choice makes good or bad links here. All numbers moved to the hover tooltip, which stands beside the menu. Blocks and orbitals share the card.
+- The block's picture is 7 screen pixels an art pixel: the ground and the deposit seam (the rock between is cut out), the district, and each building slot on its own plot. Free slots show a plus, locked ones a padlock. Hovering a part dims the rest.
+- A specialized city's "Change specialization" cards are folded until clicked.
+- Orbit slots: high and low above each other over the skyline; click the other one to switch to it.
+- The Tidal Generator had no sprite on the ring; it has one now.
+
+## Feeding an invasion (2026-12-24)
+- Tijmen: "it seems almost impossible to sustain feed an invasion force". Food for a landing ran out months before the first freighter could get there.
+- Transports now leave 14 months of food in the depot above the landing, on top of the 6 the pods bring. Freighters feed armies before anything else, and keep enough food on the way for the length of the trip.
+- A full depot no longer keeps food on the ground: goods over their share go down to make room for what is short.
+- Hold low orbit and your army eats. Lose it and the army lives on what is on the ground, then starves. Rivals play by the same rules.
+- Troops in the field show their months of food left, and the alerts warn a year ahead with what is stopping the freighters.
+
+## Freighters have an upgrade path (2026-12-24)
+- Tijmen: "lets give freighters an upgrade path, each one replacing the next".
+- Four classes, each with one change you notice: Freighter, Bulk Hauler, Jump Clipper (lanes in half the time), Ironclad (flies past enemy warships and through a high-orbit blockade). Two new techs, Jump Clippers and Ironclads, follow Bulk Haulers.
+- Shipyards build only the newest class. Older freighters refit by themselves, one a month per colony as they dock at home, for a little alloys from that depot. Rivals use the same rules.
+- A blockade from low orbit still stops everything, so an Ironclad line can be cut by coming down.
+- Freighters no longer vanish through a gate with no gate back. They only fly it for armies' food and for goods a colony waits for, then stay and serve the depot there; the news says so. Routes over such a lane wait for a gate back.
+- Look: Tijmen picked the box trains out of three, "with the change that they show freight type colors on their little containers". Then "25 per, 4,6,8,12 haulers?": a container holds 25 goods and the classes carry 4, 6, 8 and 12 of them (holds 100, 150, 200, 300; the first was 25). Containers are orange for minerals, green for food and blue for alloys, one per 25 aboard; empty racks are bare. The depot bar on the Freight tab uses the same colours.
+
+## Building on scorched and frozen land (2026-12-24)
+- Tijmen: "we need options to build on scorced and frozen lands". Two early techs, each making its land play its own way instead of lifting the ban with a penalty.
+- Scorched (Buried Cities): cities dug in under the heat, which need power for cooling and take half damage from bombs. Sun Mirrors make more power beside bare scorched land you leave open; the Solar Furnace makes alloys in the heat. No fields: a Farm City with a Vertical Farm feeds it.
+- Frozen (Cold Works): greenhouses, which need power for heating unless a generator, industry, vent or volcano stands next door. Mines on ice sheets and ice shelves give meltwater (food) and half the ore. The Cryo Lab is the strongest research building, on frozen cities only.
+- A buried city or a heated greenhouse left without power takes damage every month (up to 60%), repaired as usual after.
+- My calls (reversible): when a world warms, buildings stay; a greenhouse stops needing heat, a city on land that turns scorched digs in and needs cooling, and a Cryo Lab off frozen ground gives half. Cities on frozen land stay as they were, with no heating.

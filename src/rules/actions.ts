@@ -1,12 +1,12 @@
 // Actions on a ring: what they cost and take, whether they're allowed (check), ordering them into the build queue, and applying them.
 import { BUILD_TIME, BUILDERS, CLIMATE, CITY, DIG, FLIGHT, LANDER, DISTRICTS, LAYERS, TERRAIN_ACTIONS, ORBIT_COST_STEP, TETHER, POP, REFUND, RING, SPRAWL, LEVELS, GROUND } from "./data.ts";
-import { climateBlocks, depthOf, seaState, shoresOf, windOf } from "./climate.ts";
+import { bandOf, climateBlocks, depthOf, seaState, shoresOf, windOf } from "./climate.ts";
 import { coreLeft, coreMax } from "./core.ts";
 import { tooDamaged } from "./damage.ts";
 import { altitude, checkFly, fly } from "./flight.ts";
 import { economy, LIFTABLE, linkKey, linksAt, onTether, r2, skyLinks } from "./economy.ts";
 import type { ActiveSkyLink, ActiveSynergy } from "./economy.ts";
-import { freeSlot, SLOTS, actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ruinFind, scanBlocked, scanOf, scanWith, settle, slotsOf, TECH_BY_ID, techBlocked, techMult, techSum, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, waitingFor, levelOf, maxLevelOf, isLandingSite, nextLevel, reachOf, fitsDistrict } from "./ring.ts";
+import { freeSlot, SLOTS, actionName, bodyOf, bodyOfClass, BUILDING_BY_ID, buildingsOn, countOrbital, DISTRICT_BY_ID, emptyOrbit, FOCUS_BY_ID, hasBuilding, logged, mateOf, ORBIT_LAYERS, ORBITAL_BY_ID, ruinFind, scanBlocked, scanOf, scanWith, settle, slotsOf, TECH_BY_ID, techBlocked, techMult, techSum, TERRAIN_ACTION_BY_ID, TERRAIN_BY_ID, waitingFor, levelOf, maxLevelOf, isLandingSite, nextLevel, reachOf, fitsDistrict, picksSpec, specialized } from "./ring.ts";
 import { RESOURCES } from "./types.ts";
 import type { Action, Block, DistrictDef, GameState, OrbitalDef, Order, Output, Resource, Stock } from "./types.ts";
 
@@ -109,7 +109,7 @@ export function costOf(state: GameState, a: Action): { surface: Partial<Stock>; 
       const minerals = b.district === "city" ? CITY.upgradeCost[L] ?? 0 : Math.round((d?.cost ?? 0) * (LEVELS.mult[L] ?? 0));
       return surface({ minerals, ...(LEVELS.alloys[L] ? { alloys: LEVELS.alloys[L] } : {}) });
     }
-    case "focus": return surface({ minerals: LEVELS.focusCost });
+    case "focus": return surface(state.blocks[a.block]?.focus ? { minerals: LEVELS.focusCost } : {});
     case "district": return surface({ minerals: Math.round(DISTRICT_BY_ID[a.id].cost * sprawl(owns(state, "district", a.id))) });
     case "building": return surface({ minerals: Math.round(BUILDING_BY_ID[a.id].cost * sprawl(owns(state, "building", a.id))) });
     case "terrain": return surface({ minerals: TERRAIN_ACTION_BY_ID[a.id].cost });
@@ -231,6 +231,8 @@ function groundFor(state: GameState, b: Block, d: DistrictDef): string | null {
   const onDeposit = d.anyDeposit && b.deposit !== "none" && b.vision >= 2;
   if (!d.terrain.includes(b.terrain) && !onDeposit) return `Can't build ${d.name} on ${t.name}${d.anyDeposit ? " without a deposit" : ""}`;
   if (t.needsTech && !state.techs.includes(t.needsTech)) return `Needs ${TECH_BY_ID[t.needsTech].name}`;
+  const special = d.terrainTech?.[b.terrain];
+  if (special && !onDeposit && !state.techs.includes(special)) return `Needs ${TECH_BY_ID[special].name}`;
   return climateBlocks(state, b, d.id);
 }
 /** What the ground of block i takes (Tijmen 2026-12-12: make buildable ground clear): the districts that can go on it
@@ -243,7 +245,7 @@ export function siteOf(state: GameState, i: number): { open: string[]; why: stri
   if (open.length) return { open, why: "" };
   const t = TERRAIN_BY_ID[b.terrain], know = (id?: string) => !id || state.techs.includes(id);
   const ways = TERRAIN_ACTIONS.filter((x) => x.from === b.terrain).map((x) => `${x.name.toLowerCase()}${know(x.tech) ? "" : ` (${TECH_BY_ID[x.tech!].name})`}`);
-  for (const tech of [t.buildTech, t.needsTech]) if (tech && !know(tech)) ways.push(`research ${TECH_BY_ID[tech].name}`);
+  for (const tech of [t.buildTech, t.needsTech, ...DISTRICTS.map((d) => d.terrainTech?.[b.terrain])]) if (tech && !know(tech)) ways.push(`research ${TECH_BY_ID[tech].name}`);
   return { open, why: ways.length ? `${t.name}: ${ways.join(" or ")} first` : `Nothing goes on ${t.name.toLowerCase()}` };
 }
 /** Why the colony ship can't land on block i (wherever it is now), or null. */
@@ -319,15 +321,16 @@ export function check(state: GameState, a: Action): string | null {
     const L = nextLevel(b);
     if (L > maxLevelOf(b)) return b.district === "city" ? "Already the biggest city" : "Already the top level";
     if (b.district === "city" && L >= LEVELS.techLevel && !state.techs.includes(LEVELS.tech)) return `Needs ${TECH_BY_ID[LEVELS.tech].name}`;
+    if (a.focus ? !FOCUS_BY_ID[a.focus] || !picksSpec(b) : picksSpec(b)) return a.focus ? "No specialization to pick here" : `Level ${LEVELS.focus} is a choice: pick a specialization`;
     const pops = LEVELS.pops[L] ?? 0;
     if (b.district !== "city" && pops && economy(state).pops < pops) return `Needs ${pops} pops in the colony`;
     return busy(state, a.block) ?? tooDamaged(b) ?? afford(state, a);
   }
   if (a.kind === "focus") {
-    if (!FOCUS_BY_ID[a.id]) return "Unknown focus";
-    if (b.district !== "city" || !b.owned) return "Only cities take a focus";
+    if (!FOCUS_BY_ID[a.id]) return "Unknown specialization";
+    if (b.district !== "city" || !b.owned) return "Only cities specialize";
     if (levelOf(b) < LEVELS.focus) return `Grow the city to level ${LEVELS.focus} first`;
-    if (b.focus === a.id) return "Already its focus";
+    if (b.focus === a.id) return "Already its specialization";
     return busy(state, a.block) ?? tooDamaged(b) ?? afford(state, a);
   }
   const under = busy(state, a.block);
@@ -354,8 +357,10 @@ export function check(state: GameState, a: Action): string | null {
         } }
       if (hasBuilding(b, a.id)) return `Already has a ${bd.name}`;
       if (bd.tech && !state.techs.includes(bd.tech)) return `Needs ${TECH_BY_ID[bd.tech].name}`;
+      if (bd.spec && !specialized(state, bd.spec)) return `Needs a ${FOCUS_BY_ID[bd.spec].name}`;
       if (bd.terrain && !bd.terrain.includes(b.terrain) && !(bd.anyTerrainTech && state.techs.includes(bd.anyTerrainTech)))
         return `${bd.name} only goes on ${bd.terrain.map((t) => TERRAIN_BY_ID[t].name.toLowerCase()).join(" or ")}${bd.anyTerrainTech ? ` (${TECH_BY_ID[bd.anyTerrainTech].name}: anywhere)` : ""}`;
+      if (bd.band && bandOf(state, b) !== bd.band) return `${bd.name} only goes on ${bd.band} ground`;
       if (bd.wind && windOf(state.climate) <= 0) return "No air here: nothing to turn a turbine";
       if (bd.tidal && !shoresOf(state.blocks, a.block)) return `${bd.name} needs a shore beside it`;
       if (bd.core && !coreMax(state)) return "No molten core here to tap";
@@ -443,6 +448,7 @@ export function effect(state: GameState, a: Action): GameState {
     case "upgrade": {
       const unpack = isLandingSite(b);
       b.level = nextLevel(b);
+      if (a.focus) b.focus = a.focus;
       SLOTS.forEach((k, i) => { if (i && i < slotsOf(b)) b[k] ??= null; });
       // a city's new reach is claimed at once (Tijmen 2026-12-11): only a newly founded city grows out month by month
       // and its bigger base garrison is drafted at once (Tijmen 2026-12-18: cities have base garrisons)

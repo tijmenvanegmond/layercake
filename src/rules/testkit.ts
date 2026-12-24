@@ -45,7 +45,9 @@ export function richColony(seed = 1) {
   // a grown city: the Landing Site unpacked (its kit gone)
   const blocks = s.blocks.map(({ lander: _ship, ...x }) => (x.district === "city" ? { ...x, level: COLONY_SHIP.minCityLevel } : x));
   const lots = { minerals: 1000, food: 200, alloys: 200, research: 500 };
-  const grown = { ...s, blocks, stock: lots, orbitStock: { ...lots, research: 0 } };
+  // no scorched ground: without its ship's hull the city would have to be a buried one, living on power (climate.ts sealOf)
+  const climate = s.climate && { ...s.climate, temp: Math.min(s.climate.temp, 40) };
+  const grown = { ...s, blocks, climate, stock: lots, orbitStock: { ...lots, research: 0 } };
   e = withColony(e, a, withShipyard({ ...grown, pops: economy(grown).housing })); // a full city: pops to spare for colonists and crews
   return { e, a, b };
 }

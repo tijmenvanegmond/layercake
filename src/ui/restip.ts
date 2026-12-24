@@ -178,7 +178,7 @@ function climateTip(c: Climate): string {
   return `<div class="th"><span>Climate</span><span><b>${Math.round(c.temp + (c.warm ?? 0))}°</b> · ${CLIMATE.atmo[c.atmo].name.toLowerCase()}</span></div>`
     + `<div class="tr"><span>Sea</span><span>${sea === "steam" ? "boiled off: salt flats" : sea === "ice" ? `frozen into an ice shelf, level ${c.sea}` : `level ${c.sea}: lower ground is sea`}</span></div>`
     + heights + warming
-    + `<div class="mz">No cities on scorched ground, no fields on scorched or frozen. Each level up is ${CLIMATE.lapse}° colder.</div>`;
+    + `<div class="mz">Scorched ground takes buried cities, frozen ground greenhouses: both need power. Each level up is ${CLIMATE.lapse}° colder.</div>`;
 }
 
 /** The molten core (the middle of the planet): heat left, who draws on it, how long it lasts, and what cooling does. */

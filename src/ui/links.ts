@@ -36,22 +36,22 @@ export function blockLinkLines(links: ActiveSynergy[], i: number): string[] {
 
 /** The orbit links an orbital order makes and breaks. */
 const orbitChange = (s: GameState, a: Action & { kind: "orbital" }) => (check(s, a) ? { made: [], lost: [] } : orbitLinkChange(s.orbit, a.block, a.layer, a.id));
-/** Lines and chips for what an orbital order gets from the end of a Space Elevator, and the sky links an order makes or
+/** Lines for what an orbital order gets from the end of a Space Elevator, and the sky links an order makes or
  *  breaks (an orbital over a district). */
-function extrasOf(s: GameState, a: Action): { line: string; chip: string }[] {
-  const out: { line: string; chip: string }[] = [];
+function extrasOf(s: GameState, a: Action): string[] {
+  const out: string[] = [];
   if (a.kind === "orbital" && a.id !== "elevator" && !check(s, a) && onTether(s.orbit, a.block, a.layer))
-    out.push({ line: `<div class="pos">⛓ Tether end: ${Math.round(TETHER.discount * 100)}% off, goods come up the elevator</div>`, chip: `<span class="ch lk">⛓ Tether -${Math.round(TETHER.discount * 100)}%</span>` });
+    out.push(`<div class="pos">⛓ Tether end: ${Math.round(TETHER.discount * 100)}% off, goods come up the elevator</div>`);
   const { made, lost } = skyLinkChange(s, a);
-  for (const x of made) out.push({ line: `<div class="${x.link.bad ? "neg" : "pos"}">${skyLine(x)}</div>`, chip: `<span class="ch ${x.link.bad ? "neg" : "lk"}">${x.link.bad ? "⚠" : "✦"} ${x.link.name}</span>` });
-  for (const x of lost) out.push({ line: `<div class="${x.link.bad ? "pos" : "neg"}">✕ loses ${x.link.name}</div>`, chip: `<span class="ch ${x.link.bad ? "lk" : "neg"} lost">✕ ${x.link.name}</span>` });
+  for (const x of made) out.push(`<div class="${x.link.bad ? "neg" : "pos"}">${skyLine(x)}</div>`);
+  for (const x of lost) out.push(`<div class="${x.link.bad ? "pos" : "neg"}">✕ loses ${x.link.name}</div>`);
   return out;
 }
 /** A sky link in one line: its name and what the block below gets. */
 export const skyLine = (x: ActiveSkyLink) => `${x.link.bad ? "⚠" : "✦"} ${x.link.name}: ${effectShort(x.link.onBlock)} block ${x.block + 1}`;
 /** The links an order makes (✦ green, ⚠ red when bad) and breaks (struck out), one line each, for tooltips. */
 export function linkChangeHtml(s: GameState, a: Action): string {
-  const more = extrasOf(s, a).map((x) => x.line).join("");
+  const more = extrasOf(s, a).join("");
   if (a.kind === "orbital") {
     const { made, lost } = orbitChange(s, a);
     return [...made.map((x) => `<div class="${x.synergy.bad ? "neg" : "pos"}">${orbitLinkLine(x)}</div>`),
@@ -61,12 +61,11 @@ export function linkChangeHtml(s: GameState, a: Action): string {
   return [...made.map((x) => `<div class="${x.synergy.bad ? "neg" : "pos"}">${linkLine(x)}</div>`),
     ...lost.map((x) => `<div class="${x.synergy.bad ? "pos" : "neg"}">✕ loses ${x.synergy.name}${x.synergy.bad ? "" : `: ${linkLine(x).split(": ").slice(1).join(": ")}`}</div>`)].join("") + more;
 }
-/** The same as short chips for a build menu row: a name per link made or lost. */
-export function linkChips(s: GameState, a: Action): string {
-  const { made, lost }: { made: { synergy: { name: string; bad?: boolean } }[]; lost: { synergy: { name: string; bad?: boolean } }[] } = a.kind === "orbital" ? orbitChange(s, a) : linkChange(s, a);
-  // one chip a link name (a same-kind orbit pair links both ways round)
-  return [...new Set([...made.map((x) => `<span class="ch ${x.synergy.bad ? "neg" : "lk"}">${x.synergy.bad ? "⚠" : "✦"} ${x.synergy.name}</span>`),
-    ...lost.map((x) => `<span class="ch ${x.synergy.bad ? "lk" : "neg"} lost">✕ ${x.synergy.name}</span>`), ...extrasOf(s, a).map((x) => x.chip)])].join("");
+/** How many good and bad links an order makes, for its build card. */
+export function linkCount(s: GameState, a: Action): { good: number; bad: number } {
+  const made: { bad?: boolean }[] = [...(a.kind === "orbital" ? orbitChange(s, a).made : linkChange(s, a).made).map((x) => x.synergy), ...skyLinkChange(s, a).made.map((x) => x.link)];
+  const bad = made.filter((x) => x.bad).length;
+  return { good: made.length - bad, bad };
 }
 /** The sky links over block i (or from slot i/level), as tooltip lines. */
 export function skyLinkLines(links: ActiveSkyLink[], block: number, level?: number): string[] {

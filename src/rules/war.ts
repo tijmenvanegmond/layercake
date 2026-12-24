@@ -31,6 +31,7 @@ import type { Galaxy } from "./galaxy.ts";
 import type { Colony, Empire, Faction, Flight, Rival } from "./empire.ts";
 import type { GameState, Layer, LogEntry, Resource, Troops, UnitId } from "./types.ts";
 import { berth, ringSize } from "./berths.ts";
+import { hullDef } from "./logistics.ts";
 import { roadOpen } from "./offensives.ts";
 import { cameFrom, coverMask, entrySlot, inRange } from "./formations.ts";
 
@@ -383,9 +384,9 @@ export function sideMonth<S extends Side>(g: Galaxy, side: S, held: Set<number>,
     return { ...c, state: { ...c.state, blockaded: true, siege: sg, orbitStock } };
   });
   // civilian ships caught in an enemy-held system
-  const lostHulls = new Set<number>();
+  const lostHulls = new Set<number>(), armoured = new Set(side.hulls.filter((h) => hullDef(h).armoured).map((h) => h.id));
   const fleet = side.fleet.filter((f) => {
-    if (f.depart > month || !held.has(flightSystem(f, month))) return true;
+    if (f.depart > month || !held.has(flightSystem(f, month)) || (f.hull !== undefined && armoured.has(f.hull))) return true;
     if (f.hull !== undefined) lostHulls.add(f.hull);
     const where = nameOf(g, flightSystem(f, month));
     const what = f.kind === "trade" ? `trader${f.cargo ? ` with ${f.cargo.amount} ${f.cargo.resource}` : ""}` : f.kind === "freight" ? `freighter with ${f.cargo?.amount ?? 0} ${f.cargo?.resource ?? "cargo"}` : f.kind === "colony" ? "colony ship" : "survey ship";

@@ -1,7 +1,7 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
-import { blockClimate } from "../rules/climate.ts";
+import { blockClimate, sealName, sealOf } from "../rules/climate.ts";
 import { DEPOT, FLIGHT, SHIP_CLASS_IDS, SHIP_CLASSES, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { buildingsOn, districtName, mateOf, actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setShares, LIFTABLE, BUILDING_BY_ID, check, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, speedOf, sweepCost, TECH_BY_ID, TERRAIN_BY_ID, setRepair } from "../rules/engine.ts";
+import { buildingsOn, districtName, mateOf, actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setShares, LIFTABLE, BUILDING_BY_ID, check, picksSpec, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, speedOf, sweepCost, TECH_BY_ID, TERRAIN_BY_ID, setRepair } from "../rules/engine.ts";
 import { BOMBARDS } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
 import { checkDetach, checkScrap, checkTransfer, detachShip, scrapShip, shipName, transferShip, checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
@@ -24,7 +24,7 @@ import { OUTPUTS } from "../rules/types.ts";
 import type { Action, Layer, Resource, UnitId } from "../rules/types.ts";
 import type { SplitHow } from "../rules/ground.ts";
 import { checkWin, feedback, orderFeedback, reject } from "./feedback.ts";
-import { closeMenu, damageLine, menuAction, menuEl, openMenu } from "./menu.ts";
+import { closeMenu, damageLine, menuAction, menuClick, menuEl, openMenu } from "./menu.ts";
 import { copyLog, ring, sfx, shake, toast, toastLog, toggleMute } from "./fx.ts";
 import { HOTKEYS, render, renderNewGame, TOOL_TEXT, toolKey } from "./render.ts";
 import { actionFor, clockRuns, resetEmpire, SIDE_TABS, rewind, rewindPoint, sameTarget, save, saveArt, ui, viewable } from "./state.ts";
@@ -80,7 +80,7 @@ export function tipHtml(): string {
   const b = ui.state.blocks[ui.hover.block];
   if (b.vision === 0) return `<b>Block ${ui.hover.block + 1}</b><div class="zero">unknown</div>`;
   const parts = [TERRAIN_BY_ID[b.terrain].name + (b.height ? ` h${b.height}` : ""), blockClimate(ui.state, b), b.vision >= 2 && b.deposit !== "none" ? DEPOSIT_BY_ID[b.deposit].name : "",
-    b.district ? districtName(b) + (b.district === "city" ? ` L${b.level}` : "") : "", ...buildingsOn(b).map((id) => BUILDING_BY_ID[id].name)].filter(Boolean);
+    b.district ? (sealName(sealOf(ui.state.blocks, ui.hover.block, ui.state.climate)) || districtName(b)) + (b.district === "city" ? ` L${b.level}` : "") : "", ...buildingsOn(b).map((id) => BUILDING_BY_ID[id].name)].filter(Boolean);
   const keep = b.owned && !b.district ? (TERRAIN_BY_ID[b.terrain].keep ?? []).filter((k) => !k.tech || ui.state.techs.includes(k.tech)).map((k) => k.desc).join(", ") : "";
   return `<b>Block ${ui.hover.block + 1}${b.owned ? "" : " · wild"}</b><div>${parts.join(" · ")}</div>${keep ? `<div class="pos">${keep}</div>` : ""}`;
 }
@@ -105,6 +105,7 @@ tipProvider({
       return `<b>Block ${h.block + 1}</b>` + (why ? `<div class="neg">${why}</div>` : `<div class="pos">⬇ Drop here: about ${Math.round(dropOdds(ui.empire, ui.drop).share * 100)}% of the pods shot down</div>`);
     }
     if (h && h.level === undefined && !ui.tool && pickedStack()) return `<b>Block ${h.block + 1}</b>${moveHint(h.block).html}`;
+    if (h && ui.menu && !ui.tool && sameTarget(ui.menu.target, h)) return ""; // its menu is open and tells it all
     if (!html || !h || ui.tool || ui.state.phase !== "colony") return html;
     const eco = ecoOf(ui.state);
     if (h.level !== undefined) { const y = yieldLine(eco.orbit[h.block]?.[h.level]?.yield); return html + (y ? `<div>${y}</div>` : "") + slotLinkLines(eco.orbitSynergies, { block: h.block, level: h.level }).join("") + skyLinkLines(eco.skyLinks, h.block, h.level).join(""); }
@@ -270,7 +271,9 @@ svg.addEventListener("click", (e) => {
   }
   const a = actionFor(ui.tool, t);
   const why = a ? check(ui.state, a) : null;
-  if (a && !why) doAction(a);
+  // a city's level 3 is a choice: its cards, not a refusal
+  if (a?.kind === "upgrade" && why && picksSpec(ui.state.blocks[t.block])) { ui.tool = null; openMenu(t, e.clientX, e.clientY); sfx.click(); }
+  else if (a && !why) doAction(a);
   else { if (a && why) reject(t, why); ui.pinned = t; }
   render();
 });
@@ -364,6 +367,7 @@ menuEl.addEventListener("mouseover", (e) => {
 });
 menuEl.addEventListener("mouseleave", () => { if (ui.preview) { ui.preview = null; render(); } });
 menuEl.addEventListener("click", (e) => {
+  if (menuClick(e.target as Element)) { e.stopPropagation(); sfx.click(); render(); return; }
   const el = (e.target as Element).closest("[data-mi]");
   if (!el) return;
   e.stopPropagation();

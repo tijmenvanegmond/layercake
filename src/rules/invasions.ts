@@ -130,13 +130,15 @@ export function landings(e: Empire, news: LogEntry[]): Empire {
   return drops.length ? { ...next, drops } : next;
 }
 
-/** The pods that landed bring GROUND.rations months of their troops' food into the colony's store there. */
+/** The pods that landed bring GROUND.rations months of their troops' food into the colony's store there, and the
+ *  transports leave GROUND.stores months more in its depot. */
 function withRations(e: Empire, by: string, planet: number, units: number, troops: Troops): Empire {
   const c = sideOf(e, by).find((x) => x.planet === planet);
   if (!c) return e;
   const specialists = Object.values(troops).reduce((t: number, v) => t + (v ?? 0), 0);
-  const food = r2((units * POP.infantry + specialists * POP.specialist) * POP.food * GROUND.rations);
-  return setColony(e, by, planet, { ...c.state, stock: { ...c.state.stock, food: r2(c.state.stock.food + food) } });
+  const food = (units * POP.infantry + specialists * POP.specialist) * POP.food;
+  return setColony(e, by, planet, { ...c.state, stock: { ...c.state.stock, food: r2(c.state.stock.food + food * GROUND.rations) },
+    orbitStock: { ...c.state.orbitStock, food: r2(c.state.orbitStock.food + food * GROUND.stores) } });
 }
 /** One force goes down onto its block, out of its transports. Returns the empire after (a force that can't go keeps
  *  waiting aboard, its drop order called off). */

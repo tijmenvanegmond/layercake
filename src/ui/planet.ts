@@ -4,7 +4,7 @@ import { idxOf, pid } from "../rules/galaxy.ts";
 import { DRONE, FLIGHT, LAYERS } from "../rules/data.ts";
 import { ORBITAL_ART, SHIP_ART, spriteUrl } from "./sprites.ts";
 import { debrisOrbit, orbitMiners } from "./mining.ts";
-import { dockSlot, haulers, haulerTitle } from "./haulers.ts";
+import { dockSlot, haulerArt, haulers, haulerTitle, heavyFirst } from "./haulers.ts";
 import type { Hauler } from "./haulers.ts";
 import { domesSvg } from "./siege.ts";
 import { colonyOn, dropTargets, landersOf, over, RIVAL_BY_ID, rivalOn } from "../rules/empire.ts";
@@ -376,7 +376,7 @@ function orbitHaulers(n: number, planet: number): string {
   for (const list of sides.values()) {
     const a = a0 + (k++ - (sides.size - 1) / 2) * (10 / rad(R)), [x, y] = xy(R, a), c = list[0].color;
     out += `<g class="ohauler${list[0].at.jumping ? "" : " idle"}">` + (list[0].at.jumping ? chargeGlow(x, y, 13, c, Math.min(...list.map((h) => h.at.left))) : "");
-    list.slice(0, 3).forEach((_, j) => { const [hx, hy] = xy(R - j * 6, a + j * 0.01); out += shipSprite("freighter", c, hx, hy, oneSize("freighter") * 0.9, spriteA(a, layer), list[0].side !== "player"); });
+    heavyFirst(list).slice(0, 3).forEach((s, j) => { const [hx, hy] = xy(R - j * 15, a + j * 0.01); out += shipSprite(haulerArt(s), c, hx, hy, HAULER_PX, spriteA(a, layer), list[0].side !== "player"); });
     if (list.length > 1) out += `<text class="ostack" x="${(x + 10).toFixed(1)}" y="${(y - 8).toFixed(1)}" fill="${c}">${list.length}</text>`;
     out += `<title>${haulerTitle(list)}</title></g>`;
   }
@@ -486,11 +486,13 @@ export function shipSpot(n: number, layer: number, k: number): { x: number; y: n
 /** Ships on the planet view are all one size (Tijmen 2026-12-18 "ships should all be of 1 class in planet view"):
  *  every hull drawn this many pixels long, whatever its class; the art tells them apart. */
 export const SHIP_LEN = 30;
+/** Freighters keep one pixel size instead, so each class is longer than the last. */
+const HAULER_PX = 1.7;
 /** The art scale that draws ship art `cls` SHIP_LEN long. */
 export const oneSize = (cls: string) => SHIP_LEN / Math.max(...(SHIP_ART[cls] ?? SHIP_ART.frigate).map((r) => r.length));
-/** A warship's pixel sprite centred on (x, y) at ring angle `a`, flying clockwise along its orbit (`flip`: the other way). */
-export function shipSprite(cls: string, color: string, x: number, y: number, scale: number, a: number, flip = false): string {
-  const art = SHIP_ART[cls] ?? SHIP_ART.frigate, w = art[0].length * scale, h = art.length * scale;
+/** A ship's pixel sprite (a class, or its art) centred on (x, y) at ring angle `a`, flying clockwise along its orbit (`flip`: the other way). */
+export function shipSprite(cls: string | string[], color: string, x: number, y: number, scale: number, a: number, flip = false): string {
+  const art = typeof cls === "string" ? SHIP_ART[cls] ?? SHIP_ART.frigate : cls, w = art[0].length * scale, h = art.length * scale;
   return `<image class="osprite" href="${spriteUrl(art, color, flip)}" x="${(x - w / 2).toFixed(1)}" y="${(y - h / 2).toFixed(1)}" width="${w}" height="${h}" transform="rotate(${upright(a)} ${x.toFixed(1)} ${y.toFixed(1)})"/>`;
 }
 

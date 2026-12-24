@@ -2,11 +2,11 @@
 // borders follow. Pure. See shared.ts for how several factions share a ring.
 //
 // - Units: every city and military district raises GROUND.raise infantry a month per level for its colony's garrison,
-//   up to GROUND.cap per city level (+ Barracks, military districts, a Military City); a new city or military district
+//   up to GROUND.cap per city level (+ Barracks, military districts, a Citadel); a new city or military district
 //   (and a city's new level) musters its base garrison at once (actions.ts), drafting POP.infantry pops per unit
 //   (POP.specialist per specialist), never below POP.reserve pops. A levy doubles the rate and keeps POP.levy.cap times
 //   the garrison.
-// - Recruiting (Tijmen 2026-12-18, 2026-12-24): a military district or Military City trains any kind of unit (TROOPS) its
+// - Recruiting (Tijmen 2026-12-18, 2026-12-24): a military district or Citadel trains any kind of unit (TROOPS) its
 //   planet has the building for (BuildingDef.unlocks); once trained they are drafted and stand on its block as a stack.
 //   Transports carry them off the ring (armies.ts).
 // - Mechs walk up cliffs, and with one in an attack the defender's cliff counts for nothing; artillery hits them hard.
@@ -25,7 +25,7 @@
 // - A colony with no city and no strength left falls: its blocks go to the side that beat it.
 import { sameWorld } from "./climate.ts";
 import { BUILDINGS, CITY, CLIFF, DAMAGE, DISTRICTS, GROUND, LEVELS, POP, RECRUIT, TECHS, TROOPS } from "./data.ts";
-import { buildingsOn, defenceOf, economy, FOCUS_BY_ID, focusMult, isMilitary, levelOf, logged, neighbours, ringDist, settle, structure, synergiesOf, techSum, TERRAIN_BY_ID, wound } from "./engine.ts";
+import { buildingsOn, defenceOf, economy, FOCUS_BY_ID, focusMult, isMilitary, levelOf, logged, neighbours, ringDist, settle, structure, synergiesOf, techSum, TERRAIN_BY_ID, bombShare, wound } from "./engine.ts";
 import type { Block, BuildingDef, DistrictDef, GameState, Stack, TroopId, TroopDef, Troops, UnitId } from "./types.ts";
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
@@ -146,7 +146,7 @@ export function unitLock(s: GameState, unit: UnitId): string | null {
 export function checkRecruit(s: GameState, block: number, unit: UnitId = "infantry"): string | null {
   const b = s.blocks[block];
   if (s.phase !== "colony" || !b || !own(b)) return "Only on your own land";
-  if (!isMilitary(b)) return "Troops are recruited at a military district or a Military City";
+  if (!isMilitary(b)) return "Troops are recruited at a military district or a Citadel";
   const lock = unitLock(s, unit);
   if (lock) return lock;
   if (trainingOn(s, block).length >= RECRUIT.queue) return "Training queue full";
@@ -156,7 +156,7 @@ export function checkRecruit(s: GameState, block: number, unit: UnitId = "infant
   for (const [k, v] of Object.entries(TROOP_BY_ID[unit].recruit.cost)) if (s.stock[k as keyof typeof s.stock] < (v ?? 0)) return `Needs ${v} ${k}`;
   return null;
 }
-/** Where the colony trains its next order soonest: the military district or Military City with the shortest line (then
+/** Where the colony trains its next order soonest: the military district or Citadel with the shortest line (then
  *  the highest level), or -1 with none. */
 export function recruitSite(s: GameState): number {
   const wait = (i: number) => trainingOn(s, i).reduce((t, x) => t + x.left, 0);
@@ -643,7 +643,7 @@ export function shell(views: GroundView[], atWar: (a: string, b: string) => bool
     f.state = sh.stack !== undefined ? { ...f.state, stacks: stacksOf(f.state).map((y) => (y.id === sh.stack ? takeLosses(y, sh.power) : y)) } : takeLosses(f.state, sh.power);
     // the shells land on somebody's ground: that block takes damage (damage.ts)
     const land = vs.find((v) => { const b = v.state.blocks[sh.block]; return !!b && !b.holder && (b.owned || !!b.taken); });
-    if (land) land.state = wound(land.state, sh.block, sh.power * DAMAGE.shell).s;
+    if (land) land.state = wound(land.state, sh.block, sh.power * DAMAGE.shell * bombShare(land.state, sh.block)).s;
   }
   return { views: vs.map((v) => ({ ...v, state: tidy(v.state) })), shells };
 }

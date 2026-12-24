@@ -39,7 +39,7 @@ export function unlocksOf(id: string): string[] {
   const out: string[] = [];
   for (const b of BUILDINGS) if (b.tech === id) out.push(`🏗 ${b.name} (${b.desc})`);
   for (const o of ORBITALS) if (o.tech === id) out.push(`🛰 ${o.name}`);
-  for (const h of HULLS) if ("tech" in h && h.tech === id) out.push(`🚚 ${h.name} hull (hold ${h.hold})`);
+  for (const h of HULLS) if (h.tech === id) out.push(`🚚 ${h.name}: hold ${h.hold}, ${h.perHop} mo a lane. Older freighters refit as they dock, ${h.refit.alloys}⚙ each`);
   for (const a of TERRAIN_ACTIONS) if (a.tech === id) out.push(`⛰ ${a.name}: ${a.desc}`);
   for (const t of TERRAIN) if (t.needsTech === id) out.push(`⛰ Districts on ${t.name.toLowerCase()}`);
   for (const b of TERRAIN_BONUSES) if (b.tech === id) out.push(`✦ ${b.desc}`);

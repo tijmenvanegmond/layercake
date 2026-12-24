@@ -3,9 +3,9 @@
 // pixel becomes a crisp curved tile. The canvas sits under the SVG ring, which keeps the hit areas, outlines,
 // synergy arcs and orbit. Animation frames tick 6 times a second of unpaused play; each block animates in its own short
 // bursts (blockFrame), so the ring never moves all at once.
-import { buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, isLandingSite, isTap, levelOf, maxLevelOf, slotsOf, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { BUILDING_BY_ID, buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, isLandingSite, isTap, levelOf, maxLevelOf, SLOTS, slotsOf, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { Block, Climate } from "../rules/types.ts";
-import { bandAt } from "../rules/climate.ts";
+import { bandAt, sealOf } from "../rules/climate.ts";
 import { CLIFF } from "../rules/data.ts";
 import { ui } from "./state.ts";
 import { $, svg } from "./util.ts";
@@ -116,6 +116,13 @@ const DISTRICT: Record<string, Sprite> = {
   // a walled compound under a radar dish that sweeps round (left, facing you, right, edge on), beacon on its own mast
   military: { rows: [...RADAR[0], ...COMPOUND], frames: RADAR.map((top) => [...top, ...COMPOUND]) },
 };
+/** Districts shut in against the climate (climate.ts sealOf): a buried city's domes, and greenhouses. */
+const SEALED: Record<"buried" | "glass", Sprite> = {
+  buried: { rows: ["..eeee..", ".ehhhhS.", "ehWhhWhS", "hhhhhhhS", "SkSkSkSk"] },
+  glass: { rows: ["..eeeee.", ".eccccce", "eccccccc", "eagagage", "egagagae", "SSSSSSSS"] },
+};
+/** Floors under a buried city on ground `s` rows high: one more per level, never down into the deposit seam. */
+const buriedFloors = (level: number, s: number) => Math.max(1, Math.min(4, level + 1, Math.floor((s - 10) / 2)));
 const BUILDING: Record<string, Sprite> = {
   observatory: { rows: ["..s..", ".vvv.", "vvSvv", "vvvvv", ".uWu.", ".uuu."] },
   spaceport: { rows: ["..e..", ".eee.", ".ePe.", ".eee.", ".eee.", "seees", "s.F.s", "sssss"] },
@@ -130,7 +137,15 @@ const BUILDING: Record<string, Sprite> = {
   refinery: { rows: ["....A", "....F", "....s", ".oo.s", "oooos", "oooos", "sSsSs"] },
   wind_turbine: { rows: TURBINE[0], frames: TURBINE, spin: true },
   power_plant: { rows: ["..e..", ".eee.", "vvvvv", "vYvYv", "vvvvv"], smoke: [[2, 5, "steam"]] },
+  // two tilted mirrors throwing the sun at a hot receiver between them
+  sun_mirrors: { rows: ["..A..", "..A..", "c.s.c", "ecsce", ".eSe.", "s.S.s", "sSSSs"] },
+  // a round furnace under a big burning lens
+  solar_furnace: { rows: [".ccc.", "cYYYc", "..Y..", "..Y..", "bAFAb", "bFFFb", "BbbbB"], smoke: [[0, 5, "smoke"]] },
+  // a frosted tower of cold computers, its status lights running
+  cryo_lab: { rows: ["..j..", ".eee.", "eccce", "eLcEe", "eccce", "eEcLe", "eccce", "hSSSh"] },
   vertical_farm: { rows: [".vvv.", ".lgl.", ".vvv.", ".gla.", ".vvv.", ".lgl.", ".vvv.", ".viv."] },
+  // a turbine hall on piles, its rotors turning in the tide
+  tidal: { rows: ["..L..", ".sss.", "sYsYs", "sssss", "S.S.S", "SjSjS"] },
   // a drill derrick over the bore, lava pumping up its middle, a hot beacon on top
   core_tap: { rows: ["..A..", "..s..", ".sFs.", ".sFs.", "s.F.s", "sSFSs", "SSFSS", "kFFFk"], smoke: [[0, 4, "steam"]] },
   // defences and barracks
@@ -175,17 +190,25 @@ const HULL = 9;
 /** Your empty, scanned land: blocks a district can go on, and blocks nothing can. */
 export interface Sites { open: number[]; closed: number[]; mending?: number[] }
 const NO_SITES: Sites = { open: [], closed: [] };
+/** What a building slot in the block's picture holds: a building, a free plot, one a later level opens, or an elevator's foot. */
+export type PlotKind = "building" | "free" | "locked" | "foot";
+type Box = { x0: number; x1: number; r0: number; r1: number };
+const newBox = (): Box => ({ x0: 1e9, x1: -1, r0: 1e9, r1: -1 });
+/** The block's picture (tileScene): block `at` is spread over three tiles, its district on the first and each building slot
+ *  on a plot of its own on the next two (`tile`, `col`). `boxes` is filled with where each part was drawn. */
+interface Scene { at: number; built: boolean; plots: { kind: PlotKind; id?: string; tile: number; col: number }[]; boxes: Box[] }
 /** Draw the strip for these blocks, lit by a sun at angle `light`; `colony` dims land you don't hold. Blocks in `dark`
  *  have no power: every light and window is out, nothing smokes or blinks, and the block sits a little darker.
  *  `tethers`: blocks with a space elevator overhead (its foot stands in the building slot, its cable runs up out of the strip).
  *  `heat`: what is left of the molten core (core.ts): the mantle dims as it cools and goes dark once it is dead.
  *  `sites`: closed ground (nothing can be built on it) is hatched and darker. */
-export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet", heat = 1, glows: Glow[] = [], sites: Sites = NO_SITES, climate?: Climate): Uint8ClampedArray {
+export function drawStrip(blocks: Block[], frame: number, light: number, colony: boolean, army: Soldier[] = [], dark: number[] = [], tethers: number[] = [], body = "planet", heat = 1, glows: Glow[] = [], sites: Sites = NO_SITES, climate?: Climate, scene?: Scene): Uint8ClampedArray {
   const n = blocks.length, W = n * TILE, buf = new Uint8ClampedArray(W * H * 4);
   const unlit = new Set(dark), closed = new Set(sites.closed), mending = new Set(sites.mending ?? []);
-  let f = 1, dim = 1, x0 = 0, out = false;
+  let f = 1, dim = 1, x0 = 0, out = false, mark: Box | null = null;
   const put = (x: number, row: number, col: string, raw: boolean) => {
     if (row < 0 || row >= H || x < 0 || x >= TILE) return;
+    if (mark) { mark.x0 = Math.min(mark.x0, x0 + x); mark.x1 = Math.max(mark.x1, x0 + x); mark.r0 = Math.min(mark.r0, row); mark.r1 = Math.max(mark.r1, row); }
     const c = rgb(col), t = raw ? 1 : (0.3 + 0.7 * f) * dim, o = ((H - 1 - row) * W + x0 + x) * 4;
     buf[o] = raw ? c[0] : NIGHT[0] + (c[0] - NIGHT[0]) * t; buf[o + 1] = raw ? c[1] : NIGHT[1] + (c[1] - NIGHT[1]) * t; buf[o + 2] = raw ? c[2] : NIGHT[2] + (c[2] - NIGHT[2]) * t; buf[o + 3] = 255;
   };
@@ -209,8 +232,10 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
   /** A rising puff column: smoke, steam or ash drifting up from (x, row). */
   const puff = (x: number, row: number, kind: string, k0 = 0) => {
     if (out) return;
+    const hold = mark; mark = null; // smoke is no part of a building's box
     const col = kind === "steam" ? P.steam : kind === "ash" ? P.ash : kind === "soot" ? P.soot : P.smoke;
     for (let k = 0; k < 3; k++) { const p = (cf + k * 2 + k0) % 6; px(x + (p >> 1) * (k0 % 2 ? -1 : 1) * (p > 3 ? 1 : 0) + (p > 3 ? 1 : 0), row + p, col); }
+    mark = hold;
   };
   const sprite = (sp: Sprite, x: number, row: number) => {
     const step = sp.spin ? Math.floor((cf * (1 + Math.max(0, hgt))) / 4) : Math.floor(cf / 2);
@@ -245,7 +270,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     x0 = i * TILE; seed = i; bf = blockFrame(i, b); cf = colony && !b.owned ? 0 : ambient(i); hgt = b.height;
     const a = Math.PI + (2 * Math.PI * i) / n;
     // a ring habitat has no sun of its own: lit evenly by its mirrors
-    f = body === "ring" ? 0.9 : Math.max(0, Math.cos(a - light)) * 0.55 + 0.45;
+    f = scene ? 1 : body === "ring" ? 0.9 : Math.max(0, Math.cos(a - light)) * 0.55 + 0.45;
     night = f < 0.65;
     out = unlit.has(i);
     dim = (colony && !b.owned ? 0.72 : 1) * (out ? 0.55 : 1) * (closed.has(i) ? 0.72 : 1);
@@ -350,13 +375,9 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     if (!seen) return;
     // ---- a Core Tap's bore: a lined shaft from under its building down through the crust to the mantle, lava rising up it
     // (all the way through the mantle: drawCore carries it a little way into the core)
-    if (isTap(b)) for (let r = 0; r < s; r++) {
-      px(12, r, P.steel2); px(14, r, P.steel2);
-      if (heat <= 0 || out) px(13, r, P.dark);
-      else glow(13, r, (r - frame) % 4 === 0 ? P.lava2 : r < 7 ? MANTLE[1] : P.lava);
-    }
+    if (isTap(b)) bore(11);
     // ---- terrain features
-    const t = b.terrain, built = !!b.district;
+    const t = b.terrain, built = !!b.district || !!scene?.built;
     if (t === "water") for (let x = 0; x < TILE; x++) { px(x, s - 1, (x + bf) % 6 === 0 ? P.foam : P.water); if ((x + bf) % 5 === 0) px(x, s - 2, P.water); }
     if (t === "shelf") { for (let x = 0; x < TILE; x++) if (hash(X(x) * 3) < 0.2) px(x, s - 1, P.ice2); if (!built) glow((bf * 5) % 16, s - 1, "#ffffff", bf % 5 === 0); }
     if (t === "salt_flat" && !built) for (let x = 0; x < TILE; x++) if (hash(X(x) * 11) < 0.25) px(x, s - 1, P.salt_flat2);
@@ -396,8 +417,8 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       for (const [x, r] of [[7, 11], [8, 11], [7, 9], [6, 7], [9, 8], [10, 5], [5, 4]]) glow(x, s + r, (bf + x + r) % 3 ? P.lava : P.lava2);
       puff(7, s + 12, "ash", 0); puff(8, s + 13, "ash", 3);
     }
-    if (t === "ice") for (const [x, h] of [[3, 4], [7, 7], [11, 5], [14, 3]]) for (let r = 0; r < h; r++) for (let dx = -1; dx <= 1; dx++) if (Math.abs(dx) <= (h - r) / 2) px(x + dx, s + r, dx < 0 ? P.ice : P.ice2);
-    if (t === "ice") { const g = (bf * 3) % 16; glow(g, s + 2, "#ffffff", (bf % 4) === 0); }
+    if (t === "ice" && !built) for (const [x, h] of [[3, 4], [7, 7], [11, 5], [14, 3]]) for (let r = 0; r < h; r++) for (let dx = -1; dx <= 1; dx++) if (Math.abs(dx) <= (h - r) / 2) px(x + dx, s + r, dx < 0 ? P.ice : P.ice2);
+    if (t === "ice" && !built) { const g = (bf * 3) % 16; glow(g, s + 2, "#ffffff", (bf % 4) === 0); }
     if (t === "swamp") {
       for (let x = 1; x < 15; x++) if (hash(i + x) > 0.45) px(x, s - 1, P.swamp2);
       for (const x of [3, 6, 10, 13]) for (let r = 0; r < 2 + (x % 3); r++) px(x + (r > 1 && (bf + x) % 2 ? 1 : 0), s + r, "#8a9a50");
@@ -442,13 +463,19 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     }
     // ---- district (cols 3-10, or centred without a building), building (cols 11-15)
     const d = b.district, two = slotsOf(b) > 1, dx = buildingsOn(b).length || two || tethers.includes(i) ? 3 : 5;
+    if (scene && d) mark = scene.boxes[0] = newBox();
+    const seal = sealOf(blocks, i, climate);
     if (d === "city" && isLandingSite(b)) lander(dx);
+    else if (seal?.kind === "buried") buried(b.level ?? 1, dx);
+    else if (seal) glasshouse(dx);
     else if (d === "city") city(b.level ?? 1, dx);
     else if (d && DISTRICT[d]) {
       if (d === "farm") for (let x = 0; x < TILE; x++) px(x, s, (x + bf) % 3 ? P.crop : P.crop2);
       sprite(DISTRICT[d], dx, s);
     } else if (d) rect(dx, s, 8, 3, DISTRICT_BY_ID[d]?.color ?? P.wall);
+    mark = null;
     // the district's level: a 2-pixel gold pip per level above 1 up its left edge (a red cap at the top level)
+    const plots = scene?.plots.map((q, k) => ({ ...q, box: k + 1 })).filter((q) => (scene.at + q.tile) % n === i) ?? [];
     if (d) for (let k = 0, L = levelOf(b); k < L - 1; k++) for (const c of [dx - 3, dx - 2]) glow(c, s + 1 + k * 2, k === maxLevelOf(b) - 2 ? P.red : P.lit);
     // an upgraded district stacks its second building on the first (on a steel deck), or on the arcology's roof
     const both = buildingsOn(b).filter((x) => x === "arcology" || !!BUILDING[x]);
@@ -456,16 +483,41 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     if (stack > s && both.length) { for (let c = 11; c < 16; c++) px(c, stack, P.steel2); stack += 1; }
     both.sort((x, y) => +(y === "arcology") - +(x === "arcology")).forEach((id, k) => {
       if (k) { for (let c = 11; c < 16; c++) px(c, stack, P.steel2); stack += 1; }
-      if (id === "arcology") { arcology(); stack = s + 20; } else { sprite(BUILDING[id], 11, stack); stack += BUILDING[id].rows.length; }
+      if (id === "arcology") { arcology(11); stack = s + 20; } else { sprite(BUILDING[id], 11, stack); stack += BUILDING[id].rows.length; }
     });
     // an upgraded district with its second slot still free: an empty steel deck waits for it
-    if (two && both.length < slotsOf(b) && d) for (let c = 11; c < 16; c++) px(c, stack, c % 2 ? P.steel : P.steel2);
-    if (tethers.includes(i)) anchor();
+    if (two && both.length < slotsOf(b) && d && !scene) for (let c = 11; c < 16; c++) px(c, stack, c % 2 ? P.steel : P.steel2);
+    if (tethers.includes(i) && !scene) anchor(11);
+    if (scene) {
+      for (const q of plots) { mark = scene.boxes[q.box] = newBox(); plot(q.kind, q.id, q.col); mark = null; }
+    }
 
+    /** One building slot of the block's picture. */
+    function plot(kind: PlotKind, id: string | undefined, x: number) {
+      if (kind === "foot") anchor(x);
+      else if (id === "arcology") arcology(x);
+      else if (id && BUILDING[id]) { if (BUILDING_BY_ID[id]?.core) bore(x); sprite(BUILDING[id], x, s); }
+      else {
+        // a steel deck: free, with a plus over it between corner posts, or fenced off until the district has grown
+        for (let c = 0; c < 5; c++) px(x + c, s, c % 2 ? P.steel : P.steel2);
+        const lit = kind === "free" ? P.lit : P.dark, sign = kind === "free" ? [".....", "..#..", ".###.", "..#..", "....."] : ["..#..", ".#.#.", ".###.", ".###.", "....."];
+        for (const c of [0, 4]) for (const r of [1, 2, 6, 7]) if (kind === "free" || r < 3) glow(x + c, s + r, lit);
+        if (kind === "free") for (const c of [1, 3]) glow(x + c, s + 7, lit);
+        sign.forEach((line, k) => { for (let c = 0; c < 5; c++) if (line[c] === "#") glow(x + c, s + 6 - k, kind === "free" ? lit : P.steel2); });
+      }
+    }
+    /** A Core Tap's shaft, under the building standing at column x. */
+    function bore(x: number) {
+      for (let r = 0; r < s; r++) {
+        px(x + 1, r, P.steel2); px(x + 3, r, P.steel2);
+        if (heat <= 0 || out) px(x + 2, r, P.dark);
+        else glow(x + 2, r, (r - frame) % 4 === 0 ? P.lava2 : r < 7 ? MANTLE[1] : P.lava);
+      }
+    }
     /** The elevator's foot: an anchor house in the building slot (its cable is drawn behind the district). */
-    function anchor() {
+    function anchor(x: number) {
       const foot = ["..s..", ".sSs.", "wSsSw", "SSkSS", "SSSSS"];
-      foot.forEach((line, r) => { for (let c = 0; c < 5; c++) { const ch = line[c]; if (ch !== ".") px(11 + c, s + foot.length - 1 - r, ch === "s" ? P.steel : ch === "S" ? P.steel2 : ch === "w" ? P.lit : P.dark); } });
+      foot.forEach((line, r) => { for (let c = 0; c < 5; c++) { const ch = line[c]; if (ch !== ".") px(x + c, s + foot.length - 1 - r, ch === "s" ? P.steel : ch === "S" ? P.steel2 : ch === "w" ? P.lit : P.dark); } });
     }
 
     function city(level: number, x: number) {
@@ -490,6 +542,27 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       }
       // a little shuttle hopping between the towers
       if (level >= 2 && !out) { const p = bf % 8; glow(x + p, s + 3 + level * 2 + (p % 2), P.lit, true); }
+    }
+    /** A buried city (climate.ts sealOf): armoured domes half sunk in the ground, and under them its floors of lit rooms
+     *  cut into the rock round a lift shaft, a floor more per level (never down into the deposit seam). */
+    function buried(level: number, x: number) {
+      const floors = buriedFloors(level, s);
+      for (let f = 0; f <= floors; f++) for (let c = -1; c < 9; c++) {
+        const r = s - 4 - f * 2, on = hash(i * 9 + (f * 9 + c) * 5) > 0.2;
+        px(x + c, r + 1, P.steel2);
+        if (f === floors) continue;
+        if (c === 3 || c === 4) glow(x + c, r, c === 3 && (bf + f) % 4 === 0 ? P.white : P.glass2);
+        else if (c % 3 === 1) px(x + c, r, P.wall2);
+        else glow(x + c, r, on ? P.lit : "#6a4a30", on);
+      }
+      for (let r = s - 2; r < s; r++) { px(x + 3, r, P.glass2); px(x + 4, r, P.steel2); }
+      sprite(SEALED.buried, x, s);
+    }
+    /** Greenhouses (climate.ts sealOf): the farm under one long glass roof, warm light inside. */
+    function glasshouse(x: number) {
+      sprite(SEALED.glass, x, s);
+      glow(x + 4, s + 3, P.lit);
+      puff(x + 7, s + SEALED.glass.rows.length - 1, "steam", 1);
     }
     /** A Landing Site: the colony ship (the build menu's rocket, as in orbit) standing nose up on its fins, porthole
      *  lit at night, beacon blinking, its engine still warm, and a hydroponics bed at its foot. */
@@ -520,15 +593,15 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       for (let c = 2; c < 6; c++) px(x + c, s - 1, P.dark);
       for (const c of [-2, -1]) { px(x + c, s, (bf + c) % 3 ? P.crop : P.crop2); px(x + c, s + 1, P.crop2); }
     }
-    function arcology() {
+    function arcology(x: number) {
       const h = 18;
       for (let r = 0; r < h; r++) for (let c = 0; c < 3; c++) {
         const w = r > h - 4 ? (c === 1 ? 1 : 0) : 1;
         if (!w) continue;
-        if (c === 1 && r % 3 === 1) glow(12 + c, s + r, P.glass, true);
-        else px(12 + c, s + r, c === 2 ? "#7890c8" : "#a8c0ff");
+        if (c === 1 && r % 3 === 1) glow(x + 1 + c, s + r, P.glass, true);
+        else px(x + 1 + c, s + r, c === 2 ? "#7890c8" : "#a8c0ff");
       }
-      px(13, s + h, P.steel); glow(13, s + h + 1, P.glass, cf % 2 === 0);
+      px(x + 2, s + h, P.steel); glow(x + 2, s + h + 1, P.glass, cf % 2 === 0);
     }
     // ---- devastation (damage.ts): cracks and soot over what stands, the worse the more; badly hit blocks smoke and
     // burn, a ruin is a heap of rubble; a block being repaired gets scaffolding and a blinking work light
@@ -776,6 +849,109 @@ export function tileArt(i: number): string {
   url = tileCv.toDataURL();
   tiles.set(key, url);
   return url;
+}
+
+// ------------------------------------------------------------------ one block across the whole menu
+/** One thing in the block's picture: where it stands, in percent of the picture. */
+export interface ScenePart { slot: number; kind: "district" | PlotKind; id?: string; x: number; y: number; w: number; h: number }
+export interface TileScene { url: string; w: number; h: number; parts: ScenePart[] }
+const scenes = new Map<string, TileScene>();
+/** Three tiles across; rows of the seam kept below the cut, and of the ground above it. */
+const SCENE_TILES = 3, SEAM = 7, TOPSOIL = 4;
+/** Block i as a wide picture (Tijmen 2026-12-24: "a full width (of menu) sprite of the tile with hoverable buildings"): its
+ *  own ground with the deposit seam under it (the rock between is cut out), the district, and every building slot side by
+ *  side. It shows the ring as drawn, so a hovered order stands in it already. `air` rows of sky; null before the ring is drawn. */
+export function tileScene(i: number, air: number): TileScene | null {
+  if (!current || i < 0 || i >= current.blocks.length) return null;
+  const c = current, key = `${c.ver}:${i}:${air}`, old = scenes.get(key);
+  if (old) return old;
+  if (scenes.size > 32) scenes.clear();
+  const n = c.blocks.length, W = n * TILE, b = c.blocks[i], foot = c.tethers.includes(i);
+  const most = b.district ? slotsOf({ ...b, level: maxLevelOf(b) }) : 0, spots = [[[1, 5]], [[1, 5], [2, 3]], [[1, foot ? 5 : 1], [1, foot ? 11 : 10], [2, 5]]][most - 1] ?? [];
+  const plots = spots.map(([tile, col], k) => {
+    const id = b[SLOTS[k]] ?? undefined;
+    return { tile, col, id, kind: (id ? "building" : k === 0 && foot ? "foot" : k < slotsOf(b) ? "free" : "locked") as PlotKind };
+  });
+  const bare: Block = { ...b, building: null, building2: null, building3: null }, land: Block = { ...bare, district: null };
+  const all = (xs: number[] | undefined) => (xs?.includes(i) ? c.blocks.map((_, k) => k) : []);
+  const scene: Scene = { at: i, built: !!b.district, plots, boxes: [] };
+  const strip = drawStrip(c.blocks.map((_, k) => (k === i ? bare : land)), 0, 0, false, [], all(c.dark), foot ? [(i + 1) % n] : [], c.body, c.heat, [],
+    { open: [], closed: all(c.sites.closed), mending: (c.sites.mending ?? []).filter((k) => k === i) }, c.climate, scene);
+  const g = surfaceRow(b.vision >= 1 ? b.height : 1), wet = b.vision >= 1 && (b.terrain === "water" || b.terrain === "shelf");
+  const s = wet && c.climate ? Math.max(g, surfaceRow(c.climate.sea)) : g, dug = sealOf(c.blocks, i, c.climate)?.kind === "buried" ? 4 + 2 * buriedFloors(levelOf(b), s) : TOPSOIL, cut = Math.min(s - dug, g - 2);
+  const ground = Array.from({ length: s }, (_, r) => r).filter((r) => (c.body === "ring" ? r >= s - HULL : (r > 0 && r <= SEAM) || r >= cut));
+  const w = SCENE_TILES * TILE, h = ground.length + air, img = new ImageData(w, h);
+  for (let y = 0; y < h; y++) {
+    const r = y < air ? s + air - 1 - y : ground[h - 1 - y];
+    if (r < H) for (let x = 0; x < w; x++) { const o = ((H - 1 - r) * W + ((i * TILE + x) % W)) * 4; img.data.set(strip.subarray(o, o + 4), (y * w + x) * 4); }
+  }
+  const cv = document.createElement("canvas");
+  cv.width = w; cv.height = h; cv.getContext("2d")!.putImageData(img, 0, 0);
+  const parts = scene.boxes.flatMap((q, k): ScenePart[] => {
+    if (q.x1 < 0) return [];
+    // columns count from this block's own edge, round the seam of the ring; a pixel of room all round
+    const x = Math.max(0, ((q.x0 - i * TILE + W) % W) - 1), x2 = Math.min(w, ((q.x1 - i * TILE + W) % W) + 2), y = Math.max(0, s + air - 2 - q.r1), y2 = Math.min(h, s + air + 1 - Math.max(s, q.r0));
+    return [{ slot: k - 1, kind: k ? plots[k - 1].kind : "district", id: k ? plots[k - 1].id : b.district ?? undefined, x: (100 * x) / w, y: (100 * y) / h, w: (100 * (x2 - x)) / w, h: (100 * (y2 - y)) / h }];
+  });
+  const made = { url: cv.toDataURL(), w, h, parts };
+  scenes.set(key, made);
+  return made;
+}
+
+/** Blocks each side in the skyline, and its rows of sky and of ground. */
+const SKYLINE = { side: 3, air: 21, ground: 5 };
+/** The ring round block i as a flat skyline with it in the middle: what an orbit slot hangs over. "" before the ring is drawn. */
+export function skyline(i: number): string {
+  if (!current || i < 0 || i >= current.blocks.length) return "";
+  const c = current, key = `sky:${c.ver}:${i}`, old = tiles.get(key);
+  if (old) return old;
+  const n = c.blocks.length, W = n * TILE, b = c.blocks[i], w = (2 * SKYLINE.side + 1) * TILE, h = SKYLINE.air + SKYLINE.ground;
+  const strip = drawStrip(c.blocks, 0, Math.PI + (2 * Math.PI * i) / n, c.colony, [], c.dark, c.tethers, c.body, c.heat, [], c.sites, c.climate);
+  const top = surfaceRow(b.vision >= 1 ? b.height : 1) + SKYLINE.air, img = new ImageData(w, h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const r = top - 1 - y, o = ((H - 1 - r) * W + ((i - SKYLINE.side) * TILE + x + W * 8) % W) * 4;
+    if (r < H) img.data.set(strip.subarray(o, o + 4), (y * w + x) * 4);
+  }
+  const cv = document.createElement("canvas");
+  cv.width = w; cv.height = h; cv.getContext("2d")!.putImageData(img, 0, 0);
+  const url = cv.toDataURL();
+  tiles.set(key, url);
+  return url;
+}
+
+// ------------------------------------------------------------------ pictures for the build cards
+export interface Pic { url: string; w: number; h: number }
+const pics = new Map<string, Pic>();
+/** A city as a small skyline (2: the specialization's flag). */
+const CITY_PIC = ["....s...", "....s...", "..uwww..", "..uWwW..", "vvuwwwuu", "vWuWwWuW", "vvuwwwuu", "vWuWwWuW"];
+const FLAG_PIC = ["....s22.", "....s22.", ...CITY_PIC];
+const ARCOLOGY_PIC = ["..A..", "..3..", ".334.", ".3c4.", ".334.", ".3c4.", ".334.", ".3c4.", ".334.", ".3c4."];
+function paint(key: string, w: number, h: number, put: (g: CanvasRenderingContext2D) => void): Pic {
+  let p = pics.get(key);
+  if (!p) {
+    const cv = document.createElement("canvas");
+    cv.width = w; cv.height = h; put(cv.getContext("2d")!);
+    pics.set(key, p = { url: cv.toDataURL(), w, h });
+  }
+  return p;
+}
+/** A district's or building's own sprite as it stands on the ring, alone; `flag` colours a specialized city's. null if it has none. */
+export function structurePic(id: string, flag = ""): Pic | null {
+  const rows = id === "buried" || id === "glass" ? SEALED[id].rows : id === "city" ? (flag ? FLAG_PIC : CITY_PIC) : id === "arcology" ? ARCOLOGY_PIC : (DISTRICT[id] ?? BUILDING[id])?.rows;
+  if (!rows) return null;
+  const col: Record<string, string> = { ...PAL, ...GLOW, W: P.win, "2": flag, "3": "#a8c0ff", "4": "#7890c8" };
+  return paint(`${id}:${flag}`, rows[0].length, rows.length, (g) => rows.forEach((line, y) => [...line].forEach((ch, x) => {
+    if (ch !== ".") { g.fillStyle = col[ch] ?? ALT[ch]?.[0] ?? P.wall; g.fillRect(x, y, 1, 1); }
+  })));
+}
+/** A patch of bare ground of this terrain and height: what shaping the land leaves. */
+export function groundPic(terrain: string, height: number): Pic {
+  const up = 6, down = 4, s = surfaceRow(height);
+  return paint(`ground:${terrain}:${height}`, TILE, up + down, (g) => {
+    const b = { terrain, height, deposit: "none", vision: 2, district: null, building: null, owned: true, border: 0, growth: 0 } as Block;
+    const strip = drawStrip([b], 0, Math.PI, false);
+    g.putImageData(new ImageData(new Uint8ClampedArray(strip.subarray((H - s - up) * TILE * 4, (H - s + down) * TILE * 4)), TILE, up + down), 0, 0);
+  });
 }
 
 function loop() { draw(); requestAnimationFrame(loop); }

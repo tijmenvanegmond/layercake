@@ -1,6 +1,6 @@
 // Export and import saves from the options popover: download a .lcsave file, copy a save code, load a file or a pasted
 // code. A loaded save replaces the game in play, so that game is kept aside once and can be gone back to.
-import { packSave, readSave, saveCode, saveName, FILE_EXT } from "./savefile.ts";
+import { packSave, readSave, saveCode, saveName, FILE_EXT, TEXT_EXT } from "./savefile.ts";
 import { importSave, save, SAVE_KEY, SAVE_VERSION, ui } from "./state.ts";
 import type { Save } from "./state.ts";
 import { render } from "./render.ts";
@@ -15,35 +15,64 @@ export const hasBefore = () => { try { return !!localStorage.getItem(BEFORE_KEY)
 export const saveRows = () => `<h3>Save file</h3><div class="optrow">`
   + `<button data-save-down title="A file to keep, or to send for a bug report">⬇ Download save</button>`
   + `<button data-save-copy title="The save as one line of text, to paste in a message">Copy save code</button>`
-  + `<button data-save-up title="Load a ${FILE_EXT} file (or a saved .json)">⬆ Load save file</button>`
+  + `<button data-save-up title="Load a downloaded save (${FILE_EXT}, ${TEXT_EXT} or .json)">⬆ Load save file</button>`
   + `<input id="save-code" placeholder="…or paste a save code here" autocomplete="off" spellcheck="false">`
   + (hasBefore() ? `<button data-save-undo title="The game you had before the last load">↩ Back to the game before loading</button>` : "")
   + `</div><small class="dim">Save v${SAVE_VERSION}, month ${ui.empire.month ?? 0}</small>`;
 
 const packed = () => packSave(ui.empire, ui.colony, new Date().toISOString());
 
+/** Saving a file from a published artifact: its viewer blocks plain downloads and offers this instead (its page must
+ *  declare the `downloads` capability). Null where the viewer can't, or when it doesn't answer. */
+type Downloads = { save(file: { filename: string; data: string }): Promise<unknown> };
+const claude = (window as { claude?: { use?(name: "downloads"): Promise<Downloads | null> } }).claude;
+const inViewer = !!claude || window.parent !== window;
+/** Asked for at the start, because the answer can take a while. */
+const viewerDownloads: Promise<Downloads | null> = Promise.resolve(claude?.use?.("downloads") ?? null).catch(() => null);
+const soon = <T>(p: Promise<T | null>) => Promise.race([p, new Promise<null>((done) => setTimeout(() => done(null), 4000))]);
+
 async function download() {
   save();
-  const bytes = await packed();
+  const month = ui.empire.month ?? 0, bytes = await packed();
+  if (inViewer) return downloadInViewer(saveName(month, TEXT_EXT), saveCode(bytes));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/gzip" }));
-  a.download = saveName(ui.empire.month ?? 0);
+  a.download = saveName(month);
   a.click(); // (not put in the page: a click there would close the popover)
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
   sfx.good(); toast(`⬇ Saved ${a.download} (${kb(bytes.length)})`, "good");
 }
 
+/** The viewer only lets known file types through, so the save goes out as its code in a text file. */
+async function downloadInViewer(filename: string, code: string) {
+  const downloads = await soon(viewerDownloads);
+  if (!downloads) return giveCode(code, "Downloads don't work here. ");
+  try {
+    await downloads.save({ filename, data: code });
+    sfx.good(); toast(`⬇ Saved ${filename} (${kb(code.length)})`, "good");
+  } catch (err) {
+    const why = (err as { code?: string } | null)?.code;
+    if (why === "declined") toast("Download cancelled", "info");
+    else if (why === "rate_limited") toast("A download is already waiting: answer that one, or try again in a moment", "info", 6000);
+    else await giveCode(code, "The download failed. ");
+  }
+}
+
 async function copy() {
   save();
-  const code = saveCode(await packed());
+  await giveCode(saveCode(await packed()));
+}
+
+/** The save code on the clipboard (`why`: what didn't work before it came to this). */
+async function giveCode(code: string, why = "") {
   try {
     await navigator.clipboard.writeText(code);
-    sfx.good(); toast(`Save code copied (${kb(code.length)}): paste it anywhere`, "good");
+    sfx.good(); toast(`${why}Save code copied (${kb(code.length)}): paste it anywhere`, "good", why ? 6000 : undefined);
   } catch {
     // no clipboard here (a sandboxed page): leave the code in the box, picked, for Ctrl+C
     const box = $("save-code") as HTMLInputElement;
     box.value = code; box.focus(); box.select();
-    toast("Copying was blocked: the code is in the box, press Ctrl+C", "info", 6000);
+    toast(`${why}Copying was blocked: the code is in the box, press Ctrl+C`, "info", 6000);
   }
 }
 

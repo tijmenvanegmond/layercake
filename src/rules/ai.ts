@@ -1,14 +1,14 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
 import { shiftSoon } from "./climate.ts";
-import { CITY_FOCI, CLIMATE, CORE, DISTRICTS, FLIGHT, FREIGHTER, HAPPY, LEVELS, MARKET, ORBITALS, POP, RECRUIT, TECHS, TERRAIN_ACTIONS } from "./data.ts";
-import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, hoverOver, isMilitary, launchCapacity, levelOf, LIFTABLE, linksAt, maxLevelOf, orbitLinkChange, order, planOf, setLift, setPlan, setPower } from "./engine.ts";
+import { BUILDINGS, CITY_FOCI, CLIMATE, CORE, DISTRICTS, FLIGHT, FREIGHT, HAPPY, LEVELS, MARKET, ORBITALS, POP, RECRUIT, TECHS, TERRAIN_ACTIONS } from "./data.ts";
+import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, hoverOver, isMilitary, launchCapacity, levelOf, LIFTABLE, linksAt, maxLevelOf, orbitLinkChange, order, picksSpec, planOf, setLift, setPlan, setPower, specialized, unlocksOf } from "./engine.ts";
 import type { Economy } from "./engine.ts";
 import type { Action, Block, GameState, Mult, Output, Resource, TroopId, Yield } from "./types.ts";
 import { checkRecruit, demobilise, recruit, recruitSite, standDown, unlockedBy } from "./ground.ts";
 import { happiness } from "./pops.ts";
 import { sysOf, travelTime } from "./galaxy.ts";
-import { addRoute, checkRoute, hullsAt } from "./logistics.ts";
+import { addRoute, checkRoute, holdAt, hullsAt } from "./logistics.ts";
 import type { Route } from "./logistics.ts";
 import { hostOf, market, PLAYER, spare, tariff } from "./trade.ts";
 import type { Empire } from "./empire.ts";
@@ -65,7 +65,7 @@ export function aiMonth(s: GameState, armed = false, plan?: boolean): GameState 
   else if (s.levy && (!armed || (unrest >= HAPPY.ai.levyOff && !s.scars))) s = demobilise(s); // never while fighting at home
   if (armed && !s.queue.some((o) => (o.action.kind === "building" && DEFENCES.includes(o.action.id)) || (o.action.kind === "district" && o.action.id === "military"))) {
     const have = new Set(s.blocks.filter((b) => b.owned && !b.holder).flatMap(buildingsOn));
-    const todo = DEFENCES.filter((x) => !have.has(x));
+    const todo = DEFENCES.filter((x) => !have.has(x) && (!BUILDING_BY_ID[x].spec || specialized(s, BUILDING_BY_ID[x].spec!)));
     let placed = false;
     for (const id of todo) {
       const k = s.blocks.findIndex((_, block) => !check(s, { kind: "building", id, block }));
@@ -154,7 +154,7 @@ export function aiSwitch(s: GameState): GameState {
 }
 
 /** Buildings the AI puts on free slots for its economy (defences go up in aiMonth's armed step). */
-const ECONOMY_BUILDINGS = ["foundry", "smelter", "refinery", "recycler", "hydroponics", "purifier", "power_plant", "wind_turbine", "tidal", "battery", "lab", "observatory", "arcology", "park", "vertical_farm", "core_tap", "spaceport"];
+const ECONOMY_BUILDINGS = ["foundry", "smelter", "refinery", "recycler", "hydroponics", "purifier", "power_plant", "wind_turbine", "tidal", "sun_mirrors", "solar_furnace", "cryo_lab", "battery", "lab", "observatory", "arcology", "park", "vertical_farm", "core_tap", "spaceport"];
 /** Orbital structures it builds for its economy, in either layer (shipyards, depots and guns have their own rules). */
 const ECONOMY_ORBITALS = ORBITALS.filter((o) => ["solar", "habitat", "zero_g", "elevator"].includes(o.kind));
 const GOODS: Output[] = ["minerals", "food", "alloys", "research", "energy"];
@@ -210,7 +210,7 @@ function linkGain(blocks: Block[], k: number, as: Block, techs: readonly string[
   return sum(blocks.map((b, i) => (i === k ? as : b))) - sum(blocks);
 }
 /** Everything it could build on this colony with enough goods: districts on free land, levels, buildings in free
- *  slots, a focus for a grown city, and economy structures in both orbit layers. Cheap filters first, then the rules.
+ *  slots, a specialization for a grown city, and economy structures in both orbit layers. Cheap filters first, then the rules.
  *  `sites` per kind (the first ones round the ring), only the kinds in `keys` if given. */
 /** Good orbit links less bad ones that an orbital in this slot would add. */
 function orbitLinkGain(orbit: (string | null)[][], block: number, layer: number, id: string): number {
@@ -219,6 +219,23 @@ function orbitLinkGain(orbit: (string | null)[][], block: number, layer: number,
   const { made, lost } = orbitLinkChange(orbit, block, layer, id), v = (l: typeof made) => l.reduce((t, x) => t + (x.synergy.bad ? -1 : 1), 0);
   return v(made) - v(lost);
 }
+/** The specializations worth weighing for a city here, best first: what each makes itself plus what its buildings would
+ *  add on the districts this colony has, in goods it needs (`needs`). One it already has a city of counts for little. At
+ *  war (or arming) a Citadel comes first: the heavy defences and tanks are behind it. */
+export function specPicks(s: GameState, armed = false, w = needs(s, economy(s))): string[] {
+  const mine = s.blocks.filter((b) => b.owned && !b.holder && b.district);
+  const worth = (x: { add?: Yield; mult?: Mult }) => Object.entries(x.add ?? {}).reduce((t, [k, v]) => t + (k === "workers" ? 0 : v! * (w[k as Output] ?? 0)), 0)
+    + Object.entries(x.mult ?? {}).reduce((t, [k, v]) => t + 4 * v! * (w[k as Output] ?? 0), 0);
+  const v = (f: (typeof CITY_FOCI)[number]) => {
+    if (f.military) return armed && !specialized(s, f.id) ? Infinity : -Infinity;
+    if (specialized(s, f.id)) return 0.3 * worth(f.effect);
+    return worth(f.effect) + (f.credits ?? 0) * 0.8 + (f.happy ? 0.5 : 0) + BUILDINGS.filter((x) => x.spec === f.id && !x.core && (!x.tech || s.techs.includes(x.tech)))
+      .reduce((t, x) => t + Math.max(0, worth(x.effect)) * mine.filter((b) => x.districts.includes(b.district!)).length, 0);
+  };
+  return CITY_FOCI.map((f) => ({ id: f.id, v: v(f) })).filter((x) => x.v > -Infinity).sort((a, b) => b.v - a.v).map((x) => x.id);
+}
+/** Specializations it weighs properly (specPicks finds them). */
+const SPEC_TRIES = 2;
 function options(s: GameState, armed: boolean, sites = 1, keys?: Set<string>, only?: number): { a: Action; key: string }[] {
   const rich = richOf(s), out: { a: Action; key: string }[] = [], seen = new Map<string, number>();
   const add = (a: Action, key: string) => {
@@ -235,16 +252,22 @@ function options(s: GameState, armed: boolean, sites = 1, keys?: Set<string>, on
   // a sea about to rise (climate.ts): no new Core Taps to hurry it, and nothing new on the ground it will take
   const shift = shiftSoon(s), wary = !!shift && shift.months < CLIMATE.aiWary;
   const doomed = (b: Block) => wary && /rises/.test(shift!.what) && b.terrain !== "water" && b.height === s.climate!.sea;
+  let tries: string[] | undefined;
+  const specs = () => (tries ??= specPicks(s, armed).slice(0, SPEC_TRIES));
   s.blocks.forEach((b, k) => {
     if (!b.owned || b.holder || (only !== undefined && k !== only)) return;
     if (!b.district && doomed(b)) return;
     if (!b.district) { for (const id of ["farm", "energy", "mine", "industry", "city"]) site({ kind: "district", id, block: k }, id, k, { ...b, district: id, level: 1 }); return; }
-    if (only === undefined && b.district !== "military" && levelOf(b) < maxLevelOf(b)) ground.push({ a: { kind: "upgrade", block: k }, key: `up ${b.district}`, v: 0 });
+    if (only === undefined && b.district !== "military" && levelOf(b) < maxLevelOf(b)) {
+      if (picksSpec(b)) for (const f of specs()) ground.push({ a: { kind: "upgrade", block: k, focus: f }, key: `spec ${f}`, v: 0 });
+      else ground.push({ a: { kind: "upgrade", block: k }, key: `up ${b.district}`, v: 0 });
+    }
     const free = freeSlot(b);
     // no new Core Taps once the core has cooled this far (the ones standing keep drawing it down)
     if (free >= 0) for (const id of ECONOMY_BUILDINGS) if (BUILDING_BY_ID[id].districts.includes(b.district) && (id !== "core_tap" || (heatOf(s) >= CORE.aiStop && !wary)))
       site({ kind: "building", id, block: k }, id, k, { ...b, [SLOTS[free]]: id });
-    if (b.district === "city" && levelOf(b) >= LEVELS.focus && !b.focus) for (const f of CITY_FOCI) if (f.id !== "citadel" || armed) site({ kind: "focus", id: f.id, block: k }, f.id, k, { ...b, focus: f.id });
+    // a level 3 city without one (from an old save, or taken): its pick is free
+    if (b.district === "city" && levelOf(b) >= LEVELS.focus && !b.focus) for (const f of specs()) site({ kind: "focus", id: f, block: k }, `spec ${f}`, k, { ...b, focus: f });
   });
   for (const g of ground.sort((x, y) => y.v - x.v)) add(g.a, g.key);
   // orbitals too: the slots where they would make the most orbit links first
@@ -258,8 +281,8 @@ function options(s: GameState, armed: boolean, sites = 1, keys?: Set<string>, on
   return out;
 }
 /** Its options, best worth for the price first: one site of each kind first, then a few more sites of the three best
- *  kinds (synergies make some spots better). A level that opens the second building slot (and a city's focus) is worth
- *  most of the best thing it could then put there. */
+ *  kinds (synergies make some spots better). A level that opens the second building slot is worth most of the best thing
+ *  it could then put there, and a specialization part of what its buildings would add across the colony. */
 export function aiRank(s: GameState, e: Economy = economy(s), armed = false) {
   const w = needs(s, e), rich = richOf(s);
   // launches are few: what lives in orbit on goods lifted from the ground must leave room for the shipyards' cargo
@@ -277,6 +300,12 @@ export function aiRank(s: GameState, e: Economy = economy(s), armed = false) {
     if (a.kind === "orbital") return y(ORBITAL_BY_ID[a.id].effect) + (ORBITAL_BY_ID[a.id].lift ? 1 : 0);
     return 1;
   };
+  /** What the buildings a new specialization unlocks would add on the colony's other blocks. */
+  const opens = (up: GameState, f: string, at: number) => {
+    const ids = unlocksOf(f).map((x) => x.id);
+    if (FOCUS_BY_ID[f].military) return armed ? 6 : 0;
+    return options(up, armed, 3, new Set(ids)).reduce((t, b) => t + ("block" in b.a && b.a.block !== at ? Math.max(0, gain(up, b.a, w)) : 0), 0);
+  };
   const score = (list: { a: Action; key: string }[]) => list.filter(({ a }) => (eats(a) <= 0 || eats(a) + 4 <= room) && makes(a) >= 0.1).map(({ a, key }) => {
     let v = gain(rich, a, w);
     if (a.kind === "orbital" && ORBITAL_BY_ID[a.id].lift && tight) v += 3; // an elevator when launches run short
@@ -286,6 +315,9 @@ export function aiRank(s: GameState, e: Economy = economy(s), armed = false) {
       let up = apply(rich, a);
       const steps = LEVELS.slot2 - levelOf(up.blocks[a.block]);
       for (let k = 0; k < steps && !check(up, a); k++) up = apply(up, a);
+      const at = up.blocks[a.block];
+      if (picksSpec(at)) { const f = specPicks(up, armed, w)[0], pick = { ...a, focus: f }; if (!check(up, pick)) { up = apply(up, pick); if (!specialized(s, f)) v += 0.2 * opens(up, f, a.block); } }
+      else if (a.focus && !specialized(s, a.focus)) v += 0.5 * opens(up, a.focus, a.block);
       if (levelOf(up.blocks[a.block]) >= LEVELS.slot2)
         v += (steps ? 0.35 : 0.7) * Math.max(0, ...options(up, armed, 1, undefined, a.block).map((b) => gain(up, b.a, w)));
     }
@@ -383,7 +415,7 @@ export function aiExport(s: GameState): GameState {
   let free = launchCapacity(s).up - (s.lifts ?? []).filter((l) => l.up).reduce((t, l) => t + l.amount, 0);
   for (const k of [...LIFTABLE].sort((a, b) => s.stock[b] - s.stock[a])) {
     const cur = (s.lifts ?? []).find((l) => l.up && l.resource === k)?.amount ?? 0;
-    const stocked = s.orbitStock[k] >= 8 * FREIGHTER.hold; // enough up there to sell for a while: let another pile have the launches
+    const stocked = s.orbitStock[k] >= 8 * FREIGHT.container; // enough up there to sell for a while: let another pile have the launches
     if (cur === 0 && free >= 1 && s.stock[k] >= MARKET.aiExport && !stocked) {
       const n = Math.min(free, 10);
       s = setLift(s, { resource: k, amount: n, up: true }); free -= n;
@@ -413,9 +445,10 @@ export function aiTrade(x: Empire): Empire {
       if (hc.state.phase !== "colony" || !x.known.includes(sysOf(hc.planet))) continue;
       // it buys from your depots, but never sells into them unasked (that would spend your credits)
       for (const c of homes) for (const k of LIFTABLE) for (const side of (h.id === PLAYER ? ["buy"] : ["sell", "buy"]) as ("sell" | "buy")[]) {
-        const r = { from: c.planet, to: hc.planet, resource: k, rule: { kind: "fixed" as const, amount: FREIGHTER.hold }, trade: { side } };
-        const enough = side === "sell" ? spare(c.state, k, true) >= FREIGHTER.hold : spare(hc.state, k, h.id !== PLAYER) >= FREIGHTER.hold && !h.embargo.includes(k);
-        if (!enough) continue;
+        // the biggest load its freighters there can carry and the seller can spare, at least a container
+        const can = Math.min(holdAt(x, c.planet), side === "sell" ? spare(c.state, k, true) : h.embargo.includes(k) ? 0 : spare(hc.state, k, h.id !== PLAYER));
+        if (can < FREIGHT.container) continue;
+        const r = { from: c.planet, to: hc.planet, resource: k, rule: { kind: "fixed" as const, amount: Math.max(...FREIGHT.amounts.filter((n) => n <= can)) }, trade: { side } };
         const score = gain({ ...r, id: -1, priority: 0 }) / (1 + travelTime(x.galaxy, c.planet, hc.planet) / 24);
         if (score > (best?.score ?? 0) && gain({ ...r, id: -1, priority: 0 }) >= MARKET.aiMargin && !checkRoute(x, r)) best = { r, score };
       }

@@ -2,9 +2,10 @@
 // and clicking it takes you there. Worked out once per empire change (the empire object is replaced on every change).
 import { RIVAL_BY_ID } from "../rules/empire.ts";
 import type { Empire } from "../rules/empire.ts";
-import { economy } from "../rules/engine.ts";
+import { economy, levelOf } from "../rules/engine.ts";
+import { LEVELS } from "../rules/data.ts";
 import { planetOf, sysOf } from "../rules/galaxy.ts";
-import { colonyView, deliveriesTo } from "../rules/logistics.ts";
+import { colonyView, deliveriesTo, larder } from "../rules/logistics.ts";
 import { shipsOf } from "../rules/navy.ts";
 import type { Resource } from "../rules/types.ts";
 import type { SideTab } from "./state.ts";
@@ -26,8 +27,13 @@ export function alerts(e: Empire): Alert[] {
     if (c.state.phase !== "colony") continue;
     const s = colonyView(e, c), eco = economy(s), at = name(c.planet);
     if (s.blockaded) list.push({ kind: "bad", text: `${at} is blockaded`, go: { colony: c.planet, tab: "colony" } });
-    if (eco.shortages.includes("food")) list.push({ kind: "bad", text: `${at} is starving`, go: { colony: c.planet, tab: "colony" } });
-    else if (eco.net.food < 0 && s.stock.food / -eco.net.food < 12)
+    // troops in the field: warned while there is still time to do something about it
+    const l = s.stacks?.length ? larder(e, c.planet) : null, troops = !!l && (l.hungry || l.months < 12);
+    if (troops) list.push({ kind: l.hungry || l.months < 6 ? "bad" : "warn", text: `${at}: 🌾 ${l.hungry ? "troops are starving" : `troops' food runs out in ${l.months} mo`}${l.next ? `, more lands in ${l.next} mo` : ""}${l.why ? `. ${l.why}` : ""}`, go: { colony: c.planet, tab: "military" } });
+    // (a foothold is its troops: that one line says it)
+    const quiet = troops && s.beachhead;
+    if (!quiet && eco.shortages.includes("food")) list.push({ kind: "bad", text: `${at} is starving`, go: { colony: c.planet, tab: "colony" } });
+    else if (!quiet && eco.net.food < 0 && s.stock.food / -eco.net.food < 12)
       list.push({ kind: "warn", text: `${at}: 🌾 food runs out in ${Math.floor(s.stock.food / -eco.net.food)} mo`, go: { colony: c.planet, tab: "colony" } });
     const p = eco.power;
     if (p.shed.length) list.push({ kind: "bad", text: `${at}: ⚡ power short, ${p.shed.length} dark`, go: { colony: c.planet, tab: "colony" } });
@@ -38,6 +44,9 @@ export function alerts(e: Empire): Alert[] {
     const coming = deliveriesTo(e, c.planet);
     const stuck = s.queue.find((o) => Object.entries(o.waiting ?? {}).some(([r, v]) => (v ?? 0) > 0 && s.stock[r as Resource] < 1 && !coming.some((f) => f.cargo?.resource === r)));
     if (stuck) list.push({ kind: "warn", text: `${at}: a build waits for goods`, go: { colony: c.planet, tab: "colony" } });
+    // cities from before level 3 was a choice, and ones taken from others
+    if (s.blocks.some((b, i) => b.owned && !b.holder && b.district === "city" && !b.focus && levelOf(b) >= LEVELS.focus && !s.queue.some((o) => o.action.kind === "focus" && o.action.block === i)))
+      list.push({ kind: "warn", text: `${at}: a city can pick its specialization (free)`, go: { colony: c.planet } });
     if (!s.queue.length) list.push({ kind: "info", text: `${at}: builder idle`, go: { colony: c.planet, tab: "colony" } });
   }
   if (e.colonies.some((c) => c.state.phase === "colony") && !e.research?.queue.length) list.push({ kind: "warn", text: "🔬 Nothing being researched", go: { research: true } });

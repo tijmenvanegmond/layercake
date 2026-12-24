@@ -5,7 +5,7 @@
 // "military": troops and defence buildings, "all": every building and district level too). Ground guns shoot back up at the slots they reach (skyFire).
 import { addDebris, wreckOf } from "./debris.ts";
 import { BERTH, GROUND } from "./data.ts";
-import { BUILDING_BY_ID, buildingsOn, economy, levelOf, ringDist, wound } from "./engine.ts";
+import { BUILDING_BY_ID, buildingsOn, economy, levelOf, ringDist, bombShare, wound } from "./engine.ts";
 import { coverMask, coverRange, covers, highPosts, speedOf, stepToward } from "./formations.ts";
 import type { Empire } from "./factions.ts";
 import { atWarWith, factionOf, patchFaction, shipsOf, sideName, sideOf, sides } from "./factions.ts";
@@ -262,7 +262,7 @@ export function bombStructures(s: GameState, ships: readonly { slot: number; att
   let out = s, fell = 0;
   for (const sh of ships) {
     if (!bombable(out.blocks[sh.slot], sh.mode)) continue;
-    const r = wound(out, sh.slot, sh.attack * BERTH.wear, (b) => bombTarget(b, sh.mode));
+    const r = wound(out, sh.slot, sh.attack * BERTH.wear * bombShare(out, sh.slot), (b) => bombTarget(b, sh.mode));
     out = r.s; fell += r.fell.length;
   }
   return { s: out, fell };
