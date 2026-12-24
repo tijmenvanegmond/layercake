@@ -1,21 +1,19 @@
 // Rival empires: each takes its turn through the player's rules (asEmpire), plus diplomacy and pacts.
 import { aiExport, aiFocus, aiFood, aiMonth, aiShipyard, aiTrade } from "./ai.ts";
-import { CITY, COLONY_SHIP, DIPLOMACY, GATE, GROUND, LANDER, MARKET, POP, RING, SHIP_CLASSES, SURVEY_SHIP, WAR, WARSHIP } from "./data.ts";
-import { holdOf } from "./armies.ts";
-import { check, economy, isLandingSite, LIFTABLE, order, tick } from "./engine.ts";
+import { CITY, COLONY_SHIP, DIPLOMACY, GATE, LANDER, MARKET, RING, SHIP_CLASSES, SURVEY_SHIP, WAR, WARSHIP } from "./data.ts";
+import { check, economy, isLandingSite, LIFTABLE, order, planOf, setPlan, tick } from "./engine.ts";
 import { addStock, landed, newFaction, othersOn, r2, rivalName, shipsLeft, systemsOf } from "./factions.ts";
 import type { Colony, Empire, Rival } from "./factions.ts";
 import { gated, laneNeighbours, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
-import { draft, draftable, garrisonCap } from "./ground.ts";
-import { breaching } from "./invasions.ts";
 import { available, dispatch, withNearby } from "./logistics.ts";
+import { offensive, roadOpen, roadTo, transportsShort } from "./offensives.ts";
 import { newResearch } from "./research.ts";
 import { arrivals, buildGate, buildRing, buildShip, checkBuildGate, gateTargets, lacks, buildWarship, checkBuildRing, checkBuildShip, checkBuildWarship, checkSend, checkSurvey, sendShip, shipyards, shipyardsAt, survey, surveyable } from "./ships.ts";
 import { PLAYER } from "./trade.ts";
-import type { GameState, LogEntry, Stock, TroopId, Troops } from "./types.ts";
+import type { GameState, LogEntry, Stock } from "./types.ts";
 import type { ShipClass } from "./data.ts";
-import { aboard, armed, SEATS, besieging, clampRel, isTransport, jumpShips, jumping, overPlanet, rivalArming } from "./war.ts";
+import { armed, clampRel, rivalArming } from "./war.ts";
 
 const WAR_FLEET = 3;
 /** Rivals only hold minerals back for ships once they make at least this many a month. */
@@ -39,38 +37,20 @@ export function asEmpire(e: Empire, r: Rival): Empire {
 const backToRival = (r: Rival, x: Empire): Rival => ({ ...r, known: x.known, colonies: x.colonies, ships: x.ships, fleet: x.fleet, yards: x.yards, hulls: x.hulls, nextId: x.nextId, warships: x.warships, navy: x.navy, routes: x.routes, credits: x.credits });
 /** Credits a month from colonies: spare power sold, plus Market Cities. */
 export const powerSales = (colonies: Colony[]) => colonies.reduce((t, c) => t + (landed(c) ? economy(c.state).power.sold + economy(c.state).credits : 0), 0);
-/** A rival's transports (they stay out of its fleets and war plans): at war, empty ones over a colony of its load an
- *  army there (the garrison above half its cap first, then drafted pops, and the colony's specialists) and loaded ones fly
- *  to high orbit over `target`, the colony of yours its fleet besieges; empty ones elsewhere go home. */
-function rivalTransports(e: Empire, r: Rival, target: number | undefined, month: number): Rival {
-  const mine = r.warships.filter((w) => isTransport(w) && !jumping(w));
-  if (!mine.length) return r;
-  const x = asEmpire(e, r), hold = holdOf(x);
-  let ws = r.warships, colonies = r.colonies;
-  const homeOf = (p: number) => colonies.find((c) => c.planet === p && c.state.phase === "colony");
-  for (const w of mine) {
-    const home = homeOf(overPlanet(w));
-    if (!aboard(w) && home && target !== undefined) {
-      const s = home.state, keep = garrisonCap(s) / 2;
-      const garrison = Math.min(hold, Math.max(0, Math.floor((s.units ?? 0) - keep)));
-      const drafted = Math.max(0, Math.min(hold - garrison, Math.floor(draftable(s) / POP.infantry)));
-      const troops = { ...(s.troops ?? {}) };
-      const seats = Math.max(0, hold - garrison - drafted), took: Troops = {};
-      let room = seats;
-      for (const [k, v] of Object.entries(troops) as [TroopId, number][]) { const n = Math.min(v ?? 0, Math.floor(room / SEATS[k])); if (n > 0) { took[k] = n; troops[k] = (v ?? 0) - n; room -= n * SEATS[k]; } }
-      if (garrison + drafted < hold / 2) continue; // not enough to be worth the trip yet
-      const state = draft({ ...s, units: r2((s.units ?? 0) - garrison), troops }, drafted * POP.infantry);
-      colonies = colonies.map((c) => (c === home ? { ...c, state } : c));
-      ws = ws.map((y) => (y.id === w.id ? { ...y, load: { units: garrison + drafted, troops: took } } : y));
-    }
-  }
-  const now = (id: number) => ws.find((y) => y.id === id)!;
-  const loaded = mine.filter((w) => aboard(now(w.id)) > 0 && target !== undefined && overPlanet(w) !== target);
-  for (const s of new Set(loaded.map((w) => w.at))) ws = jumpShips(e.galaxy, ws, new Set(loaded.filter((w) => w.at === s).map((w) => w.id)), sysOf(target!), month, target, 1);
-  const base = colonies.find((c) => c.state.phase === "colony");
-  const strays = mine.filter((w) => !aboard(now(w.id)) && !homeOf(overPlanet(w)) && base);
-  for (const s of new Set(strays.map((w) => w.at))) ws = jumpShips(e.galaxy, ws, new Set(strays.filter((w) => w.at === s).map((w) => w.id)), sysOf(base!.planet), month, base!.planet, 1);
-  return { ...r, warships: ws, colonies };
+/** While a rival is sour enough to arm and no gates lead to you yet: the lane its road takes next, the colony (index)
+ *  that should have a shipyard for the gate, and the system to settle once that gate stands. */
+function roadStep(e: Empire, r: Rival): { at: number; next: number; yard?: number; settle?: number } | null {
+  if (!r.war && r.relation >= WAR.aiArmBelow) return null;
+  const mine = systemsOf(e.colonies.filter(landed)), theirs = systemsOf(r.colonies.filter(landed)), x = asEmpire(e, r);
+  if (roadOpen(e.galaxy, theirs, mine)) return null;
+  // charted systems with no world it could settle are no use as a stop on the way
+  const dead = new Set(r.known.filter((s) => !theirs.has(s) && !r.colonies.some((c) => sysOf(c.planet) === s) && !r.fleet.some((f) => sysOf(f.to) === s)
+    && e.galaxy.systems[s].planets.every((_, k) => !!checkSend({ ...x, ships: x.ships + 9 }, s * 100 + k))));
+  const step = roadTo(e.galaxy, theirs, mine, dead);
+  if (!step) return null;
+  if (gated(e.galaxy, step.at, step.next)) return { ...step, settle: step.next };
+  const at = r.colonies.map((c, k) => ({ c, k })).filter(({ c }) => landed(c) && sysOf(c.planet) === step.at);
+  return { ...step, yard: (at.find(({ c }) => shipyardsAt(x, c.planet).total > 0) ?? at[0]).k };
 }
 /** One rival's month. A ring habitat it finished joins the galaxy, so the galaxy comes back with it. */
 /** Its colonies, the ones with a free slipway first, then by the shortest shipyard queue: a job it orders waits its turn
@@ -98,9 +78,17 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
     + (r.war ? SHIP_CLASSES.transport.cost[k] ?? 0 : 0);
   // like a player, it weighs what to build on a few colonies a month (the neediest first, then by turns)
   const focus = aiFocus(r.colonies.map((c) => c.state), month);
+  // at odds with you: the next stretch of its road to you (offensives.ts), from a shipyard where it ends now
+  const road = roadStep(e, r);
+  // it fortifies once at war, or while arming with an industry to pay for it (else defences ate a young colony's growth)
+  const fortify = !!r.war || (arming && r.colonies.reduce((t, c) => t + (landed(c) ? economy(c.state).net.alloys : 0), 0) >= WAR.aiArmAlloys);
   const plan = (s: GameState, first: boolean, k: number) => {
-    const armed = !!r.war || arming;
-    if (!first || s.phase !== "colony") return aiFood(aiExport(aiMonth(s, armed, focus.has(k))));
+    if (s.phase === "colony" && !first && (k === road?.yard || r.colonies[k].planet === r.invasion?.base)) {
+      // a forward base asks its other systems' depots for the alloys it doesn't make: gates, ships and their upkeep
+      if (k === road?.yard) s = aiShipyard(s);
+      if (planOf(s, "alloys") === "feed" && economy(s).net.alloys <= 0) s = setPlan(s, "alloys", "drain");
+    }
+    if (!first || s.phase !== "colony") return aiFood(aiExport(aiMonth(s, fortify, focus.has(k))));
     // ships come from a shipyard in orbit: the first colony puts one up before anything else
     s = aiShipyard(s);
     s = aiFood(aiExport(s)); // launches lift what its ships and builds wait for by themselves
@@ -117,31 +105,21 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
     const keep = (net < AI_SAVE_FROM ? 0 : Math.max(0, (want.minerals ?? 0) - s.orbitStock.minerals))
       + (grown || city >= 0 || net < 3 ? 0 : s.blocks.some(isLandingSite) ? LANDER.unpackCost : CITY.upgradeCost[COLONY_SHIP.minCityLevel]);
     const held = Math.min(keep, s.stock.minerals);
-    return addStock(aiMonth(addStock(s, "minerals", -held), armed, focus.has(k)), "minerals", held);
+    return addStock(aiMonth(addStock(s, "minerals", -held), fortify, focus.has(k)), "minerals", held);
   };
   let colonies = r.colonies.map((c, k) => ({ ...c, state: plan(c.state, k === 0, k) }));
   r = { ...r, credits: r2(r.credits + powerSales(colonies)) };
   colonies = colonies.map((c) => ({ ...c, state: tick(c.state) }));
   if (r.pact) colonies = colonies.map((c) => (landed(c) ? { ...c, state: addStock(c.state, "research", DIPLOMACY.pactResearch) } : c));
   r = { ...r, colonies };
-  // at war, holding one of your colonies' orbits: transports first (any free shipyard), loaded at home and sent over
-  // it, then more warships (Tijmen 2026-12-18: troop ships are real ships)
+  // at war: its offensive (offensives.ts) gathers warships and troop ships, jumps in and lands. Troop ships are built at
+  // any free shipyard, once it has the warships to escort them (Tijmen 2026-12-18: troop ships are real ships)
   const building = (k: string) => r.yards.some((y) => (y.kind ?? "colony") === k && (k !== "warship" || y.cls !== "transport"));
-  let invading = false;
-  if (r.war) {
-    const x = asEmpire(e, r);
-    // not straight after a failed landing. Armies gather in high orbit over the target until they are strong enough to
-    // go down (invasions.ts); reinforcing a foothold is always worth it
-    const ready = (r.invadeAfter ?? 0) <= month && !besieging(r, month);
-    const target = ready ? e.colonies.find((c) => (c.state.blockaded || breaching(e, c.planet, r.id)) && r.warships.some((w) => armed(w) && w.to === undefined && w.at === sysOf(c.planet))) : undefined;
-    const fleet = r.warships.filter(isTransport).length + r.yards.filter((y) => y.kind === "warship" && y.cls === "transport").length;
-    if (target && fleet < GROUND.aiGather && !r.yards.some((y) => y.cls === "transport")) {
-      const yard = byFreeYard(x).find((c) => !checkBuildWarship(x, c.planet, "transport"));
-      if (yard) r = backToRival(r, buildWarship(x, yard.planet, "transport"));
-    }
-    r = rivalTransports(e, r, target?.planet, month);
-    // a blockade it can't yet follow up: keep a shipyard free for the transports rather than queue more warships
-    invading = !!target && fleet < GROUND.aiGather && r.warships.filter(armed).length >= WAR.aiReady;
+  r = offensive(e, r, month, news);
+  const invading = r.warships.filter(armed).length >= WAR.aiReady && transportsShort(e, r) > 0;
+  if (invading && !r.yards.some((y) => y.cls === "transport")) {
+    const x = asEmpire(e, r), yard = byFreeYard(x).find((c) => !checkBuildWarship(x, c.planet, "transport"));
+    if (yard) r = backToRival(r, buildWarship(x, yard.planet, "transport"));
   }
   // arming: a free shipyard with the goods builds a warship (same rules as yours), one at a time
   if (arming && !invading && !building("warship")) {
@@ -156,13 +134,17 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
   if ((month + i * 5) % DIPLOMACY.thinkEvery !== 0) return { rival: r, galaxy: e.galaxy };
   // every so often: build a ship, settle a free world, or survey further out
   let x = asEmpire(e, r);
+  // the road to you comes before more colonies: its gate, then a colony ship to settle where it leads
+  const unopened = road?.yard !== undefined && !x.yards.some((y) => y.kind === "gate");
+  if (unopened) { const at = r.colonies[road!.yard!].planet; if (!checkBuildGate(x, at, road!.next)) x = buildGate(x, at, road!.next); }
   const yard = byFreeYard(x).find((c) => !checkBuildShip(x, c.planet));
   if (yard && shipsLeft(x) <= 0 && !building("colony") && !invading) x = buildShip(x, yard.planet);
   if (shipsLeft(x) > 0) {
     const yours = systemsOf(e.colonies);
     const targets = x.known.flatMap((s) => x.galaxy.systems[s].planets.map((p, k) => ({ p, id: s * 100 + k, s })))
       .filter(({ id }) => !checkSend(x, id))
-      .sort((a, b) => Number(othersOn(x, a.id).length > 0) - Number(othersOn(x, b.id).length > 0) // free worlds first, then shared ones
+      .sort((a, b) => Number(b.s === road?.settle) - Number(a.s === road?.settle) // where its road to you goes on
+        || Number(othersOn(x, a.id).length > 0) - Number(othersOn(x, b.id).length > 0) // free worlds first, then shared ones
         || Number(yours.has(a.s)) - Number(yours.has(b.s)) || Number(b.p.zone === "temperate") - Number(a.p.zone === "temperate"));
     if (targets.length) {
       x = sendShip(x, targets[0].id); // it lands (aiLand) the month it arrives, in aiMonth
@@ -174,9 +156,9 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
     const at = byFreeYard(x).find((c) => !checkBuildRing(x, c.planet) && !lacks(available(x, c.planet), RING.cost));
     if (at) x = buildRing(x, at.planet);
   }
-  // jump gates (one at a time, one-way): toward the next system to survey first, then the way back along a lane it
+  // jump gates (one at a time, one-way): after the one on its road to you: toward the next system to survey, then the way back along a lane it
   // came in by, else any lane out of its systems with none yet
-  const next = surveyable(x)[0];
+  const open = surveyable(x), next = road && open.includes(road.next) ? road.next : open[0];
   if (!x.yards.some((y) => y.kind === "gate")) {
     const ways = byFreeYard(x).flatMap((c) => gateTargets(x, c.planet).filter((n) => !checkBuildGate(x, c.planet, n)).map((n) => ({ c, n })));
     const gate = ways.find((w) => w.n === next) ?? ways.find((w) => gated(x.galaxy, w.n, sysOf(w.c.planet))) ?? ways[0];

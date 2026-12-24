@@ -117,9 +117,12 @@ export function landings(e: Empire, news: LogEntry[]): Empire {
         continue;
       }
       let drop = l.drop;
-      // a rival goes down once the orbit is held and it has gathered enough (or to reinforce a foothold)
-      if (!mine && drop === undefined && (en.target.state.blockaded || breaching(next, l.planet, by))
-        && (sideOf(next, by).some((c) => c.planet === l.planet) || strongEnough(en.target.state, l))) drop = -1;
+      // a rival goes down once its warships are in low orbit with no enemy ship left over the planet, and it has
+      // gathered enough for what gets past the guns there (or to reinforce a foothold)
+      const waits = !mine && next.rivals.some((r) => r.id === by && besieging(r, e.month));
+      if (!mine && !waits && drop === undefined && over(shipsOf(next, by), l.planet, 0).some(armed)
+        && !hostile(next, by, l.planet, [0, 1]).some((u) => !u.platform)
+        && (sideOf(next, by).some((c) => c.planet === l.planet) || strongEnough(en.target.state, l, dropOdds(next, l.planet, by).share))) drop = -1;
       if (drop === undefined) continue;
       next = dropDown(next, by, { ...l, drop }, en, news, drops);
     }

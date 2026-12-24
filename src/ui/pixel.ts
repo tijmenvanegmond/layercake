@@ -13,7 +13,7 @@ import { ringDetail } from "./camera.ts";
 import { makeWarp, TILE, warpGeo } from "./warp.ts";
 import type { Warp } from "./warp.ts";
 import type { Soldier } from "./war.ts";
-import { drawUnit, isHeavy, UNIT_ART } from "./units.ts";
+import { drawUnit, isHeavy, tint, UNIT_ART } from "./units.ts";
 import type { Glow } from "./links.ts";
 
 export { TILE };

@@ -88,7 +88,7 @@ export const isHeavy = (k: UnitId) => HEAVY.includes(k);
 
 const hex = (c: string) => [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16));
 /** `c` made lighter (k > 1, toward white) or darker (k < 1). */
-const tint = (c: string, k: number) => "#" + hex(c).map((v) => Math.round(k >= 1 ? v + (255 - v) * (k - 1) : v * k).toString(16).padStart(2, "0")).join("");
+export const tint = (c: string, k: number) => "#" + hex(c).map((v) => Math.round(k >= 1 ? v + (255 - v) * (k - 1) : v * k).toString(16).padStart(2, "0")).join("");
 const palettes = new Map<string, Record<string, string>>();
 /** The sprite letters' colours for a side. */
 export function unitPalette(color: string): Record<string, string> {
