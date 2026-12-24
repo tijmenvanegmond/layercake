@@ -1,10 +1,14 @@
 // Pixel sprites for orbit: the orbital structures (one per level, growing as they upgrade) and the warship classes.
 // Palette strings like the ring art (pixel.ts); each sprite is drawn once to a canvas and used as a data URL in the
 // SVG (orbit) or blitted onto the battle canvas (battle.ts). Ships take their side's colour on the `c`/`C` pixels.
+import type { Resource } from "../rules/types.ts";
+
 const PAL: Record<string, string> = {
   k: "#161826", m: "#3a3e52", S: "#6e7488", s: "#a4aabb", h: "#d4d8e2", e: "#f2f4fa",
   o: "#e0905a", O: "#a85a30", y: "#ffe066", w: "#ffd060", r: "#ff4848", g: "#90d8ff", G: "#4a8ab8",
   b: "#4a78e0", B: "#2a4890", n: "#58e070", N: "#2e8a44", f: "#ff9a3a", F: "#ffe6a0", p: "#c890ff", t: "#7a5236",
+  // goods in containers, as on the depot bar (style.css .sharebar), light and shaded: minerals, food, alloys
+  i: "#e8904a", I: "#a85a28", v: "#8fd05a", V: "#4f8a35", u: "#7fa8ff", U: "#4a68b8",
 };
 
 /** 16 x 16 art pixels each, drawn at 2x. Level 1 is small; each level adds to it. */
@@ -465,51 +469,6 @@ export const SHIP_ART: Record<string, string[]> = {
     ".k.kchhgk",
     "kGGkkCck.",
     ".gg..kk.."],
-  // a freighter: the build card's cargo truck flying nose-right (Tijmen 2026-12-22: one sprite everywhere), a crate
-  // box with the side's stripe, a cab with its window, thruster pods under it and the engine glowing at the back
-  freighter: [
-    ".kkkkkkkkk......",
-    "fkoOoOoOok......",
-    "Fkoooooookkkkkk.",
-    "FkcccccccckhbbSk",
-    "fkoOoOoOokhhhhSk",
-    ".kkkkkkkkkkkkkk.",
-    "..kSSk....kSSk.."],
-  // the next freighter classes (HULLS), the same truck growing up: a Bulk Hauler with two stacks of crates
-  bulk: [
-    "..kkkkkk.kkkkkk.....",
-    ".kooooookooooook....",
-    "fkoOoOoOkoOoOoOk....",
-    "Fkooooookooooookkkk.",
-    "FkccccccccccccckhbSk",
-    "FkoooooookoooookhbSk",
-    "fkoOoOoOkoOoOoOkhhSk",
-    ".kkkkkkkkkkkkkkkkkk.",
-    "..kSSSk.kSSk..kSSk.."],
-  // a Jump Clipper: a slim nose and two big engine pods for the short jump
-  clipper: [
-    "..kSSk................",
-    ".kssssk.kkkkkkk.......",
-    "FkkkkkkkoOoOoOokkk....",
-    "fFkccccccccccccchhkkk.",
-    "FFkCcccccccccccckhbbhk",
-    "fFkkkkkkooooooookhhhk.",
-    "FkkkkkkkoOoOoOokkkk...",
-    ".kssssk.kkkkkkk.......",
-    "..kSSk................"],
-  // an Ironclad: the crates shut away behind riveted steel plates
-  ironclad: [
-    "....kkkk....kkkk.........",
-    "..kkSssSkkkkSssSkkkk.....",
-    ".kSssssssssssssssssSkk...",
-    "FkshkshkshkshkshkshkshSk.",
-    "fFkssssssssssssssssshbbSk",
-    "FFkccccccccccccccccckhbbk",
-    "FFkCCCCCCCCCCCCCCCCckhhSk",
-    "fFkSsSsSsSsSsSsSsSsSkSSk.",
-    "FkSkSSkSSkSSkSSkSSkSSSk..",
-    ".kkSSSSSSSSSSSSSSSSkkk...",
-    "...kmmmk..kmmmk..kk......"],
   // a survey ship (it charts whole systems): a slim scout with a big dish on its nose
   survey: [
     "......kk..",
@@ -518,6 +477,67 @@ export const SHIP_ART: Record<string, string[]> = {
     "..kkkkgGk.",
     "......kk.."],
 };
+
+/** The freighter classes (data.ts HULLS), facing right: box trains, a spine in the side's colour with racks of containers
+ *  (`X`/`x`) along it (Tijmen 2026-12-24, picked from three looks: "I like C, with the change that they show freight type
+ *  colors on their little containers"). Longer racks, then a slim one with big engine pods, then plated all round. */
+const FREIGHTER_ROWS: Record<string, string[]> = {
+  freighter: [
+    ".kkkkkkkkkkk....",
+    ".kXXkXXkXXk.....",
+    "fkXxkXxkXxkkkkk.",
+    "FkcCcCcCcCkhhbSk",
+    "fkXxkXxkXxkkkkk.",
+    ".kXXkXXkXXk.....",
+    ".kkkkkkkkkkk...."],
+  bulk: [
+    ".kkkkkkkkkkkk.......",
+    ".kXXkXXkXXkXXk......",
+    "fkXxkXxkXxkXxkkkkk..",
+    "Fkkkkkkkkkkkkkhhhbk.",
+    "FkcCcCcCcCcCckhhhbSk",
+    "Fkkkkkkkkkkkkkhhhbk.",
+    "fkXxkXxkXxkXxkkkkk..",
+    ".kXXkXXkXXkXXk......",
+    ".kkkkkkkkkkkk......."],
+  clipper: [
+    "kkkk..................",
+    "kSskk...kkkkkkkk......",
+    ".fkSsk..kXXkXXkk......",
+    "FFkkkkkkkXxkXxkkkkk...",
+    "fFkcCcCcCcCcCcCkhhbbkk",
+    "FFkkkkkkkXxkXxkkkkk...",
+    ".fkSsk..kXXkXXkk......",
+    "kSskk...kkkkkkkk......",
+    "kkkk.................."],
+  ironclad: [
+    ".kkkkkkkkkkkkkkkkk......",
+    "kSsssSsssSsssSsssSkk....",
+    "kkkkkkkkkkkkkkkkkkkSk...",
+    "fkXXkXXkXXkXXkXXkXXkSkk.",
+    "FkXxkXxkXxkXxkXxkXxkhhSk",
+    "FFkcCcCcCcCcCcCcCcCkhbbk",
+    "FkXxkXxkXxkXxkXxkXxkhhSk",
+    "fkXXkXXkXXkXXkXXkXXkSkk.",
+    "kkkkkkkkkkkkkkkkkkkSk...",
+    "kSsssSsssSsssSsssSkk....",
+    ".kkkkkkkkkkkkkkkkk......"],
+};
+const GOODS: Partial<Record<Resource, string>> = { minerals: "iI", food: "vV", alloys: "uU" };
+/** A freighter's art with its containers in the colour of what it carries, as many of them as its load fills (`full`,
+ *  0..1, from the cab back), the rest of its racks empty. "mixed": one of each, for cards. */
+export function freighterRows(cls: string, cargo: Resource | "mixed" | null = null, full = 1): string[] {
+  const rows = FREIGHTER_ROWS[cls] ?? FREIGHTER_ROWS.freighter;
+  // where each container column starts (every rack has the same columns)
+  const cols = [...new Set(rows.flatMap((r) => [...r.matchAll(/X[Xx]/g)].map((m) => m.index)))].sort((a, b) => b - a);
+  const filled = cargo === null ? 0 : Math.max(1, Math.ceil(full * cols.length - 1e-9));
+  const mix = Object.values(GOODS);
+  return rows.map((r, y) => r.replace(/X[Xx]/g, (m, x: number) => {
+    const n = cols.indexOf(x), pal = cargo === "mixed" ? mix[(n + (y > rows.length / 2 ? 1 : 0)) % mix.length] : cargo && n < filled ? GOODS[cargo] : undefined;
+    return pal ? [...m].map((ch) => pal[ch === "X" ? 0 : 1]).join("") : "mm";
+  }));
+}
+for (const cls of Object.keys(FREIGHTER_ROWS)) SHIP_ART[cls] = freighterRows(cls, "mixed");
 
 /** A mining ship, facing right: a stubby hauler with an open ore hold amidships (`x`), a stripe of its side's colour
  *  down the spine, a glass cab and a pair of grab claws out front, two engine bells at the back. */

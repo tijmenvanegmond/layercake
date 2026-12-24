@@ -21,8 +21,7 @@ import { refreshPlan } from "./command.ts";
 import { CX, CY } from "./util.ts";
 import { goodsIn } from "../rules/debris.ts";
 import { minerArt, minerName, minerStatus } from "./mining.ts";
-import { haulers, haulerTitle, heavyFirst, jumpPath } from "./haulers.ts";
-import { hullDef } from "../rules/logistics.ts";
+import { haulerArt, haulers, haulerTitle, heavyFirst, jumpPath } from "./haulers.ts";
 import type { Hauler } from "./haulers.ts";
 
 const YOU = "#ffd36b";
@@ -179,7 +178,7 @@ function haulerMarks(items: Item[]) {
     const busy = list.filter((y) => y.at.jumping).length;
     const count = list.length > 1 ? `<text class="ostack" x="9" y="-6" fill="${x.color}">${list.length}</text>` : "";
     const glow = busy ? chargeGlow(0, 0, ui.view === "galaxy" ? 8 : 12, x.color, Math.min(...list.filter((y) => y.at.jumping).map((y) => y.at.left))) : "";
-    items.push({ key: `h${key}`, xy, inner: glow + `<g class="ship hauler ${busy ? "" : "idle"}">${shipIcon(hullDef(heavyFirst(list)[0].h).id, x.color, 0, ui.view === "galaxy" ? 1 : 2)}${count}<title>${haulerTitle(list)}</title></g>` });
+    items.push({ key: `h${key}`, xy, inner: glow + `<g class="ship hauler ${busy ? "" : "idle"}">${shipIcon(haulerArt(heavyFirst(list)[0]), x.color, 0, ui.view === "galaxy" ? 1 : 2)}${count}<title>${haulerTitle(list)}</title></g>` });
     // where the loaded ones jump next (one line per destination)
     for (const y of list) {
       if (!y.at.jumping || y.at.to === undefined || (ui.view === "galaxy" && x.side !== "player")) continue;
