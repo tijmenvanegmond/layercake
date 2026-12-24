@@ -3,7 +3,7 @@
 // A block with a district opens on its card (level, slots, this month's yield, jobs, power, focus, synergies, defence);
 // hovering a choice shows its full stats in the one pixel tooltip (what it makes and uses, what the colony gains, the
 // level track for a level-up).
-import { blockClimate } from "../rules/climate.ts";
+import { blockClimate, sealLine, sealName, sealOf } from "../rules/climate.ts";
 import { BUILDINGS, CITY_FOCI, DISTRICTS, LANDER, LEVELS, ORBITALS, TERRAIN_ACTIONS, DAMAGE } from "../rules/data.ts";
 import { buildingsOn, districtName, isLandingSite, nextLevel, SLOTS, fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, heightBonus, levelOf, levelPerk, maxLevelOf, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, preview, buildEtas, queueEta, queuedOn, TERRAIN_BY_ID, damageOf, damageStage } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
@@ -101,7 +101,7 @@ export function damageLine(s: GameState, i: number): string {
   if (b.holder) return `<div class="neg">🔥 ${STAGE[st]} ${d}%</div>`;
   const p = economy(s).repair.points[i], wait = DAMAGE.calm - (s.tick - (b.hitAt ?? -1e9));
   const fix = s.noRepair ? "🔧 Auto repair is off (Colony tab)" : p ? `🔧 Repairing ${fmt(p)} a month for ${fmt(p * DAMAGE.minerals)}⛏`
-    : wait > 0 ? `🔧 Repairs start ${wait} mo after the fighting stops` : "🔧 Repairs wait for ⛏ minerals";
+    : wait > 0 ? `🔧 Repairs start ${wait} mo after the damage stops` : "🔧 Repairs wait for ⛏ minerals";
   return `<div class="neg">🔥 ${STAGE[st]} ${d}%: ${st === "ruined" ? "gives nothing" : `works at ${100 - d}%`}${d >= DAMAGE.noBuild ? ", nothing new goes up" : ""}</div><div class="zero">${fix}</div>`;
 }
 
@@ -111,7 +111,8 @@ function blockCard(s: GameState, i: number, power: string): string {
   if (!b.district || b.holder) return "";
   const d = DISTRICT_BY_ID[b.district], L = levelOf(b), f = b.district === "city" && b.focus ? FOCUS_BY_ID[b.focus] : undefined;
   const eco = economy(s), be = eco.blocks[i];
-  const name = f ? f.name : isLandingSite(b) ? districtName(b) : b.district === "city" ? "City" : `${d.name} district`;
+  const seal = sealOf(s.blocks, i, s.climate);
+  const name = f ? f.name : seal ? sealName(seal) : isLandingSite(b) ? districtName(b) : b.district === "city" ? "City" : `${d.name} district`;
   // slots: what stands in each, a free deck, or the level that opens it
   const opens = (k: number) => { for (let l = L + 1; l <= maxOf(b); l++) if (slotsOf({ ...b, level: l }) > k) return l; return 0; };
   const most = slotsOf({ ...b, level: maxOf(b) });
@@ -124,6 +125,7 @@ function blockCard(s: GameState, i: number, power: string): string {
     + `<div class="ct"><span class="sw"></span><b>${name}</b><span title="Level ${L} of ${maxOf(b)}">${pips(L, maxOf(b))}</span>${power}</div>`
     + `<div class="cs">${SLOTS.slice(0, Math.max(1, most)).map((k, i) => slot(b[k], i)).join("")}</div>`
     + `<div class="cy">${be?.dark ? `<span class="ch neg">${(s.off ?? []).includes(i) ? "switched off" : "dark: no power"}</span>` : yieldChips(be?.yield, credits, be?.efficiency ?? 1) || `<span class="zero">no yield</span>`}</div>`
+    + (seal ? `<div class="cf">${seal.against === "heat" ? "🔥" : "❄"} ${sealLine(seal)}</div>` : "")
     + (damageOf(b) ? `<div class="cf">${damageLine(s, i)}</div>` : "")
     + (f ? `<div class="cf">✦ ${f.desc}${focusMult(b) > 1 ? ` <b>×${focusMult(b)}</b>` : ""}</div>` : "")
     + (syn.length ? `<div class="cf">${syn.join(" · ")}</div>` : "")
@@ -140,6 +142,8 @@ function delta(s: GameState, a: Action, why: string | null): { y: Yield; credits
   return { y: p as Yield, credits };
 }
 const blockOf = (s: GameState, a: Action) => s.blocks["block" in a ? a.block : 0];
+/** How district `id` would be sealed on block i (climate.ts). */
+const sealed = (s: GameState, i: number, id: string) => sealOf(s.blocks.map((b, k) => (k === i ? { ...b, district: id, level: 1 } : b)), i, s.climate);
 function title(s: GameState, a: Action): string {
   const b = blockOf(s, a);
   switch (a.kind) {
@@ -147,7 +151,7 @@ function title(s: GameState, a: Action): string {
     case "upgrade": return isLandingSite(b) ? `Unpack into a city L${nextLevel(b)}` : b.district === "city" ? `Grow city to L${levelOf(b) + 1}` : `Level up to L${levelOf(b) + 1}`;
     case "demolish": { const top = buildingsOn(b).at(-1); return top ? `Demolish ${BUILDING_BY_ID[top].name}` : "Demolish district"; }
     case "focus": return b.focus ? `Refocus: ${FOCUS_BY_ID[a.id].name}` : FOCUS_BY_ID[a.id].name;
-    case "district": return a.id === "city" && !b.owned ? "Found a new city" : actionName(a);
+    case "district": { const x = sealed(s, a.block, a.id); return x ? (x.kind === "buried" ? `${b.owned ? "" : "Found a "}${sealName(x)}` : `${actionName(a)} <small>${sealName(x)}</small>`) : a.id === "city" && !b.owned ? "Found a new city" : actionName(a); }
     case "orbital": return ORBITAL_BY_ID[a.id].from ? `Upgrade to ${ORBITAL_BY_ID[a.id].name} <small>L${ORBITAL_BY_ID[a.id].level}</small>` : actionName(a);
     default: return actionName(a);
   }
@@ -182,7 +186,8 @@ function itemTip(s: GameState, a: Action): string {
   const time = buildTime(s, a), c = costOf(s, a), dl = delta(s, a, why);
   let head = title(s, a), desc = "", own = "";
   switch (a.kind) {
-    case "district": { const d = DISTRICT_BY_ID[a.id]; own = effectRows({ add: d.yield }); desc = d.garrison || d.fort ? `Holds ${d.garrison ?? 0} more infantry; ${d.fort ?? 0} month longer to take` : ""; break; }
+    case "district": { const d = DISTRICT_BY_ID[a.id]; own = effectRows({ add: d.yield }); desc = d.garrison || d.fort ? `Holds ${d.garrison ?? 0} more infantry; ${d.fort ?? 0} month longer to take` : "";
+      const x = sealed(s, a.block, a.id); if (x) desc = sealLine(x); break; }
     case "building": {
       const x = BUILDING_BY_ID[a.id], hb = b.district ? heightBonus(b, a.id, s.techs, s.climate) : null;
       desc = x.desc; own = effectRows(x.effect);

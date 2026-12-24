@@ -28,7 +28,8 @@ export const TERRAIN: TerrainDef[] = [
     keep: [{ effect: { add: { food: 1 } }, desc: "Kept jungle: +1 food" },
       { effect: { add: { research: 1 } }, desc: "Xenobotany: kept jungle +1 research", tech: "xenobotany" }] },
   { id: "ice", name: "Ice Sheet", color: "#bcdbe8", heights: [1, 2], deposits: { minerals: 0.1, crystals: 0.06 },
-    blocker: "A glacier: thaw it into plains first, or keep it for meltwater",
+    blocker: "A glacier: thaw it into plains, mine it (Cold Works), or keep it for meltwater",
+    buildTech: "cold_works",
     keep: [{ effect: { add: { food: 1 } }, desc: "Kept ice: +1 food (meltwater)" }] },
   { id: "swamp", name: "Swamp", color: "#4f5e36", heights: [0, 1], deposits: { oil: 0.3 },
     blocker: "Swamp: drain it into plains first, or keep it for its gas",
@@ -69,9 +70,9 @@ export const DISTRICTS: DistrictDef[] = [
     yield: { workers: 4, energy: -1 } },
   { id: "industry", name: "Industrial", short: "In", color: "#c0563f", terrain: ["plains", "fertile", "ore", "water", "salt_flat", "shelf"], cost: 150,
     yield: { workers: -2, minerals: -2, energy: -1, alloys: 2 } },
-  { id: "farm", name: "Agricultural", short: "Ag", color: "#79b84a", terrain: ["plains", "fertile", "water"], cost: 100,
+  { id: "farm", name: "Agricultural", short: "Ag", color: "#79b84a", terrain: ["plains", "fertile", "water", "shelf"], terrainTech: { shelf: "cold_works" }, cost: 100,
     yield: { workers: -2, food: 4 } },
-  { id: "mine", name: "Mining", short: "Mi", color: "#9a8fa6", terrain: ["mountain", "ore", "crater", "volcano", "salt_flat"], anyDeposit: true, cost: 100,
+  { id: "mine", name: "Mining", short: "Mi", color: "#9a8fa6", terrain: ["mountain", "ore", "crater", "volcano", "salt_flat", "ice", "shelf"], terrainTech: { shelf: "cold_works" }, anyDeposit: true, cost: 100,
     yield: { workers: -2, minerals: 4, energy: -1 } },
   { id: "energy", name: "Generator", short: "En", color: "#e8c33a", terrain: ["plains", "mountain", "geothermal", "volcano", "water", "salt_flat", "shelf"], cost: 100,
     yield: { workers: -2, energy: 4 } },
@@ -116,6 +117,13 @@ export const BUILDINGS: BuildingDef[] = [
   // Climate (2026-12-18): power from the tide on a generator out at sea, the more shore beside it the better
   { id: "tidal", name: "Tidal Generator", short: "Tid", districts: ["energy"], cost: 80, terrain: ["water"], tidal: true,
     effect: { add: { energy: 1 } }, desc: "+1 power, +2 more for each shore beside it" },
+  // Extreme ground (Tijmen 2026-12-24 "we need options to build on scorched and frozen lands")
+  { id: "sun_mirrors", name: "Sun Mirrors", short: "Mir", districts: ["energy"], cost: 120, tech: "buried_cities", band: "scorched", mirrors: true,
+    effect: { add: { energy: 2 } }, desc: "+2 power, +3 more for each bare scorched block of yours beside it" },
+  { id: "solar_furnace", name: "Solar Furnace", short: "SFu", districts: ["industry"], cost: 200, tech: "buried_cities", band: "scorched",
+    effect: { add: { workers: -1, minerals: -1, alloys: 3 } }, desc: "+3 alloys from 1 mineral, melted by the sun" },
+  { id: "cryo_lab", name: "Cryo Lab", short: "Cry", districts: ["city"], cost: 200, tech: "cold_works", band: "frozen",
+    effect: { add: { workers: -1, research: 5, energy: -2 } }, desc: "+5 research: computers that only run this cold" },
   { id: "vertical_farm", name: "Vertical Farm", short: "VFm", districts: ["city"], cost: 150, tech: "vertical_farms",
     effect: { add: { food: 3, energy: -1 } }, desc: "+3 food in the city" },
   // planet tapping (core.ts): a bore down to the molten core. Big output, but it drains the planet's core for everyone on it
@@ -215,6 +223,8 @@ export const TERRAIN_BONUSES: TerrainBonusDef[] = [
   { district: "energy", terrain: "geothermal", effect: { add: { energy: 3 } }, desc: "Generator on a vent: +3 energy" },
   { district: "energy", terrain: "volcano", effect: { add: { energy: 4 } }, desc: "Generator on a volcano: +4 energy (lava heat)" },
   { district: "industry", terrain: "volcano", effect: { add: { alloys: 1 } }, desc: "Industry on a volcano: +1 alloy (forge heat)" },
+  { district: "mine", terrain: "ice", effect: { add: { food: 3 }, mult: { minerals: -0.5 } }, desc: "Ice mine: +3 food (meltwater), half the ore" },
+  { district: "mine", terrain: "shelf", effect: { add: { food: 3 }, mult: { minerals: -0.5 } }, desc: "Ice mine: +3 food (meltwater), half the ore" },
   { district: "mine", terrain: "mountain", effect: { add: { minerals: 1 } }, desc: "Mine in the mountains: +1 mineral" },
   { district: "city", terrain: "mountain", effect: { add: { workers: -1 } }, desc: "City in the mountains: -1 worker" },
   { district: "farm", terrain: "water", effect: { add: { food: 1 } }, desc: "Aquaculture: +1 food" },
@@ -381,11 +391,15 @@ export const TECHS: TechDef[] = [
     desc: "Jungles you keep give +1 research." },
   { id: "bioremediation", name: "Bioremediation", branch: "surface", cost: 150, requires: ["xenobotany", "clearing_crews"],
     desc: "Toxic marshes can be cleaned into fertile soil; kept ones give +2 energy." },
+  { id: "cold_works", name: "Cold Works", branch: "surface", cost: 80, requires: ["soil_science"],
+    desc: "Building on frozen land: heated greenhouses for farms, mines on ice, and the Cryo Lab." },
   // Deep
   { id: "prospecting", name: "Prospecting", branch: "deep", cost: 40, desc: "Mines on mineral deposits: +1 mineral." },
   { id: "lateral_drilling", name: "Lateral Drilling", branch: "deep", cost: 90, requires: ["prospecting"], desc: "Mines tap the deposits under the blocks next to them: +1 mineral, research or power for each." },
   { id: "deep_excavation", name: "Deep Excavation", branch: "deep", cost: 80, requires: ["prospecting"], desc: "Mountain peaks (height 3) can be dug down." },
   { id: "deep_core", name: "Deep Core Sensors", branch: "deep", cost: 90, requires: ["prospecting"], desc: "Deep scans reach 1 block further.", mods: { deepScan: 1 } },
+  { id: "buried_cities", name: "Buried Cities", branch: "deep", cost: 80, requires: ["prospecting"],
+    desc: "Building on scorched land: cities dug in under the heat, Sun Mirrors and the Solar Furnace." },
   { id: "geothermal_taps", name: "Geothermal Taps", branch: "deep", cost: 140, requires: ["deep_excavation"], desc: "Generators on vents: +2 energy." },
   { id: "crystal_lattices", name: "Crystal Lattices", branch: "deep", cost: 150, requires: ["deep_core"], desc: "Mines on rare crystals: +2 research." },
   { id: "magma_taps", name: "Magma Taps", branch: "deep", cost: 110, requires: ["prospecting"],
@@ -1243,7 +1257,7 @@ export const CORE = {
 /** Climate (climate.ts, Tijmen 2026-12-17/18): every planet and moon has a temperature, an atmosphere and a sea level.
  *  Temperature (degrees at height 1) = `base` - `perDoubling` x log2(distance), distance = 1 / sqrt(sunlight), plus the
  *  air's shift and the class's own (`classShift`); each height level up is `lapse` colder. A block's band (`bands`, by
- *  its own temperature) decides what can be built there: no cities on `noCity` ground, no fields on `noFarm` ground.
+ *  its own temperature) decides what can be built there: only buried cities on `noCity` ground, only greenhouses on frozen `noFarm` ground.
  *  The sea: blocks lower than the sea level are water; at height 0 hotter than `boil` the seas are gone (old sea beds
  *  are salt flats, sea level 0), colder than `freeze` (or on an airless world) they are an ice shelf. Generators on
  *  scorched ground run on the heat (+`thermal`). Wind buildings make `wind` x their power. */
@@ -1255,6 +1269,15 @@ export const CLIMATE = {
   noCity: ["scorched"] as Band[],
   noFarm: ["scorched", "frozen"] as Band[],
   thermal: 2,
+  /** Sealed districts (climate.ts sealOf): a city on `noCity` ground is dug in and cooled, a farm on `noFarm` ground or
+   *  an ice shelf is under glass. Each needs its `tech` to build. The cooling or heating takes `power`, plus `perLevel`
+   *  for each level above 1; a frozen one beside a `warmBy` district or `warmGround` is heated for nothing. Dark (no
+   *  power), it takes `harm` damage a month, up to `harmCap`. Bombs and shells do `bombs` of their damage to a
+   *  buried city. */
+  seal: { power: 2, perLevel: 1, warmBy: ["energy", "industry"], warmGround: ["geothermal", "volcano"], harm: 8, harmCap: 60, bombs: 0.5,
+    tech: { city: "buried_cities", farm: "cold_works" } as Record<string, string> },
+  /** Sun Mirrors: power for each bare block beside them. A building made for one band gives `offBand` of its yield elsewhere. */
+  mirror: 3, offBand: 0.5,
   /** Open dry ground every new world keeps at least this much of (an island rises if the sea took it all). */
   island: 3,
   atmo: {

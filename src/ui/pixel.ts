@@ -5,7 +5,7 @@
 // bursts (blockFrame), so the ring never moves all at once.
 import { buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, isLandingSite, isTap, levelOf, maxLevelOf, slotsOf, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { Block, Climate } from "../rules/types.ts";
-import { bandAt } from "../rules/climate.ts";
+import { bandAt, sealOf } from "../rules/climate.ts";
 import { CLIFF } from "../rules/data.ts";
 import { ui } from "./state.ts";
 import { $, svg } from "./util.ts";
@@ -130,6 +130,12 @@ const BUILDING: Record<string, Sprite> = {
   refinery: { rows: ["....A", "....F", "....s", ".oo.s", "oooos", "oooos", "sSsSs"] },
   wind_turbine: { rows: TURBINE[0], frames: TURBINE, spin: true },
   power_plant: { rows: ["..e..", ".eee.", "vvvvv", "vYvYv", "vvvvv"], smoke: [[2, 5, "steam"]] },
+  // two tilted mirrors throwing the sun at a hot receiver between them
+  sun_mirrors: { rows: ["..A..", "..A..", "c.s.c", "ecsce", ".eSe.", "s.S.s", "sSSSs"] },
+  // a round furnace under a big burning lens
+  solar_furnace: { rows: [".ccc.", "cYYYc", "..Y..", "..Y..", "bAFAb", "bFFFb", "BbbbB"], smoke: [[0, 5, "smoke"]] },
+  // a frosted tower of cold computers, its status lights running
+  cryo_lab: { rows: ["..j..", ".eee.", "eccce", "eLcEe", "eccce", "eEcLe", "eccce", "hSSSh"] },
   vertical_farm: { rows: [".vvv.", ".lgl.", ".vvv.", ".gla.", ".vvv.", ".lgl.", ".vvv.", ".viv."] },
   // a drill derrick over the bore, lava pumping up its middle, a hot beacon on top
   core_tap: { rows: ["..A..", "..s..", ".sFs.", ".sFs.", "s.F.s", "sSFSs", "SSFSS", "kFFFk"], smoke: [[0, 4, "steam"]] },
@@ -396,8 +402,8 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       for (const [x, r] of [[7, 11], [8, 11], [7, 9], [6, 7], [9, 8], [10, 5], [5, 4]]) glow(x, s + r, (bf + x + r) % 3 ? P.lava : P.lava2);
       puff(7, s + 12, "ash", 0); puff(8, s + 13, "ash", 3);
     }
-    if (t === "ice") for (const [x, h] of [[3, 4], [7, 7], [11, 5], [14, 3]]) for (let r = 0; r < h; r++) for (let dx = -1; dx <= 1; dx++) if (Math.abs(dx) <= (h - r) / 2) px(x + dx, s + r, dx < 0 ? P.ice : P.ice2);
-    if (t === "ice") { const g = (bf * 3) % 16; glow(g, s + 2, "#ffffff", (bf % 4) === 0); }
+    if (t === "ice" && !built) for (const [x, h] of [[3, 4], [7, 7], [11, 5], [14, 3]]) for (let r = 0; r < h; r++) for (let dx = -1; dx <= 1; dx++) if (Math.abs(dx) <= (h - r) / 2) px(x + dx, s + r, dx < 0 ? P.ice : P.ice2);
+    if (t === "ice" && !built) { const g = (bf * 3) % 16; glow(g, s + 2, "#ffffff", (bf % 4) === 0); }
     if (t === "swamp") {
       for (let x = 1; x < 15; x++) if (hash(i + x) > 0.45) px(x, s - 1, P.swamp2);
       for (const x of [3, 6, 10, 13]) for (let r = 0; r < 2 + (x % 3); r++) px(x + (r > 1 && (bf + x) % 2 ? 1 : 0), s + r, "#8a9a50");
@@ -442,7 +448,10 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     }
     // ---- district (cols 3-10, or centred without a building), building (cols 11-15)
     const d = b.district, two = slotsOf(b) > 1, dx = buildingsOn(b).length || two || tethers.includes(i) ? 3 : 5;
+    const seal = sealOf(blocks, i, climate);
     if (d === "city" && isLandingSite(b)) lander(dx);
+    else if (seal?.kind === "buried") buried(b.level ?? 1, dx);
+    else if (seal) glasshouse(dx);
     else if (d === "city") city(b.level ?? 1, dx);
     else if (d && DISTRICT[d]) {
       if (d === "farm") for (let x = 0; x < TILE; x++) px(x, s, (x + bf) % 3 ? P.crop : P.crop2);
@@ -490,6 +499,28 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       }
       // a little shuttle hopping between the towers
       if (level >= 2 && !out) { const p = bf % 8; glow(x + p, s + 3 + level * 2 + (p % 2), P.lit, true); }
+    }
+    /** A buried city (climate.ts sealOf): armoured domes half sunk in the ground, and under them its floors of lit rooms
+     *  cut into the rock round a lift shaft, a floor more per level (never down into the deposit seam). */
+    function buried(level: number, x: number) {
+      const floors = Math.max(1, Math.min(4, level + 1, Math.floor((s - 10) / 2)));
+      for (let f = 0; f <= floors; f++) for (let c = -1; c < 9; c++) {
+        const r = s - 4 - f * 2, on = hash(i * 9 + (f * 9 + c) * 5) > 0.2;
+        px(x + c, r + 1, P.steel2);
+        if (f === floors) continue;
+        if (c === 3 || c === 4) glow(x + c, r, c === 3 && (bf + f) % 4 === 0 ? P.white : P.glass2);
+        else if (c % 3 === 1) px(x + c, r, P.wall2);
+        else glow(x + c, r, on ? P.lit : "#6a4a30", on);
+      }
+      for (let r = s - 2; r < s; r++) { px(x + 3, r, P.glass2); px(x + 4, r, P.steel2); }
+      sprite({ rows: ["..eeee..", ".ehhhhS.", "ehWhhWhS", "hhhhhhhS", "SkSkSkSk"] }, x, s);
+    }
+    /** Greenhouses (climate.ts sealOf): the farm under one long glass roof, warm light inside. */
+    function glasshouse(x: number) {
+      const rows = ["..eeeee.", ".eccccce", "eccccccc", "eagagage", "egagagae", "SSSSSSSS"];
+      sprite({ rows }, x, s);
+      glow(x + 4, s + 3, P.lit);
+      puff(x + 7, s + rows.length - 1, "steam", 1);
     }
     /** A Landing Site: the colony ship (the build menu's rocket, as in orbit) standing nose up on its fins, porthole
      *  lit at night, beacon blinking, its engine still warm, and a hydroponics bed at its foot. */

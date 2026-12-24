@@ -606,3 +606,10 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Recruiting: one card per unit under Forces. Buildings unlock units instead of making one every few months. Up to 3 orders wait per military district, and a cancelled one is paid back.
 - Every ground unit is redrawn as one family, with walk and fire frames, and lands its own way.
 - Heavy units no longer shrug off small hits: damage stays on them and mends over a few months.
+
+## Building on scorched and frozen land (2026-12-24)
+- Tijmen: "we need options to build on scorced and frozen lands". Two early techs, each making its land play its own way instead of lifting the ban with a penalty.
+- Scorched (Buried Cities): cities dug in under the heat, which need power for cooling and take half damage from bombs. Sun Mirrors make more power beside bare scorched land you leave open; the Solar Furnace makes alloys in the heat. No fields: a Vertical Farm in the city feeds it.
+- Frozen (Cold Works): greenhouses, which need power for heating unless a generator, industry, vent or volcano stands next door. Mines on ice sheets and ice shelves give meltwater (food) and half the ore. The Cryo Lab is the strongest research building, on frozen cities only.
+- A buried city or a heated greenhouse left without power takes damage every month (up to 60%), repaired as usual after.
+- My calls (reversible): when a world warms, buildings stay; a greenhouse stops needing heat, a city on land that turns scorched digs in and needs cooling, and a Cryo Lab off frozen ground gives half. Cities on frozen land stay as they were, with no heating.

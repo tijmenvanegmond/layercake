@@ -1,7 +1,7 @@
 // A colony's economy: synergies, yields, staffing, power, launches and food. economy() is memoised per state.
 import { AUTO_LIFT, CLIMATE, CITY, DEPOT, HAPPY, LANDER, LAUNCH, ORBIT_SYNERGIES, POP, POWER, SKY_LINKS, SYNERGIES, TERRAIN_BONUSES, LEVELS } from "./data.ts";
 import { actionName, baseYield, bodyOf, BUILDING_BY_ID, buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, hasBuilding, isCliff, isOrbital, matches, ORBITAL_BY_ID, orbitals, techSum, TERRAIN_BY_ID, waitingFor, focusMult, isHub, levelOf } from "./ring.ts";
-import { bandAt, climateKey, shoresOf, windOf } from "./climate.ts";
+import { bandAt, climateKey, mirrorsOf, sealName, sealOf, shoresOf, windOf } from "./climate.ts";
 import { coreRichness, fadeOf, heatOf, tapFactor } from "./core.ts";
 import { intactOf, repairPlan } from "./damage.ts";
 import { OUTPUTS, RESOURCES } from "./types.ts";
@@ -202,6 +202,7 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], tech
     addInto(out[i].add, e.add); multInto(out[i].mult, e.mult); out[i].sources.push(why);
   };
   blocks.forEach((b, i) => {
+    const band = bandAt(climate, Math.max(b.height, climate?.sea ?? 0)), seal = sealOf(blocks, i, climate);
     // a held feature left standing (jungle, ruins) gives its "keep" yield
     if (!b.district && b.owned) for (const k of TERRAIN_BY_ID[b.terrain].keep ?? []) if (!k.tech || techs.includes(k.tech)) apply(i, k.effect, k.desc);
     if (!b.district) return;
@@ -214,7 +215,10 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], tech
       // a Core Tap goes with the core (core.ts): more from a hot, rich one, less as it cools, nothing from a dead one
       if (k !== 1) apply(i, { add: scaleYield(bd.effect.add ?? {}, k) }, `${bd.name} at ${Math.round(k * 100)}%: the core is ${heat <= 0 ? "cold" : heat < fadeOf(techs) ? "cooling" : "hot"}`);
       else if (bd.wind && wind !== 1) apply(i, { add: scaleYield(bd.effect.add ?? {}, wind) }, `${bd.name} ×${wind}: ${climate ? CLIMATE.atmo[climate.atmo].name.toLowerCase() : ""}`);
+      // made for one band: half as good once its ground has left it (a warming world)
+      else if (bd.band && bd.band !== band) apply(i, { add: scaleYield(bd.effect.add ?? {}, CLIMATE.offBand) }, `${bd.name} at half: the ground is no longer ${bd.band}`);
       else apply(i, bd.effect, `${bd.name}: ${bd.desc}`);
+      if (bd.mirrors) { const m = mirrorsOf(blocks, i, climate); if (m) apply(i, { add: { energy: CLIMATE.mirror * m } }, `Mirrors over ${m} bare block${m > 1 ? "s" : ""}: +${CLIMATE.mirror * m} power`); }
       // the tide works on a shore (climate.ts)
       if (bd.tidal) { const sh = shoresOf(blocks, i); if (sh) apply(i, { add: { energy: 2 * sh } }, `Tide on ${sh} shore${sh > 1 ? "s" : ""}: +${2 * sh} power`); }
     }
@@ -232,11 +236,14 @@ export function rawYields(blocks: Block[], orbit: (string | null)[][] = [], tech
       if (tb.tech && !techs.includes(tb.tech)) continue;
       if (tb.district !== b.district || (tb.terrain && tb.terrain !== b.terrain) || (tb.deposit && tb.deposit !== b.deposit)
         || (tb.building && !hasBuilding(b, tb.building))) continue;
+      if (seal?.kind === "glass" && tb.minHeight !== undefined && tb.effect.mult?.food) continue; // under glass the thin air up high does no harm
       const e = tb.building && BUILDING_BY_ID[tb.building]?.wind && wind !== 1 ? { add: scaleYield(tb.effect.add ?? {}, wind) } : tb.effect;
       for (let k = 0, levels = bonusLevels(tb, b.height); k < levels; k++) apply(i, e, tb.desc);
     }
     // a generator on scorched ground runs on the heat (climate.ts)
-    if (climate && b.district === "energy" && bandAt(climate, Math.max(b.height, climate.sea)) === "scorched") apply(i, { add: { energy: CLIMATE.thermal } }, `Scorched ground: +${CLIMATE.thermal} power from the heat`);
+    if (b.district === "energy" && band === "scorched") apply(i, { add: { energy: CLIMATE.thermal } }, `Scorched ground: +${CLIMATE.thermal} power from the heat`);
+    // a sealed district lives on power (climate.ts)
+    if (seal?.power) apply(i, { add: { energy: -seal.power } }, `${sealName(seal)}: ${seal.power} power for ${seal.against === "heat" ? "cooling" : "heating"}`);
   });
   // a hub (isHub) takes more from the synergies that land on it (gains only)
   const hub = (k: number, e: Effect | undefined) => (e && k < blocks.length && isHub(blocks[k]) ? boosted(e, 1 + LEVELS.hubBoost) : e);

@@ -60,6 +60,15 @@ sea is the existing Reclaim action, on shallow sea only (one level under), raise
 power. A newcomer on a shared world copies the world's climate and ground (`sameWorld`). Saves from before (v30) keep
 sea level 1 and liquid seas (`keptClimate`).
 
+Extreme ground (Tijmen 2026-12-24 "we need options to build on scorched and frozen lands"; CLIMATE.seal): `sealOf` says
+whether a district is shut in. A city on scorched ground is a Buried City (Buried Cities tech), a farm on frozen ground or
+an ice shelf is Greenhouses (Cold Works tech). Both draw power for cooling or heating; a greenhouse beside a generator,
+industry, vent or volcano is warmed for nothing. In the dark they take damage each month up to a cap (`exposeMonth`), and
+bombs and shells do half to a buried city (`bombShare`). It is worked out from the block's band, never stored, so a world
+that warms frees a greenhouse of its heating or drives a city underground. A colony ship's own city is exempt. Buildings
+with `band` (Sun Mirrors, Solar Furnace, Cryo Lab) go on that band only and give half once the ground has left it. Ice
+sheets and shelves take mines (food and half the ore) with Cold Works.
+
 Warming (`climateMonth`, each tick): every colony adds a load from its lit industry, power plants and core taps
 (`CLIMATE.load` per level, times `CLIMATE.hold` for the air), and the world sheds `CLIMATE.cool` of its warming a month,
 so it settles at load / cool. `climate.warm` is added to every block's temperature and is one number for a shared world:
