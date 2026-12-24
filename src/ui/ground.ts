@@ -145,7 +145,7 @@ export function larderChip(k: number): string {
   const l = larder(ui.empire, k);
   if (!l) return "";
   const bad = l.hungry || l.months < 3, low = l.months < 12;
-  const tip = `${l.hungry ? "Out of food: these troops lose strength every month" : l.months === Infinity ? "Fed: the food lasts" : `Food for ${l.months} more months`}. They eat ${l.eat} a month; ${Math.floor(l.held)} in reach${l.coming ? `, ${Math.floor(l.coming)} on its way` : ""}.${l.why ? ` ${l.why}.` : ""}`;
+  const tip = `${l.hungry ? "Out of food: these troops lose strength every month" : l.months === Infinity ? "Fed: the food lasts" : `Food for ${l.months} more months`}. They eat ${l.eat} a month; ${Math.floor(l.held)} in reach${l.coming ? `, ${Math.floor(l.coming)} on its way, the next lands in ${l.next} mo` : ""}.${l.why ? ` ${l.why}.` : ""}`;
   return `<span class="st ${bad ? "bad" : low ? "warn" : "dim"}" title="${tip}">🌾${l.hungry ? "0 mo" : l.months === Infinity ? "✓" : `${l.months} mo`}</span>`;
 }
 /** A picked ground stack's orders, opened under its row: stop, back into the garrison, split, merge. */

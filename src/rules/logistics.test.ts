@@ -414,3 +414,15 @@ test("troops eat food: a colony with an army asks its depot for months of ration
   const d = dispatch(withNearby({ ...e, month: e.month + 1 }));
   assert.ok(convoys(d).some((f) => f.to === b && f.cargo!.resource === "food"), "a feeding depot elsewhere sends rations");
 });
+
+test("regression: a depot full of alloys over their share makes room for the food it is short of", () => {
+  const { e, a } = richColony();
+  const s0 = colonyOn(e, a)!.state, cap = depotCapacity(s0);
+  let s = { ...s0, stock: { ...s0.stock, food: 5000 }, orbitStock: { minerals: depotTarget(s0, "minerals"), food: 0, alloys: cap - depotTarget(s0, "minerals"), research: 0 } };
+  const l = economy(s).launch;
+  assert.ok((l.cleared.alloys ?? 0) >= 1, "alloys beyond their share go down");
+  assert.ok(l.auto.some((x) => x.resource === "food" && x.amount >= 1), "food goes up in their place");
+  for (let m = 0; m < 24; m++) s = tick(s);
+  assert.ok(s.orbitStock.food >= depotTarget(s, "food") * 0.9, `food fills its share (${s.orbitStock.food})`);
+  assert.ok(s.orbitStock.alloys >= depotTarget(s, "alloys") - 1, "alloys keep theirs");
+});

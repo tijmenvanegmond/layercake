@@ -319,13 +319,14 @@ export function dispatch(e: Empire): Empire {
   };
   // troops eat first: a front's convoys leave before anything else is hauled. They keep what the troops there run down over
   // the whole flight on the way, on top of the months in the depot (or a far army got six months of food every
-  // eighteen), in loads worth the trip. From the nearest depot with food to spare and a freighter to carry it.
-  if (systems.size > 1) for (const [p, c] of cols) {
+  // eighteen), in loads worth the trip. From the nearest depot with food to spare and a freighter to carry it, in its
+  // own system first.
+  for (const [p, c] of cols) {
     const short = frontShort(c.state), k: Resource = "food";
-    if (!short || [...cols.keys()].some((q) => q !== p && sysOf(q) === sysOf(p) && beyondNeeds(q, k) >= short * UPKEEP_MONTHS)) continue; // (its own system can feed it: step 2)
-    const from = [...cols.keys()].filter((q) => sysOf(q) !== sysOf(p) && beyondNeeds(q, k) >= 1 && time(q, p) < Infinity).sort((a, b) => time(a, p) - time(b, p) || beyondNeeds(b, k) - beyondNeeds(a, k));
+    if (!short) continue;
+    const from = [...cols.keys()].filter((q) => q !== p && beyondNeeds(q, k) >= 1 && time(q, p) < Infinity).sort((a, b) => time(a, p) - time(b, p) || beyondNeeds(b, k) - beyondNeeds(a, k));
     if (!from.length) continue;
-    const total = (tiers.get(p)!.need[k] ?? 0) + Math.ceil(short * time(from[0], p));
+    const total = (tiers.get(p)!.need[k] ?? 0) + Math.ceil(short * time(from.find((q) => beyondNeeds(q, k) >= short * UPKEEP_MONTHS) ?? from[from.length - 1], p));
     let need = total - stocks.get(p)![k] - inFlight(p, k);
     if (need < Math.min(FREIGHT.convoyMin, total / 2)) continue;
     for (const src of from) while (need >= 1 && beyondNeeds(src, k) >= Math.min(need, FREIGHT.convoyMin)) {
@@ -415,6 +416,8 @@ export interface Larder {
   eat: number; short: number;
   /** Food within the troops' reach, and what convoys and haulers bring. */
   held: number; coming: number;
+  /** Months until the next food lands (null: none on its way). */
+  next: number | null;
   /** Months until the food is gone with what is on its way (Infinity: it lasts), and whether they go without now. */
   months: number; hungry: boolean;
   /** What keeps more food from coming, and what to do about it (null: nothing does). */
@@ -440,7 +443,9 @@ export function larder(e: Empire, planet: number): Larder | null {
       if (flights.length && m >= last && left >= 0) break;
     }
   }
-  return { eat, short, held, coming, months, hungry, why: months === Infinity && !hungry ? null : foodBlock(e, c) };
+  const next = flights.length ? Math.max(1, Math.min(...flights.map((f) => f.arrive - e.month))) : null;
+  return { eat, short, held, coming, next, months, hungry, // (months of food already on its way: nothing to fix, it only has to land)
+    why: (months === Infinity && !hungry) || coming >= short * UPKEEP_MONTHS ? null : foodBlock(e, c) };
 }
 function foodBlock(e: Empire, c: Colony): string | null {
   if (c.state.blockaded) return launchesBlocked(c.state) ? "An enemy fleet in low orbit cuts them off from the depot: win the orbit back" : "An enemy fleet keeps freighters away: win the orbit back";
