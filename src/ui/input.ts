@@ -24,7 +24,7 @@ import { OUTPUTS } from "../rules/types.ts";
 import type { Action, Layer, Resource, UnitId } from "../rules/types.ts";
 import type { SplitHow } from "../rules/ground.ts";
 import { checkWin, feedback, orderFeedback, reject } from "./feedback.ts";
-import { closeMenu, damageLine, menuAction, menuEl, openMenu } from "./menu.ts";
+import { closeMenu, damageLine, menuAction, menuClick, menuEl, openMenu } from "./menu.ts";
 import { copyLog, ring, sfx, shake, toast, toastLog, toggleMute } from "./fx.ts";
 import { HOTKEYS, render, renderNewGame, TOOL_TEXT, toolKey } from "./render.ts";
 import { actionFor, clockRuns, resetEmpire, SIDE_TABS, rewind, rewindPoint, sameTarget, save, saveArt, ui, viewable } from "./state.ts";
@@ -105,6 +105,7 @@ tipProvider({
       return `<b>Block ${h.block + 1}</b>` + (why ? `<div class="neg">${why}</div>` : `<div class="pos">⬇ Drop here: about ${Math.round(dropOdds(ui.empire, ui.drop).share * 100)}% of the pods shot down</div>`);
     }
     if (h && h.level === undefined && !ui.tool && pickedStack()) return `<b>Block ${h.block + 1}</b>${moveHint(h.block).html}`;
+    if (h && ui.menu && !ui.tool && sameTarget(ui.menu.target, h)) return ""; // its menu is open and tells it all
     if (!html || !h || ui.tool || ui.state.phase !== "colony") return html;
     const eco = ecoOf(ui.state);
     if (h.level !== undefined) { const y = yieldLine(eco.orbit[h.block]?.[h.level]?.yield); return html + (y ? `<div>${y}</div>` : "") + slotLinkLines(eco.orbitSynergies, { block: h.block, level: h.level }).join("") + skyLinkLines(eco.skyLinks, h.block, h.level).join(""); }
@@ -366,6 +367,7 @@ menuEl.addEventListener("mouseover", (e) => {
 });
 menuEl.addEventListener("mouseleave", () => { if (ui.preview) { ui.preview = null; render(); } });
 menuEl.addEventListener("click", (e) => {
+  if (menuClick(e.target as Element)) { e.stopPropagation(); sfx.click(); render(); return; }
   const el = (e.target as Element).closest("[data-mi]");
   if (!el) return;
   e.stopPropagation();

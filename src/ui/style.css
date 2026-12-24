@@ -397,7 +397,7 @@ table.stocks td:first-child { text-align: left; }
 .pip.queued circle { fill: #3a3420; stroke: #ffd36b; stroke-dasharray: 3 2; }
 
 /* ---- context build menu */
-#menu { position: fixed; display: none; z-index: 20; width: 336px; max-height: 80vh; overflow-y: auto; padding: 4px 6px; font-size: 14px; }
+#menu { position: fixed; display: none; z-index: 20; width: 356px; max-height: 86vh; overflow-y: auto; padding: 4px 6px; font-size: 14px; }
 #menu h4 { margin: 0 26px 2px 0; font-size: 15px; font-weight: 700; color: #fff8e4; }
 #menu h4 small { font-weight: 400; font-size: 13px; color: var(--dim); }
 #menu .mz { color: #9aa3c7; margin-bottom: 2px; font-size: 13px; }
@@ -407,7 +407,6 @@ table.stocks td:first-child { text-align: left; }
 #menu .mi { display: block; width: 100%; text-align: left; margin: 0 0 1px; padding: 0 6px; }
 #menu .mi .mn { font-weight: 700; }
 #menu .mi small { display: block; font-size: 13px; color: #c3c8de; }
-#menu .mi small.md { color: var(--dim); }
 #menu .mi.off { opacity: .5; cursor: not-allowed; }
 #menu .mi .why { color: #ff9b8b; }
 /* the build menu: a block's card, stat chips, level pips (district levels, Tijmen 2026-12-11) */
@@ -419,20 +418,6 @@ table.stocks td:first-child { text-align: left; }
 .lv i { width: 6px; height: 6px; background: #262b48; box-shadow: inset 0 0 0 1px #3a4068; }
 .lv i.on { background: var(--gold); box-shadow: inset -1px -1px 0 #b0882c; } .lv i.on.top { background: #ff6b48; box-shadow: inset -1px -1px 0 #a83a2a; }
 .lv i.nx { background: none; box-shadow: inset 0 0 0 1px var(--gold); }
-#menu .card { margin: 4px 0 2px; padding: 3px 5px 4px; background: #10121f; border: 2px solid var(--line); border-left: 4px solid var(--dc, #888); }
-#menu .card .ct { display: flex; align-items: center; gap: 5px; }
-#menu .card .ct b { font-size: 15px; color: #fff8e4; flex: 1; }
-#menu .card .sw { width: 8px; height: 8px; background: var(--dc); box-shadow: inset -2px -2px 0 rgba(0,0,0,.35); }
-#menu .card .cs { display: flex; gap: 3px; margin: 3px 0 2px; }
-#menu .card .sl { flex: 1; font-size: 12px; padding: 0 4px; background: #1c2038; border: 2px solid #2e3456; color: #ece6d2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#menu .card .sl.free { color: var(--dim); border-style: dashed; background: none; }
-#menu .card .sl.lock { color: #6c7090; background: #0b0c18; border-color: #1c2038; }
-#menu .card .cy { margin: 1px 0; } #menu .cy { line-height: 0; } #menu .cy > * { line-height: 14px; }
-#menu .card .cf { font-size: 12px; color: #d9c79a; }
-#menu .mi .mh { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
-#menu .mi .mc { flex-shrink: 0; text-align: right; }
-#menu .mi small.md { line-height: 0; margin-bottom: 1px; } #menu .mi small.md .ch { line-height: 14px; }
-#menu .mi small.mp { color: #e8d8a0; }
 #menu .mi.lvup { border-image-source: var(--f-gold); }
 #tip .tk { color: var(--dim); }
 #tip .tv { display: flex; gap: 6px; font-size: 12px; line-height: 15px; color: var(--dim); }
@@ -822,13 +807,6 @@ table.over-stats td:last-child { text-align: right; color: var(--gold); font-var
 .tsep { height: 1px; background: #ffffff1c; margin: 6px 0; }
 /* the block drawn upright beside its popup and tooltip lines (3 and 2 screen pixels an art pixel) */
 .tileart { image-rendering: pixelated; flex: none; align-self: flex-start; background: #0b0c18; border: 2px solid var(--line); }
-#menu .mhead { display: flex; gap: 6px; } #menu .mhead > div { flex: 1; min-width: 0; } #menu .tileart { width: 32px; }
-/* compact block popup (Tijmen 2026-12-12): the card sits beside the tile, the power switch is an icon on it, a locked slot is a small tag */
-#menu .mhead .card { margin: 3px 0 0; }
-#menu .card .sl.lock { flex: none; }
-#menu .card .pw { min-height: 0; padding: 0 2px; margin: -2px -2px -2px 2px; font-size: 12px; line-height: 14px; }
-#menu .mhead .card .ct b { font-size: 14px; }
-#menu .card .pw.off { color: #ff9b8b; } #menu .card .pw.dark { color: #ffcf5a; }
 #tip .tiprow { display: flex; gap: 6px; } #tip .tileart { width: 32px; margin-top: 2px; }
 /* buildable ground (Tijmen 2026-12-12): open plots you hold vs ground nothing can go on; the pixel ring hatches closed ground */
 .wedge.open path.hit.empty { fill: #1f3328; }
@@ -952,6 +930,46 @@ html.phone #tabs button.on .tl { display: inline; }
   html.phone aside#side { width: min(340px, 46vw); max-height: none; }
   html.phone aside#side:not(.open) { position: absolute; z-index: 10; top: 0; right: 0; }
 }
+/* the block menu (Tijmen 2026-12-24): a picture as wide as the menu, 7 screen pixels an art pixel, its parts lit on hover;
+   then a card a choice: picture, name, price, one line */
+#menu h4 small { font-size: 12px; }
+#menu .cy { line-height: 0; margin: 1px 0; } #menu .cy > * { line-height: 14px; }
+#menu .scene { position: relative; overflow: hidden; margin: 3px 0; background: linear-gradient(#0b0c18 0 34%, #10142a 34% 58%, #171d3c 58% 78%, #202a52 78%); }
+#menu .scene > img { display: block; width: 100%; image-rendering: pixelated; }
+#menu #tilepic { position: absolute; bottom: 0; }
+#menu .sp { position: absolute; cursor: pointer; }
+#menu .sp:hover { box-shadow: 0 0 0 600px #0a0c1ca8, inset 0 0 0 2px #ffd36b; }
+#menu .sp.locked:hover { box-shadow: 0 0 0 600px #0a0c1c66, inset 0 0 0 2px #6c7090; }
+#menu .bline { display: flex; align-items: center; gap: 5px; }
+#menu .bline b { font-size: 15px; color: #fff8e4; } #menu .bline .pw { margin-left: auto; min-height: 0; padding: 0 2px; font-size: 12px; line-height: 14px; }
+#menu .bline .sw { width: 8px; height: 8px; background: var(--dc); box-shadow: inset -2px -2px 0 rgba(0,0,0,.35); }
+#menu .pw.off { color: #ff9b8b; } #menu .pw.dark { color: #ffcf5a; }
+#menu .lb { font-size: 12px; font-weight: 400; margin-left: 5px; } #menu .bline .lb { margin-left: 0; }
+#menu .mi { display: flex; align-items: center; gap: 6px; padding: 0 4px 0 0; min-height: 48px; }
+#menu .mi.slim { min-height: 0; padding: 0 6px; }
+#menu .bpic { flex: none; width: 52px; height: 44px; display: flex; align-items: center; justify-content: center; background: #0b0c18; }
+#menu .bpic img { image-rendering: pixelated; }
+#menu .mi.off { opacity: 1; } #menu .mi.off .bpic img { filter: brightness(.45) saturate(.5); } #menu .mi.off .mn { color: #9aa3c7; }
+#menu .bx { flex: 1; min-width: 0; }
+#menu .mh { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+#menu .mc { flex: none; display: flex; gap: 6px; font-size: 13px; color: #ece6d2; } #menu .mc .tm { color: #9aa3c7; }
+#menu .mi small { font-size: 12px; line-height: 14px; }
+#menu .mi.lvup small:not(.why) { color: #e8d8a0; }
+#menu button.mg.fold { display: block; width: 100%; text-align: left; border: 0; border-image: none; background: none; padding: 4px 0; min-height: 0; cursor: pointer; }
+#menu button.mg.fold:hover { color: #fff8e4; }
+#menu .mg.flash { animation: mgflash 1s steps(4); } @keyframes mgflash { 0%, 50% { background: #ffd36b; color: #14121e; } }
+/* over an orbit slot: high and low, one above the other, over the skyline (3 screen pixels an art pixel) */
+#menu .scene.orb { background: #0b0c18; }
+#menu .scene.orb .skyl { pointer-events: none; }
+#menu .oslot { display: flex; align-items: center; width: 100%; height: 56px; padding: 0 8px; border: 2px solid transparent; border-image: none; font-size: 13px; color: #9aa3c7;
+  background: linear-gradient(#0000 27px, #2e3a66 27px 29px, #0000 29px); }
+#menu .oslot .on1, #menu .oslot .on2 { flex: 1; text-align: left; } #menu .oslot .on2 { text-align: right; }
+#menu .oslot span:not(.opic) { align-self: flex-start; }
+#menu .oslot .opic { width: 52px; height: 52px; display: grid; place-items: center; background: #0b0c18; }
+#menu .oslot img { width: 48px; height: 48px; image-rendering: pixelated; }
+#menu .oslot .ofree { width: 30px; height: 30px; display: grid; place-items: center; border: 2px dashed #4a5688; font-style: normal; }
+#menu .oslot:hover { background-color: #ffffff0c; } #menu .oslot.on { border-color: #ffd36b; color: #fff8e4; } #menu .oslot.on .ofree { border-color: #ffd36b; color: #ffd36b; }
+
 /* the block menu: a sheet of its own, not a popup beside the finger */
 html.phone #menu { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; max-height: 55dvh; z-index: 22; padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
 @media (orientation: landscape) { html.phone #menu { left: auto !important; top: 0 !important; width: min(360px, 50vw); max-height: none; } }

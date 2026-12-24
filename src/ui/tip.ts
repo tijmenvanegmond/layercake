@@ -50,6 +50,10 @@ function place() {
   let x = mx + 16, y = my + 18;
   if (x + w > innerWidth - 4) x = Math.max(4, mx - w - 10);
   if (y + h > innerHeight - 4) y = Math.max(4, my - h - 10);
+  // a build card's numbers stand beside the menu, so they never cover the other cards
+  const menu = anchor?.matches("[data-mi]") ? anchor.closest("#menu")?.getBoundingClientRect() : null;
+  if (menu && menu.right + w + 8 < innerWidth) x = menu.right + 4;
+  else if (menu && menu.left - w - 8 > 0) x = menu.left - w - 4;
   tip.style.left = `${x}px`; tip.style.top = `${y}px`;
 }
 function draw() {

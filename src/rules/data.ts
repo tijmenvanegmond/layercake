@@ -1351,3 +1351,27 @@ export const MARKET = {
   /** Deals remembered for the trade overview. */
   log: 30,
 };
+
+/** What each choice is for, in a few words: the one line on its build card (Tijmen 2026-12-24: the numbers only on hover).
+ *  One without a line here shows its `desc`. */
+export const BUILD_ROLE: Record<string, string> = {
+  // districts
+  city: "Homes, and new land around it", farm: "Grows food", mine: "Digs up minerals", energy: "Powers the colony",
+  industry: "Forges alloys from minerals", military: "Garrison, guns and recruits",
+  // buildings
+  arcology: "Room for more workers", observatory: "Research, more the higher it stands", spaceport: "Cheaper orbit overhead, some alloys", lab: "Makes research",
+  park: "Keeps people happy", foundry: "More alloys from minerals", recycler: "Minerals out of scrap", purifier: "More food from clean water",
+  smelter: "Turns ore into alloys on site", battery: "Stores power for the lean months", hydroponics: "Half as much food again here", refinery: "Half as much ore again here",
+  power_plant: "Half as much power again here", wind_turbine: "Power, more the higher it stands", tidal: "Power from the tide, best by a shore", vertical_farm: "Grows food inside the city",
+  core_tap: "Huge output, drains the core",
+  flak_battery: "Shoots down landing troops", rocket_battery: "Hits ships in low orbit", plasma_battery: "Hits ships in low and high orbit", bunker: "Makes the block hard to take",
+  shield_dome: "No landings nearby", barracks: "Bigger garrison, trains engineers", war_factory: "Builds tanks and mechs", commando_school: "Trains commandos",
+  artillery_park: "Trains artillery",
+  // orbitals, by family
+  depot: "Stores goods in orbit", shipyard: "Builds your ships", solar: "Power for the colony below", habitat: "Workers living in orbit",
+  zero_g: "Forges alloys in orbit", elevator: "Lifts goods, boosts the block below", defence: "Guards this world in orbit", cannon: "Fires at enemy ships and drop pods",
+  // shaping the land
+  reclaim: "Sea into fertile land", clear_jungle: "Jungle into plains", drain: "Swamp into plains", thaw: "Ice into plains", fill_crater: "Crater into plains",
+  excavate: "Dig up what they left, then plains", detox: "Marsh into fertile land", harvest_spires: "Research now, then plains", fill_chasm: "Chasm into plains",
+  salvage: "Strip it for alloys, then plains", dig: "One level lower, its deposit dug out",
+};

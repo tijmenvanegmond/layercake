@@ -611,3 +611,11 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Tijmen: "I want the lvl3 city lvl up to be a specialaztion choise, mining,archiculture,science, citadel, foundry each should unlock their acoisated buildings (ea move science buildings behind it)". On losing Market: "leave it", so it stays as a sixth.
 - Growing a city to level 3 is the choice. Behind each: Mining (Ore Refinery, Core Tap), Farm (Hydroponics Bay, Vertical Farm), Science (Research Campus, Observatory), Citadel (War Factory, Commando School, Shield Dome, Plasma Battery), Foundry (Foundry, Smelter), Market (Spaceport).
 - My calls (reversible): one specialized city unlocks its buildings for its whole colony; buildings that stand keep working; changing costs 200 minerals. Barracks, Bunker, Flak, Rockets and Artillery stay open to all. Level 2 cities have a school (+2 research) so research starts before a Science City.
+
+## Calmer build menus and the block's picture (Tijmen 2026-12-24: "it doesn't need to show all the loads, maybe only on hover. We could do rich cards. Also the tile info should be a full width (of menu) sprite of the tile with hoverable buildings"; calls below are mine, all reversible)
+
+- A build card is a picture, a name, a price and one line on what it is for; what you can't pay is red, what you can't build says its one reason instead of the line, and those come last. A small ✦ or ⚠ with a number says the choice makes good or bad links here. All numbers moved to the hover tooltip, which stands beside the menu. Blocks and orbitals share the card.
+- The block's picture is 7 screen pixels an art pixel: the ground and the deposit seam (the rock between is cut out), the district, and each building slot on its own plot. Free slots show a plus, locked ones a padlock. Hovering a part dims the rest.
+- A specialized city's "Change specialization" cards are folded until clicked.
+- Orbit slots: high and low above each other over the skyline; click the other one to switch to it.
+- The Tidal Generator had no sprite on the ring; it has one now.
