@@ -10,7 +10,7 @@ import { routeRow, STAR_BY_ID } from "./system.ts";
 import { convoys, logisticsReport } from "../rules/logistics.ts";
 import { atWarSince, galaxyFleets, holderColor, systemWarPanel, warButtons } from "./war.ts";
 import { systemOrders } from "./navy.ts";
-import { forcesPanel, galaxyPlan } from "./command.ts";
+import { fleetsPanel, forcesPanel, galaxyPlan } from "./command.ts";
 import { renderMovers } from "./movers.ts";
 import { CX, CY, fmt, galaxySvg, RES_SHORT, setHtml, tabStrip } from "./util.ts";
 import { market, PLAYER, tariff, tradeRoutesOf } from "../rules/trade.ts";
@@ -58,12 +58,12 @@ export function renderGalaxy() {
 
 export function renderGalaxySide() {
   const g = ui.empire.galaxy, known = ui.empire.known;
-  // tabs, like the planet view's (Forces on E and Freight on R in every view)
+  // tabs, like the planet view's (Fleets on W, Forces on E and Freight on R in every view)
   const fleets = ui.empire.navy.filter((f) => ui.empire.warships.some((w) => w.fleet === f.id)).length;
   const atWar = ui.empire.rivals.some((r) => r.war);
-  const tabs: [GalaxyTab, string, string][] = [["factions", "⚑ Factions", "Q"], ["trade", "💰 Trade", "W"], ["military", "⚔ Forces", "E"], ["freight", "📦 Freight", "R"]];
-  setHtml("tabs", tabStrip(tabs, ui.gtab, "data-gtab", { factions: atWar ? "!" : "", military: fleets ? `${fleets}` : "" }));
-  const body = ui.gtab === "military" ? forcesPanel()
+  const tabs: [GalaxyTab, string, string][] = [["factions", "⚑ Factions", "Q"], ["fleets", "🚀 Fleets", "W"], ["military", "⚔ Forces", "E"], ["freight", "📦 Freight", "R"], ["trade", "💰 Trade", "Y"]];
+  setHtml("tabs", tabStrip(tabs, ui.gtab, "data-gtab", { factions: atWar ? "!" : "", fleets: fleets ? `${fleets}` : "" }));
+  const body = ui.gtab === "fleets" ? fleetsPanel() : ui.gtab === "military" ? forcesPanel()
     : ui.gtab === "factions" ? `<h3>Factions <span class="sub">${known.length}/${g.systems.length} systems known · ${plural(ui.empire.colonies.filter(landed).length, "colony", "colonies")}</span></h3>${ui.empire.rivals.map(factionRow).join("")}`
     : ui.gtab === "trade" ? tradeOverview()
     : logisticsOverview();

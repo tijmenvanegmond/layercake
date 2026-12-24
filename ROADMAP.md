@@ -487,7 +487,6 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - The blades turn faster the higher the block stands; the build menu tooltip has a ⛰ Height row with what the height adds there.
 - Rivals weigh it like any building and try the highest generator or farm first.
 
-
 ## Clear orbits and orbit links (2026-12-16, PR #63)
 
 - Tijmen: "the orbit should just be clear, instead of bands" and "Orbits should have adjacencies". Orbits are thin lines; orbit links join orbitals side by side in a layer or stacked low/high (the opposite-block lane no longer links, it only decides where you may build).
@@ -589,3 +588,21 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - The system map draws each side's freighters beside their planet with a count, and a dotted line to where each one jumps next. The galaxy map shows a count per system, and the planet view shows them at the depot they dock at. The tooltip says what each one carries and when it jumps, and a docked one whose route is stuck says why.
 - Not yet: raiding freighters, or freighters taking a slot in battles.
 
+## Rivals invade with troop ships (2026-12-22)
+- Found: rivals at war never landed. No jump gate led to you, so their fleets never left home, and where one did, warships struck alone and were shot down before a troop ship was built.
+- Now a sour rival builds a gate road toward you before it threatens war. At war its warships and loaded troop ships gather over one of its worlds, jump in together, the warships go down to low orbit and the troops drop. You get news when they gather (and where, if you know the system) and when they jump, with the months left; the Factions row shows the same.
+- The slow build-up stays: tribute demand, a year of massing, then at least 6 months of gathering. It rests 3 years after taking a colony.
+- My calls (reversible): one more warship allowed per 4 colonies on top of 5; a rival making under 3 alloys a month doesn't wall itself in while arming (it used to stay at one colony forever); a rival that sued for peace and rebuilt its fleet takes the offer back.
+
+## Cliffs are rock, not a marker line (2026-12-24)
+- Tijmen: "I dont like the weird orange lines we have for them". The dashed orange line is gone. A cliff is a rock face in the high block's own colour, lit or shaded by the sun, with an overhanging lip and fallen rock at its foot. The hover tip stays.
+- Mountains, volcanoes, ice and crystal spires are solid stone above the cliff's foot, and a bare mountain's slope runs straight into its cliff (Tijmen on an earlier try, PR 81: "mountain texture should work with a cliff"). One-level steps look as before.
+
+## Mechs and the unit overhaul (2026-12-24)
+- Tijmen: "Mechs!, lets do a small unit overhaul, their sprites and general how you recruit them", then "different drop animations for diffrent units".
+- Mechs: the top ground unit (War Factory + Mech Walkers research). As strong as 8 infantry, one at a time, dear, and 4 seats on a transport. On their own they walk over cliffs. Artillery hits them twice as hard.
+- Then Tijmen on the first mech: "I dontl ike the mech sprite, redo it". After a few rounds of designs Tijmen picked "A hunter": a low, lunging cockpit with a missile rack on its back, on two long legs whose knees bend backwards. And "recruitment should just be under foreces, not under garrison": Recruit is its own section there.
+- Then "lets make it fleets and forces tabs, with recruitment options at the top": Fleets opens with the ships you can build (the Yard tab went into it), Forces with the units you can recruit.
+- Recruiting: one card per unit under Forces. Buildings unlock units instead of making one every few months. Up to 3 orders wait per military district, and a cancelled one is paid back.
+- Every ground unit is redrawn as one family, with walk and fire frames, and lands its own way.
+- Heavy units no longer shrug off small hits: damage stays on them and mends over a few months.

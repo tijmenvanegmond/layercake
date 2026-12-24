@@ -14,10 +14,10 @@ import { addStack, garrisonCap, own, passable, stacksOf, strength } from "./grou
 import { checkDrop, enemyOn } from "./invasions.ts";
 import { ringDist, techSum } from "./engine.ts";
 import type { Block, GameState, TroopId, Troops } from "./types.ts";
-import { aboard, isTransport, jumping, layerOf, overPlanet } from "./war.ts";
+import { aboard, SEATS, isTransport, jumping, layerOf, overPlanet } from "./war.ts";
 import type { Warship } from "./war.ts";
 
-const SPECIALISTS: TroopId[] = ["armor", "artillery", "commando", "engineer"];
+const SPECIALISTS: TroopId[] = ["mech", "armor", "artillery", "commando", "engineer"];
 /** Seats aboard one of `by`'s transports (Ground Forces adds some). */
 export const holdOf = (e: Empire, by = "player") => (SHIP_CLASSES.transport.hold ?? 0) + techSum(techsOf(e, by), "troopUnits");
 /** `by`'s transports parked over `planet`. */
@@ -37,6 +37,10 @@ const seatsIn = (e: Empire, by: string, ws: readonly Warship[]) => {
 export const seatsOver = (e: Empire, by: string, planet: number) => seatsIn(e, by, transportsOver(e, by, planet));
 /** Free seats aboard your transports in low orbit over `planet` (with `block`: right over it). */
 export const seatsLow = (e: Empire, planet: number, block?: number) => seatsIn(e, "player", transportsLow(e, "player", planet, block));
+/** Seats a ship needs free to take anyone of these troops (a mech fills several). */
+const seatFor = (x: { units: number; troops: Troops }) => Math.min(x.units >= 1 ? 1 : Infinity, ...SPECIALISTS.filter((k) => (x.troops[k] ?? 0) > 0).map((k) => SEATS[k]));
+/** Is there a ship among `ws` with room for at least one of them? */
+const roomFor = (e: Empire, ws: readonly Warship[], x: { units: number; troops: Troops }) => ws.some((w) => holdOf(e) - aboard(w) >= seatFor(x));
 const count = (t: Troops) => Object.values(t).reduce((s, v) => s + (v ?? 0), 0);
 
 /** Put troops aboard `by`'s transports over `planet` (specialists first, then infantry), as many as there are seats for.
@@ -51,8 +55,8 @@ export function loadOnto(e: Empire, by: string, planet: number, units: number, t
     if (free < 0.01) return w;
     const load = { units: w.load?.units ?? 0, troops: { ...(w.load?.troops ?? {}) } };
     for (const k of SPECIALISTS) {
-      const n = Math.min(left[k] ?? 0, Math.floor(free));
-      if (n > 0) { load.troops[k] = (load.troops[k] ?? 0) + n; left[k] = (left[k] ?? 0) - n; free -= n; }
+      const n = Math.min(left[k] ?? 0, Math.floor(free / SEATS[k]));
+      if (n > 0) { load.troops[k] = (load.troops[k] ?? 0) + n; left[k] = (left[k] ?? 0) - n; free -= n * SEATS[k]; }
     }
     const n = r2(Math.min(infantry, free));
     if (n > 0) { load.units = r2(load.units + n); infantry = r2(infantry - n); }
@@ -90,7 +94,7 @@ export function checkBoard(e: Empire, planet: number, id: number): string | null
   if (!h) return "No such troops";
   if (!unheld(h.s.blocks[h.x.block])) return "Troops board from your land or open ground, not another side's";
   if (!transportsLow(e, "player", planet, h.x.block).length) return "No transports in low orbit over these troops: right-click orbit to call them";
-  if (seatsLow(e, planet, h.x.block) < 1) return "The transports over them are full";
+  if (!roomFor(e, transportsLow(e, "player", planet, h.x.block), h.x)) return "The transports over them are too full";
   return null;
 }
 /** Stack `id` on `planet` goes up to the transports parked overhead (as many as there are seats for; the rest stay). */
@@ -118,7 +122,7 @@ export function checkBoardGarrison(e: Empire, planet: number): string | null {
   if (!c || !landed(c)) return "Only at a colony of yours";
   if (Math.floor(c.state.units ?? 0) < 1 && !count(c.state.troops ?? {})) return "No troops in the garrison";
   if (!transportsLow(e, "player", planet).length) return "No transports in low orbit here: bring some down to low orbit";
-  if (seatsLow(e, planet) < 1) return "The transports in low orbit are full";
+  if (!roomFor(e, transportsLow(e, "player", planet), { units: c.state.units ?? 0, troops: c.state.troops ?? {} })) return "The transports in low orbit are too full";
   return null;
 }
 /** The garrison of your colony on `planet` goes up to the transports in low orbit in one go (specialists first, then
@@ -186,12 +190,11 @@ export function reboard(e: Empire, planet: number): Empire {
 
 // ------------------------------------------------------------------ by right-click (Tijmen 2026-12-19: "right click a
 // army into orbit, transports get there, right click transport fleet on land, they land")
-/** Your fleets that are transports alone, parked, with seats free. */
-const freeTransportFleets = (e: Empire) => {
-  const hold = holdOf(e);
+/** Your fleets that are transports alone, parked, with room for some of `x`. */
+const freeTransportFleets = (e: Empire, x: { units: number; troops: Troops }) => {
   return e.navy.filter((f) => {
     const ms = members(e.warships, f.id);
-    return ms.length && ms.every((w) => isTransport(w) && !jumping(w)) && ms.reduce((t, w) => t + hold - aboard(w), 0) >= 1;
+    return ms.length && ms.every((w) => isTransport(w) && !jumping(w)) && roomFor(e, ms, x);
   });
 };
 /** Why stack `id` on `planet` can't call transports to it, or null. */
@@ -199,8 +202,8 @@ export function checkCallTransports(e: Empire, planet: number, id: number): stri
   const h = stackHere(e, planet, id);
   if (!h) return "No such troops";
   if (!unheld(h.s.blocks[h.x.block])) return "Troops go up from your land or open ground, not another side's";
-  if (seatsLow(e, planet, h.x.block) >= 1) return null;
-  if (!freeTransportFleets(e).some((f) => travelTime(e.galaxy, overPlanet(members(e.warships, f.id)[0]), planet) < Infinity)) return "No transports with seats free: build some at a shipyard";
+  if (roomFor(e, transportsLow(e, "player", planet, h.x.block), h.x)) return null;
+  if (!freeTransportFleets(e, h.x).some((f) => travelTime(e.galaxy, overPlanet(members(e.warships, f.id)[0]), planet) < Infinity)) return "No transports with seats free: build some at a shipyard";
   return null;
 }
 /** Stack `id` on `planet` goes up: aboard at once if transports with seats are in low orbit right over it, else the
@@ -211,8 +214,8 @@ export function callTransports(e: Empire, planet: number, id: number): Empire {
   const why = checkCallTransports(e, planet, id);
   if (why) throw new Error(why);
   const x0 = stackHere(e, planet, id)!.x;
-  if (seatsLow(e, planet, x0.block) >= 1) return board(e, planet, id);
-  const f = freeTransportFleets(e).map((x) => ({ x, t: travelTime(e.galaxy, overPlanet(members(e.warships, x.id)[0]), planet) }))
+  if (roomFor(e, transportsLow(e, "player", planet, x0.block), x0)) return board(e, planet, id);
+  const f = freeTransportFleets(e, x0).map((x) => ({ x, t: travelTime(e.galaxy, overPlanet(members(e.warships, x.id)[0]), planet) }))
     .filter((y) => y.t < Infinity).sort((a, b) => a.t - b.t || a.x.id - b.x.id)[0].x;
   const out = aimFleet(e, f.id, planet, x0.block, 0);
   const s = colonyOn(out, planet)!.state;

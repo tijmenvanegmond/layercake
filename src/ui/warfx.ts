@@ -135,7 +135,7 @@ function ringFeedback(a: GameState, b: GameState, drops: Drop[], arrived: boolea
   const pods: { kind: PodKind; hit: boolean }[] = [];
   const add = (kind: PodKind, n: number, hit: number) => { for (let k = 0; k < n; k++) pods.push({ kind, hit: k < hit }); };
   add("infantry", d.units, d.lostInfantry);
-  for (const k of ["armor", "engineer", "commando", "artillery"] as const) add(k, d.troops[k] ?? 0, d.lostTroops[k] ?? 0);
+  for (const k of ["mech", "armor", "engineer", "commando", "artillery"] as const) add(k, d.troops[k] ?? 0, d.lostTroops[k] ?? 0);
   const theirs = (i: number) => (d.owner === "player" ? b.blocks[i].owned && !b.blocks[i].holder : b.blocks[i].holder === d.owner);
   const having = (id: string) => b.blocks.map((x, i) => (x.building === id && theirs(i) ? i : -1)).filter((i) => i >= 0);
   const sent = pods.length;

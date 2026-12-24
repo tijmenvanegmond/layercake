@@ -1,13 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GROUND, POP, SHARED } from "./data.ts";
+import { aiRecruit } from "./ai.ts";
+import { CLIFF, GROUND, POP, SHARED } from "./data.ts";
 import { armyFood } from "./economy.ts";
 import { check, economy, hoverOver, newGame, settle, TERRAIN_BY_ID, tick } from "./engine.ts";
 import { boardAll, bombarding, breaching, buildWarship, checkBuildWarship, checkDrop, checkSend, colonyOn, dropOdds, dropTargets, exposedAt, landersOf, orderDrop, othersOn, sendShip, shellingOf, tickEmpire, withColony } from "./empire.ts";
 import { members, sendFleet } from "./navy.ts";
 import type { Drop, Empire } from "./empire.ts";
 import { sysOf } from "./galaxy.ts";
-import { armyStrength, beaten, checkRecruit, flip, checkMove, recruit, fightMods, flakLosses, freeSites, garrisonCap, groundOrders, march, muster, musterSite, nextTarget, orderMove, raise, mergeStacks, routeOf, shell, shellsOf, splitStack, shieldOf, standDown, stepCost, strength, takeLosses, walkCost } from "./ground.ts";
+import { armyStrength, beaten, checkRecruit, flip, checkMove, recruit, fightMods, flakLosses, freeSites, garrisonCap, groundOrders, march, muster, musterSite, nextTarget, orderMove, raise, mergeStacks, routeOf, shell, shellsOf, splitStack, shieldOf, standDown, stepCost, strength, takeLosses, walkCost, trainingOn, cancelRecruit, TROOP_BY_ID, climbs, mechTarget } from "./ground.ts";
 import type { GroundEvent } from "./ground.ts";
 import { borders, freeLand, holders, syncRing } from "./shared.ts";
 import type { GameState } from "./types.ts";
@@ -403,11 +404,61 @@ test("troop types: strength, losses infantry first, armor pushes, engineers cros
   const dark: GameState = { ...mine, off: [1] };
   assert.equal(shieldOf(dark, 1), -1, "switched off: no dome");
   assert.equal(stepCost(dark, 3, 2), stepCost(mine, 3, 2) - 1, "and its month is gone");
-  // buildings train specialists over time, up to their max
-  let t: GameState = { ...you, blocks: you.blocks.map((b, i) => (i === 0 ? { ...b, building: "barracks" } : b)), tick: 0, pops: 20 };
-  for (let m = 0; m < 12; m++) t = raise({ ...t, tick: m });
-  assert.equal(t.troops?.engineer, 2);
+  // Barracks make more room in the garrison
+  const t: GameState = { ...you, blocks: you.blocks.map((b, i) => (i === 0 ? { ...b, building: "barracks" } : b)) };
   assert.ok(garrisonCap(t) > garrisonCap(you));
+});
+
+/** A ring of plains, all yours, with a military district on block 1 holding `buildings`, and plenty to recruit with. */
+function barracksWorld(...ids: string[]): GameState {
+  const s = newGame(3, 8, "continental"), lots = { minerals: 2000, food: 2000, alloys: 2000, research: 0 };
+  return { ...s, phase: "colony", pops: 40, stock: lots, orbitStock: lots, techs: ["war_mechs"],
+    blocks: s.blocks.map((b, i) => ({ ...b, vision: 2, terrain: "plains", height: 1, owned: true, holder: undefined, district: i === 0 ? "city" : i === 1 ? "military" : null,
+      level: i === 0 ? 5 : i === 1 ? 3 : 0, building: i === 1 ? ids[0] ?? null : null, building2: i === 1 ? ids[1] : undefined })) };
+}
+
+test("recruiting: buildings unlock units, orders queue on a district, cancelling pays back", () => {
+  const bare = barracksWorld(), wf = barracksWorld("war_factory", "artillery_park");
+  assert.equal(checkRecruit(bare, 1, "infantry"), null);
+  assert.match(checkRecruit(bare, 1, "armor")!, /War Factory/);
+  assert.match(checkRecruit({ ...wf, techs: [] }, 1, "mech")!, /Mech Walkers/);
+  let s = recruit(recruit(wf, 1, "armor"), 1, "mech");
+  assert.deepEqual(trainingOn(s, 1).map((x) => x.unit), ["armor", "mech"]);
+  assert.equal(cancelRecruit(s, 1, 1).stock.alloys, wf.stock.alloys - TROOP_BY_ID.armor.recruit.cost.alloys!, "the mech's goods came back");
+  for (let m = 0; m < TROOP_BY_ID.armor.recruit.months; m++) s = raise({ ...s, tick: s.tick + 1 });
+  assert.deepEqual(s.stacks?.map((x) => [x.block, x.units, x.troops.armor]), [[1, 0, TROOP_BY_ID.armor.recruit.size]], "tanks first, alone");
+  assert.equal(trainingOn(s, 1)[0].left, TROOP_BY_ID.mech.recruit.months, "the mech waited its turn");
+  for (let m = 0; m < TROOP_BY_ID.mech.recruit.months; m++) s = raise({ ...s, tick: s.tick + 1 });
+  assert.equal(s.stacks?.[0].troops.mech, 1);
+  assert.equal(s.troops?.armor ?? 0, 0, "nothing drips into the garrison any more");
+});
+
+test("mechs: walk over cliffs alone, take a cliff's cover away, and take damage before they fall", () => {
+  const mech = { units: 0, troops: { mech: 1 } };
+  assert.ok(climbs(mech) && !climbs({ units: 5, troops: { mech: 1 } }), "infantry can't follow");
+  const base = barracksWorld(), hill: GameState = { ...base, blocks: base.blocks.map((b, i) => ({ ...b, height: i === 3 ? 1 + CLIFF : 1 })) };
+  assert.ok(walkCost(hill.blocks, 2, 3, climbs(mech)) < walkCost(hill.blocks, 2, 3));
+  assert.ok(fightMods(hill, 2, 3, false, false, true).def < fightMods(hill, 2, 3, false).def);
+  // damage adds up on it, month by month, and is mended
+  let x: { units: number; troops: { mech?: number }; wear?: number } = mech;
+  for (let k = 0; k < 7; k++) x = takeLosses(x, 1);
+  assert.equal(x.troops.mech, 1); assert.equal(strength(x), 1);
+  assert.equal(takeLosses(x, 1).troops.mech, 0);
+  assert.equal(raise({ ...base, stacks: [{ id: 1, block: 2, units: 0, troops: { mech: 1 }, wear: 1 }] }).stacks![0].wear, 1 - GROUND.mend);
+  // the damage is the mech's: guns that join it don't pay for it
+  assert.equal(takeLosses({ units: 0, troops: { mech: 1, artillery: 4 }, wear: 5 }, 0.5).troops.artillery, 3);
+  // detached from its escort, it climbs, and shells hit it twice as hard
+  const s = splitStack({ ...base, stacks: [{ id: 1, block: 2, units: 6, troops: { mech: 1 }, wear: 2 }] }, 1, "mechs");
+  assert.deepEqual(s.stacks!.map((y) => [y.units, y.troops.mech ?? 0, y.wear ?? 0]), [[6, 0, 0], [0, 1, 2]]);
+  assert.equal(mechTarget(mech), GROUND.artillery.mech); assert.equal(mechTarget({ units: 9 }), 1);
+});
+
+test("rivals recruit what their buildings unlock, into the garrison, up to a few of each", () => {
+  let s = barracksWorld("war_factory", "artillery_park");
+  for (let m = 0; m < 60; m++) s = raise({ ...aiRecruit(s), tick: s.tick + 1, pops: 40 });
+  s = aiRecruit(s);
+  assert.deepEqual(s.troops, { artillery: 2, armor: 2, mech: 2 });
+  assert.equal(s.stacks, undefined);
 });
 
 test("rivals at war fortify: defences and barracks go up", () => {

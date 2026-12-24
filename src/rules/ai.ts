@@ -1,11 +1,11 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
 import { shiftSoon } from "./climate.ts";
-import { CITY_FOCI, CLIMATE, CORE, DISTRICTS, FLIGHT, FREIGHTER, HAPPY, LEVELS, MARKET, ORBITALS, POP, TECHS, TERRAIN_ACTIONS } from "./data.ts";
-import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, hoverOver, launchCapacity, levelOf, LIFTABLE, linksAt, maxLevelOf, orbitLinkChange, order, planOf, setLift, setPlan, setPower } from "./engine.ts";
+import { CITY_FOCI, CLIMATE, CORE, DISTRICTS, FLIGHT, FREIGHTER, HAPPY, LEVELS, MARKET, ORBITALS, POP, RECRUIT, TECHS, TERRAIN_ACTIONS } from "./data.ts";
+import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, hoverOver, isMilitary, launchCapacity, levelOf, LIFTABLE, linksAt, maxLevelOf, orbitLinkChange, order, planOf, setLift, setPlan, setPower } from "./engine.ts";
 import type { Economy } from "./engine.ts";
-import type { Action, Block, GameState, Mult, Output, Resource, Yield } from "./types.ts";
-import { demobilise } from "./ground.ts";
+import type { Action, Block, GameState, Mult, Output, Resource, TroopId, Yield } from "./types.ts";
+import { checkRecruit, demobilise, recruit, recruitSite, standDown, unlockedBy } from "./ground.ts";
 import { happiness } from "./pops.ts";
 import { sysOf, travelTime } from "./galaxy.ts";
 import { addRoute, checkRoute, hullsAt } from "./logistics.ts";
@@ -34,12 +34,31 @@ const MILITARY_MAX = 3;
 /** Defences and barracks a colony at war (or arming for one) puts up, in this order, one at a time. */
 const DEFENCES = ["bunker", "artillery_park", "flak_battery", "war_factory", "barracks", "rocket_battery", "shield_dome", "plasma_battery", "commando_school"];
 
+/** What a rival recruits, the cheap support first: it keeps RECRUIT.aiKeep of each per building that unlocks it. */
+const RECRUITS: TroopId[] = ["artillery", "engineer", "armor", "commando", "mech"];
+const MECH_ROAD = ["war_orbital_defence", "war_ground_forces", "war_mechs"];
+/** Rivals recruit like you do (ground.ts recruit), one order at a time; in peace, or with nobody else on the ring, whoever is
+ *  trained goes into the garrison, where its transports load from. */
+export function aiRecruit(s: GameState, armed = false): GameState {
+  if (s.phase !== "colony") return s;
+  if (!armed || !s.blocks.some((b) => b.holder)) for (const x of s.stacks ?? []) if (x.to === undefined && isMilitary(s.blocks[x.block])) s = standDown(s, x.id);
+  if (s.training?.length) return s;
+  const at = recruitSite(s);
+  if (at < 0) return s;
+  const have = (k: TroopId) => [s, ...(s.stacks ?? [])].reduce((t, x) => t + (x.troops?.[k] ?? 0), 0);
+  const homes = (k: TroopId) => { const by = unlockedBy(k)!.id; return s.blocks.filter((b) => b.owned && !b.holder && buildingsOn(b).includes(by)).length; };
+  const poor = { ...s, stock: { ...s.stock, minerals: s.stock.minerals - RECRUIT.aiReserve } };
+  const next = RECRUITS.filter((k) => have(k) < homes(k) * RECRUIT.aiKeep && !checkRecruit(poor, at, k)).sort((a, b) => have(a) - have(b))[0];
+  return next ? recruit(s, at, next) : s;
+}
+
 /** One month of decisions (no tick): place what the economy lacks, research, and expand when out of room. With
  *  `armed` (at war or arming), it first fortifies: a defence or barracks building on a free slot, one at a time. */
 /** `plan`: whether it weighs everything it could build this month (aiBuild). Left out, every third month; a rival's turn
  *  passes it for the colonies it has in focus (rivals.ts), true, and false for the rest. */
 export function aiMonth(s: GameState, armed = false, plan?: boolean): GameState {
   if (s.phase !== "colony") return aiLand(s);
+  s = aiRecruit(s, armed);
   // a levy while at war (or arming) drafts more infantry; in peace, or once it breeds unrest, they go back to work
   const unrest = s.unrest ?? 0;
   if (armed && !s.levy && s.pops !== undefined && unrest < HAPPY.ai.levyOff / 2) s = { ...s, levy: true };
@@ -92,7 +111,9 @@ export function aiMonth(s: GameState, armed = false, plan?: boolean): GameState 
       && !check(apply(s, { kind: "demolish", block: k }), { kind: "district", id: "industry", block: k }));
     if (k >= 0) s = order(apply(s, { kind: "demolish", block: k }), { kind: "district", id: "industry", block: k });
   }
-  for (const t of TECHS) if (!check(s, { kind: "research", id: t.id })) s = apply(s, { kind: "research", id: t.id });
+  // at war with a War Factory up, it saves its research for mechs first
+  const goal = armed && s.blocks.some((b) => b.owned && !b.holder && buildingsOn(b).includes("war_factory")) ? MECH_ROAD.find((id) => !s.techs.includes(id)) : undefined;
+  for (const t of TECHS) if ((!goal || t.id === goal) && !check(s, { kind: "research", id: t.id })) s = apply(s, { kind: "research", id: t.id });
   // land a risen sea drowned comes back first (climate.ts), one block at a time
   if (!s.queue.some((o) => o.action.kind === "terrain")) {
     const k = s.blocks.findIndex((b, k) => b.drowned && !check(s, { kind: "terrain", id: "reclaim", block: k }));

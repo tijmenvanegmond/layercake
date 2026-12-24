@@ -1,4 +1,4 @@
-// Commanding fleets and armies, the way a grand-strategy player expects: pick one in the Forces tab (every fleet and
+// Commanding fleets and armies, the way a grand-strategy player expects: pick one in the Fleets or Forces tab (every fleet and
 // army, with what it is doing), then right-click on the maps. Right-click a system, a planet or an orbit layer to move
 // there (Shift adds a waypoint after the others), right-click an enemy fleet to hunt it down. The picked fleet's path
 // is drawn with an ETA at each stop, and the mouse shows where a move would go and how long it takes.
@@ -28,6 +28,7 @@ import { CX, CY, RES_SHORT } from "./util.ts";
 import { esc } from "./esc.ts";
 import { minerCount, minerRow } from "./mining.ts";
 import { blockadeLine, garrisonBody } from "./war.ts";
+import { recruitCards, unitChips, unitText } from "./units.ts";
 import { stackBody, stackDoing } from "./ground.ts";
 import { garrisonCap } from "../rules/ground.ts";
 import { underWay } from "../rules/bodies.ts";
@@ -65,7 +66,7 @@ export function armies(): ArmyRow[] {
   return [...out, ...moving.values()];
 }
 const pods = (a: { units: number; troops: Troops }) => Math.round(a.units + Object.values(a.troops).reduce((t, v) => t + (v ?? 0), 0));
-const troopMix = (t: Troops) => Object.entries(t).filter(([, v]) => (v ?? 0) > 0).map(([k, v]) => ` · ${v} ${k}`).join("");
+const troopMix = (t: Troops) => (Object.values(t).some((v) => v) ? ` · ${unitText({ troops: t })}` : "");
 /** Is this planet an enemy colony you are at war with? */
 const enemyColony = (p: number) => { const r = rivalOn(ui.empire, p); return !!r?.war && r.colonies.some((c) => c.planet === p && c.state.phase === "colony"); };
 const ownColony = (p: number) => { const c = colonyOn(ui.empire, p); return !!c && landed(c); };
@@ -82,10 +83,10 @@ export function carriersOf(planet: number): Fleet[] {
 }
 
 // ------------------------------------------------------------------ orders from the maps
-/** Picking something shows it in the Forces tab, its section unfolded (the row opens in place). Picking never moves
+/** Picking something shows it in its tab (Forces for armies, Fleets for every ship), its section unfolded (the row opens in place). Picking never moves
  *  the camera (Tijmen 2026-12-16): the Zoom to button (or Z) goes there. */
 export function showForces(section: string) {
-  ui.tab = "military"; ui.gtab = "military"; ui.folded.delete(section);
+  ui.tab = ui.gtab = section === "armies" ? "military" : "fleets"; ui.folded.delete(section);
 }
 /** Pick a fleet (or nothing). */
 export function pickFleet(id: number | null) {
@@ -197,14 +198,24 @@ const ownHere = (c: NonNullable<Ctx>) => ui.empire.colonies.filter((x) => landed
 interface ORow { kind: "fleets" | "armies" | "mining" | "ships"; html: string; near: boolean; picked: boolean; miner?: Miner }
 const SECTIONS: [ORow["kind"], string][] = [["fleets", "Fleets"], ["armies", "Armies"], ["mining", "Mining"], ["ships", "Ships"]];
 
-/** The Forces tab, the same in every view, one outline (Tijmen 2026-12-16): your fleets (and others' warships in
- *  orbit), armies (garrisons, ground stacks, troop ships), mining ships and civilian ships at this planet (planet view)
- *  or in this system (system map), every one on the galaxy map; the rest fold away under Elsewhere. Sections fold; the
- *  picked row opens in place with its orders (a fleet's orbit layer here, a garrison's levy and muster, a stack's). */
-export function forcesPanel(): string {
-  const c = viewCtx(), rows = forceRows(c);
+/** The Fleets tab, the same in every view (Tijmen 2026-12-24: "fleets and forces tabs, with recruitment options at the
+ *  top"; on a planet or system the shipyard, yard.ts, comes first): your fleets (and others' warships in orbit), mining
+ *  ships and civilian ships at this planet (planet view) or in this system (system map), every one on the galaxy map;
+ *  the rest fold away under Elsewhere. Sections fold; the picked row opens in place with its orders. */
+export function fleetsPanel(): string {
+  const c = viewCtx();
   // a blockade over a colony in view comes first, with buttons sending fleets to break it
-  let html = `<div class="outliner">${c ? ownHere(c).map(blockadeLine).join("") : ""}`;
+  return outline(c, (k) => k !== "armies", c ? ownHere(c).map(blockadeLine).join("") : "", "No warships yet: build them at a Space Shipyard.");
+}
+/** The Forces tab: recruiting first, then your troops the same way (garrisons, ground stacks, armies aboard). */
+export function forcesPanel(): string {
+  const c = viewCtx();
+  return outline(c, (k) => k === "armies", c ? recruitSection(ownHere(c)) : "", "No armies aboard ships.");
+}
+/** One outline of the kinds `show` lets through, under `head`; `none`: what the galaxy map says when there are none. */
+function outline(c: Ctx, show: (k: ORow["kind"]) => boolean, head: string, none: string): string {
+  const rows = forceRows(c).filter((r) => show(r.kind));
+  let html = `<div class="outliner">${head}`;
   const by = (k: ORow["kind"], list: ORow[]) => list.filter((r) => r.kind === k);
   const close = rows.filter((r) => r.near), far = rows.filter((r) => !r.near);
   for (const [k, label] of SECTIONS) {
@@ -214,7 +225,7 @@ export function forcesPanel(): string {
     html += osec(k, label, k === "mining" ? minerCount(list.map((r) => r.miner!)) : `${list.length}`, shut);
     if (!shut) html += list.map((r) => r.html).join("");
   }
-  if (!close.length) html += `<div class="oempty">${c ? `Nothing of yours ${c.planet !== undefined ? "at this planet" : "in this system"}.` : "No warships yet: build them at a Space Shipyard."}</div>`;
+  if (!close.length) html += `<div class="oempty">${c ? `Nothing of yours ${c.planet !== undefined ? "at this planet" : "in this system"}.` : none}</div>`;
   if (far.length) {
     // the rest, one section: open when picked from the map
     const open = !ui.folded.has("elsewhere") || far.some((r) => r.picked);
@@ -226,7 +237,16 @@ export function forcesPanel(): string {
   }
   return html + `</div>`;
 }
-/** Every row the Forces tab can show, with whether it belongs to the view. */
+/** Recruiting, at the top of the Forces tab (Tijmen 2026-12-24: "just be under forces, not under garrison"): the
+ *  cards of each colony in view that has somewhere to recruit, named when there are several. */
+function recruitSection(planets: number[]): string {
+  const at = planets.map((k) => ({ k, s: colonyOn(ui.empire, k)!.state })).map((x) => ({ ...x, cards: recruitCards(x.k, x.s) })).filter((x) => x.cards);
+  if (!at.length) return "";
+  const n = at.reduce((t, x) => t + (x.s.training?.length ?? 0), 0);
+  return osec("recruit", "Recruit", n ? `⏳${n}` : "")
+    + (ui.folded.has("recruit") ? "" : at.map((x) => (at.length > 1 ? `<div class="osub">${esc(pname(x.k))}</div>` : "") + x.cards).join(""));
+}
+/** Every row the Fleets and Forces tabs can show, with whether it belongs to the view. */
 function forceRows(c: Ctx): ORow[] {
   const out: ORow[] = [];
   for (const f of navy()) {
@@ -253,7 +273,7 @@ function forceRows(c: Ctx): ORow[] {
     const s = colonyOn(ui.empire, k)!.state, open = ui.garrison === k;
     const war = othersOn(ui.empire, k).some((o) => ui.empire.rivals.find((r) => r.id === o.by)?.war);
     const st = war ? `<span class="st bad">⚔ Ground war</span>` : s.levy ? `<span class="st warn">📯 Levy</span>` : `<span class="st dim">Defending</span>`;
-    out.push({ kind: "armies", near: true, picked: open, html: openRow(`<button class="orow army ${open ? "on" : ""}" data-garrison="${k}" title="${open ? "Close" : "Open: levy, muster, raise an army"}">`
+    out.push({ kind: "armies", near: true, picked: open, html: openRow(`<button class="orow army ${open ? "on" : ""}" data-garrison="${k}" title="${open ? "Close" : "Open: levy, muster, board"}">`
       + `<span class="on">Garrison · ${esc(pname(k))}</span><span class="os">🪖${Math.floor(s.units ?? 0)}/${Math.floor(garrisonCap(s))}</span><span class="ol">${st} <span class="where">every block you hold</span></span></button>`, open ? garrisonBody(k) : "") });
   }
   for (const col of ui.empire.colonies) for (const x of col.state.stacks ?? []) {
@@ -404,7 +424,7 @@ function probeBody(d: Probe) {
 /** The picked army: its troops and strength, the main verbs (drop, or unload onto a block / into the garrison) and the fleets carrying it. */
 function armyBody(a: ArmyRow) {
   const l = a.lander!, p = a.planet, fs = carriersOf(p);
-  let html = `<div class="row ptitle"><span class="fstats"><span title="${Math.floor(l.units)} infantry${troopMix(l.troops)}, aboard ${l.ships.length} transport${l.ships.length > 1 ? "s" : ""}">🪖${pods(l)}</span><span title="Ground strength">◆${Math.round(strength(l))}</span></span>${ZOOM_BTN(`army:${p}`)}</div>`;
+  let html = `<div class="row ptitle"><span class="fstats"><span title="${unitText(l)}, aboard ${l.ships.length} transport${l.ships.length > 1 ? "s" : ""}">${unitChips(l)}</span><span title="Ground strength">◆${Math.round(strength(l))}</span></span>${ZOOM_BTN(`army:${p}`)}</div>`;
   if (exposedAt(ui.empire, p)) html += `<div class="neg fcargo" title="Enemy warships here and none of yours: they shoot the transports once your warships are gone">⚠ unescorted</div>`;
   let verbs = "";
   if (enemyColony(p)) {

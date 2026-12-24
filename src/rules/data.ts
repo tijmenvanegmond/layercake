@@ -135,14 +135,14 @@ export const BUILDINGS: BuildingDef[] = [
     effect: {}, desc: "The enemy needs 2 months more to take this block" },
   { id: "shield_dome", name: "Shield Dome", short: "Shd", districts: ["military"], cost: 220, tech: "war_orbital_defence", shield: 3,
     effect: { add: { energy: -2 } }, desc: "No landings within 3 blocks either side, and the enemy needs a month more to take them" },
-  { id: "barracks", name: "Barracks", short: "Brk", districts: ["military"], cost: 120, garrison: 3, trains: { troop: "engineer", every: 3, max: 2 },
-    effect: { add: { food: -1 } }, desc: "+3 infantry in the garrison; trains an engineer every 3 months (up to 2)" },
-  { id: "war_factory", name: "War Factory", short: "WF", districts: ["military"], cost: 200, trains: { troop: "armor", every: 4, max: 2 },
-    effect: { add: { alloys: -1 } }, desc: "Builds a tank every 4 months (up to 2)" },
-  { id: "commando_school", name: "Commando School", short: "Cmd", districts: ["military"], cost: 180, tech: "war_ground_forces", trains: { troop: "commando", every: 4, max: 2 },
-    effect: { add: { energy: -1 } }, desc: "Trains a commando every 4 months (up to 2)" },
-  { id: "artillery_park", name: "Artillery Park", short: "Art", districts: ["military"], cost: 130, trains: { troop: "artillery", every: 4, max: 2 },
-    effect: { add: { minerals: -1 } }, desc: "Rolls out an artillery battery every 4 months (up to 2): guns that shell enemy troops a block away" },
+  { id: "barracks", name: "Barracks", short: "Brk", districts: ["military"], cost: 120, garrison: 3, unlocks: ["engineer"],
+    effect: { add: { food: -1 } }, desc: "+3 infantry in the garrison; recruit engineers on this planet" },
+  { id: "war_factory", name: "War Factory", short: "WF", districts: ["military"], cost: 200, unlocks: ["armor", "mech"],
+    effect: { add: { alloys: -1 } }, desc: "Recruit tanks on this planet, and mechs once you know Mech Walkers" },
+  { id: "commando_school", name: "Commando School", short: "Cmd", districts: ["military"], cost: 180, tech: "war_ground_forces", unlocks: ["commando"],
+    effect: { add: { energy: -1 } }, desc: "Recruit commandos on this planet" },
+  { id: "artillery_park", name: "Artillery Park", short: "Art", districts: ["military"], cost: 130, unlocks: ["artillery"],
+    effect: { add: { minerals: -1 } }, desc: "Recruit artillery on this planet: guns that shell enemy troops a block away" },
 ];
 
 /** City focus (Tijmen 2026-12-10, "maybe city specialisations"): a city of level LEVELS.slot2 picks one. The
@@ -408,6 +408,8 @@ export const TECHS: TechDef[] = [
     desc: "Warships come off the slipway a month sooner (3 months instead of 4), the Siege Cannon, and the Fleet Yard (battleships)." },
   { id: "war_ground_forces", name: "Ground Forces", branch: "military", cost: 200, requires: ["war_orbital_defence"], mods: { troopUnits: 5 },
     desc: "Troop ships carry 15 infantry instead of 10, artillery reaches 2 blocks, and unlocks the Commando School." },
+  { id: "war_mechs", name: "Mech Walkers", branch: "military", cost: 320, requires: ["war_ground_forces"],
+    desc: "War Factories build mechs: towering walkers that climb straight up cliffs." },
   // PLACEHOLDER(trade): filled in by the rival-trade feature. Change desc, cost and requires freely; keep the ids stable.
   { id: "trade_charters", name: "Trade Charters", branch: "trade", cost: 100, requires: ["stellar_cartography"], soon: "trade",
     desc: "Placeholder: lane routes to a rival's depot under a pact." },
@@ -674,10 +676,13 @@ export const WAR = {
   peaceRelation: -30,
   /** Rivals start building warships below this relation (or once at war)... */
   aiArmBelow: -30,
+  /** ...(and fortify their worlds once they make this many alloys a month, or once at war)... */
+  aiArmAlloys: 3,
   /** ...declare war when hostile and holding this many... */
   aiReady: 3,
-  /** ...and keep at most this many. */
+  /** ...and keep at most this many, one more per aiFleetPer colonies. */
   aiFleet: 5,
+  aiFleetPer: 4,
   /** Build-up before a rival war: no rival starts one in the first `opening` months of the game, nor within
    *  `afterContact` months of meeting you. */
   opening: 120,
@@ -691,19 +696,34 @@ export const WAR = {
   tribute: 100,
   tributePerColony: 25,
   tributeRelief: 20,
-  /** Months of war (blockade first) before a rival sends its first troop ship. */
+  /** Months of a war it started before a rival's invasion fleet may leave: it gathers in the open meanwhile. */
   siege: 6,
+  /** The fleet it wants before it goes: this many times the guard over the target (hull x guns), and at least this many
+   *  warships flying with the troop ships. After `patience` months it goes with what it has. */
+  aiMargin: 1.5,
+  aiEscort: 2,
+  patience: 36,
+  /** Months it rests after taking a colony before it gathers for the next. */
+  digest: 36,
 };
 
 /** Ground war on a planet's ring (ground.ts). Units are troops: cities raise them, troop ships carry them. */
-/** Ground troops (ground.ts). Infantry is raised by cities; the rest are trained by buildings (BuildingDef.trains)
- *  and ride along on troop ships launched from that colony. */
+/** Ground troops (ground.ts). Cities raise infantry for the garrison; every kind is recruited at a military district or
+ *  Military City (`recruit`: how many come at once, months, and goods from the surface). All but infantry need their
+ *  building somewhere on the planet (BuildingDef.unlocks). `seats`: room each takes aboard a transport. */
 export const TROOPS: TroopDef[] = [
-  { id: "infantry", name: "Infantry", power: 1, desc: "Raised by cities for free, and the bulk of every troop ship" },
-  { id: "armor", name: "Armor", power: 3, desc: "Tanks: strong, and a side with armor gains 2 months of progress for every month it wins" },
-  { id: "engineer", name: "Engineers", power: 1, desc: "Cross cliffs and break bunkers: no extra months for cliffs or forts" },
-  { id: "commando", name: "Commandos", power: 2, desc: "Their pods come down dark: flak can't hit them" },
-  { id: "artillery", name: "Artillery", power: 0.5, desc: "Shells enemy troops a block away every month (two with Ground Forces); weak up close, so keep infantry with it" },
+  { id: "infantry", name: "Infantry", power: 1, seats: 1, desc: "The bulk of every army, and the first to take hits: a screen for the rest",
+    recruit: { size: 10, months: 3, cost: { minerals: 40, food: 20 } } },
+  { id: "engineer", name: "Engineers", power: 1, seats: 1, desc: "Get the whole army over cliffs and halve what forts are worth",
+    recruit: { size: 2, months: 3, cost: { minerals: 40, alloys: 5 } } },
+  { id: "artillery", name: "Artillery", power: 0.5, seats: 1, desc: "Shells enemy troops a block away every month (two with Ground Forces), mechs twice as hard; weak up close",
+    recruit: { size: 2, months: 3, cost: { minerals: 60, alloys: 10 } } },
+  { id: "commando", name: "Commandos", power: 2, seats: 1, desc: "Their pods come down dark: flak can't hit them",
+    recruit: { size: 2, months: 4, cost: { minerals: 60, alloys: 15 } } },
+  { id: "armor", name: "Tanks", power: 3, seats: 1, desc: "Take ground twice as fast in every fight they win",
+    recruit: { size: 2, months: 4, cost: { minerals: 80, alloys: 25 } } },
+  { id: "mech", name: "Mech", power: 8, seats: 4, desc: "Climbs straight up cliffs, and a cliff gives no cover against it. Artillery hits it twice as hard, and it fills 4 seats",
+    recruit: { size: 1, months: 6, cost: { minerals: 120, alloys: 80 }, tech: "war_mechs" } },
 ];
 
 /** Population (pops.ts and the engine). Pops are one number per colony: cities (and anything else that gives
@@ -802,11 +822,12 @@ export const HAPPY = {
 };
 
 
-/** Armies (Tijmen 2026-12-18: "you recruit armies at military districts"): a military district (or a Military City)
- *  trains one army at a time: `months` after the order, `units` infantry (times the district's LEVELS.output, plus Ground
- *  Forces' troopUnits) drafted from the pops stand on its block as a stack, with the colony's trained specialists. Paid
- *  from the surface when ordered. Transports (SHIP_CLASSES.transport) carry them off the planet. */
-export const RECRUIT = { units: 10, months: 3, cost: { minerals: 40, food: 20 } as Partial<Stock> };
+/** Recruiting (Tijmen 2026-12-18 "you recruit armies at military districts", 2026-12-24 "how you recruit them"): a
+ *  military district (or a Military City) trains one order of TROOPS[..].recruit at a time and keeps up to `queue` in line.
+ *  Paid from the surface when ordered, drafted from the pops when ready, and it stands on the block as a stack. Infantry
+ *  orders grow with the district (LEVELS.output) and Ground Forces' troopUnits. Rivals keep `aiKeep` of each kind per
+ *  building that unlocks it, and `aiReserve` minerals in hand. */
+export const RECRUIT = { queue: 3, aiKeep: 2, aiReserve: 60 };
 
 export const GROUND = {
   /** Units a month each city raises per level, up to `cap` per level (for its own side of the ring). A city's first
@@ -868,7 +889,11 @@ export const GROUND = {
    *  an enemy block in reach (softening it before an assault). The garrison's guns fire from its own land at enemy
    *  stacks in reach (never at the other garrison). Ground Forces (rangeTech) adds a block of range. Shells fired up a
    *  cliff do `cliff` as much; fired downhill, `high` more. Nothing lands under the target's Shield Dome. */
-  artillery: { shell: 0.5, range: 1, rangeTech: "war_ground_forces", cliff: 0.5, high: 0.25 },
+  artillery: { shell: 0.5, range: 1, rangeTech: "war_ground_forces", cliff: 0.5, high: 0.25,
+    /** A mech is a tall target: shells hit it this many times as hard (a mixed stack: by the mechs' share of it). */
+    mech: 2 },
+  /** Damage short of killing the next tank or mech stays on it (Stack.wear), and this much is mended a month. */
+  mend: 0.25,
 };
 
 /** Shared planets (shared.ts): a ring several factions settle. Per border edge (two neighbouring blocks held by two

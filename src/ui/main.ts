@@ -124,7 +124,7 @@ function step(now: number) {
     // your first colony ship arriving anywhere: go straight to it
     const settled = ui.empire.colonies.find((c) => !colonyOn(was, c.planet));
     if (settled && (ui.colony === null || (!colonyOn(ui.empire, ui.colony) && ui.foreign !== "wild") || settled.planet === ui.colony)) {
-      Object.assign(ui, { colony: settled.planet, at: sysOf(settled.planet), selected: idxOf(settled.planet), view: "planet", tool: { kind: "fly" }, pinned: null, menu: null });
+      Object.assign(ui, { colony: settled.planet, at: sysOf(settled.planet), selected: idxOf(settled.planet), view: "planet", tool: settled.state.phase === "orbit" ? { kind: "fly" } : null, pinned: null, menu: null });
       sfx.orbit(); setTimeout(sfx.scan, 250);
     }
     // news made by your own clicks was toasted already

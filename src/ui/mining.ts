@@ -41,7 +41,7 @@ export function minerCount(ms: Miner[]): string {
   const hauling = ms.filter((m) => minerStatus(m).label.includes("Hauling")).length, idle = ms.filter((m) => !m.job && !m.auto).length;
   return `${ms.length}${hauling ? ` · ${hauling} hauling` : ""}${idle ? ` · ${idle} idle` : ""}`;
 }
-/** One mining ship's row in the Forces tab, open with its orders when picked. */
+/** One mining ship's row in the Fleets tab, open with its orders when picked. */
 export function minerRow(m: Miner): string {
   const st = minerStatus(m), fill = goodsIn(m.hold) / BELT.hold, open = ui.miner === m.id;
   return openRow(`<button class="orow miner ${open ? "on" : ""}" data-minercard="${m.id}" title="${open ? "Close" : `Pick ${minerName(m)}: give it a job, or right-click a belt, a debris field or your colony on the system map`}">`

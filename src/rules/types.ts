@@ -82,8 +82,8 @@ export interface BuildingDef {
   shield?: number;
   /** More infantry the colony's cities can keep. */
   garrison?: number;
-  /** Trains one of this troop type every `every` months, up to `max` per building. */
-  trains?: { troop: TroopId; every: number; max: number };
+  /** Troops that can be recruited on the planet while this building stands there (TROOPS). */
+  unlocks?: TroopId[];
   /** Power this building stores: it covers shortfalls and refills from spare power (POWER). */
   battery?: number;
   /** Happiness this building adds to its colony while lit (HAPPY.cap for all of them together). */
@@ -100,7 +100,9 @@ export interface BuildingDef {
 }
 
 /** Ground troop types besides infantry (which cities raise, counted in GameState.units). */
-export type TroopId = "armor" | "engineer" | "commando" | "artillery";
+export type TroopId = "armor" | "engineer" | "commando" | "artillery" | "mech";
+/** Every kind of ground unit. */
+export type UnitId = TroopId | "infantry";
 export type Troops = Partial<Record<TroopId, number>>;
 /** A ground stack (Tijmen 2026-12-10): troops standing on one block of a ring, moved block by block by orders instead
  *  of the old automatic front. `to` is where it is headed (along the ring, the short way round that isn't blocked by
@@ -112,13 +114,19 @@ export interface Stack { id: number; block: number; units: number; troops: Troop
   face?: 1 | -1;
   /** Waiting to go up (armies.ts callTransports, Tijmen 2026-12-19 "right click a army into orbit, transports get
    *  there"): it boards the first transports with seats over its planet. */
-  embark?: boolean }
+  embark?: boolean;
+  /** Damage taken that hasn't killed a whole tank or mech yet (GROUND.mend a month comes off). */
+  wear?: number }
 export interface TroopDef {
-  id: TroopId | "infantry";
+  id: UnitId;
   name: string;
   /** Fighting strength of one unit. */
   power: number;
+  /** Seats one takes aboard a transport. */
+  seats: number;
   desc: string;
+  /** One recruiting order: how many, months, goods from the surface, and a tech it needs. */
+  recruit: { size: number; months: number; cost: Partial<Stock>; tech?: string };
 }
 
 /** A district placed on a given terrain gets this on top. */
@@ -576,9 +584,11 @@ export interface GameState {
    *  never attacks. Troops that land, or are mustered from it, stand on the ring as `stacks` and move by orders. */
   units?: number;
   stacks?: Stack[];
-  /** Armies in training (ground.ts recruit, Tijmen 2026-12-18): one per military district or Military City, `left`
-   *  months to go; at 0 it waits for pops to draft. */
-  training?: { block: number; left: number }[];
+  /** Damage on the garrison's tanks and mechs, as Stack.wear. */
+  wear?: number;
+  /** Troops in training (ground.ts recruit): `left` months to go; at 0 they wait for pops to draft. Orders on one
+   *  block are trained one after another. */
+  training?: { block: number; unit: UnitId; left: number }[];
   /** A colony that began as a troop landing (ground.ts), not a colony ship: if it falls, the invasion failed (the news
    *  says the landing force was wiped out, never that a colony fell), even if it took cities on the way. */
   beachhead?: boolean;

@@ -22,15 +22,16 @@
 // - Wars are between you and one rival (rivals don't fight each other yet). Rivals arm when relations sour, declare
 //   when hostile and armed, defend their systems and strike your nearest one, and sue for peace when beaten.
 import { addDebris, wreckOf } from "./debris.ts";
-import { DEFENCE, DIPLOMACY, JUMP, LAYERS, RIVALS, SHIP_CLASSES, WAR, WARSHIP } from "./data.ts";
+import { DEFENCE, DIPLOMACY, JUMP, LAYERS, RIVALS, SHIP_CLASSES, TROOPS, WAR, WARSHIP } from "./data.ts";
 import type { ShipClass } from "./data.ts";
 import { LIFTABLE, ORBITAL_BY_ID, orbitals } from "./engine.ts";
 import { laneNeighbours, pathBetween, pid, planetOf, sysOf } from "./galaxy.ts";
 import { navMonths, navSegs } from "./nav.ts";
 import type { Galaxy } from "./galaxy.ts";
 import type { Colony, Empire, Faction, Flight, Rival } from "./empire.ts";
-import type { GameState, Layer, LogEntry, Resource, Troops } from "./types.ts";
+import type { GameState, Layer, LogEntry, Resource, Troops, UnitId } from "./types.ts";
 import { berth, ringSize } from "./berths.ts";
+import { roadOpen } from "./offensives.ts";
 import { cameFrom, coverMask, entrySlot, inRange } from "./formations.ts";
 
 export interface Warship {
@@ -85,8 +86,10 @@ export const jumping = (w: Warship) => w.to !== undefined;
 /** A ship with guns (a transport has none: it doesn't hold a system, blockade or escort anyone). */
 export const armed = (w: { cls?: ShipClass }) => classOf(w).attack > 0;
 export const isTransport = (w: { cls?: ShipClass }) => w.cls === "transport";
-/** Soldiers aboard a transport (one seat each). */
-export const aboard = (w: Warship) => (w.load ? w.load.units + Object.values(w.load.troops).reduce((t, v) => t + (v ?? 0), 0) : 0);
+/** Seats one of each kind of troops takes aboard a transport (TROOPS). */
+export const SEATS = Object.fromEntries(TROOPS.map((t) => [t.id, t.seats])) as Record<UnitId, number>;
+/** Seats taken aboard a transport. */
+export const aboard = (w: Warship) => (w.load ? w.load.units + Object.entries(w.load.troops).reduce((t, [k, v]) => t + (v ?? 0) * SEATS[k as UnitId], 0) : 0);
 export const layerOf = (w: Warship): Layer => w.layer ?? 1;
 /** The planet a parked ship sits over (a ship not yet placed counts as over the system's first planet). */
 export const overPlanet = (w: Warship) => w.planet ?? pid(w.at, 0);
@@ -568,10 +571,10 @@ export function payTribute(e: Empire, id: string): Empire {
   };
 }
 /** Whether a rival wants (more) warships now. */
-export const rivalArming = (r: Rival) => (atWar(r) || r.relation < WAR.aiArmBelow) && r.warships.filter(armed).length < WAR.aiFleet;
+export const rivalArming = (r: Rival) => (atWar(r) || r.relation < WAR.aiArmBelow) && r.warships.filter(armed).length < WAR.aiFleet + Math.floor(r.colonies.length / WAR.aiFleetPer);
 
 /** A rival decides on war and peace and moves its fleet: declare when hostile and armed, sue for peace when beaten,
- *  defend its own systems first, else strike your nearest colony system with everything it has parked. */
+ *  defend its own systems first, else gather for its offensive (offensives.ts), and lay the siege where that lands. */
 export function rivalWar(e: Empire, r: Rival, news: LogEntry[]): Rival {
   const g = e.galaxy, mine = colonySystems(e.colonies);
   let ws = r.warships;
@@ -581,7 +584,7 @@ export function rivalWar(e: Empire, r: Rival, news: LogEntry[]): Rival {
     if (threat && !hostile) {
       news.push({ tick: e.month, text: `The ${rivalName(r)} stood their fleet down`, kind: "good" });
       threat = undefined;
-    } else if (!threat && hostile && warReady(e, r)) {
+    } else if (!threat && hostile && warReady(e, r) && roadOpen(g, colonySystems(r.colonies), mine)) {
       // the build-up: mass the fleet in the open at its system nearest you, and name a price
       threat = { at: e.month + WAR.warning, staging: stagingOf(g, r, mine), tribute: tributeOf(e) };
       news.push({ tick: e.month, text: `The ${rivalName(r)} are massing warships ${seenAt(e, threat.staging)} and demand ¢${threat.tribute}: pay, or war in about ${WAR.warning} months`, kind: "bad" });
@@ -604,11 +607,17 @@ export function rivalWar(e: Empire, r: Rival, news: LogEntry[]): Rival {
     news.push({ tick: e.month, text: `The ${rivalName(r)} sue for peace: accept on the galaxy map's faction list`, kind: "good" });
     return { ...r, war: { ...r.war, suing: true } };
   }
+  if (r.war.suing && ws.length >= WAR.aiReady) {
+    news.push({ tick: e.month, text: `The ${rivalName(r)} rebuilt their fleet and take back their offer of peace`, kind: "bad" });
+    return { ...r, war: { ...r.war, suing: undefined } };
+  }
   const theirs = colonySystems(r.colonies);
   const enemyAt = presentIn(e.warships);
   const threatened = [...theirs].filter((s) => enemyAt.has(s));
   const parked = [...idleSystems(ws)];
   const hopsTo = (a: number, b: number) => pathBetween(g, a, b).length - 1;
+  const mineAt = new Set(landedIn(e.colonies).map((c) => c.planet));
+  const landingAt = (s: number) => r.invasion?.sent !== undefined && sysOf(r.invasion.target) === s;
   if (threatened.length) {
     // defend in high orbit over the colony the enemy sits over (or the first one in that system)
     const guardAt = (t: number) => {
@@ -616,25 +625,19 @@ export function rivalWar(e: Empire, r: Rival, news: LogEntry[]): Rival {
       return (cs.find((c) => over(e.warships, c.planet).length) ?? cs[0]).planet;
     };
     for (const s of parked) {
+      if (landingAt(s)) continue; // it stays with its landing
       const t = theirs.has(s) && enemyAt.has(s) ? s : [...threatened].sort((a, b) => hopsTo(s, a) - hopsTo(s, b))[0];
       ws = sendStack(g, ws, s, t, e.month, guardAt(t), 1);
     }
     return { ...r, warships: ws };
   }
-  // strike: gather what is parked at home and go for your nearest, least defended colony system
-  const atHome = parked.filter((s) => theirs.has(s));
-  const ready = ws.filter((w) => !jumping(w) && atHome.includes(w.at)).length;
-  if (ready >= WAR.aiReady && mine.size) {
-    const from = atHome[0];
-    const guard = (s: number) => stationed(e.warships, s).length;
-    const target = [...mine].sort((a, b) => guard(a) - guard(b) || hopsTo(from, a) - hopsTo(from, b))[0];
-    // to your colony there: into high orbit to fight if your fleet is over it (Auto: they pincer it), else straight
-    // down to low orbit (the siege: a blockade where they cover the ring, and troops can land)
-    const at = landedIn(e.colonies).find((c) => sysOf(c.planet) === target)!.planet;
-    for (const s of atHome) ws = sendStack(g, ws, s, target, e.month, at, over(e.warships, at).length ? 1 : 0);
-  }
+  // the fleet gathers in high orbit over the base of its offensive (offensives.ts sends it on from there), or at home
+  // while it has none; ships already over the target keep the siege there, and without an offensive any siege goes on
+  // (but not after a landing, won or lost: they come home, where they are supplied)
+  const base = r.invasion?.base ?? landedIn(r.colonies)[0]?.planet, resting = (r.invadeAfter ?? 0) > e.month;
+  const stays = (w: Warship) => overPlanet(w) === base || (r.invasion ? overPlanet(w) === r.invasion.target : !resting && (theirs.has(w.at) || mineAt.has(overPlanet(w))));
+  if (base !== undefined) for (const s of parked) if (!landingAt(s)) ws = jumpShips(g, ws, new Set(ws.filter((w) => !jumping(w) && w.at === s && !stays(w)).map((w) => w.id)), sysOf(base), e.month, base, 1);
   // won the fight in high orbit over one of your colonies: down to low orbit to lay the siege
-  const mineAt = new Set(landedIn(e.colonies).map((c) => c.planet));
   ws = ws.map((w) => (!jumping(w) && layerOf(w) === 1 && mineAt.has(overPlanet(w)) && !over(e.warships, overPlanet(w)).length ? shiftLayer(w, overPlanet(w), 0) : w));
   return { ...r, warships: ws };
 }

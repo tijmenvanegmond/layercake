@@ -6,12 +6,14 @@
 import { buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, isLandingSite, isTap, levelOf, maxLevelOf, slotsOf, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { Block, Climate } from "../rules/types.ts";
 import { bandAt } from "../rules/climate.ts";
+import { CLIFF } from "../rules/data.ts";
 import { ui } from "./state.ts";
 import { $, svg } from "./util.ts";
 import { ringDetail } from "./camera.ts";
 import { makeWarp, TILE, warpGeo } from "./warp.ts";
 import type { Warp } from "./warp.ts";
 import type { Soldier } from "./war.ts";
+import { drawUnit, isHeavy, tint, UNIT_ART } from "./units.ts";
 import type { Glow } from "./links.ts";
 
 export { TILE };
@@ -143,26 +145,28 @@ const BUILDING: Record<string, Sprite> = {
   artillery_park: { rows: ["....s", "...s.", "..s..", ".SkS.", "SkLkS", "SSSSS"] },
 };
 
-/** Troops on the ring (armyOnRing): c is the side's colour, y a hard hat, k dark kit, s a gun barrel. */
-const SOLDIER: Record<Soldier["kind"], string[][]> = {
-  infantry: [[".c.", "ccc", ".c.", "c.c"], [".c.", "ccc", ".c.", ".c."]],
-  engineer: [[".y.", "ccc", ".c.", "c.c"], [".y.", "ccc", ".c.", ".c."]],
-  commando: [[".k.", "kck", ".k.", "k.k"], [".k.", "kck", ".k.", ".k."]],
-  // a tank, facing out along the ring: a lit turret with its gun, a hull in the side's colour shaded light on top and dark
-  // below, and tracks with road wheels that roll between the two frames (h light, c side colour, d dark, w wheel)
-  armor: [["....hh.....", "...hccsssss", ".hhhhhhhh..", "dcccccccccd", "kkkkkkkkkkk", ".kwkwkwkwk."],
-    ["....hh.....", "...hccsssss", ".hhhhhhhh..", "dcccccccccd", "kkkkkkkkkkk", ".wkwkwkwkw."]],
-  // a field gun: barrel cocked up, its crew's colour on the shield, recoiling on the second frame
-  artillery: [["....s", "...s.", ".cs..", "ccc..", "k.k.."], ["...s.", "..s..", ".cs..", "ccc..", "k.k.."]],
-};
-
 // ------------------------------------------------------------------ strip drawing (into an RGBA buffer)
-/** `c` made lighter (k > 1, toward white) or darker (k < 1). */
-const tint = (c: string, k: number) => "#" + rgb(c).map((v) => Math.round(k >= 1 ? v + (255 - v) * (k - 1) : v * k).toString(16).padStart(2, "0")).join("");
 const rgbCache = new Map<string, [number, number, number]>();
 const rgb = (c: string) => { let v = rgbCache.get(c); if (!v) { v = [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16)) as [number, number, number]; rgbCache.set(c, v); } return v; };
 const NIGHT = [16, 20, 44];
 const MANTLE = ["#ffd070", "#ff8a32", "#d8482a", "#8a2430"];
+/** Bare rock per terrain, for its cliffs: light and mid tone of the block's own ground (anything else is brown rock). */
+const ROCK: Record<string, [string, string]> = {
+  plains: ["#b89a68", "#94784e"], salt_flat: ["#d8ccb4", P.salt_flat2], seabed: [P.seabed2, "#7c6e50"], ice: [P.ice2, "#7aa4c4"],
+  mountain: [P.mountain, "#827888"], volcano: [P.cone2, P.volcano], ore: [P.ore_t, P.ore2],
+  crater: [P.crater, P.crater2], ruins: ["#988a6c", P.ruins2], crystal_spires: [P.crystal_spires, P.crystal_spires2],
+  chasm: ["#5e5070", P.chasm2], wreck: [P.wreck, P.wreck2],
+};
+/** Terrain that is stone all through, not soil over brown rock. */
+const SOLID = new Set(["mountain", "volcano", "ice", "crystal_spires"]);
+/** Cliff rock from light to dark: sunlit edge, face, crack, shaded edge. */
+type Rock = [string, string, string, string];
+const rockOf = new Map<string, Rock>();
+const rock = (terr: string): Rock => {
+  let v = rockOf.get(terr);
+  if (!v) { const [a, b] = ROCK[terr] ?? [P.rock1, P.rock2]; v = [tint(a, 1.25), a, b, tint(b, 0.68)]; rockOf.set(terr, v); }
+  return v;
+};
 /** Where the sunlight comes from (the planet view draws its star that way too). */
 export const LIGHT = Math.atan2(-0.75, -0.66);
 /** Rows of hull under a ring habitat's ground (its outer skin, ribs and plates). */
@@ -226,6 +230,17 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     for (const [sx, sr, kind] of sp.smoke ?? []) puff(x + sx, row + sr, kind, sx);
   };
 
+  // the ground row and the surface (sea or ground) row of every block, and the cliffs at its two edges
+  const wetOf = blocks.map((b) => b.vision >= 1 && (b.terrain === "water" || b.terrain === "shelf"));
+  const gOf = blocks.map((b) => surfaceRow(b.vision >= 1 ? b.height : 1));
+  const sOf = blocks.map((_, i) => (wetOf[i] && climate ? Math.max(gOf[i], surfaceRow(climate.sea)) : gOf[i]));
+  const terrOf = (i: number) => (wetOf[i] ? "seabed" : blocks[i].terrain);
+  /** The neighbour on `side` (-1 or 1) across a cliff: `drop` levels below block i (negative: above it), or null. */
+  const cliffAt = (i: number, side: number) => {
+    const j = (i + side + n) % n, drop = blocks[i].height - blocks[j].height;
+    return body !== "ring" && blocks[i].vision >= 1 && blocks[j].vision >= 1 && Math.abs(drop) >= CLIFF ? { side, j, drop } : null;
+  };
+
   blocks.forEach((b, i) => {
     x0 = i * TILE; seed = i; bf = blockFrame(i, b); cf = colony && !b.owned ? 0 : ambient(i); hgt = b.height;
     const a = Math.PI + (2 * Math.PI * i) / n;
@@ -237,8 +252,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     const seen = b.vision >= 1;
     // the sea (climate.ts): a block under it has its own ground (`g`) low down and the water's surface (`s`) up at the
     // sea level, so the waterline runs level round the whole ring; an ice shelf is that water frozen at the top
-    const wet = seen && (b.terrain === "water" || b.terrain === "shelf");
-    const g = surfaceRow(seen ? b.height : 1), s = wet && climate ? Math.max(g, surfaceRow(climate.sea)) : g;
+    const wet = wetOf[i], g = gOf[i], s = sOf[i];
     const band = seen && climate ? bandAt(climate, Math.max(b.height, climate.sea)) : "mild";
     // ---- strata: molten mantle (rows 0-2), crust, deposit seam (rows 4-6), deep rock, rock bands, clay, soil, topsoil
     const terr = seen ? (wet ? "seabed" : b.terrain) : "fog";
@@ -271,6 +285,43 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       else if (r < g - 4) { const band = Math.floor(rr / 3); col = rr % 3 === 0 ? P.rock3 : band % 2 ? P.rock1 : P.rock2; if (k < 0.05) col = P.pebble; }
       else col = r < g - 2 ? P.clay : r < g - 1 ? soilCol : topCol;
       px(x, r, col);
+    }
+    // ---- cliffs: the high block ends in a face of its own rock, standing in upright pillars that broaden to the foot,
+    // under an overhanging lip of topsoil; blocks of the same rock lie at the foot on the low side
+    const edges = [cliffAt(i, -1), cliffAt(i, 1)].filter((c) => c !== null), drops = edges.filter((c) => c.drop > 0);
+    const wipe = (x: number, r: number) => { buf[((H - 1 - r) * W + x0 + x) * 4 + 3] = 0; };
+    const at = (side: number, k: number) => (side < 0 ? k : TILE - 1 - k); // k columns in from that edge
+    const sunny = (side: number) => Math.cos(a + (side * Math.PI) / 2 - light) > 0;
+    // rocky ground is its own stone all through, from the lowest cliff's foot up (tapering out beside softer ground)
+    if (SOLID.has(terr) && drops.length) {
+      const foot = Math.max(8, Math.min(...drops.map((c) => gOf[c.j]))), [, face, crack] = rock(terr);
+      const soft = [-1, 1].filter((side) => { const j = (i + side + n) % n; return !cliffAt(i, side) && !(SOLID.has(terrOf(j)) && [-1, 1].some((q) => (cliffAt(j, q)?.drop ?? 0) > 0)); });
+      for (let x = 0; x < TILE; x++) {
+        const lo = Math.max(foot, ...soft.map((side) => g - 2 - 2 * (side < 0 ? x : TILE - 1 - x)));
+        for (let r = lo; r < g - 1; r++) px(x, r, (r + Math.floor(X(x) / 5) * 2) % 5 === 0 ? crack : face);
+      }
+    }
+    for (const { side, j } of drops) {
+      const lo = Math.max(8, gOf[j]), d = g - lo, [hi, face, crack, dk] = rock(terr), sun = sunny(side);
+      for (let r = lo; r < g - 1; r++) {
+        const up = r - lo, tier = Math.floor((up + Math.floor(hash(i * 5.3 + side) * 3)) / 4); // pillars break and shift every 4 rows
+        const w = 3 + Math.round(2 * (1 - up / d)) + (hash(i * 3.7 + side + tier * 9) < 0.5 ? 1 : 0);
+        for (let k = 0; k < w; k++) {
+          const joint = (k + tier) % 3 === 2, under = r === g - 2 && (terr !== "mountain" || !!b.district);
+          px(at(side, k), r, under ? dk : k === 0 ? (sun ? hi : dk) : joint ? (sun ? crack : dk) : sun ? face : crack);
+        }
+      }
+      // the lip overhangs: the rock is cut back under it (never under water, nor under a bare mountain's flank)
+      if (!wet && (terr !== "mountain" || b.district)) for (let r = g - 2; r >= g - (d > 8 ? 4 : 3) && r > sOf[j]; r--) {
+        wipe(at(side, 0), r); px(at(side, 1), r, sun && r < g - 2 ? hi : dk);
+      }
+    }
+    for (const { side, j, drop } of edges) if (drop < 0) {
+      const [hi, face, crack, dk] = rock(terrOf(j)), sun = sunny(-side), tall = Math.min(4, Math.round((gOf[j] - g) / 4));
+      for (let k = 0; k < 4; k++) {
+        const h = Math.max(0, tall + (wet ? s - g : 0) - k + (hash(i * 9.1 + k * 3 + side) < 0.4 ? 1 : 0) - (k === 3 ? 1 : 0));
+        for (let r = 0; r < h; r++) px(at(side, k), g + r, r === h - 1 ? (sun ? hi : face) : (k + r) % 3 === 0 ? dk : sun ? face : crack);
+      }
     }
     // a ring habitat stands on its hull: plates and ribs under a few rows of made soil, running lights on the outer skin
     if (body === "ring") for (let x = 0; x < TILE; x++) for (let r = s - HULL; r < s - 3; r++) {
@@ -317,7 +368,18 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     }
     if (t === "geothermal" && !built) for (const x of [4, 11]) { px(x, s - 1, P.dark); puff(x, s, "steam", x); }
     if (t === "geothermal" && built) puff(1, s, "steam", 1);
-    if (t === "mountain" && !built) for (let x = 3; x < 13; x++) for (let r = 0; r < 5 - Math.abs(x - 8) / 1.2; r++) px(x, s + r, r > 2 ? "#e8e8f0" : x < 8 ? P.mountain : P.mountain2);
+    // above a cliff the mountain's flank runs out to the edge, so peak and face are one rock
+    if (t === "mountain" && !built && drops.length) {
+      const [hi, face, crack] = rock(t), sunL = sunny(-1);
+      for (let x = 0; x < TILE; x++) {
+        const steep = drops.some((c) => (c.side < 0) === (x < 8)), off = Math.abs(x - 7.5);
+        const h = Math.round(steep ? 6.5 - off * 0.62 : 6 - off * 1.1);
+        for (let r = steep ? -1 : 0; r < h; r++) {
+          const lit = (x < 8) === sunL;
+          px(x, s + r, r > 3 ? (lit ? P.white : "#b4bace") : r === h - 1 && lit ? hi : (off + r) % 4 < 1 ? crack : lit ? face : P.mountain2);
+        }
+      }
+    } else if (t === "mountain" && !built) for (let x = 3; x < 13; x++) for (let r = 0; r < 5 - Math.abs(x - 8) / 1.2; r++) px(x, s + r, r > 2 ? "#e8e8f0" : x < 8 ? P.mountain : P.mountain2);
     if (t === "fertile" && !built) for (const x of [2, 6, 9, 13]) { px(x, s, P.leaf2); px(x + 1, s, P.leaf); }
     if (t === "ore" && !built) for (const [x, h] of [[4, 2], [5, 3], [6, 2], [10, 1], [11, 2]]) for (let r = 0; r < h; r++) px(x, s + r, r === h - 1 ? P.ore : P.ore2);
     if (t === "jungle") for (const [cx, h] of [[2, 5], [6, 7], [10, 6], [13, 4]]) {
@@ -501,7 +563,7 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     }
     // your empty land that nothing can go on (Tijmen 2026-12-12, "make buildable ground more clear"; no stakes on
     // open ground, Tijmen: "dont like the survey stakes"): hatched across its topsoil, and drawn darker
-    if (closed.has(i)) for (let x = 0; x < TILE; x++) for (let r = s - 4; r < s; r++) if ((x + r) % 3 === 0) px(x, r, P.hatch);
+    if (closed.has(i)) for (let x = 0; x < TILE; x++) for (let r = s - 4; r < s; r++) if ((x + r) % 3 === 0 && buf[((H - 1 - r) * W + x0 + x) * 4 + 3]) px(x, r, P.hatch);
   });
   // a ring habitat is a thin hull: nothing below it
   if (body === "ring") blocks.forEach((b, i) => {
@@ -510,28 +572,15 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
   });
   // neighbour links: a light rising from the shared edge, in front of the land and behind the troops
   for (const g of glows) linkGlow(buf, W, blocks, g, frame);
-  // troops stand on the ground in front of everything, a few per block, marching on the spot; a block with a tank
-  // keeps it in the middle and its soldiers at the edge, so it reads
-  const tanked = new Set(army.filter((u) => u.kind === "armor").map((u) => u.block));
+  // troops stand on the ground in front of everything: a mech, tank or gun first, its crowd round it (units.ts)
   for (const u of army) {
     const b = blocks[u.block];
     if (!b) continue;
     x0 = u.block * TILE; f = 1; dim = 1; out = false;
-    const rows = SOLDIER[u.kind][(Math.floor((frame + u.slot * 3 + u.block * 5) / 4) + u.slot) % 2], w = rows[0].length;
-    const at = u.kind === "armor" ? 2 : tanked.has(u.block) ? TILE - w - (u.slot % 2 ? 0 : 1)
-      : 2 + ((u.slot * 5 + (u.kind === "engineer" ? 4 : u.kind === "commando" ? 10 : 0)) % (TILE - w - 1));
+    const frames = UNIT_ART[u.kind][u.act], big = isHeavy(u.kind), pace = u.act === "walk" ? (u.kind === "mech" ? 3 : 2) : 4;
+    const rows = frames[Math.floor((frame + u.slot * 3 + u.block * 5) / pace) % frames.length], w = rows[0].length;
     const s0 = surfaceRow(b.vision >= 1 ? b.height : 1);
-    // the sprites face up the ring (+x); a figure facing the other way is drawn mirrored
-    const mx = (c: number) => (u.face < 0 ? w - 1 - c : c);
-    // a tank gets a dark outline, so it stands out from the ground and the soldiers
-    if (u.kind === "armor") rows.forEach((line, r) => { for (let c = 0; c < w; c++) if (line[c] !== ".")
-      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1]]) if (r + dr >= rows.length || c + dc < 0 || c + dc >= w || rows[r + dr][c + dc] === ".")
-        put(at + mx(c + dc), s0 + rows.length - 1 - r - dr, "#14161e", true); });
-    const col: Record<string, string> = { c: u.color, h: tint(u.color, 1.35), d: tint(u.color, 0.6), y: P.lit, s: P.steel, w: "#8a90a0" };
-    rows.forEach((line, r) => { for (let c = 0; c < w; c++) {
-      const ch = line[c]; if (ch === ".") continue;
-      put(at + mx(c), s0 + rows.length - 1 - r, col[ch] ?? "#1a1c26", true);
-    } });
+    drawUnit(rows, u.color, u.face < 0, (x, y, col) => put((big ? Math.floor((TILE - w) / 2) : u.at) + x, s0 + y, col, true));
   }
   return buf;
 }

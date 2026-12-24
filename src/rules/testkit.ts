@@ -4,7 +4,7 @@ import { apply, check, economy, hoverOver, settle } from "./engine.ts";
 import { atWarWith, bestDrop, colonyOn, factionOf, holdOf, landersOf, newEmpire, orderDrop, othersOn, patchFaction, sendShip, tickEmpire, withColony } from "./empire.ts";
 import { sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
-import { newWarship } from "./war.ts";
+import { newWarship, SEATS } from "./war.ts";
 import type { Warship } from "./war.ts";
 import { groundOrders } from "./ground.ts";
 import type { Empire } from "./empire.ts";
@@ -81,7 +81,7 @@ export function troopsOver(e: Empire, planet: number, units: number, troops: Tro
     const w: Warship = { ...newWarship(id++, sysOf(planet), planet, 1, "transport"), load: { units: Math.min(hold, left), troops: {} } };
     left = Math.max(0, left - hold);
     let room = hold - w.load!.units;
-    for (const k of Object.keys(spec) as TroopId[]) { const n = Math.min(spec[k] ?? 0, room); if (n > 0) { w.load!.troops[k] = n; spec[k] = (spec[k] ?? 0) - n; room -= n; } if (!spec[k]) delete spec[k]; }
+    for (const k of Object.keys(spec) as TroopId[]) { const n = Math.min(spec[k] ?? 0, Math.floor(room / SEATS[k])); if (n > 0) { w.load!.troops[k] = n; spec[k] = (spec[k] ?? 0) - n; room -= n * SEATS[k]; } if (!spec[k]) delete spec[k]; }
     if (drop !== undefined) w.drop = drop;
     ws.push(w);
     if (ws.length > 200) break;

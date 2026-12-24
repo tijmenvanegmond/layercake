@@ -122,6 +122,9 @@ export interface Rival extends Faction {
   war: { since: number; suing?: boolean; /** It declared (not you): it besieges WAR.siege months before troops go in. */ theirs?: boolean } | null;
   /** After a landing that was shot down or wiped out, no new troop ship before this month. */
   invadeAfter?: number;
+  /** Its offensive against you (offensives.ts): your colony it goes for, its own where the fleet and the army gather, since
+   *  when, and once they set off the month they are there. */
+  invasion?: { target: number; base: number; since: number; sent?: number };
   /** The month it met you (missing in old saves: long ago). */
   metAt?: number;
   /** Getting ready for war on you (war.ts rivalWar): its fleet masses at `staging` (a system of its own) and it declares

@@ -1,4 +1,4 @@
-// Fleet management in the UI (the fleets themselves are in the Forces tab, command.ts): orders on a picked system, blockades on an enemy
+// Fleet management in the UI (the fleets themselves are in the Fleets tab, command.ts): orders on a picked system, blockades on an enemy
 // colony, and layer moves on a colony panel. The rules live in ../rules/navy.ts; buttons are handled in input.ts.
 import { FLEET, LAYERS } from "../rules/data.ts";
 import { pathBetween, planetOf, sysOf } from "../rules/galaxy.ts";

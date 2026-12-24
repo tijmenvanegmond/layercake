@@ -1,5 +1,5 @@
 // The shipyard panel: one place to build every ship a colony's orbit can make, and what its slipways are working on.
-// The planet view's Yard tab and the system map (pick one of your colonies) show the same panel, and the system map
+// The planet view's Fleets tab and the system map (pick one of your colonies) show the same panel, and the system map
 // lists every yard in the system so a ship is two clicks away from anywhere you can see it.
 import { BELT, BODIES, COLONY_SHIP, GATE, RING, SHIP_CLASS_IDS, SHIP_CLASSES, SURVEY_SHIP } from "../rules/data.ts";
 import type { ShipClass } from "../rules/data.ts";
@@ -10,11 +10,11 @@ import { gateArt } from "./movers.ts";
 import type { Resource, Stock } from "../rules/types.ts";
 import { minerRows, SHIP_ART, spriteUrl } from "./sprites.ts";
 import { ui } from "./state.ts";
+import { osec } from "./command.ts";
 import { fmt, RES_SHORT } from "./util.ts";
 
 const YOU = "#ffd36b";
 const costText = (c: Partial<Stock>) => (Object.entries(c) as [Resource, number][]).map(([k, v]) => `${v}${RES_SHORT[k]}`).join(" ");
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** A ship's pixel sprite in your colour, for the build cards and slipway rows. */
 const shipArt = (cls: string, scale = 3) => {
   const art = SHIP_ART[cls] ?? SHIP_ART.frigate;
@@ -92,7 +92,9 @@ export function yardPanel(k: number, onPlanet: boolean): string {
   const c = colonyOn(ui.empire, k);
   if (!c || !landed(c)) return "";
   const y = shipyardsAt(ui.empire, k), busy = yardCheck(ui.empire, k);
-  const head = `<h3>Shipyard <span class="sub">${y.total ? `${plural(y.total, "slipway")} · ${y.free} free${y.queued ? ` · ${y.queued} queued` : ""}` : "none yet"}</span></h3>`;
+  const shut = ui.folded.has("yard");
+  const head = `<div class="outliner">${osec("yard", "Build ships", y.total ? `🛠${y.free}/${y.total}` : "")}</div>`;
+  if (shut) return head + slipwayList(k);
   if (!y.total) {
     return head
       + `<button data-placeyard="${k}" class="big" title="${onPlanet ? "" : "Opens the colony, "}then click a free orbit slot">🛠 Place a Space Shipyard</button>`;
