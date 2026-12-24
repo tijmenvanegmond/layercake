@@ -36,6 +36,7 @@ const DEFENCES = ["bunker", "artillery_park", "flak_battery", "war_factory", "ba
 
 /** What a rival recruits, the cheap support first: it keeps RECRUIT.aiKeep of each per building that unlocks it. */
 const RECRUITS: TroopId[] = ["artillery", "engineer", "armor", "commando", "mech"];
+const MECH_ROAD = ["war_orbital_defence", "war_ground_forces", "war_mechs"];
 /** Rivals recruit like you do (ground.ts recruit), one order at a time; in peace, or with nobody else on the ring, whoever is
  *  trained goes into the garrison, where its transports load from. */
 export function aiRecruit(s: GameState, armed = false): GameState {
@@ -110,7 +111,9 @@ export function aiMonth(s: GameState, armed = false, plan?: boolean): GameState 
       && !check(apply(s, { kind: "demolish", block: k }), { kind: "district", id: "industry", block: k }));
     if (k >= 0) s = order(apply(s, { kind: "demolish", block: k }), { kind: "district", id: "industry", block: k });
   }
-  for (const t of TECHS) if (!check(s, { kind: "research", id: t.id })) s = apply(s, { kind: "research", id: t.id });
+  // at war with a War Factory up, it saves its research for mechs first
+  const goal = armed && s.blocks.some((b) => b.owned && !b.holder && buildingsOn(b).includes("war_factory")) ? MECH_ROAD.find((id) => !s.techs.includes(id)) : undefined;
+  for (const t of TECHS) if ((!goal || t.id === goal) && !check(s, { kind: "research", id: t.id })) s = apply(s, { kind: "research", id: t.id });
   // land a risen sea drowned comes back first (climate.ts), one block at a time
   if (!s.queue.some((o) => o.action.kind === "terrain")) {
     const k = s.blocks.findIndex((b, k) => b.drowned && !check(s, { kind: "terrain", id: "reclaim", block: k }));

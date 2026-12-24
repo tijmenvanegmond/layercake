@@ -145,3 +145,12 @@ test("a rival world short of food drains its depot's food share, and feeds again
   assert.ok(economy(fed).net.food > 0);
   assert.equal(planOf(aiFood(fed), "food"), "feed");
 });
+
+test("at war with a War Factory up, it saves its research for mechs", () => {
+  let s = newGame(3, 20, "continental");
+  s = { ...s, phase: "colony", stock: { minerals: 0, food: 100, alloys: 0, research: 150 }, techs: ["war_orbital_defence"],
+    blocks: s.blocks.map((b, k) => (k === 0 ? { ...b, owned: true, district: "military", level: 1, building: "war_factory" } : b)) };
+  assert.deepEqual(aiMonth(s, true, false).techs, s.techs, "too little for Ground Forces: it waits");
+  assert.ok(aiMonth(s, false, false).techs.length > 1, "in peace it takes whatever it can");
+  assert.ok(aiMonth({ ...s, stock: { ...s.stock, research: 400 } }, true, false).techs.includes("war_ground_forces"));
+});
