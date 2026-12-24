@@ -19,8 +19,8 @@
 //   squeezes one colony from low orbit.
 // - Supply: a warship pays WARSHIP.upkeep a month from a depot of its side in its system or one lane away
 //   (it repairs at home). A fleet blockading an enemy colony lives off the raid. Anything else loses hull to attrition.
-// - Wars are between you and one rival (rivals don't fight each other yet). Rivals arm when relations sour, declare
-//   when hostile and armed, defend their systems and strike your nearest one, and sue for peace when beaten.
+// - Any two sides can be at war (ties.ts). Rivals only pick wars with people (you, or whoever plays another seat); they
+//   arm when relations sour, declare when hostile and armed, defend their systems, strike, and sue for peace when beaten.
 import { addDebris, wreckOf } from "./debris.ts";
 import { DEFENCE, DIPLOMACY, JUMP, LAYERS, RIVALS, SHIP_CLASSES, TROOPS, WAR, WARSHIP } from "./data.ts";
 import type { ShipClass } from "./data.ts";
@@ -33,6 +33,9 @@ import type { GameState, Layer, LogEntry, Resource, Troops, UnitId } from "./typ
 import { berth, ringSize } from "./berths.ts";
 import { hullDef } from "./logistics.ts";
 import { roadOpen } from "./offensives.ts";
+import { asFoe, backFrom, facing, isPerson, knownTo, mainFoe, setTie, tieAfter, tieOf } from "./ties.ts";
+import { atWarWith, factionOf, patchFaction, sideName } from "./factions.ts";
+import { PLAYER } from "./trade.ts";
 import { cameFrom, coverMask, entrySlot, inRange } from "./formations.ts";
 
 export interface Warship {
@@ -362,9 +365,10 @@ export function flightSystem(f: Flight, month: number): number {
  * The war's effect on one side for a month: blockades (and raids) on its colonies in `siege` (planet -> the lowest
  * layer the enemy holds there), its civilian flights caught in `held` systems, its routing around `held`, and its
  * warships' supply. `foraging`: planets where this side's fleet sits in low orbit over an enemy colony it blockades
- * (the ships there live off the raid).
+ * (the ships there live off the raid). `yours`: what of it your own fleets do, when others are at war with this side
+ * too (the news only tells you about that; without it everything is yours).
  */
-export function sideMonth<S extends Side>(g: Galaxy, side: S, held: Set<number>, siege: Map<number, Layer>, foraging: Set<number>, month: number, you: boolean, news: LogEntry[]): S {
+export function sideMonth<S extends Side>(g: Galaxy, side: S, held: Set<number>, siege: Map<number, Layer>, foraging: Set<number>, month: number, you: boolean, news: LogEntry[], yours?: { siege: Map<number, Layer>; held: Set<number> }): S {
   const pname = (p: number) => planetOf(g, p)?.name ?? "?";
   const depth = (l: Layer) => (l === 0 ? "from low orbit: launches stopped, raiders take its goods, shipyards and freighters cut off"
     : "from high orbit: freighters can't reach its depot");
@@ -375,7 +379,7 @@ export function sideMonth<S extends Side>(g: Galaxy, side: S, held: Set<number>,
     const blockaded = sg !== undefined;
     if (!blockaded && !c.state.blockaded) return c;
     const was = c.state.blockaded ? c.state.siege ?? 0 : undefined;
-    if (was !== sg) news.push(you
+    if (was !== sg && (!yours || yours.siege.has(c.planet))) news.push(you
       ? { tick: month, text: blockaded ? `${pname(c.planet)} is blockaded ${depth(sg!)}` : `The blockade of ${pname(c.planet)} is lifted`, kind: blockaded ? "bad" : "good" }
       : { tick: month, text: blockaded ? `Your fleet blockades ${pname(c.planet)} from ${LAYERS[sg!].name.toLowerCase()}` : `Your blockade of ${pname(c.planet)} ended`, kind: blockaded ? "good" : "info" });
     if (!blockaded) { const { siege: _s, ...state } = c.state; return { ...c, state: { ...state, blockaded: false } }; }
@@ -388,6 +392,7 @@ export function sideMonth<S extends Side>(g: Galaxy, side: S, held: Set<number>,
   const fleet = side.fleet.filter((f) => {
     if (f.depart > month || !held.has(flightSystem(f, month)) || (f.hull !== undefined && armoured.has(f.hull))) return true;
     if (f.hull !== undefined) lostHulls.add(f.hull);
+    if (yours && !yours.held.has(flightSystem(f, month))) return false;
     const where = nameOf(g, flightSystem(f, month));
     const what = f.kind === "trade" ? `trader${f.cargo ? ` with ${f.cargo.amount} ${f.cargo.resource}` : ""}` : f.kind === "freight" ? `freighter with ${f.cargo?.amount ?? 0} ${f.cargo?.resource ?? "cargo"}` : f.kind === "colony" ? "colony ship" : "survey ship";
     news.push(you ? { tick: month, text: `Your ${what} was destroyed by an enemy fleet at ${where}`, kind: "bad" }
@@ -441,9 +446,10 @@ export function warMonth(e: Empire, news: LogEntry[]): Empire {
     const none = new Set<number>();
     return { ...e, battles: undefined, colonies: mendPlatforms(e.colonies, none), rivals: e.rivals.map((r) => ({ ...r, colonies: mendPlatforms(r.colonies, none) })) };
   }
-  const enemyCols = rivals.filter(atWar).flatMap((r) => r.colonies);
-  mine = seat(e, placed(mine, e.colonies, enemyCols));
-  rivals = rivals.map((r) => ({ ...r, warships: seat(e, placed(r.warships, r.colonies, atWar(r) ? e.colonies : [])) }));
+  const foesOf = new Map([PLAYER, ...rivals.map((r) => r.id)].map((id) => [id, [PLAYER, ...rivals.map((r) => r.id)].filter((x) => atWarWith(e, id, x))]));
+  const enemyCols = (id: string) => foesOf.get(id)!.flatMap((x) => factionOf(e, x)!.colonies);
+  mine = seat(e, placed(mine, e.colonies, enemyCols(PLAYER)));
+  rivals = rivals.map((r) => ({ ...r, warships: seat(e, placed(r.warships, r.colonies, enemyCols(r.id))) }));
   // transports that went down took their troops with them
   const sunk = (before: readonly Unit[], after: readonly Unit[], you: boolean) => {
     const left = new Set(after.map((u) => u.id));
@@ -480,14 +486,33 @@ export function warMonth(e: Empire, news: LogEntry[]): Empire {
     theirSiege.set(r.id, sieges(cols, [...theirs, ...platformsOf(cols)], mine));
     return { ...r, warships: theirs, colonies: cols };
   });
+  // rivals at war with each other (one of them a person's seat, or both): the same, with no news of it for you
+  const yours = new Map(rivals.map((r) => [r.id, { siege: theirSiege.get(r.id) ?? new Map<number, Layer>(), held: held.get(r.id) ?? new Set<number>() }]));
+  for (let i = 0; i < rivals.length; i++) for (let j = i + 1; j < rivals.length; j++) {
+    if (!foesOf.get(rivals[i].id)!.includes(rivals[j].id)) continue;
+    const a = rivals[i], b = rivals[j], ua: Unit[] = [...a.warships, ...platformsOf(a.colonies)], ub: Unit[] = [...b.warships, ...platformsOf(b.colonies)];
+    const res = battle(ua, ub, homeOf(a.colonies), homeOf(b.colonies), (p) => ringSize(e, p), month);
+    for (const p of res.fought) fought.add(p);
+    const wa = res.a.filter(isShip).map(stripUnit), wb = res.b.filter(isShip).map(stripUnit);
+    const ca = settlePlatforms(a.colonies, ua, res.a, g, false, [], month), cb = settlePlatforms(b.colonies, ub, res.b, g, false, [], month);
+    for (const f of res.fights) for (const u of [...f.a, ...f.b]) if (u.dmg >= u.hp) debris = addDebris(debris, f.planet, wreckOf(u.what), month);
+    rivals = rivals.map((r, k) => (k === i ? { ...r, warships: wa, colonies: ca } : k === j ? { ...r, warships: wb, colonies: cb } : r));
+    for (const [id, own, other, cols] of [[a.id, wa, wb, ca], [b.id, wb, wa, cb]] as const) {
+      held.set(id, new Set([...(held.get(id) ?? []), ...heldAgainst(own, other)]));
+      const sg = new Map(theirSiege.get(id) ?? []);
+      for (const [p, l] of sieges(cols, [...own, ...platformsOf(cols)], other)) minLayer(sg, p, l);
+      theirSiege.set(id, sg);
+    }
+  }
   // ships in low orbit over a colony they blockade from low orbit live off the raid
   const myForage = new Set([...theirSiege.values()].flatMap((m) => [...m].filter(([, l]) => l === 0).map(([p]) => p)));
   myCols = mendPlatforms(myCols, fought);
   rivals = rivals.map((r) => ({ ...r, colonies: mendPlatforms(r.colonies, fought) }));
   const me = sideMonth(g, { ...e, colonies: myCols, warships: mine }, againstMe, mySiege, myForage, month, true, news);
   rivals = rivals.map((r) => {
-    const forage = new Set(atWar(r) ? [...mySiege].filter(([p, l]) => l === 0 && over(r.warships, p, 0).length).map(([p]) => p) : []);
-    return sideMonth(g, r, held.get(r.id) ?? new Set(), theirSiege.get(r.id) ?? new Map(), forage, month, false, news);
+    const foes = foesOf.get(r.id)!, forage = new Set(foes.flatMap((id) => [...(id === PLAYER ? mySiege : theirSiege.get(id) ?? new Map<number, Layer>())])
+      .filter(([p, l]) => l === 0 && over(r.warships, p, 0).length).map(([p]) => p));
+    return sideMonth(g, r, held.get(r.id) ?? new Set(), theirSiege.get(r.id) ?? new Map(), forage, month, false, news, foes.some((id) => id !== PLAYER) ? yours.get(r.id) : undefined);
   });
   for (const d of debris) if (!(e.debris ?? []).some((x) => x.planet === d.planet)) news.push({ tick: month, text: `Wreckage drifts over ${planetOf(g, d.planet)?.name ?? "?"}: mining ships can salvage it`, kind: "info" });
   return { ...me, rivals, debris, battles: battles.length ? battles : undefined };
@@ -499,45 +524,51 @@ const rivalName = (r: Rival) => RIVALS.find((x) => x.id === r.id)?.name ?? r.id;
 export const clampRel = (x: number) => Math.max(-100, Math.min(100, Math.round(x * 100) / 100));
 const strengthOf = (ws: readonly Warship[] | undefined) => (ws ?? []).reduce((t, w) => t + w.hp, 0);
 
-export function checkDeclare(e: Empire, id: string): string | null {
-  const r = e.rivals.find((x) => x.id === id);
-  if (!r || !r.met) return "You haven't met them";
-  if (r.war) return "Already at war";
+const telling = (e: Empire, text: string, kind: LogEntry["kind"]) => ({ ...e, news: [...(e.news ?? []), { tick: e.month, text, kind }].slice(-30) });
+const Named = (id: string) => sideName(id).replace(/^the/, "The");
+/** The orders below are yours, or side `by`'s (another player's seat, or a rival). News only reaches you. */
+export function checkDeclare(e: Empire, id: string, by = PLAYER): string | null {
+  const t = tieOf(e, by, id);
+  if (!t.met) return "You haven't met them";
+  if (t.war) return "Already at war";
   return null;
 }
-export function declareWar(e: Empire, id: string): Empire {
-  const why = checkDeclare(e, id);
+export function declareWar(e: Empire, id: string, by = PLAYER): Empire {
+  const why = checkDeclare(e, id, by);
   if (why) throw new Error(why);
-  const r = e.rivals.find((x) => x.id === id)!;
-  return {
-    ...e,
-    rivals: e.rivals.map((x) => (x.id === id ? { ...x, pact: false, threat: undefined, war: { since: e.month }, relation: clampRel(Math.min(x.relation, DIPLOMACY.hostile) - WAR.declarePenalty) } : x)),
-    news: [...(e.news ?? []), { tick: e.month, text: `You declared war on the ${rivalName(r)}`, kind: "bad" as const }].slice(-30),
-  };
+  const t = tieOf(e, by, id);
+  const next = setTie(e, by, id, { ...t, pact: false, offer: undefined, threat: undefined, war: { since: e.month, by }, relation: clampRel(Math.min(t.relation, DIPLOMACY.hostile) - WAR.declarePenalty) });
+  return by === PLAYER ? telling(next, `You declared war on ${sideName(id)}`, "bad") : warNews(next, by, id);
 }
-/** Why a rival won't take peace right now, or null if it will. */
-export function checkPeace(e: Empire, id: string): string | null {
-  const r = e.rivals.find((x) => x.id === id);
-  if (!r?.war) return "You aren't at war with them";
-  const months = e.month - r.war.since;
-  if (r.war.suing) return null;
+/** Someone declared war: on you, or on a side you both know of. */
+function warNews(e: Empire, by: string, on: string): Empire {
+  if (on === PLAYER) return telling(e, `${Named(by)} declared war on you`, "bad");
+  return tieOf(e, PLAYER, by).met && tieOf(e, PLAYER, on).met ? telling(e, `${Named(by)} declared war on ${sideName(on)}`, "info") : e;
+}
+/** Why a rival won't take peace right now, or null if it will. (A person decides for themselves: you can always ask.) */
+export function checkPeace(e: Empire, id: string, by = PLAYER): string | null {
+  const t = tieOf(e, by, id);
+  if (!t.war) return "You aren't at war with them";
+  const months = e.month - t.war.since;
+  if (t.war.suing === id) return null;
+  if (t.war.suing === by) return "You asked for peace: it is up to them";
   if (months < WAR.minMonths) return `They won't talk for another ${WAR.minMonths - months} months`;
-  if (months < WAR.weary && strengthOf(r.warships) > strengthOf(e.warships)) return "They think they are winning";
+  if (isPerson(e, id)) return null;
+  if (months < WAR.weary && strengthOf(factionOf(e, id)?.warships) > strengthOf(factionOf(e, by)?.warships)) return "They think they are winning";
   return null;
 }
-export function makePeace(e: Empire, id: string, news: LogEntry[] = []): Empire {
-  const r = e.rivals.find((x) => x.id === id)!;
-  news.push({ tick: e.month, text: `Peace with the ${rivalName(r)}`, kind: "good" });
-  return {
-    ...e,
-    rivals: e.rivals.map((x) => (x.id === id ? { ...x, war: null, relation: Math.max(x.relation, WAR.peaceRelation) } : x)),
-    news: [...(e.news ?? []), ...news].slice(-30),
-  };
+export function makePeace(e: Empire, id: string, by = PLAYER): Empire {
+  const t = tieOf(e, by, id), next = setTie(e, by, id, { ...t, war: null, relation: Math.max(t.relation, WAR.peaceRelation) });
+  return by === PLAYER || id === PLAYER ? telling(next, `Peace with ${sideName(by === PLAYER ? id : by)}`, "good") : next;
 }
-export function offerPeace(e: Empire, id: string): Empire {
-  const why = checkPeace(e, id);
+/** Offer peace, or accept it. A rival that would take it does at once; a person gets the offer and has to offer it back. */
+export function offerPeace(e: Empire, id: string, by = PLAYER): Empire {
+  const why = checkPeace(e, id, by);
   if (why) throw new Error(why);
-  return makePeace(e, id);
+  const t = tieOf(e, by, id);
+  if (!isPerson(e, id) || t.war!.suing === id) return makePeace(e, id, by);
+  const next = setTie(e, by, id, { ...t, war: { ...t.war!, suing: by } });
+  return by === PLAYER ? telling(next, `You asked ${sideName(id)} for peace`, "info") : id === PLAYER ? telling(next, `${Named(by)} ask for peace`, "good") : next;
 }
 
 // ------------------------------------------------------------------ the rivals' war plans
@@ -553,39 +584,55 @@ function stagingOf(g: Galaxy, r: Rival, mine: Set<number>): number {
 /** The tribute a rival asks of you. */
 export const tributeOf = (e: Empire) => WAR.tribute + WAR.tributePerColony * landedIn(e.colonies).length;
 const seenAt = (e: Empire, s: number) => (e.known.includes(s) ? `in ${nameOf(e.galaxy, s)}` : "beyond your charts");
-export function checkTribute(e: Empire, id: string): string | null {
-  const r = e.rivals.find((x) => x.id === id);
-  if (!r?.threat) return "They aren't asking for anything";
-  if (e.credits < r.threat.tribute) return `Needs ¢${r.threat.tribute}`;
+export function checkTribute(e: Empire, id: string, by = PLAYER): string | null {
+  const t = tieOf(e, by, id).threat;
+  if (t?.by !== id) return "They aren't asking for anything";
+  if (factionOf(e, by)!.credits < t.tribute) return `Needs ¢${t.tribute}`;
   return null;
 }
 /** Pay what a rival massing for war demands: it stands down, and relations ease above hostile. */
-export function payTribute(e: Empire, id: string): Empire {
-  const why = checkTribute(e, id);
+export function payTribute(e: Empire, id: string, by = PLAYER): Empire {
+  const why = checkTribute(e, id, by);
   if (why) throw new Error(why);
-  const r = e.rivals.find((x) => x.id === id)!;
-  return {
-    ...e,
-    credits: Math.round((e.credits - r.threat!.tribute) * 100) / 100,
-    rivals: e.rivals.map((x) => (x.id === id ? { ...x, threat: undefined, relation: clampRel(Math.max(x.relation, DIPLOMACY.hostile + WAR.tributeRelief)) } : x)),
-    news: [...(e.news ?? []), { tick: e.month, text: `You paid the ${rivalName(r)} ¢${r.threat!.tribute}: they stood their fleet down`, kind: "info" as const }].slice(-30),
-  };
+  const t = tieOf(e, by, id), due = t.threat!.tribute;
+  const paid = patchFaction(e, by, (f) => ({ credits: Math.round((f.credits - due) * 100) / 100 }));
+  const next = setTie(paid, by, id, { ...t, threat: undefined, relation: clampRel(Math.max(t.relation, DIPLOMACY.hostile + WAR.tributeRelief)) });
+  return by === PLAYER ? telling(next, `You paid ${sideName(id)} ¢${due}: they stood their fleet down`, "info") : next;
 }
 /** Whether a rival wants (more) warships now. */
 export const rivalArming = (r: Rival) => (atWar(r) || r.relation < WAR.aiArmBelow) && r.warships.filter(armed).length < WAR.aiFleet + Math.floor(r.colonies.length / WAR.aiFleetPer);
 
+/** A rival's war plans for the month, against everyone it has dealings with (ties.ts): it threatens, declares and sues
+ *  for peace with each, and its fleet goes by the one that matters most (mainFoe). A person plans their own wars.
+ *  `plan` runs one of them (navy.ts besidesRepairs leaves out the fleets that are repairing). */
+export function warPlans(e: Empire, id: string, news: LogEntry[], plan: (r: Rival, go: (r: Rival) => Rival) => Rival): Empire {
+  const r0 = e.rivals.find((r) => r.id === id)!;
+  if (r0.person) return e;
+  const main = mainFoe(e, r0);
+  let next = e;
+  for (const foe of [main, ...(e.ties ? knownTo(e, id).filter((x) => x !== main) : [])]) {
+    const r = next.rivals.find((x) => x.id === id)!, was = facing(next, r, foe);
+    // (only what a rival does to you is news to you)
+    const now = plan(was, (x) => rivalWar(asFoe(next, r, foe), x, foe === PLAYER ? news : [], foe === main));
+    next = tieAfter({ ...next, rivals: next.rivals.map((x) => (x.id === id ? backFrom(x, now, foe) : x)) }, was, now, foe);
+    if (foe !== PLAYER && now.war && !was.war) { const told = warNews({ ...next, news: [] }, id, foe).news; news.push(...told); }
+  }
+  return next;
+}
+
 /** A rival decides on war and peace and moves its fleet: declare when hostile and armed, sue for peace when beaten,
- *  defend its own systems first, else gather for its offensive (offensives.ts), and lay the siege where that lands. */
-export function rivalWar(e: Empire, r: Rival, news: LogEntry[]): Rival {
+ *  defend its own systems first, else gather for its offensive (offensives.ts), and lay the siege where that lands.
+ *  Not `lead`: this foe isn't the one its fleet is busy with, so it only talks (and starts nothing new). */
+export function rivalWar(e: Empire, r: Rival, news: LogEntry[], lead = true): Rival {
   const g = e.galaxy, mine = colonySystems(e.colonies);
   let ws = r.warships;
   if (!r.war) {
     const hostile = r.met && r.relation < DIPLOMACY.hostile && mine.size > 0;
     let threat = r.threat;
-    if (threat && !hostile) {
+    if (threat && (!hostile || !lead)) {
       news.push({ tick: e.month, text: `The ${rivalName(r)} stood their fleet down`, kind: "good" });
       threat = undefined;
-    } else if (!threat && hostile && warReady(e, r) && roadOpen(g, colonySystems(r.colonies), mine)) {
+    } else if (!threat && lead && hostile && warReady(e, r) && roadOpen(g, colonySystems(r.colonies), mine)) {
       // the build-up: mass the fleet in the open at its system nearest you, and name a price
       threat = { at: e.month + WAR.warning, staging: stagingOf(g, r, mine), tribute: tributeOf(e) };
       news.push({ tick: e.month, text: `The ${rivalName(r)} are massing warships ${seenAt(e, threat.staging)} and demand ¢${threat.tribute}: pay, or war in about ${WAR.warning} months`, kind: "bad" });
@@ -597,6 +644,7 @@ export function rivalWar(e: Empire, r: Rival, news: LogEntry[]): Rival {
         return { ...r, pact: false, threat: undefined, war: { since: e.month, theirs: true } };
       }
     }
+    if (!lead) return { ...r, threat };
     // at peace: the fleet sits at home, in high orbit over its first colony (or over its colony where it masses)
     const base = threat ? landedIn(r.colonies).find((c) => sysOf(c.planet) === threat!.staging) ?? r.colonies[0] : r.colonies[0];
     const home = base ? sysOf(base.planet) : null;
@@ -612,6 +660,7 @@ export function rivalWar(e: Empire, r: Rival, news: LogEntry[]): Rival {
     news.push({ tick: e.month, text: `The ${rivalName(r)} rebuilt their fleet and take back their offer of peace`, kind: "bad" });
     return { ...r, war: { ...r.war, suing: undefined } };
   }
+  if (!lead) return r;
   const theirs = colonySystems(r.colonies);
   const enemyAt = presentIn(e.warships);
   const threatened = [...theirs].filter((s) => enemyAt.has(s));

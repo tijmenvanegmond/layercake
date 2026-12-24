@@ -641,3 +641,9 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Frozen (Cold Works): greenhouses, which need power for heating unless a generator, industry, vent or volcano stands next door. Mines on ice sheets and ice shelves give meltwater (food) and half the ore. The Cryo Lab is the strongest research building, on frozen cities only.
 - A buried city or a heated greenhouse left without power takes damage every month (up to 60%), repaired as usual after.
 - My calls (reversible): when a world warms, buildings stay; a greenhouse stops needing heat, a city on land that turns scorched digs in and needs cooling, and a Cryo Lab off frozen ground gives half. Cities on frozen land stay as they were, with no heating.
+
+## War rules between any two sides (2026-12-24)
+- First step toward playing together. Tijmen on multiplayer: team up and fight each other, "both", "but with the option to start on a shared planet"; picked: a link on our own small site, live with a shared pause, AI rivals from the start, and the war rules first.
+- Until now only you could be at war with a rival. Now any two sides can be at war, at peace or in a pact, so a rival can go to war with a second player, and two players can ally or fight.
+- Solo games play exactly as before: AI rivals still leave each other alone. Nothing goes online yet.
+- My calls (reversible): between two people a pact or a peace needs both, war needs one. A rival at odds with both of you sends its fleet at one of you at a time.

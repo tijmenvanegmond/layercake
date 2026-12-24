@@ -1,5 +1,5 @@
 // Invasions and the ground war: armies aboard transports in orbit, drops, bombardment, and the monthly fighting on shared rings.
-import { GROUND, HAPPY, POP } from "./data.ts";
+import { GROUND, HAPPY, POP, WAR } from "./data.ts";
 import { neighbours, newGame, settle as settleRing, structure } from "./engine.ts";
 import { addColony, atWarWith, dropColony, landersOf, patchFaction, r2, setColony, sharedViews, shareTechs, shipsOf, sideName, sideOf, sides, syncPlanets, techsOf } from "./factions.ts";
 import type { Colony, Drop, Empire, GroundFight, Lander } from "./factions.ts";
@@ -7,10 +7,16 @@ import { landTroops, reboard, unloadFrom } from "./armies.ts";
 import { planetOf } from "./galaxy.ts";
 import { addStack, armyStrength, beachhead, beaten, coverOf, dropShare, dropSites, flakLosses, flakShare, freeSites, groundOrders, hitArmy, landingSite, march, raise, shell, shellsOf, strength, strongEnough } from "./ground.ts";
 import type { Layer, LogEntry, TroopId, Troops } from "./types.ts";
-import { armed, besieging, classOf, layerOf, over, overPlanet, platformsOf } from "./war.ts";
+import { isPerson, tieOf } from "./ties.ts";
+import { armed, classOf, layerOf, over, overPlanet, platformsOf } from "./war.ts";
 import type { Unit } from "./war.ts";
 import { bombardOf, bombStructures, fleetFor, gunShots, reaching, ringSize } from "./berths.ts";
 
+/** A war a rival started is still in its siege months (war.ts besieging): no landings and no marches between the two yet. */
+function inSiege(e: Empire, a: string, b: string): boolean {
+  const w = tieOf(e, a, b).war;
+  return !!w && !isPerson(e, w.by) && e.month - w.since < WAR.siege;
+}
 /** Warships and armed platforms of every side at war with `by`, over `planet`, in `layers`. */
 export function hostile(e: Empire, by: string, planet: number, layers: Layer[]): Unit[] {
   return sides(e).filter((id) => atWarWith(e, by, id)).flatMap((id): Unit[] => [...shipsOf(e, id).filter(armed), ...platformsOf(sideOf(e, id))])
@@ -119,7 +125,7 @@ export function landings(e: Empire, news: LogEntry[]): Empire {
       let drop = l.drop;
       // a rival goes down once its warships are in low orbit with no enemy ship left over the planet, and it has
       // gathered enough for what gets past the guns there (or to reinforce a foothold)
-      const waits = !mine && next.rivals.some((r) => r.id === by && besieging(r, e.month));
+      const waits = !mine && inSiege(next, by, en.owner);
       if (!mine && !waits && drop === undefined && over(shipsOf(next, by), l.planet, 0).some(armed)
         && !hostile(next, by, l.planet, [0, 1]).some((u) => !u.platform)
         && (sideOf(next, by).some((c) => c.planet === l.planet) || strongEnough(en.target.state, l, dropOdds(next, l.planet, by).share))) drop = -1;
@@ -245,7 +251,7 @@ export function groundWar(e: Empire, news: LogEntry[]): Empire {
   for (const id of sides(e)) for (const c of sideOf(e, id)) { const st = raise(c.state); if (st !== c.state) next = setColony(next, id, c.planet, st); }
   const war = (a: string, b: string) => atWarWith(next, a, b);
   // a rival that started the war blockades first: it marches on you only after its siege months
-  const marchOn = (a: string, b: string) => war(a, b) && !next.rivals.some((r) => (r.id === a || r.id === b) && besieging(r, next.month));
+  const marchOn = (a: string, b: string) => war(a, b) && !inSiege(next, a, b);
   const fights: GroundFight[] = [];
   // every shared ring, and any ring where a side's stacks are under way (alone on a planet they still walk)
   const marching = sides(next).flatMap((id) => sideOf(next, id).filter((c) => c.state.stacks?.some((x) => x.to !== undefined)).map((c) => c.planet));
