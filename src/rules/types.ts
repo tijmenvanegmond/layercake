@@ -94,6 +94,10 @@ export interface BuildingDef {
   happy?: number;
   /** Only on blocks of these terrains, until `anyTerrainTech` is known. */
   terrain?: string[];
+  /** Only on a district over this deposit (DEPOSITS id). */
+  deposit?: string;
+  /** Credits a month while lit (see Economy.credits). */
+  credits?: number;
   /** Runs on wind (climate.ts windOf): its output goes with how thick the air is; nothing on an airless world. */
   wind?: boolean;
   /** Runs on the tide: only on water next to land, +1 power per shore beside it (climate.ts). */

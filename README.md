@@ -27,7 +27,7 @@ A small browser game. Your planet's surface is a ring of blocks, one per point o
 
 **Lifting goods.** Launches up draw power at the launch site, cheapest capacity first: each Space Elevator lifts 60 a month at 0.02 power each, each Spaceport 20 at 0.1, and the colony's own shuttles 10 at 0.2. They run on spare power and may use the batteries down to half. Without an elevator, getting goods up is slow and power-hungry.
 
-**Shipyards.** Ships (colony, survey, freighters, warships, troop ships) are built at Space Shipyards in orbit, from the goods in the depots. Each shipyard works one ship at a time, so a second shipyard doubles the yard's output. Colony ships still need a level 2 city for colonists.
+**Shipyards.** Ships (colony, survey, freighters, warships, troop ships) are built at Space Shipyards in orbit, from the goods in the depots. Each shipyard works one ship at a time, so a second shipyard doubles the yard's output. Colony ships still need a level 2 city for colonists; a finished one waits in orbit as a ship of its own that you can send, escort or lose.
 
 Neighbouring blocks trigger **synergies** (the ring wraps), drawn as glowing arcs: green good, red bad. Hover a block with a tool to see what placing it would change, including new synergies (dashed).
 

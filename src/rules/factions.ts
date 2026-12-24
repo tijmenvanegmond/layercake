@@ -11,6 +11,7 @@ import type { Hull, Route } from "./logistics.ts";
 import type { Probe } from "./probes.ts";
 import type { Fleet } from "./navy.ts";
 import { knownTechs } from "./research.ts";
+import { followFlight, holdToFly } from "./settlers.ts";
 import type { Research } from "./research.ts";
 import { syncRing } from "./shared.ts";
 import type { View } from "./shared.ts";
@@ -23,10 +24,12 @@ export interface Colony {
   /** Galaxy-wide planet id (system * 100 + index, see galaxy.ts). */
   planet: number;
   state: GameState;
+  /** Not landed yet (phase "orbit"): the colony ship (Warship id) flying round it (settlers.ts). */
+  ship?: number;
 }
 /** Something in flight. Planet ids are galaxy-wide; a survey flight's `to` is planet 0 of the target system. */
 export interface Flight {
-  kind: "colony" | "survey" | "freight" | "trade";
+  kind: "survey" | "freight" | "trade";
   from: number;
   to: number;
   depart: number;
@@ -55,8 +58,6 @@ export interface Faction {
   /** Systems surveyed (the home system is known from the start). */
   known: number[];
   colonies: Colony[];
-  /** Colony ships ever owned (each colony used one). */
-  ships: number;
   /** Lane routes (rivals' include trade routes, trade.ts). */
   routes: Route[];
   /** Ships and cargo in flight. */
@@ -82,9 +83,9 @@ export interface Faction {
   charts: Record<number, Vision[]>;
 }
 /** The keys of Faction, for copying one side's holdings between shapes (rivals.ts asEmpire). */
-export const FACTION_KEYS = ["known", "colonies", "ships", "routes", "fleet", "yards", "hulls", "nextId", "warships", "avoid", "navy", "credits", "embargo", "miners", "probes", "charts"] as const satisfies readonly (keyof Faction)[];
+export const FACTION_KEYS = ["known", "colonies", "routes", "fleet", "yards", "hulls", "nextId", "warships", "avoid", "navy", "credits", "embargo", "miners", "probes", "charts"] as const satisfies readonly (keyof Faction)[];
 /** A side with nothing yet (fill in what it starts with). */
-export const newFaction = (): Faction => ({ known: [], colonies: [], ships: 0, routes: [], fleet: [], yards: [], hulls: [], nextId: 1, warships: [], avoid: [], navy: [], credits: 0, embargo: [], miners: [], probes: [], charts: {} });
+export const newFaction = (): Faction => ({ known: [], colonies: [], routes: [], fleet: [], yards: [], hulls: [], nextId: 1, warships: [], avoid: [], navy: [], credits: 0, embargo: [], miners: [], probes: [], charts: {} });
 
 /** You: your side, plus the galaxy and everything only the player has. */
 export interface Empire extends Faction {
@@ -173,8 +174,6 @@ export const landed = (c: Colony) => c.state.phase === "colony";
 export const colonyOn = (e: Empire, planet: number) => e.colonies.find((c) => c.planet === planet) ?? null;
 /** A ship still in orbit (scanning, not yet landed), if any. */
 export const shipInOrbit = (e: Empire) => e.colonies.find((c) => !landed(c)) ?? null;
-/** Ships built but not yet sent anywhere. */
-export const shipsLeft = (e: Empire) => e.ships - e.colonies.length - e.fleet.filter((f) => f.kind === "colony").length;
 
 // ------------------------------------------------------------------ sides (for the mining berths, bodies.ts)
 export const playerSide = (e: Empire) => ({ id: PLAYER, colonies: e.colonies, miners: e.miners, known: e.known, avoid: e.avoid });
@@ -192,8 +191,10 @@ export function shareTechs(e: Empire): Empire {
 }
 
 /** Replace one colony's planet game (after the player acted there). */
-export const withColony = (e: Empire, planet: number, state: GameState): Empire =>
-  syncPlanets(shareTechs({ ...e, colonies: e.colonies.map((c) => (c.planet === planet ? { ...c, state } : c)) }), planet);
+export function withColony(e: Empire, planet: number, state: GameState): Empire {
+  const x = holdToFly(e, planet, state);
+  return syncPlanets(shareTechs(followFlight({ ...x, colonies: x.colonies.map((c) => (c.planet === planet ? { ...c, state } : c)) })), planet);
+}
 
 // ------------------------------------------------------------------ shared planets
 /** Every other faction's colony on this planet, as views of the ring (from this empire's side: you are e.colonies). */
@@ -253,8 +254,8 @@ export function deserted(s: GameState): boolean {
   const cityOrdered = s.queue.some((o) => o.action.kind === "district" && o.action.id === "city");
   return s.pops < 0.05 && cities(s) === 0 && !cityOrdered;
 }
-/** A side is gone when it holds no colony (landed, in orbit or a foothold) and has no colony ship in flight. */
-export const gone = (x: Pick<Faction, "colonies" | "fleet">) => !x.colonies.length && !x.fleet.some((f) => f.kind === "colony");
+/** A side is gone when it holds no colony (landed, in orbit or a foothold) and has no colony ship left. */
+export const gone = (x: Pick<Faction, "colonies" | "warships">) => !x.colonies.length && !x.warships.some((w) => w.cls === "colony");
 export interface Outcome { kind: "lost" | "won"; month: number }
 /** A troop landing: `units` came down on `block`, `lost` of them were shot down by `owner`'s cities. */
 /** A ground fight this month (march() in ground.ts), on which planet: for the news and the ring's effects. */

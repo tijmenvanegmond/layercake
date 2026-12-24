@@ -14,7 +14,7 @@
 //   * high: freighters can't reach the depot (it no longer counts for the system);
 //   * low: also the colony's shipyards wait, launches stop and raiders take WAR.raid of every good in the depot each month (and live off it).
 // - Fleets in high orbit with no enemy warships anywhere in the system hold the system: the enemy's civilian ships
-//   (freight, colony, survey) there are destroyed, freighter hull and cargo included, and its new flights
+//   (freight, survey) there are destroyed, freighter hull and cargo included, and its new flights
 //   route around it (galaxy.ts laneOpen with `avoid`). So a fleet either interdicts a system from high orbit or
 //   squeezes one colony from low orbit.
 // - Supply: a warship pays WARSHIP.upkeep a month from a depot of its side in its system or one lane away
@@ -73,6 +73,8 @@ export interface Warship {
    *  colony (the block, -1: the best one), carried out next month. */
   load?: { units: number; troops: Troops };
   drop?: number;
+  /** Colony ships: its survey drones are out (they go up over the first world it scouts, settlers.ts). */
+  launched?: boolean;
 }
 /** What war needs from a side: you (an Empire) and every Rival have these. */
 export type Side = Pick<Faction, "colonies" | "fleet" | "hulls" | "warships" | "avoid">;
@@ -90,6 +92,7 @@ export const jumping = (w: Warship) => w.to !== undefined;
 /** A ship with guns (a transport has none: it doesn't hold a system, blockade or escort anyone). */
 export const armed = (w: { cls?: ShipClass }) => classOf(w).attack > 0;
 export const isTransport = (w: { cls?: ShipClass }) => w.cls === "transport";
+export const isColonyShip = (w: { cls?: ShipClass }) => w.cls === "colony";
 /** Seats one of each kind of troops takes aboard a transport (TROOPS). */
 export const SEATS = Object.fromEntries(TROOPS.map((t) => [t.id, t.seats])) as Record<UnitId, number>;
 /** Seats taken aboard a transport. */
@@ -210,6 +213,7 @@ function land(ws: Warship[], month: number): Warship[] {
     if (w.joining) out.joining = true;
     if (w.load) out.load = w.load;
     if (w.drop !== undefined) out.drop = w.drop;
+    if (w.launched) out.launched = true;
     const c = cameFrom(w);
     if (c !== undefined) out.came = c;
     return out;
@@ -239,6 +243,8 @@ export interface BattleRecord { planet: number; foe: string; mine: Fighter[]; th
 export type Unit = Warship & { platform?: { colony: number; block: number; id: string } };
 /** Full hull and damage a month of a unit. */
 export const unitHp = (u: Unit) => (u.platform ? (ORBITAL_BY_ID[u.platform.id]?.guns?.hp ?? 0) : maxHp(u));
+/** Does it fight back? */
+const shoots = (u: Unit) => !!u.platform || armed(u);
 export const unitAttack = (u: Unit) => (u.platform ? (ORBITAL_BY_ID[u.platform.id]?.guns?.attack ?? 0) : classOf(u).attack);
 
 /** A side's armed stations (Defence Station, Bastion) as units (negative ids), over each of its landed colonies. */
@@ -271,7 +277,7 @@ export function battle<A extends Unit, B extends Unit>(a: A[], b: B[], aHome: Se
       // the guns go for what fights back first: transports are shot at once the escort is gone (or out of reach);
       // a salvo goes over the horizon at the heaviest hull
       const ts = salvo ? at.filter((t) => left(t) > 0).sort((x, y) => left(y) - left(x) || x.id - y.id)
-        : at.filter((t) => left(t) > 0 && inRange(n, s, t)).sort((x, y) => layerOf(y) - layerOf(x) || +isTransport(x) - +isTransport(y) || left(x) - left(y) || x.id - y.id);
+        : at.filter((t) => left(t) > 0 && inRange(n, s, t)).sort((x, y) => layerOf(y) - layerOf(x) || +!shoots(x) - +!shoots(y) || left(x) - left(y) || x.id - y.id);
       if (salvo && ts.length) salvos.add(s);
       for (const t of ts) {
         if (dmg <= 0) break;
@@ -394,7 +400,7 @@ export function sideMonth<S extends Side>(g: Galaxy, side: S, held: Set<number>,
     if (f.hull !== undefined) lostHulls.add(f.hull);
     if (yours && !yours.held.has(flightSystem(f, month))) return false;
     const where = nameOf(g, flightSystem(f, month));
-    const what = f.kind === "trade" ? `trader${f.cargo ? ` with ${f.cargo.amount} ${f.cargo.resource}` : ""}` : f.kind === "freight" ? `freighter with ${f.cargo?.amount ?? 0} ${f.cargo?.resource ?? "cargo"}` : f.kind === "colony" ? "colony ship" : "survey ship";
+    const what = f.kind === "trade" ? `trader${f.cargo ? ` with ${f.cargo.amount} ${f.cargo.resource}` : ""}` : f.kind === "freight" ? `freighter with ${f.cargo?.amount ?? 0} ${f.cargo?.resource ?? "cargo"}` : "survey ship";
     news.push(you ? { tick: month, text: `Your ${what} was destroyed by an enemy fleet at ${where}`, kind: "bad" }
       : { tick: month, text: `Your fleet at ${where} caught an enemy ${what}`, kind: "good" });
     return false;
@@ -421,6 +427,7 @@ export function sideMonth<S extends Side>(g: Galaxy, side: S, held: Set<number>,
     if (home.has(w.at) && pay(w.at, c.upkeep)) return [{ ...w, hp: Math.min(c.hp, w.hp + c.repair + (docks.get(overPlanet(w)) ?? 0)) }];
     const near = laneNeighbours(g, w.at).filter((s) => home.has(s));
     if (near.some((s) => pay(s, c.upkeep))) return [w];
+    if (isColonyShip(w)) return [w]; // it lives off its own stores
     const hp = w.hp - WARSHIP.attrition;
     if (hp <= 0) { starved++; return []; }
     return [{ ...w, hp }];
@@ -455,6 +462,8 @@ export function warMonth(e: Empire, news: LogEntry[]): Empire {
     const left = new Set(after.map((u) => u.id));
     const lost = before.filter((u) => !u.platform && !left.has(u.id) && aboard(u) > 0).reduce((t, u) => t + aboard(u), 0);
     if (lost) news.push({ tick: month, text: you ? `${Math.round(lost)} of your troops went down with their transports` : `Your guns sank enemy transports with ${Math.round(lost)} troops aboard`, kind: you ? "bad" : "good" });
+    // and so did colonists
+    for (const u of before) if (!u.platform && isColonyShip(u) && !left.has(u.id)) news.push({ tick: month, text: `${you ? "Your" : "An enemy"} colony ship was destroyed over ${planetOf(g, overPlanet(u))?.name ?? "?"} with everyone aboard`, kind: you ? "bad" : "good" });
   };
   const homeOf = (cols: readonly Colony[]) => new Set(landedIn(cols).map((c) => c.planet));
   let myCols = e.colonies;
@@ -522,7 +531,7 @@ export function warMonth(e: Empire, news: LogEntry[]): Empire {
 const rivalName = (r: Rival) => RIVALS.find((x) => x.id === r.id)?.name ?? r.id;
 /** Relations stay within -100..100, rounded to hundredths. */
 export const clampRel = (x: number) => Math.max(-100, Math.min(100, Math.round(x * 100) / 100));
-const strengthOf = (ws: readonly Warship[] | undefined) => (ws ?? []).reduce((t, w) => t + w.hp, 0);
+const strengthOf = (ws: readonly Warship[]) => ws.filter(armed).reduce((t, w) => t + w.hp, 0);
 
 const telling = (e: Empire, text: string, kind: LogEntry["kind"]) => ({ ...e, news: [...(e.news ?? []), { tick: e.month, text, kind }].slice(-30) });
 const Named = (id: string) => sideName(id).replace(/^the/, "The");
@@ -554,7 +563,7 @@ export function checkPeace(e: Empire, id: string, by = PLAYER): string | null {
   if (t.war.suing === by) return "You asked for peace: it is up to them";
   if (months < WAR.minMonths) return `They won't talk for another ${WAR.minMonths - months} months`;
   if (isPerson(e, id)) return null;
-  if (months < WAR.weary && strengthOf(factionOf(e, id)?.warships) > strengthOf(factionOf(e, by)?.warships)) return "They think they are winning";
+  if (months < WAR.weary && strengthOf(factionOf(e, id)!.warships) > strengthOf(factionOf(e, by)!.warships)) return "They think they are winning";
   return null;
 }
 export function makePeace(e: Empire, id: string, by = PLAYER): Empire {
@@ -637,7 +646,7 @@ export function rivalWar(e: Empire, r: Rival, news: LogEntry[], lead = true): Ri
       threat = { at: e.month + WAR.warning, staging: stagingOf(g, r, mine), tribute: tributeOf(e) };
       news.push({ tick: e.month, text: `The ${rivalName(r)} are massing warships ${seenAt(e, threat.staging)} and demand ¢${threat.tribute}: pay, or war in about ${WAR.warning} months`, kind: "bad" });
     } else if (threat) {
-      const massed = stationed(ws, threat.staging).length;
+      const massed = stationed(ws, threat.staging).filter(armed).length;
       if (e.month === threat.at - WAR.lastCall) news.push({ tick: e.month, text: `Last call: the ${rivalName(r)} will strike in ${WAR.lastCall} months unless you pay ¢${threat.tribute}`, kind: "bad" });
       if (e.month >= threat.at && massed >= WAR.aiReady) {
         news.push({ tick: e.month, text: `The ${rivalName(r)} declared war on you`, kind: "bad" });

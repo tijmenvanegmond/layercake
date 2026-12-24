@@ -2,7 +2,7 @@
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
 import { shiftSoon } from "./climate.ts";
 import { BUILDINGS, CITY_FOCI, CLIMATE, CORE, DISTRICTS, FLIGHT, FREIGHT, HAPPY, LEVELS, MARKET, ORBITALS, POP, RECRUIT, TECHS, TERRAIN_ACTIONS } from "./data.ts";
-import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, hoverOver, isMilitary, launchCapacity, levelOf, LIFTABLE, linksAt, maxLevelOf, orbitLinkChange, order, picksSpec, planOf, setLift, setPlan, setPower, specialized, unlocksOf } from "./engine.ts";
+import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, hoverOver, isMilitary, launchCapacity, levelOf, LIFTABLE, linksAt, maxLevelOf, orbitLinkChange, order, picksSpec, planOf, setLift, setPlan, setPower, specialized, unlocksOf, hasDeposit } from "./engine.ts";
 import type { Economy } from "./engine.ts";
 import type { Action, Block, GameState, Mult, Output, Resource, TroopId, Yield } from "./types.ts";
 import { checkRecruit, demobilise, recruit, recruitSite, standDown, unlockedBy } from "./ground.ts";
@@ -154,7 +154,7 @@ export function aiSwitch(s: GameState): GameState {
 }
 
 /** Buildings the AI puts on free slots for its economy (defences go up in aiMonth's armed step). */
-const ECONOMY_BUILDINGS = ["foundry", "smelter", "refinery", "recycler", "hydroponics", "purifier", "power_plant", "wind_turbine", "tidal", "sun_mirrors", "solar_furnace", "cryo_lab", "battery", "lab", "observatory", "arcology", "park", "vertical_farm", "core_tap", "spaceport"];
+const ECONOMY_BUILDINGS = ["foundry", "smelter", "refinery", "oil_rig", "crystal_harvester", "recycler", "hydroponics", "purifier", "power_plant", "wind_turbine", "tidal", "sun_mirrors", "solar_furnace", "cryo_lab", "battery", "lab", "observatory", "arcology", "park", "vertical_farm", "core_tap", "spaceport"];
 /** Orbital structures it builds for its economy, in either layer (shipyards, depots and guns have their own rules). */
 const ECONOMY_ORBITALS = ORBITALS.filter((o) => ["solar", "habitat", "zero_g", "elevator"].includes(o.kind));
 const GOODS: Output[] = ["minerals", "food", "alloys", "research", "energy"];
@@ -230,7 +230,7 @@ export function specPicks(s: GameState, armed = false, w = needs(s, economy(s)))
     if (f.military) return armed && !specialized(s, f.id) ? Infinity : -Infinity;
     if (specialized(s, f.id)) return 0.3 * worth(f.effect);
     return worth(f.effect) + (f.credits ?? 0) * 0.8 + (f.happy ? 0.5 : 0) + BUILDINGS.filter((x) => x.spec === f.id && !x.core && (!x.tech || s.techs.includes(x.tech)))
-      .reduce((t, x) => t + Math.max(0, worth(x.effect)) * mine.filter((b) => x.districts.includes(b.district!)).length, 0);
+      .reduce((t, x) => t + Math.max(0, worth(x.effect) + (x.credits ?? 0) * 0.8) * mine.filter((b) => x.districts.includes(b.district!) && hasDeposit(x, b)).length, 0);
   };
   return CITY_FOCI.map((f) => ({ id: f.id, v: v(f) })).filter((x) => x.v > -Infinity).sort((a, b) => b.v - a.v).map((x) => x.id);
 }

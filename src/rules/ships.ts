@@ -1,113 +1,33 @@
 // Ships and shipyards: flights and arrivals, colony, troop, war and freight ships, surveys, mining ships and ring habitats.
-import { sameWorld } from "./climate.ts";
 import { aiMiners, bestJob, minerTime, checkJob, idleMiner, mineMonth, minersOn, orderMiner, ringBody, ringColony } from "./bodies.ts";
 import type { Job } from "./bodies.ts";
 import { driftDebris } from "./debris.ts";
-import { BELT, BODIES, COLONY_SHIP, DIPLOMACY, DRONE, GATE, POP, RING, SHIP_CLASSES, SURVEY_SHIP, YARD_QUEUE } from "./data.ts";
+import { BELT, BODIES, COLONY_SHIP, GATE, POP, RING, SHIP_CLASSES, SURVEY_SHIP, YARD_QUEUE } from "./data.ts";
 import type { ShipClass } from "./data.ts";
-import { bodyOfClass, newGame, ORBITAL_BY_ID, orbitals, TECH_BY_ID, techMult, techSum, yardsBlocked } from "./engine.ts";
-import { allSides, colonyOn, empireTechs, gone, HOME, landed, othersOn, playerSide, rivalName, shipInOrbit, shipsLeft, sideName, systemsOf, withColony } from "./factions.ts";
+import { bodyOfClass, ORBITAL_BY_ID, orbitals, TECH_BY_ID, techMult, techSum, yardsBlocked } from "./engine.ts";
+import { allSides, colonyOn, empireTechs, gone, landed, playerSide, withColony } from "./factions.ts";
 import type { Colony, Empire, Flight, Rival, Yard } from "./factions.ts";
 import { gateAt, gated, laneNeighbours, pathBetween, pid, planetOf, sysOf, travelTime } from "./galaxy.ts";
 import { draft, draftable } from "./ground.ts";
 import { available, deliver, HULL_BY_ID, newestHull, newHull } from "./logistics.ts";
-import { freeLand, syncRing } from "./shared.ts";
-import { charted, chartFrom, newProbe } from "./probes.ts";
+import { newProbe } from "./probes.ts";
 import type { LogEntry, Resource, Stock } from "./types.ts";
-import { clampRel, newWarship } from "./war.ts";
+import { newWarship } from "./war.ts";
 
 // ------------------------------------------------------------------ travel
-/** Where a spare colony ship launches from: the landed colony closest (in months) to the target, or your home system's first world. */
-export function launchSite(e: Empire, to: number): number {
-  const sites = e.colonies.filter(landed).map((c) => c.planet);
-  if (!sites.length) return pid(e.known[0] ?? HOME, 0);
-  return sites.reduce((best, p) => (travelTime(e.galaxy, p, to) < travelTime(e.galaxy, best, to) ? p : best));
-}
 /** Months until a flight lands. */
 export const eta = (e: Empire, f: Flight) => Math.max(0, f.arrive - e.month);
 /** 0..1 along the way. */
 export const progress = (e: Empire, f: Flight) => Math.min(1, Math.max(0, (e.month - f.depart) / Math.max(1, f.arrive - f.depart)));
 
-/** Why a colony ship can't go to this planet, or null if it can. A ship in orbit can always be redirected. */
-export function checkSend(e: Empire, planet: number): string | null {
-  const p = planetOf(e.galaxy, planet);
-  if (!p) return "No such planet";
-  if (!e.known.includes(sysOf(planet))) return "Survey this system first";
-  if (p.kind === "gas") return "Gas giants have no surface to land on";
-  const settleWhy = BODIES[bodyOfClass(p.planetClass)].settle;
-  if (settleWhy) return settleWhy;
-  // shared planets: you can settle beside others while some land is still free
-  if (!colonyOn(e, planet) && othersOn(e, planet).length && !freeLand(othersOn(e, planet), p.size)) return "No free land left on it";
-  const here = colonyOn(e, planet);
-  if (here) return landed(here) ? "You already have a colony here" : "Your ship is already here";
-  if (e.fleet.some((f) => f.kind === "colony" && f.to === planet)) return "Your ship is already on its way here";
-  if (shipsLeft(e) <= 0 && !shipInOrbit(e)) return "No colony ship ready: build one at a colony with a grown city";
-  const from = shipsLeft(e) > 0 ? launchSite(e, planet) : shipInOrbit(e)!.planet;
-  if (!pathBetween(e.galaxy, sysOf(from), sysOf(planet)).length) return "No jump gate on the way: build one at a shipyard";
-  return null;
-}
-
-/** Send a colony ship: a spare ship launches from the nearest colony, else the ship in orbit is redirected. It arrives after its flight time. */
-export function sendShip(e: Empire, planet: number): Empire {
-  const why = checkSend(e, planet);
-  if (why) throw new Error(why);
-  const orbiting = shipsLeft(e) > 0 ? null : shipInOrbit(e);
-  const from = orbiting ? orbiting.planet : launchSite(e, planet);
-  const colonies = orbiting ? e.colonies.filter((c) => c !== orbiting) : e.colonies;
-  const f: Flight = { kind: "colony", from, to: planet, depart: e.month, arrive: e.month + travelTime(e.galaxy, from, planet), path: pathBetween(e.galaxy, sysOf(from), sysOf(planet)) };
-  return { ...e, colonies, fleet: [...e.fleet, f] };
-}
-
-/** A colony ship reaches its world: it goes into orbit there (scan, then land), unless someone got there first. */
-function settle(e: Empire, f: Flight, news: LogEntry[]): Empire {
-  const p = planetOf(e.galaxy, f.to)!;
-  const others = othersOn(e, f.to);
-  if (colonyOn(e, f.to) || (others.length && !freeLand(others, p.size))) { news.push({ tick: e.month, text: `Colony ship reached ${p.name}, but there is no free land left. The ship is waiting for new orders`, kind: "bad" }); return e; }
-  // beside others on a shared planet: you see their land from orbit and can only land on free ground
-  // it starts from what your drones (or a colony ship that flew on) have charted of the world
-  const fresh = { ...charted(e, f.to, newGame(p.seed, p.size, p.planetClass, p.sun)), techs: empireTechs(e) };
-  const state = others.length ? syncRing([{ by: "self", state: sameWorld(fresh, others[0].state) }, ...others])[0] : fresh;
-  if (others.length) news.push({ tick: e.month, text: `${p.name} is shared: ${[...new Set(others.map((o) => o.by))].map(sideName).join(", ")} already hold${others.length === 1 && others[0].by !== "player" ? "s" : ""} land there`, kind: "info" });
-  // settling a system a rival already holds sours relations
-  const intruded = (r: Rival) => systemsOf(r.colonies).has(sysOf(f.to)) && !e.colonies.some((c) => sysOf(c.planet) === sysOf(f.to));
-  const rivals = e.rivals.map((r) => (intruded(r) ? { ...r, relation: clampRel(r.relation - DIPLOMACY.intrusion) } : r));
-  for (const r of e.rivals) if (intruded(r) && r.met) news.push({ tick: e.month, text: `The ${rivalName(r)} resent you settling in their system (relation -${DIPLOMACY.intrusion})`, kind: "bad" });
-  news.push({ tick: e.month, text: `Colony ship arrived at ${p.name}: scan, then land`, kind: "good" });
-  // the colony ship carries a freighter tender (more with Tender Fleets), which stays with the new colony
-  const id = e.nextId, tenders = 1 + techSum(empireTechs(e), "tenders");
-  const tenderHulls = Array.from({ length: tenders }, (_, k) => newHull(id + k, f.to, newestHull(empireTechs(e)).id));
-  // and its survey drones (probes.ts), which go up on the far side of the world from the ship
-  const n = state.blocks.length, drones = Array.from({ length: DRONE.carried }, (_, k) => newProbe(e, id + tenders + k, f.to, Math.floor(n / 2) + k));
-  const { [f.to]: _seen, ...charts } = e.charts;
-  return { ...e, colonies: [...e.colonies, { planet: f.to, state }], rivals, hulls: [...e.hulls, ...tenderHulls], probes: [...e.probes, ...drones], charts, nextId: id + tenders + drones.length };
-}
-
-/** Why your colony ship in orbit over `from` can't fly on to planet `to`, or null. */
-export function checkRedirect(e: Empire, from: number, to: number): string | null {
-  const c = colonyOn(e, from);
-  if (!c || landed(c)) return "No colony ship in orbit there";
-  if (from === to) return "Already here";
-  return checkSend({ ...e, colonies: e.colonies.filter((x) => x !== c) }, to);
-}
-/** Your colony ship in orbit over `from` flies on to `to` (Tijmen 2026-12-18: colony ships move between planets too).
- *  What it scanned stays on your chart of `from`. */
-export function redirectShip(e: Empire, from: number, to: number): Empire {
-  const why = checkRedirect(e, from, to);
-  if (why) throw new Error(why);
-  const c = colonyOn(e, from)!, next = chartFrom(e, from, c.state);
-  const f: Flight = { kind: "colony", from, to, depart: e.month, arrive: e.month + travelTime(e.galaxy, from, to), path: pathBetween(e.galaxy, sysOf(from), sysOf(to)) };
-  return { ...next, colonies: next.colonies.filter((x) => x.planet !== from), fleet: [...next.fleet, f] };
-}
-
-/** Everything due this month lands: colony ships settle, survey ships chart their system, freight unloads. */
+/** Everything due this month lands: survey ships chart their system, freight unloads. */
 export function arrivals(e: Empire, news: LogEntry[]): Empire {
   // trade trips wait in the fleet: settleTrades() runs them for every faction at once
   const due = e.fleet.filter((f) => f.arrive <= e.month && f.kind !== "trade");
   if (!due.length) return e;
   let next: Empire = { ...e, fleet: e.fleet.filter((f) => !due.includes(f)) };
   for (const f of due) {
-    if (f.kind === "colony") next = settle(next, f, news);
-    else if (f.kind === "survey") {
+    if (f.kind === "survey") {
       const s = sysOf(f.to);
       if (!next.known.includes(s)) {
         next = { ...next, known: [...next.known, s] };
@@ -290,9 +210,12 @@ export function shipyards(e: Empire, news: LogEntry[], drones = false, by = "pla
       const to = pid(y.target!, 0);
       fleet.push({ kind: "survey", from: y.planet, to, depart: e.month, arrive: e.month + travelTime(e.galaxy, y.planet, to), path: pathBetween(e.galaxy, sysOf(y.planet), y.target!) });
       news.push({ tick: e.month, text: `Survey ship launched from ${name}`, kind: "info" });
-    } else news.push({ tick: e.month, text: `Colony ship ready at ${name}: pick a world on the system map`, kind: "good" });
+    } else {
+      warships.push(newWarship(id++, sysOf(y.planet), y.planet, planetOf(galaxy, y.planet)?.kind === "ring" ? 0 : 1, "colony"));
+      news.push({ tick: e.month, text: `Colony ship ready over ${name}: pick it and right-click a world, or pick the world and send it`, kind: "good" });
+    }
   }
-  return { ...e, galaxy, colonies, fleet, yards: yards.filter((y) => y.left > 0), ships: e.ships + done.filter((y) => !y.kind || y.kind === "colony").length, hulls, warships, miners, probes, nextId: id };
+  return { ...e, galaxy, colonies, fleet, yards: yards.filter((y) => y.left > 0), hulls, warships, miners, probes, nextId: id };
 }
 
 /** Why this colony's shipyard can't start a ring habitat, or null. */

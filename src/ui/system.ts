@@ -1,11 +1,13 @@
 // The system map: the star, orbits and planets, and the side panel for picking a world.
-import { allSides, checkSend, colonyOn, eta, landed, systemOrbit, launchSite, RIVAL_BY_ID, rivalOn, routeThroughput, shipInOrbit, shipsLeft, travelTime } from "../rules/empire.ts";
+import { allSides, checkSend, colonyOn, landed, systemOrbit, RIVAL_BY_ID, rivalOn, routeThroughput, shipFor, spareShips } from "../rules/empire.ts";
 import { deliveriesTo, docked, holdAt, hullDef, hullsAt, newestHull, outdated, routeMonths, routeStatus } from "../rules/logistics.ts";
 import type { Route } from "../rules/logistics.ts";
 import { haulerName } from "./haulers.ts";
 import { hostOf, quote } from "../rules/trade.ts";
 import { fleetsPanel, forcesPanel, systemPlan } from "./command.ts";
 import { jumpPoints, renderMovers } from "./movers.ts";
+import { shipTo } from "./fleet.ts";
+import { fleetTime, overPlanet } from "../rules/war.ts";
 import { FREIGHT, STARS, SYSTEM } from "../rules/data.ts";
 import { holderColor, sharedLine, systemFleets } from "./war.ts";
 import { idxOf, laneNeighbours, pid, planetOf, sysOf } from "../rules/galaxy.ts";
@@ -293,7 +295,7 @@ const systemTab = (): SideTab => (SYSTEM_TABS.some(([t]) => t === ui.tab) ? ui.t
 
 export function renderSystemSide() {
   const star = STAR_BY_ID[ui.sys.star];
-  const spare = shipsLeft(ui.empire), n = ui.empire.colonies.filter(landed).length;
+  const spare = spareShips(ui.empire).length, n = ui.empire.colonies.filter(landed).length;
   const tab = systemTab();
   $("side").dataset.tab = tab;
   setHtml("tabs", tabStrip(SYSTEM_TABS, tab, "data-tab", {}));
@@ -310,7 +312,7 @@ export function renderSystemSide() {
   let html = "";
   const p = ui.selected !== null ? ui.sys.planets[ui.selected] : null;
   if (!p) html = ui.empire.colonies.length ? `<h3>${ui.sys.name}</h3>${whosHere()}`
-    : `<h3>Pick a world</h3><div>Your colony ship has arrived at ${ui.sys.name}. Click a planet to look at it, then send the ship. Temperate worlds (inside the faint green band) are the easiest start; hot and cold ones have harsher terrain and richer ore.</div>`;
+    : `<h3>Pick a world</h3><div>Your colony ship waits at ${ui.sys.name}. Click a planet to look at it, then send the ship. Temperate worlds (inside the faint green band) are the easiest start; hot and cold ones have harsher terrain and richer ore.</div>`;
   else {
     const k = ui.selected!, id = pid(ui.at, k);
     html = `<h3>${p.name}</h3><div><b>${className(p)}</b> · ${p.parent !== undefined ? `round ${ui.sys.planets[p.parent].name}` : `${ZONE_TEXT[p.zone]} · ${p.orbit} AU`}${sizeText(p, " · ")}</div>`;
@@ -331,13 +333,13 @@ export function renderSystemSide() {
       } else {
         html += terrainBar(p);
         const why = checkSend(ui.empire, id);
-        const coming = ui.empire.fleet.find((f) => f.kind === "colony" && f.to === id);
+        const coming = shipTo(id), left = Math.max(0, (coming?.arrive ?? 0) - ui.empire.month);
         if (here) html += `<button data-goto class="big">Back to the ship in orbit</button>`;
-        else if (coming) html += `<div class="pos" style="margin-top:6px">🚀 Your colony ship arrives in ${eta(ui.empire, coming)} month${eta(ui.empire, coming) === 1 ? "" : "s"}.</div>`;
+        else if (coming) html += `<div class="pos" style="margin-top:6px">🚀 Your colony ship is there in ${left} month${left === 1 ? "" : "s"}.</div>`;
         else if (why) html += `<div class="zero" style="margin-top:6px">${why}.</div>`;
         else {
-          const from = spare > 0 ? launchSite(ui.empire, id) : shipInOrbit(ui.empire)!.planet, t = travelTime(ui.empire.galaxy, from, id);
-          html += `<button data-colonize class="big">${spare > 0 ? "Send a colony ship here" : "Redirect the ship here"} <small>⏱ ${t} month${t === 1 ? "" : "s"} from ${pname(from)}</small></button>`;
+          const w = shipFor(ui.empire, id)!, from = overPlanet(w), t = fleetTime(ui.empire.galaxy, w.at, ui.at, [w], from, id);
+          html += `<button data-colonize class="big">${spare > 0 ? "Send a colony ship here" : "Redirect the ship here"} <small>${t ? `⏱ ${t} month${t === 1 ? "" : "s"} from ${pname(from)}` : "it waits right above"}</small></button>`;
         }
       }
     }

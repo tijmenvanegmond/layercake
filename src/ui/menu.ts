@@ -6,7 +6,7 @@
 // Options that almost fit (short of goods, a missing tech, a busy builder) are greyed with the reason; the rest are hidden.
 import { blockClimate, sealLine, sealName, sealOf } from "../rules/climate.ts";
 import { BUILD_ROLE, BUILDINGS, CITY_FOCI, DISTRICTS, LANDER, LEVELS, ORBITALS, TERRAIN_ACTIONS, DAMAGE } from "../rules/data.ts";
-import { buildingsOn, districtName, isLandingSite, nextLevel, SLOTS, fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, heightBonus, picksSpec, unlocksOf, levelOf, levelPerk, maxLevelOf, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, TECH_BY_ID, preview, buildEtas, queueEta, queuedOn, TERRAIN_BY_ID, damageOf, damageStage } from "../rules/engine.ts";
+import { buildingsOn, districtName, isLandingSite, nextLevel, SLOTS, fitsLayer, actionName, apply, buildTime, check, checkPower, costOf, defenceOf, economy, focusMult, heightBonus, picksSpec, unlocksOf, hasDeposit, creditsOf, levelOf, levelPerk, maxLevelOf, ruinFind, slotsOf, BUILDING_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, launchCapacity, mateOf, ORBITAL_BY_ID, upgradeOf, TECH_BY_ID, preview, buildEtas, queueEta, queuedOn, TERRAIN_BY_ID, damageOf, damageStage } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { Action, Block, Effect, GameState, Layer, Resource, Stock, Yield } from "../rules/types.ts";
 import { ui } from "./state.ts";
@@ -54,7 +54,7 @@ function candidates(s: GameState, t: Target): [string, string, Action[]][] {
     ["City", "districts", [{ kind: "district", id: "city", block }]],
     [b.focus ? "Change specialization" : "Pick a specialization", "focus", b.district === "city" && levelOf(b) >= LEVELS.focus ? CITY_FOCI.map((f) => ({ kind: "focus", id: f.id, block }) as Action) : []],
     ["Districts", "districts", DISTRICTS.filter((d) => d.id !== "city").map((d) => ({ kind: "district", id: d.id, block }))],
-    ["Buildings", "buildings", b.district ? BUILDINGS.map((x) => ({ kind: "building", id: x.id, block })) : []],
+    ["Buildings", "buildings", b.district ? BUILDINGS.filter((x) => hasDeposit(x, b)).map((x) => ({ kind: "building", id: x.id, block })) : []],
     ["Shape the land", "land", [...TERRAIN_ACTIONS.map((x) => ({ kind: "terrain", id: x.id, block }) as Action), { kind: "dig", block }]],
     ["Remove", "remove", [{ kind: "demolish", block }]],
   ];
@@ -137,7 +137,7 @@ function blockLine(s: GameState, i: number, power: string): string {
   const L = levelOf(b), f = focusOf(b), eco = economy(s), be = eco.blocks[i], eff = be?.efficiency ?? 1;
   const links = eco.synergies.filter((x) => x.a === i || x.b === i), bad = links.filter((x) => x.synergy.bad).length;
   const goods = OUTPUTS.filter((r) => Math.abs(be?.yield[r] ?? 0) >= 0.05 && (r !== "energy" || be!.yield[r]! > 0)).map((r) => chip(be!.yield[r]!, RES_SHORT[r])).join("");
-  const credits = f?.credits ? chip(f.credits * focusMult(b), "💰") : "";
+  const credits = creditsOf(b) ? chip(creditsOf(b), "💰") : "";
   return `<div class="bline" style="--dc:${f?.color ?? DISTRICT_BY_ID[b.district].color}"><span class="sw"></span><b>${nameOf(s, i)}</b><span title="Level ${L} of ${maxOf(b)}">${pips(L, maxOf(b))}</span>`
     + linkBadge(links.length - bad, bad) + power + `</div>`
     + `<div class="cy">${be?.dark ? `<span class="ch neg">${(s.off ?? []).includes(i) ? "switched off" : "no power"}</span>` : goods + credits + (eff < 0.995 ? `<span class="ch neg">👷${Math.round(eff * 100)}%</span>` : "")}</div>`
@@ -159,7 +159,7 @@ function partTip(s: GameState, i: number, slot: number): string {
     if (f) html += `<div class="tl">${f.desc}${focusMult(b) > 1 ? ` <b>×${focusMult(b)}</b>` : ""}</div>`;
     const seal = sealOf(s.blocks, i, s.climate);
     if (seal) html += `<div class="tl">${seal.against === "heat" ? "🔥" : "❄"} ${sealLine(seal)}</div>`;
-    if (!b.holder && !be?.dark) html += `<div class="th sub"><b>Whole block, per month</b></div><div class="tc">${yieldChips(be?.yield, f?.credits ? f.credits * focusMult(b) : 0, be?.efficiency ?? 1) || `<span class="zero">nothing</span>`}</div>`;
+    if (!b.holder && !be?.dark) html += `<div class="th sub"><b>Whole block, per month</b></div><div class="tc">${yieldChips(be?.yield, creditsOf(b), be?.efficiency ?? 1) || `<span class="zero">nothing</span>`}</div>`;
     const links = blockLinkLines(eco.synergies, i).join("") + skyLinkLines(eco.skyLinks, i).join("");
     if (links) html += `<div class="th sub"><b>Neighbour links</b></div>${links}`;
     if (def) html += `<div class="th sub"><b>Defence</b></div><div>⚔ ${def}</div>`;
@@ -172,7 +172,7 @@ function partTip(s: GameState, i: number, slot: number): string {
     return `<b class="pos">Free building slot</b>${act("Click: see what fits")}`;
   }
   const x = BUILDING_BY_ID[id], hb = heightBonus(b, id, s.techs, s.climate);
-  let html = `<div class="th"><b>${x.name}</b></div><div class="tl">${x.desc}</div><div class="th sub"><b>Its own numbers</b></div>${effectRows(x.effect)}`;
+  let html = `<div class="th"><b>${x.name}</b></div><div class="tl">${x.desc}</div><div class="th sub"><b>Its own numbers</b></div>${effectRows(x.effect, x.credits)}`;
   if (hb) html += row(`⛰ Height ${b.height}`, yieldChips(hb) || `<span class="ch">nothing at sea level</span>`);
   if (be && be.efficiency < 0.995 && !be.dark && !b.holder) html += row("Staffing", `<span class="ch neg">👷${Math.round(be.efficiency * 100)}%</span>`);
   const links = eco.synergies.filter((y) => (y.a === i && y.synergy.a.building === id) || (y.b === i && y.synergy.b.building === id));
@@ -214,7 +214,7 @@ tipProvider({
 function delta(s: GameState, a: Action, why: string | null): { y: Yield; credits: number } | null {
   const base = why ? rich(s) : s, p = preview(base, a);
   if (!p) return null;
-  const credits = a.kind === "focus" || a.kind === "upgrade" ? Math.round((economy(apply(base, a)).credits - economy(base).credits) * 10) / 10 : 0;
+  const credits = a.kind === "focus" || a.kind === "upgrade" || a.kind === "building" ? Math.round((economy(apply(base, a)).credits - economy(base).credits) * 10) / 10 : 0;
   return { y: p as Yield, credits };
 }
 const specTitle = (id: string) => `<span class="sw" style="background:${FOCUS_BY_ID[id].color}"></span>${FOCUS_BY_ID[id].name}`;
@@ -307,7 +307,7 @@ function itemTip(s: GameState, a: Action): string {
       const x = sealed(s, a.block, a.id); if (x) desc = sealLine(x); break; }
     case "building": {
       const x = BUILDING_BY_ID[a.id], hb = b.district ? heightBonus(b, a.id, s.techs, s.climate) : null;
-      desc = x.desc; own = effectRows(x.effect);
+      desc = x.desc; own = effectRows(x.effect, x.credits);
       // what the height of this very block adds (a Wind Turbine's wind)
       if (hb) own += row(`⛰ Height ${b.height}`, yieldChips(hb) || `<span class="ch">nothing at sea level</span>`);
       break;

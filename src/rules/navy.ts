@@ -29,7 +29,7 @@ import { pathBetween, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import type { Colony, Empire, Faction, Rival } from "./empire.ts";
 import type { Layer, LogEntry } from "./types.ts";
-import { aboard, anchorIn, classOf, isTransport, fleetTime, jumpShips, jumping, maxHp, stayPut, layerOf, over, overPlanet, platformsOf } from "./war.ts";
+import { aboard, anchorIn, classOf, isColonyShip, isTransport, fleetTime, jumpShips, jumping, maxHp, stayPut, layerOf, over, overPlanet, platformsOf } from "./war.ts";
 import type { Unit, Warship } from "./war.ts";
 import { berth } from "./berths.ts";
 import type { Bombard } from "./berths.ts";
@@ -373,17 +373,18 @@ function organise(g: Galaxy, side: NavySide, ai: boolean, stance: Stance): NavyS
   let ws = [...side.warships];
   const hopsTo = (a: number, b: number) => (a === b ? 0 : pathBetween(g, a, b).length - 1 || Infinity);
   const fresh = new Map<string, number>();
+  const unarmed = (w: Warship) => isTransport(w) || isColonyShip(w);
   for (let k = 0; k < ws.length; k++) {
     const w = ws[k];
-    // a rival's transports run their own errands (rivals.ts): never in a fleet
-    if (ai && isTransport(w)) { if (w.fleet !== undefined) { const { fleet: _f, joining: _j, ...rest } = w; ws[k] = rest; } continue; }
+    // a rival's transports and colony ships run their own errands (rivals.ts): never in a fleet
+    if (ai && unarmed(w)) { if (w.fleet !== undefined) { const { fleet: _f, joining: _j, ...rest } = w; ws[k] = rest; } continue; }
     if (w.fleet !== undefined && navy.some((f) => f.id === w.fleet)) continue;
-    // ships found together stay together
-    const key = `${w.at}-${jumping(w) ? `f${w.to}-${w.arrive}` : `${w.planet ?? ""}-${layerOf(w)}`}`;
+    // ships found together stay together (but every colony ship is a fleet of its own)
+    const key = `${isColonyShip(w) ? `c${w.id}-` : ""}${w.at}-${jumping(w) ? `f${w.to}-${w.arrive}` : `${w.planet ?? ""}-${layerOf(w)}`}`;
     const mate = fresh.get(key);
     if (mate !== undefined) { ws[k] = { ...w, fleet: mate }; continue; }
-    // transports don't go off to the war fleet taking reinforcements: they stay where they were built, for the troops
-    const take = isTransport(w) ? undefined : navy.filter((f) => f.reinforce && members(ws, f.id).length)
+    // transports and colony ships don't go off to the war fleet taking reinforcements: they stay where they were built
+    const take = unarmed(w) ? undefined : navy.filter((f) => f.reinforce && members(ws, f.id).length)
       .map((f) => ({ f, d: hopsTo(w.at, leadOf(ws, f.id)!.at) })).filter((x) => x.d < Infinity).sort((a, b) => a.d - b.d || a.f.id - b.f.id)[0];
     if (take) { ws[k] = { ...w, fleet: take.f.id, joining: true }; continue; }
     // a new transport joins the transports parked where it is
@@ -394,8 +395,8 @@ function organise(g: Galaxy, side: NavySide, ai: boolean, stance: Stance): NavyS
     if (here) { ws[k] = { ...w, fleet: here.id }; continue; }
     const id = nextFleetId(navy);
     // your first fleet takes the reinforcements (until you pick another)
-    const first = !ai && !navy.some((f) => f.reinforce) && !isTransport(w);
-    navy = [...navy, { id, name: fleetName(navy, isTransport(w) ? "Transports" : "Fleet"), order: ai ? { kind: "ai" } : { kind: "hold" }, stance, ...(first ? { reinforce: true } : {}) }];
+    const first = !ai && !navy.some((f) => f.reinforce) && !unarmed(w);
+    navy = [...navy, { id, name: fleetName(navy, isTransport(w) ? "Transports" : isColonyShip(w) ? "Colony Ship" : "Fleet"), order: ai ? { kind: "ai" } : { kind: "hold" }, stance, ...(first ? { reinforce: true } : {}) }];
     fresh.set(key, id);
     ws[k] = { ...w, fleet: id };
   }
@@ -498,6 +499,8 @@ function withdraw(g: Galaxy, ws: Warship[], f: Fleet, own: readonly Colony[], ow
   if (stance === "aggressive") return null;
   const ms = members(ws, f.id);
   if (!isParked(ms)) return null;
+  // a colony ship coming down to land goes on down
+  if (own.some((c) => c.state.ship?.descent !== undefined && ms.some((w) => w.id === c.ship))) return null;
   const at = ms[0].at, p = overPlanet(ms[0]);
   const safe = landedIn(own).filter((c) => !c.state.blockaded && !enemy.some((w) => w.at === sysOf(c.planet)));
   const homes = new Set(safe.map((c) => sysOf(c.planet)));
@@ -555,11 +558,11 @@ export function navyMonth(e: Empire, news: LogEntry[]): Empire {
   return { ...me, rivals };
 }
 
-/** Run a rival's war plans (which move whole stacks) without touching its fleets that are repairing, or its transports. */
+/** Run a rival's war plans (which move whole stacks) without touching its fleets that are repairing, its transports or its colony ships. */
 export function besidesRepairs(r: Rival, plan: (r: Rival) => Rival): Rival {
   const resting = new Set(r.navy.filter((f) => f.repairing).map((f) => f.id));
   // transports aren't part of the war plans either: they carry the troops on their own errands (rivals.ts)
-  const aside = r.warships.filter((w) => isTransport(w) || (w.fleet !== undefined && resting.has(w.fleet)));
+  const aside = r.warships.filter((w) => isTransport(w) || isColonyShip(w) || (w.fleet !== undefined && resting.has(w.fleet)));
   if (!aside.length) return plan(r);
   const out = plan({ ...r, warships: r.warships.filter((w) => !aside.includes(w)) });
   return { ...out, warships: [...out.warships, ...aside] };

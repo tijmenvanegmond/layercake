@@ -6,10 +6,11 @@ import { colonyView } from "../rules/logistics.ts";
 import { keptClimate, withSun } from "../rules/climate.ts";
 import { musterSite } from "../rules/ground.ts";
 import { groupLoose } from "../rules/navy.ts";
+import { jumping } from "../rules/war.ts";
 import type { Empire } from "../rules/empire.ts";
 import { generateGalaxy, idxOf, pathBetween, planetOf, sysOf } from "../rules/galaxy.ts";
 import { batteryCapacity, CLASS_BY_ID, economy, goalReached, layerStacks, newGame, newShip, ORBITAL_BY_ID, orbitalSpent, refund } from "../rules/engine.ts";
-import { FLIGHT, FREIGHT, FREIGHTER, MARKET, START_ORBIT } from "../rules/data.ts";
+import { FLIGHT, FREIGHT, FREIGHTER, MARKET, SHIP_CLASSES, START_ORBIT } from "../rules/data.ts";
 import type { Action, GameState, Layer, StarSystem, SystemPlanet } from "../rules/types.ts";
 
 export type BlockTool = "demolish" | "dig" | "scan" | "land" | "fly" | "upgrade" | "extend";
@@ -22,7 +23,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 41;
+export const SAVE_VERSION = 42;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -304,7 +305,28 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   // v40 -> v41: city foci became specializations (Tijmen 2026-12-24). A city keeps its own under the new name, and every
   // building that stands stays. One of level 3 or more without any picks free (the "focus" order).
   40: (s) => ({ ...s, version: 41, empire: { ...specsV41(s.empire), rivals: (s.empire.rivals ?? []).map(specsV41) } }),
+  // v41 -> v42: colony ships are real ships (Tijmen 2026-12-24, settlers.ts): the ones waiting, in flight or in orbit
+  // over a world become ships there; those in flight arrive when they would have
+  41: (s) => ({ ...s, version: 42, empire: settlersV42(s.empire) }),
 };
+/** v41 -> v42: a side's colony ships were a count (`ships`: ever owned, each colony used one up), flights and colonies in
+ *  their orbit phase. Now each is a warship of class "colony"; one in flight spools up over the world it left. */
+export function settlersV42(empire: any): any {
+  const side = (f: any, you: boolean) => {
+    const { ships: owned, ...rest } = f, flying = (f.fleet ?? []).filter((x: any) => x.kind === "colony");
+    let id = f.nextId ?? 1;
+    const warships = [...(f.warships ?? [])], landed = (f.colonies ?? []).filter((c: any) => c.state?.phase === "colony");
+    const add = (planet: number, extra: any = {}) => { warships.push({ id, at: sysOf(planet), hp: SHIP_CLASSES.colony.hp, planet, layer: 1, cls: "colony", ...extra }); return id++; };
+    for (const x of flying) add(x.from, { to: sysOf(x.to), depart: x.depart, arrive: x.arrive, path: x.path?.length ? x.path : [...new Set([sysOf(x.from), sysOf(x.to)])], dest: x.to, destLayer: 1 });
+    const colonies = (f.colonies ?? []).map((c: any) => (c.state?.phase === "orbit" && c.state.ship && c.ship === undefined
+      ? { ...c, ship: add(c.planet, { layer: c.state.ship.low ? 0 : 1, slot: c.state.ship.at, launched: true }) } : c));
+    const spare = Math.max(0, (owned ?? 0) - colonies.length - flying.length), home = landed[0]?.planet ?? (f.known?.[0] ?? 0) * 100;
+    for (let k = 0; k < spare; k++) add(home);
+    const out = { ...rest, colonies, warships, nextId: id, fleet: (f.fleet ?? []).filter((x: any) => x.kind !== "colony") };
+    return you && warships.length > (f.warships ?? []).length ? groupLoose(empire.galaxy, { ...out, navy: out.navy ?? [] }, false) : out;
+  };
+  return { ...side(empire, true), rivals: (empire.rivals ?? []).map((r: any) => side(r, false)) };
+}
 /** Forge and Academy City are Foundry and Science City now; the Military City is the Citadel (same id). */
 const SPEC_V41: Record<string, string> = { forge: "foundry", academy: "science" };
 const specsV41 = (f: any) => ({ ...f, colonies: (f.colonies ?? []).map((c: any) => (c.state?.blocks ? { ...c, state: { ...c.state,
@@ -695,8 +717,8 @@ function play(s: Save) {
     won: false, gsel: null, army: null, view: c === null ? "system" : "planet", at: c === null ? 0 : sysOf(c), selected: c === null ? null : idxOf(c) });
 }
 
-/** The galaxy clock runs once anything is happening: a landed colony, a ship in flight, a ship on the slipway. */
-export const clockRuns = () => ui.empire.colonies.some((c) => c.state.phase === "colony" || !!c.state.ship) || (ui.empire.fleet ?? []).length > 0 || (ui.empire.yards ?? []).length > 0;
+/** The galaxy clock runs once anything is happening: a landed colony, a ship in flight or spooling up, a ship on the slipway. */
+export const clockRuns = () => ui.empire.colonies.some((c) => c.state.phase === "colony" || !!c.state.ship) || ui.empire.fleet.length > 0 || ui.empire.warships.some(jumping) || (ui.empire.yards ?? []).length > 0;
 
 export function save() {
   lastSave = performance.now(); dirty = false;

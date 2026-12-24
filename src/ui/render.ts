@@ -5,6 +5,7 @@ import { renderGalaxy, renderGalaxySide } from "./galaxy.ts";
 import { renderNav } from "./nav.ts";
 import { phoneAfterRender } from "./phone.ts";
 import { othersOn } from "../rules/empire.ts";
+import { shipTo } from "./fleet.ts";
 import { AUTO_LIFT, BASE_YIELD, HAPPY, POP, BUILD_TIME, BUILDERS, CITY, DIG, FLIGHT, GOAL, LAUNCH, RING, SCAN, TERRAIN_ACTIONS, DAMAGE } from "../rules/data.ts";
 import { buildingsOn, districtName, nextLevel, bodyOfClass, popGrowth, actionName, depotCapacity, depotTarget, depotUsed, drainLevel, feedReserve, planOf, shareOf, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, LIFTABLE, buildEtas, builders, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID, damageSummary, sweepOf } from "../rules/engine.ts";
 import type { Economy, Held } from "../rules/engine.ts";
@@ -150,8 +151,8 @@ export function renderBar(eco: Economy, st: GameState = ui.state) {
     return;
   }
   if (ui.colony === null) {
-    const f = ui.empire.fleet.find((x) => x.kind === "colony");
-    const msg = f ? `🚀 To ${planetOf(ui.empire.galaxy, f.to)!.name}: ${Math.max(0, f.arrive - ui.empire.month)} mo` : ui.empire.colonies.some((c) => c.state.phase === "colony") ? `☀ ${ui.sys.name}` : `☀ ${ui.sys.name}: pick a world to settle`;
+    const f = shipTo();
+    const msg = f ? `🚀 To ${planetOf(ui.empire.galaxy, f.dest!)!.name}: ${Math.max(0, (f.arrive ?? 0) - ui.empire.month)} mo` : ui.empire.colonies.some((c) => c.state.phase === "colony") ? `☀ ${ui.sys.name}` : `☀ ${ui.sys.name}: pick a world to settle`;
     setHtml("bar", `<span class="logo">LAYERCAKE</span><span class="goal">${msg}</span><span class="spacer"></span>${clockRuns() ? `<span class="speed">${sp}</span>` : ""}${nav}${research}${opts}`);
     return;
   }
@@ -222,7 +223,7 @@ function shipPanel(s: GameState): string {
     + `<div class="grid">${alt(false, "High orbit", `Surface survey ${2 * (sh.low ? FLIGHT.sweep[1] : sw.radius) + 1} blocks wide, ${FLIGHT.speed[1]} blocks a month, ${FLIGHT.cost[1]}🔋 a new block`)}`
     + `${alt(true, "Low orbit", `Deep scan (deposits) right under the ship, ${FLIGHT.speed[0]} blocks a month, ${FLIGHT.cost[0]}🔋 a new block`)}</div>`
     + `<div class="grid">${toolButton({ kind: "fly" }, "Fly", "click or right-click a block")}${toolButton({ kind: "land" }, "Land", "flies there, touches down")}</div>`
-    + `<div class="zero">Your survey drone scans too: click it to pick it. Right-click another planet on the system map to fly on.</div>`;
+    + `<div class="zero">Your survey drone scans too: click it to pick it. To fly on, pick the ship and right-click another planet on a map.</div>`;
 }
 
 /** Devastation (damage.ts): shown once the colony has damaged blocks, with the auto repair switch. */

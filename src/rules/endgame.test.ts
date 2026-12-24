@@ -5,7 +5,9 @@ import { POP } from "./data.ts";
 import { economy, popGrowth, tick } from "./engine.ts";
 import { colonyOn, deserted, gameOver, gone, tickEmpire, withColony } from "./empire.ts";
 import { raise } from "./ground.ts";
+import { sysOf } from "./galaxy.ts";
 import { richColony } from "./testkit.ts";
+import { newWarship } from "./war.ts";
 import type { GameState } from "./types.ts";
 
 const finite = (x: unknown): boolean => (typeof x === "number" ? Number.isFinite(x) : !x || typeof x !== "object" ? true : Object.values(x).every(finite));
@@ -49,11 +51,11 @@ test("a colony with no city and no pops is abandoned, troops or not; one with a 
 });
 
 test("game over: lost with no colony and no colony ship once the clock runs; won when every rival is gone", () => {
-  const { e, a } = richColony(3);
+  const { e: start, a } = richColony(3), e = { ...start, month: 5 };
   assert.equal(gameOver(e), null);
   assert.equal(gameOver({ ...e, month: 0, colonies: [], fleet: [] }), null, "a new game before the first launch is not over");
   assert.deepEqual(gameOver({ ...e, colonies: [], fleet: [] }), { kind: "lost", month: e.month });
-  assert.equal(gameOver({ ...e, colonies: [], fleet: [{ kind: "colony", from: a, to: a + 1, depart: e.month, arrive: e.month + 3 }] }), null, "a colony ship still flying");
+  assert.equal(gameOver({ ...e, colonies: [], fleet: [], warships: [newWarship(99, sysOf(a), a, 1, "colony")] }), null, "a colony ship left");
   const dead = { ...e, rivals: e.rivals.map((r) => ({ ...r, colonies: [], fleet: [] })) };
   assert.ok(dead.rivals.every(gone));
   assert.deepEqual(gameOver(dead), { kind: "won", month: e.month });

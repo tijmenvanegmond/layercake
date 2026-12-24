@@ -14,7 +14,7 @@ import type { GroundEvent } from "./ground.ts";
 import { borders, freeLand, holders, syncRing } from "./shared.ts";
 import type { GameState } from "./types.ts";
 import { newWarship } from "./war.ts";
-import { commandGround, dropAll, flatRing, fly, richColony, troopsDown, troopsOver, withShipyard } from "./testkit.ts";
+import { commandGround, dropAll, flatRing, fly, richColony, troopsDown, troopsOver, withShipyard, withShip } from "./testkit.ts";
 
 const ring = flatRing;
 /** You (city on 0) and the Veyl (city on 5) on one ring of 10: you hold 8..2, they hold 3..7. */
@@ -242,7 +242,7 @@ test("rival ground orders: they muster part of the garrison and only attack with
 function sideBySide(pact = false): { e: Empire; planet: number } {
   let { e } = richColony();
   const r = e.rivals[0], planet = r.colonies[0].planet;
-  e = { ...e, known: [...e.known, sysOf(planet)], ships: e.ships + 1, rivals: e.rivals.map((x, i) => (i === 0 ? { ...x, met: true, relation: 60, pact } : x)) };
+  e = { ...withShip(e), known: [...e.known, sysOf(planet)], rivals: e.rivals.map((x, i) => (i === 0 ? { ...x, met: true, relation: 60, pact } : x)) };
   assert.equal(checkSend(e, planet), null, "you can settle beside them");
   e = fly(sendShip(e, planet));
   let s = colonyOn(e, planet)!.state;
