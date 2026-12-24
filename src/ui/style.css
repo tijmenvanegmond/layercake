@@ -363,9 +363,9 @@ table.stocks td:first-child { text-align: left; }
 .sharebar { position: relative; height: 22px; border: 4px solid transparent; border-image: var(--f-well) 4 fill / 4px; margin: 0 6px; touch-action: none; }
 .sharebar .seg { position: absolute; top: 0; bottom: 0; box-shadow: inset 0 -4px 0 #0005, inset 0 2px 0 #fff3; image-rendering: pixelated; }
 .sharebar .seg + .seg { border-left: 2px solid #0008; }
-.sharebar .seg.minerals { background: #9a8fa6; }
+.sharebar .seg.minerals { background: #e8904a; }
 .sharebar .seg.alloys { background: #7fa8ff; }
-.sharebar .seg.food { background: #79b84a; }
+.sharebar .seg.food { background: #8fd05a; }
 .sharebar .knob { position: absolute; top: -8px; width: 12px; height: 30px; margin-left: -6px; cursor: ew-resize; border: 4px solid transparent; border-image: var(--f-btn) 4 fill / 4px; }
 .sharebar .knob:hover, .sharebar.dragging .knob { border-image-source: var(--f-hover); }
 .keeps .plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
@@ -443,6 +443,7 @@ table.stocks td:first-child { text-align: left; }
 .route .rbtns button { padding: 0 5px; font-size: 11px; }
 .hulls { font-size: 12px; margin: 3px 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .hulls button { padding: 2px 6px; font-size: 11px; }
+.hulls .refit { color: #9fe0b0; }
 button.share { display: block; width: 100%; margin: 4px 0; text-align: left; font-size: 13px; }
 button.share.on { border-image-source: var(--f-good); }
 .sysorb { font-size: 14px; margin: 2px 0; padding: 2px 6px; border: 4px solid transparent; border-image: var(--f-well) 4 fill / 4px; }
