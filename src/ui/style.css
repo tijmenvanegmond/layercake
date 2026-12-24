@@ -178,7 +178,9 @@ aside#side > * { flex-shrink: 0; }
 .seam-new { stroke: #ffd36b; stroke-width: 5; stroke-linecap: round; filter: drop-shadow(0 0 4px #ffd36b); pointer-events: none; }
 .seam-new.queued { stroke-dasharray: 6 6; opacity: .8; }
 .seam-eta { fill: #ffd36b; font-size: 13px; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
-.cliff { stroke: #ffb04a; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 2 4; filter: drop-shadow(0 0 3px #ffb04a); }
+.cliff { stroke: #6e6678; stroke-width: 4; }
+/* the pixel ring draws its cliffs as rock: there the line only keeps the hover tip */
+#planet.px .cliff { stroke: transparent; }
 .wedge path.deposit { stroke-width: 1.5; }
 .fog { fill: #262a40; }
 .wedge.wild path.empty { fill: #141829; opacity: .3; }

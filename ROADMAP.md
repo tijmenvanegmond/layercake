@@ -590,6 +590,10 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Not yet: raiding freighters, or freighters taking a slot in battles.
 
 
+## Cliffs are rock, not a marker line (2026-12-24)
+- Tijmen: "I dont like the weird orange lines we have for them". The dashed orange line is gone. A cliff is a rock face in the high block's own colour, lit or shaded by the sun, with an overhanging lip and fallen rock at its foot. The hover tip stays.
+- Mountains, volcanoes, ice and crystal spires are solid stone above the cliff's foot, and a bare mountain's slope runs straight into its cliff (Tijmen on an earlier try, PR 81: "mountain texture should work with a cliff"). One-level steps look as before.
+
 ## Mechs and the unit overhaul (2026-12-24)
 - Tijmen: "Mechs!, lets do a small unit overhaul, their sprites and general how you recruit them", then "different drop animations for diffrent units".
 - Mechs: the top ground unit (War Factory + Mech Walkers research). As strong as 8 infantry, one at a time, dear, and 4 seats on a transport. On their own they walk over cliffs. Artillery hits them twice as hard.
