@@ -187,7 +187,7 @@ export function statusLine(f: Fleet) {
   const o = f.order;
   const more = st === "guard" && o.kind === "guard" ? sname(o.system) : st === "blockade" && o.kind === "blockade" ? pname(o.planet)
     : st === "attack" && o.kind === "attack" ? (RIVAL_BY_ID[o.side]?.name.split(" ")[0] ?? "enemy") : st === "patrol" && o.kind === "patrol" ? o.systems.map(sname).join("↔") : where;
-  const [label, cls] = STATUS[st];
+  const [label, cls] = lead.jump ? ["⛽ Charging", ""] : STATUS[st];
   return `<span class="st ${cls}">${label}</span> <span class="where">${esc(more)}</span>`;
 }
 

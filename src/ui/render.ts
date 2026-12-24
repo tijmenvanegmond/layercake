@@ -336,6 +336,7 @@ function launchNow(st: GameState, eco: Economy, k: Resource): { text: string; cl
   if (h) return { text: `${went ? `⬆${fmt(went)} ` : ""}${HELD_ICON[h.why]}`, cls: "neg", tip: `${fmt(h.left)} more ${k} wanted up (${why || "its depot share"}): ${HELD_SHORT[h.why]}. ${heldFix(h.why, eco)}` };
   if (went) return { text: `⬆${fmt(went)}`, cls: "pos", tip: `Going up this month: ${fmt(went)} ${k}${why ? ` (${why})` : ""}` };
   if (L.imported[k]) return { text: `⬇${fmt(L.imported[k]!)}`, cls: "pos", tip: `Coming down this month: ${fmt(L.imported[k]!)} ${k} for the surface (it drains the depot)` };
+  if (k === "fuel") return { text: "·", cls: "zero", tip: `A tank of its own holds up to ${target}: fuel goes up as it is made. Freighters bring some to depots with warships over them` };
   if (planOf(st, k) === "drain") return { text: "·", cls: "zero", tip: `Draining ${k}: the surface has its ${drainLevel(eco.surfaceUse, k)} (${AUTO_LIFT.drainMonths} months of use), so nothing comes down this month. Freighters keep the depot's share of ${target} filled from depots that feed it.` };
   return { text: "·", cls: "zero", tip: `Share full: orbit holds ${fmt(st.orbitStock[k])} of the ${target} this depot keeps, and nothing waits for more. Give it a bigger share to keep more up; freighters take it to depots that drain it.` };
 }

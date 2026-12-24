@@ -655,3 +655,14 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Oil Rig: +6 power, +3 for a Power Plant next door (Fuel line), +1 alloy for industry next door (Petrochemicals). It slowly warms the planet, more than a Power Plant does.
 - Crystal Harvester: +3 research and +2 credits, +2 research for a Research Campus next door (Lens works).
 - My calls (reversible): no new goods (oil is power, crystals are research and credits), and fields don't run dry. The build menu only shows them on a mine whose deposit fits.
+
+## Slow flight, cheap gate jumps, jump fuel (2026-12-24)
+- Tijmen: "were gonna make ship jumping a later game thing, for a special jumpfuel unit, jumping will be a effect aswell. so freight can jump but prefer too move slowly", then "gate allows for lowcost jumps form system to system otherwise they travel very slowly".
+- Three ways to travel. Slow flight: anywhere, from the start, no fuel; a lane without a gate takes five times as long. Gate: the lane takes a month. Jump: late (Jump Drive), any charted system, there in a month, for jump fuel by distance and ship size.
+- Ships really fly: they leave orbit, cross the maps and can be turned round. Nothing can shoot them on the way.
+- Jump fuel is made in Fuel Refineries, twice as much beside an Oil Rig, and sits in a tank of its own in each depot. Freighters bring it to depots under your warships.
+- Freighters fly. Only a Jump Clipper or Ironclad jumps, and only with food for troops who would starve before a slow one is there; the fuel button on the Freight tab turns that off.
+- Freighters no longer get stranded behind a one-way gate: they fly home the slow way. Troops whose nearest food is years off say so, and to build gates on the way.
+- Rivals still open a gate road to you before they threaten war. Late, one that knows the Jump Drive and has the fuel can come without a road: you get the news a month ahead.
+- My calls (reversible): gates cost no fuel, a jump can't be intercepted (only shot at while it charges), jumping inside a system isn't a thing, stopping a charging jump loses the fuel.
+- Saves (v43): everything on its way arrives in the month it would have.

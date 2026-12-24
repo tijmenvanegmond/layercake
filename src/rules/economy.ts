@@ -373,7 +373,7 @@ export const depotTarget = (s: GameState, k: Resource) => k === "fuel" ? JUMP.ta
 /** Whether the planet feeds a good's depot share from its surface or drains it to the surface. */
 export const planOf = (s: GameState, k: Resource): Plan => s.plan?.[k] ?? (s.beachhead && k === "food" ? "drain" : "feed"); // a foothold grows nothing: food only comes down
 /** Surface stock a feeding planet keeps for itself (it lifts the rest). */
-export const feedReserve = (use: Partial<Stock>, k: Resource) => Math.max(AUTO_LIFT.keepSurface, Math.ceil(AUTO_LIFT.feedMonths * (use[k] ?? 0)));
+export const feedReserve = (use: Partial<Stock>, k: Resource) => k === "fuel" ? 0 : Math.max(AUTO_LIFT.keepSurface, Math.ceil(AUTO_LIFT.feedMonths * (use[k] ?? 0)));
 /** Surface stock a draining planet keeps topped up from its depot. */
 export const drainLevel = (use: Partial<Stock>, k: Resource) => Math.max(AUTO_LIFT.drainMin, Math.ceil(AUTO_LIFT.drainMonths * (use[k] ?? 0)));
 /** What a draining depot asks the system for: its share, and whatever its surface is short of on top. */
@@ -579,7 +579,7 @@ function economyOf(state: GameState): Economy {
   const blocked = state.phase !== "colony" || launchesBlocked(state);
   /** Lift up to n of k if capacity, surface stock (above `keep`), power and depot room allow; returns what went up. */
   const up = (k: Resource, n: number, keep = 0, makeRoom: "any" | "free" | "none" = "free") => {
-    if (blocked) { if (n >= 1 && launchesBlocked(state) && !launch.held[k]) launch.held[k] = { why: "blockade", left: n }; return 0; }
+    if (blocked) { if (n >= 1 && launchesBlocked(state) && !launch.held[k] && (k !== "fuel" || sur[k] >= 1)) launch.held[k] = { why: "blockade", left: n }; return 0; }
     const fare = (x: number) => liftEnergy(cap.tiers, launch.usedUp, x);
     const can = () => {
       let x = Math.floor(Math.min(n, cap.up - launch.usedUp, sur[k] - keep));
@@ -596,7 +596,8 @@ function economyOf(state: GameState): Economy {
     const e = liftEnergy(cap.tiers, launch.usedUp, amt);
     sur[k] -= amt; orb[k] += amt;
     launch.usedUp += amt; launch.energy += e;
-    if (amt < n && !launch.held[k]) launch.held[k] = { why: heldBy(k, keep), left: n - amt };
+    // (a fuel tank that isn't full only waits for fuel to be made: nothing holds it back)
+    if (amt < n && !launch.held[k] && (k !== "fuel" || sur[k] >= 1)) launch.held[k] = { why: heldBy(k, keep), left: n - amt };
     return amt;
   };
   /** What stops one more unit of k going up now. */
