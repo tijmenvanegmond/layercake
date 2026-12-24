@@ -5,7 +5,7 @@ import { gatePixels, INSIDE, OUTSIDE, outside, spotOf, through } from "./gateloo
 type P = [number, number];
 const r = ([x, y]: P) => Math.hypot(x, y), gap = (a: P, b: P) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
-test("into a gate: from any spot on the outside orbit over the ring to the middle orbit, into the core; and out the same way back", () => {
+test("into a gate: from any spot on the outside orbit over the ring to the middle orbit, into the wormhole; and out the same way back", () => {
   for (const angle of [0, 1, -2.5]) for (const spot of [-2.5, -0.4, 0, 1, 2.5]) {
     assert.ok(Math.abs(r(through(angle, "in", 0, spot)) - OUTSIDE) < 1e-9);
     assert.ok(r(through(angle, "in", 1, spot)) < 1e-9 && r(through(angle, "out", 0, spot)) < 1e-9);
