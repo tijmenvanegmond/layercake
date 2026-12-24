@@ -3,6 +3,7 @@
 // there (Shift adds a waypoint after the others), right-click an enemy fleet to hunt it down. The picked fleet's path
 // is drawn with an ETA at each stop, and the mouse shows where a move would go and how long it takes.
 // The rules live in ../rules/navy.ts (fleets) and ../rules/empire.ts (armies); buttons are handled in input.ts.
+import { hullDef } from "../rules/logistics.ts";
 import { DRONE } from "../rules/data.ts";
 import { checkUnload, progress, colonyOn, exposedAt, landed, landersOf, othersOn, over, RIVAL_BY_ID, rivalOn, stationed } from "../rules/empire.ts";
 import type { Flight, Lander, Probe } from "../rules/empire.ts";
@@ -29,7 +30,7 @@ import { esc } from "./esc.ts";
 import { minerCount, minerRow } from "./mining.ts";
 import { blockadeLine, garrisonBody } from "./war.ts";
 import { recruitCards, unitChips, unitText } from "./units.ts";
-import { stackBody, stackDoing } from "./ground.ts";
+import { larderChip, stackBody, stackDoing } from "./ground.ts";
 import { garrisonCap } from "../rules/ground.ts";
 import { underWay } from "../rules/bodies.ts";
 import type { Miner } from "../rules/bodies.ts";
@@ -279,7 +280,7 @@ function forceRows(c: Ctx): ORow[] {
   for (const col of ui.empire.colonies) for (const x of col.state.stacks ?? []) {
     const on = ui.colony === col.planet && ui.stack === x.id;
     out.push({ kind: "armies", near: near(c, [col.planet]), picked: on, html: openRow(`<button class="orow army ${on ? "on" : ""}" data-stackpick="${x.id}" data-gp="${col.planet}" title="${on ? "Close" : "Pick these troops on the ring: right-click a block to send them, or orbit to call transports up"}">`
-      + `<span class="on">Troops · ${esc(pname(col.planet))}</span><span class="os">🪖${pods(x)}</span><span class="ol"><span class="st ${x.to !== undefined ? "warn" : "dim"}">${x.to !== undefined ? `➜ block ${x.to + 1}` : "Holding"}</span> <span class="where">${esc(stackDoing(col.planet, x).replace(/^holding /, ""))}</span></span></button>`, on ? stackBody(col.planet, x) : "") });
+      + `<span class="on">Troops · ${esc(pname(col.planet))}</span><span class="os">🪖${pods(x)}</span><span class="ol"><span class="st ${x.to !== undefined ? "warn" : "dim"}">${x.to !== undefined ? `➜ block ${x.to + 1}` : "Holding"}</span> <span class="where">${esc(stackDoing(col.planet, x).replace(/^holding /, ""))}</span> ${larderChip(col.planet)}</span></button>`, on ? stackBody(col.planet, x) : "") });
   }
   const arms = armies();
   for (const a of arms) {
@@ -401,7 +402,7 @@ function civBody(f: Flight) {
   const hull = f.hull === undefined ? undefined : ui.empire.hulls.find((h) => h.id === f.hull);
   let html = `<div class="row ptitle"><span class="fwhere">${esc(from)} → ${esc(to)} · ${months(left)} · ${done}%</span>${ZOOM_BTN(`civ:${civKey(f)}`)}</div>`;
   if (f.cargo) html += `<div class="fcargo">${f.cargo.amount} ${RES_SHORT[f.cargo.resource]} aboard</div>`;
-  if (hull) html += `<div class="shipdesc">Freighter ${hull.id}, hold ${hull.hold}, docks at ${esc(pname(hull.home))}${f.route !== undefined ? " · on a freight route" : " · balancing depots"}</div>`;
+  if (hull) html += `<div class="shipdesc">${hullDef(hull).name} ${hull.id}, hold ${hullDef(hull).hold}, docks at ${esc(pname(hull.home))}${f.route !== undefined ? " · on a freight route" : " · balancing depots"}</div>`;
   if (f.kind === "colony") html += `<div class="shipdesc">Settles ${esc(to)} when it arrives</div>`;
   return html;
 }

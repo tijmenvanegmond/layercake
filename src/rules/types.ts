@@ -55,6 +55,8 @@ export interface DistrictDef {
   anyDeposit?: boolean;
   /** Tech needed before it can be built. */
   tech?: string;
+  /** Tech needed on these terrains only. */
+  terrainTech?: Record<string, string>;
   cost: number; // minerals
   yield: Yield;
 }
@@ -101,6 +103,10 @@ export interface BuildingDef {
   /** Runs on the tide: only on water next to land, +1 power per shore beside it (climate.ts). */
   tidal?: boolean;
   anyTerrainTech?: string;
+  /** Only on ground of this band (climate.ts); if the ground leaves it later, the building gives CLIMATE.offBand of its yield. */
+  band?: Band;
+  /** Sun Mirrors: more power for each bare block of its band beside it that you hold (climate.ts mirrorsOf). */
+  mirrors?: boolean;
   /** Taps the planet's molten core (core.ts): output scales with the heat left, and each lit one drains it. */
   core?: boolean;
 }

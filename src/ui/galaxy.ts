@@ -103,7 +103,7 @@ function logisticsOverview() {
   const name = (p: number) => planetOf(ui.empire.galaxy, p)!.name;
   const short = rep.shortages.map((s) => `<div class="neg" style="font-size:12px">⚠ ${name(s.planet)}: short of ${s.resource} ${s.where === "orbit" ? "in orbit 🛰" : "on the surface"}</div>`).join("");
   return `<h3 style="margin-top:10px">Logistics</h3>`
-    + `<div class="zero" style="font-size:12px">🚚 ${rep.hulls.total} freighters · ${rep.hulls.docked} docked · ${rep.hulls.away} away · ${rep.routes.length} routes${rep.stalled.length ? ` · <span class="neg">${rep.stalled.length} stalled</span>` : ""}</div>`
+    + `<div class="zero" style="font-size:12px">🚚 ${rep.hulls.kinds.map((x) => `${x.n} ${x.name}${x.n === 1 ? "" : "s"}`).join(" · ") || "No freighters"} · ${rep.hulls.docked} docked · ${rep.hulls.away} away · ${rep.routes.length} routes${rep.stalled.length ? ` · <span class="neg">${rep.stalled.length} stalled</span>` : ""}</div>`
     + (rep.routes.length ? rep.routes.sort((a, b) => Number(b.stalled) - Number(a.stalled)).map((r) => routeRow(r.route, null)).join("") : `<div class="zero" style="font-size:12px">No lane routes.</div>`)
     + convoyRows(name)
     + rep.waiting.map((w) => `<div style="font-size:12px" class="${w.coming ? "" : "neg"}">📦 ${name(w.planet)} waits for ${Math.round(w.missing)} ${w.resource}${w.coming ? ` (${Math.round(w.coming)} on the way)` : ": nothing on the way"}</div>`).join("")

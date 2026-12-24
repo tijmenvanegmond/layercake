@@ -3,14 +3,14 @@ import { sameWorld } from "./climate.ts";
 import { aiMiners, bestJob, minerTime, checkJob, idleMiner, mineMonth, minersOn, orderMiner, ringBody, ringColony } from "./bodies.ts";
 import type { Job } from "./bodies.ts";
 import { driftDebris } from "./debris.ts";
-import { BELT, BODIES, COLONY_SHIP, DIPLOMACY, DRONE, GATE, HULLS, POP, RING, SHIP_CLASSES, SURVEY_SHIP, YARD_QUEUE } from "./data.ts";
+import { BELT, BODIES, COLONY_SHIP, DIPLOMACY, DRONE, GATE, POP, RING, SHIP_CLASSES, SURVEY_SHIP, YARD_QUEUE } from "./data.ts";
 import type { ShipClass } from "./data.ts";
 import { bodyOfClass, newGame, ORBITAL_BY_ID, orbitals, TECH_BY_ID, techMult, techSum, yardsBlocked } from "./engine.ts";
 import { allSides, colonyOn, empireTechs, gone, HOME, landed, othersOn, playerSide, rivalName, shipInOrbit, shipsLeft, sideName, systemsOf, withColony } from "./factions.ts";
 import type { Colony, Empire, Flight, Rival, Yard } from "./factions.ts";
 import { gateAt, gated, laneNeighbours, pathBetween, pid, planetOf, sysOf, travelTime } from "./galaxy.ts";
 import { draft, draftable } from "./ground.ts";
-import { available, deliver, newHull } from "./logistics.ts";
+import { available, deliver, HULL_BY_ID, newestHull, newHull } from "./logistics.ts";
 import { freeLand, syncRing } from "./shared.ts";
 import { charted, chartFrom, newProbe } from "./probes.ts";
 import type { LogEntry, Resource, Stock } from "./types.ts";
@@ -75,7 +75,7 @@ function settle(e: Empire, f: Flight, news: LogEntry[]): Empire {
   news.push({ tick: e.month, text: `Colony ship arrived at ${p.name}: scan, then land`, kind: "good" });
   // the colony ship carries a freighter tender (more with Tender Fleets), which stays with the new colony
   const id = e.nextId, tenders = 1 + techSum(empireTechs(e), "tenders");
-  const tenderHulls = Array.from({ length: tenders }, (_, k) => newHull(id + k, f.to));
+  const tenderHulls = Array.from({ length: tenders }, (_, k) => newHull(id + k, f.to, newestHull(empireTechs(e)).id));
   // and its survey drones (probes.ts), which go up on the far side of the world from the ship
   const n = state.blocks.length, drones = Array.from({ length: DRONE.carried }, (_, k) => newProbe(e, id + tenders + k, f.to, Math.floor(n / 2) + k));
   const { [f.to]: _seen, ...charts } = e.charts;
@@ -197,18 +197,18 @@ export function buildShip(e: Empire, planet: number): Empire {
 /** Months a colony ship takes at the shipyard (Colony Pods shorten it). */
 export const warshipMonths = (e: Empire, cls: ShipClass = "frigate") => Math.max(1, SHIP_CLASSES[cls].buildMonths - techSum(empireTechs(e), "warshipMonths"));
 export const shipMonths = (e: Empire) => Math.max(1, COLONY_SHIP.buildMonths - techSum(empireTechs(e), "colonyShipMonths"));
-export const HULL_BY_ID = Object.fromEntries(HULLS.map((h) => [h.id, h]));
-/** Why this colony can't build a freighter of this hull type now, or null. */
-export function checkBuildFreighter(e: Empire, planet: number, hull = "freighter"): string | null {
-  const h = HULL_BY_ID[hull];
+/** Why this colony can't build a freighter of this class now (the newest one you know, unless named), or null. */
+export function checkBuildFreighter(e: Empire, planet: number, hull = newestHull(empireTechs(e)).id): string | null {
+  const h = HULL_BY_ID[hull], newest = newestHull(empireTechs(e));
   if (!h) return "Unknown hull";
   if (h.tech && !empireTechs(e).includes(h.tech)) return `Needs ${TECH_BY_ID[h.tech].name}`;
+  if (h !== newest) return `The ${newest.name} replaced it`;
   const busy = yardCheck(e, planet);
   if (busy) return busy;
   const short = lacks(available(e, planet), h.cost);
   return short ? `Needs ${short[1]} ${short[0]} in orbit` : null;
 }
-export function buildFreighter(e: Empire, planet: number, hull = "freighter"): Empire {
+export function buildFreighter(e: Empire, planet: number, hull = newestHull(empireTechs(e)).id): Empire {
   const why = checkBuildFreighter(e, planet, hull);
   if (why) throw new Error(why);
   const h = HULL_BY_ID[hull];

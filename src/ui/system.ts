@@ -1,11 +1,12 @@
 // The system map: the star, orbits and planets, and the side panel for picking a world.
 import { allSides, checkSend, colonyOn, eta, landed, systemOrbit, launchSite, RIVAL_BY_ID, rivalOn, routeThroughput, shipInOrbit, shipsLeft, travelTime } from "../rules/empire.ts";
-import { deliveriesTo, docked, hullsAt, routeStatus } from "../rules/logistics.ts";
+import { deliveriesTo, docked, holdAt, hullDef, hullsAt, newestHull, outdated, routeMonths, routeStatus } from "../rules/logistics.ts";
 import type { Route } from "../rules/logistics.ts";
+import { haulerName } from "./haulers.ts";
 import { hostOf, quote } from "../rules/trade.ts";
 import { fleetsPanel, forcesPanel, systemPlan } from "./command.ts";
 import { jumpPoints, renderMovers } from "./movers.ts";
-import { FREIGHT, FREIGHTER, STARS, SYSTEM } from "../rules/data.ts";
+import { FREIGHT, STARS, SYSTEM } from "../rules/data.ts";
 import { holderColor, sharedLine, systemFleets } from "./war.ts";
 import { idxOf, laneNeighbours, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import { orbitSpan } from "../rules/nav.ts";
@@ -194,7 +195,7 @@ function stockLine(st: GameState) {
 const pname = (id: number) => planetOf(ui.empire.galaxy, id)!.name;
 /** One route as a row: direction, rule, timing, status, priority and cancel. */
 export function routeRow(r: Route, k: number | null) {
-  const t = travelTime(ui.empire.galaxy, r.from, r.to), st = routeStatus(ui.empire, r);
+  const t = routeMonths(ui.empire, r), st = routeStatus(ui.empire, r);
   const rule = r.rule.kind === "fixed" ? `${r.rule.amount} ${RES_SHORT[r.resource]} a trip` : `keep ${r.rule.level} ${RES_SHORT[r.resource]} ${r.trade ? "here" : "there"}`;
   let ends = k === null ? `${pname(r.from)} → ${pname(r.to)}` : r.from === k ? `→ ${pname(r.to)}` : `← ${pname(r.from)}`;
   let price = "";
@@ -212,8 +213,11 @@ export function routeRow(r: Route, k: number | null) {
 /** Freighters at a colony: how many, docked or away (they're built at the shipyard). */
 export function hullLine(k: number) {
   const hs = hullsAt(ui.empire, k), home = hs.filter((h) => docked(ui.empire, h)).length;
-  const holds = [...new Set(hs.map((h) => h.hold))].sort((a, b) => a - b).join("/") || FREIGHTER.hold;
-  return `<div class="hulls"><span title="${hs.length} freighter${hs.length === 1 ? "" : "s"}, ${home} docked, hold ${holds}">🚚 ${home}/${hs.length} docked</span> <button data-goyard class="ib" title="Build freighters at the shipyard">＋</button></div>`;
+  const holds = [...new Set(hs.map((h) => hullDef(h).hold))].sort((a, b) => a - b).join("/") || holdAt(ui.empire, k);
+  // older ones still to refit into the newest class (logistics.ts refitHulls)
+  const c = colonyOn(ui.empire, k), old = c ? outdated(ui.empire, c).length : 0, to = c ? newestHull(c.state.techs) : null;
+  const upgrade = old && to ? ` <span class="refit" title="${old} of ${hs.length} still to become ${to.name}s: one a month as they dock here, ${to.refit.alloys}⚙ each from this depot">⬆ ${hs.length - old}/${hs.length} ${to.name}</span>` : "";
+  return `<div class="hulls"><span title="${hs.length} ${haulerName(hs)}, ${home} docked, hold ${holds}">🚚 ${home}/${hs.length} docked</span>${upgrade} <button data-goyard class="ib" title="Build freighters at the shipyard">＋</button></div>`;
 }
 
 function freightPanel(k: number) {
@@ -224,7 +228,7 @@ function freightPanel(k: number) {
   html += tradeForm(k);
   if (!others.length) return html;
   return html + `<div class="row" style="margin-top:4px">Lane route: <select id="rt-res">${RES_LIST.filter((r) => r !== "research").map((r) => `<option value="${r}">${RES_SHORT[r]} ${r}</option>`).join("")}</select>
-    to <select id="rt-to">${others.map((c) => `<option value="${c.planet}">${pname(c.planet)} (${travelTime(ui.empire.galaxy, k, c.planet)} mo)</option>`).join("")}</select></div>
+    to <select id="rt-to">${others.map((c) => `<option value="${c.planet}">${pname(c.planet)} (${routeMonths(ui.empire, { from: k, to: c.planet })} mo)</option>`).join("")}</select></div>
     <div class="row"><select id="rt-rule">${FREIGHT.amounts.map((a) => `<option value="fixed:${a}">carry ${a} a trip</option>`).join("")}${FREIGHT.keepLevels.map((a) => `<option value="keep:${a}">keep ${a} stocked there</option>`).join("")}</select>
     <button data-addroute="${k}">Add route</button></div>`;
 }
@@ -238,7 +242,7 @@ function tradeForm(k: number) {
   if (!ps.length) return "";
   return `<div class="row" style="margin-top:6px">💱 <select id="tr-side"><option value="sell">Sell</option><option value="buy">Buy</option></select>
     <select id="tr-res">${RES_LIST.filter((r) => r !== "research").map((r) => `<option value="${r}">${RES_SHORT[r]} ${r}</option>`).join("")}</select>
-    at <select id="tr-to">${ps.map(({ r, planet }) => `<option value="${planet}">${pname(planet)} · ${RIVAL_BY_ID[r.id].name} (${travelTime(ui.empire.galaxy, k, planet)} mo)</option>`).join("")}</select></div>
+    at <select id="tr-to">${ps.map(({ r, planet }) => `<option value="${planet}">${pname(planet)} · ${RIVAL_BY_ID[r.id].name} (${routeMonths(ui.empire, { from: k, to: planet })} mo)</option>`).join("")}</select></div>
     <div class="row"><select id="tr-rule">${FREIGHT.amounts.map((a) => `<option value="fixed:${a}">${a} a trip</option>`).join("")}${FREIGHT.keepLevels.map((a) => `<option value="keep:${a}">buy until ${a} here</option>`).join("")}</select>
     <button data-addtrade="${k}">Add trade route</button></div>`;
 }

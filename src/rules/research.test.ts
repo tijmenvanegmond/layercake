@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { HULLS, SURVEY_SHIP, TECH_BRANCHES, TECHS } from "./data.ts";
+import { SURVEY_SHIP, TECH_BRANCHES, TECHS } from "./data.ts";
 import { check, depotCapacity, launchCapacity, TECH_BY_ID } from "./engine.ts";
 import { buildFreighter, checkBuildFreighter, colonyOn, shipMonths, surveyCost, tickEmpire, withColony } from "./empire.ts";
 import type { Empire } from "./empire.ts";
@@ -132,5 +132,5 @@ test("modifiers: depots, launches, survey ships, colony ships, bulk haulers", ()
   assert.equal(shipMonths(e), plain.months - 2);
   assert.equal(checkBuildFreighter(e, a, "bulk"), null);
   e = build(buildFreighter(e, a, "bulk"));
-  assert.ok(e.hulls.some((h) => h.home === a && h.hold === HULLS.find((x) => x.id === "bulk")!.hold));
+  assert.ok(e.hulls.some((h) => h.home === a && h.kind === "bulk"));
 });

@@ -12,10 +12,7 @@ import { planetOf } from "../src/rules/galaxy.ts";
 
 const [file, monthsArg] = process.argv.slice(2);
 if (!file) { console.error("usage: node scripts/save.ts <save file> [months]"); process.exit(2); }
-const raw = readFileSync(file);
-const text = raw.toString("utf8").trim();
-// a text file holding a save code or JSON reads as text; anything else (gzip) as bytes
-const s = await readSave(/^(LC1:|\{|[A-Za-z0-9+/=\s]+$)/.test(text.slice(0, 64)) ? text : new Uint8Array(raw));
+const s = await readSave(new Uint8Array(readFileSync(file)));
 const MONTHS = Number(monthsArg ?? 24);
 
 const ms = (f: () => unknown) => { const t = performance.now(); f(); return performance.now() - t; };

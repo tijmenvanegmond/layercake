@@ -9,8 +9,9 @@
 // month's tick heals). Every side's colonies repair the same way. Empty ground (nothing built) takes no damage at all and
 // sheds any it had (Tijmen 2026-12-18). Kept general so later hazards (floods) can wound too.
 // Pure.
-import { DAMAGE } from "./data.ts";
-import { buildingsOn, ringDist, withoutBuilding } from "./ring.ts";
+import { CLIMATE, DAMAGE } from "./data.ts";
+import { sealOf } from "./climate.ts";
+import { buildingsOn, logged, ringDist, withoutBuilding } from "./ring.ts";
 import { economy } from "./economy.ts";
 import type { Block, GameState } from "./types.ts";
 
@@ -60,6 +61,24 @@ export function wound(s: GameState, i: number, pts: number, pick?: (b: Block) =>
   }
   b = { ...b, damage: Math.round(d * 100) / 100, hitAt: s.tick };
   return { s: { ...s, blocks: s.blocks.map((x, k) => (k === i ? b : x)) }, fell };
+}
+
+/** The share of a bomb's or shell's damage that reaches block i: a buried city (climate.ts) lies deep. */
+export const bombShare = (s: GameState, i: number) => (sealOf(s.blocks, i, s.climate)?.kind === "buried" ? CLIMATE.seal.bombs : 1);
+/** A month without power for sealed districts (climate.ts sealOf): the frost or the heat gets in and damages them, up to
+ *  CLIMATE.seal.harmCap. One a neighbour keeps warm is safe. News when it starts, not every month. */
+export function exposeMonth(s: GameState, dark: ReadonlySet<number>): GameState {
+  const { harm, harmCap } = CLIMATE.seal;
+  let out = s;
+  for (const i of dark) {
+    const b = s.blocks[i], seal = b && mine(b) ? sealOf(s.blocks, i, s.climate) : null;
+    if (!seal?.power) continue;
+    const pts = Math.min(harm, harmCap - damageOf(b));
+    if (pts <= 0) { out = { ...out, blocks: out.blocks.map((x, k) => (k === i ? { ...x, hitAt: s.tick } : x)) }; continue; }
+    if (s.tick - (b.hitAt ?? -Infinity) > 1) out = logged(out, { tick: s.tick, text: `No power on block ${i + 1}: its ${seal.kind === "buried" ? "buried city" : "greenhouses"} ${seal.kind === "buried" ? "is" : "are"} ${seal.against === "heat" ? "overheating" : "freezing"}`, kind: "bad" });
+    out = wound(out, i, pts).s;
+  }
+  return out;
 }
 
 /** What auto repair would mend this month on colony `s` with `minerals` to spend: points per block (cities first, then

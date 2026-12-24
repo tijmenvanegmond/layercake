@@ -5,7 +5,7 @@
 // bursts (blockFrame), so the ring never moves all at once.
 import { BUILDING_BY_ID, buildingsOn, DISTRICT_BY_ID, FOCUS_BY_ID, isLandingSite, isTap, levelOf, maxLevelOf, SLOTS, slotsOf, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { Block, Climate } from "../rules/types.ts";
-import { bandAt } from "../rules/climate.ts";
+import { bandAt, sealOf } from "../rules/climate.ts";
 import { CLIFF } from "../rules/data.ts";
 import { ui } from "./state.ts";
 import { $, svg } from "./util.ts";
@@ -128,6 +128,13 @@ const DISTRICT: Record<string, Sprite> = {
   // a walled compound under a radar dish that sweeps round (left, facing you, right, edge on), beacon on its own mast
   military: { rows: [...RADAR[0], ...COMPOUND], frames: RADAR.map((top) => [...top, ...COMPOUND]) },
 };
+/** Districts shut in against the climate (climate.ts sealOf): a buried city's domes, and greenhouses. */
+const SEALED: Record<"buried" | "glass", Sprite> = {
+  buried: { rows: ["..eeee..", ".ehhhhS.", "ehWhhWhS", "hhhhhhhS", "SkSkSkSk"] },
+  glass: { rows: ["..eeeee.", ".eccccce", "eccccccc", "eagagage", "egagagae", "SSSSSSSS"] },
+};
+/** Floors under a buried city on ground `s` rows high: one more per level, never down into the deposit seam. */
+const buriedFloors = (level: number, s: number) => Math.max(1, Math.min(4, level + 1, Math.floor((s - 10) / 2)));
 const BUILDING: Record<string, Sprite> = {
   observatory: { rows: ["..s..", ".vvv.", "vvSvv", "vvvvv", ".uWu.", ".uuu."] },
   spaceport: { rows: ["..e..", ".eee.", ".ePe.", ".eee.", ".eee.", "seees", "s.F.s", "sssss"] },
@@ -144,6 +151,12 @@ const BUILDING: Record<string, Sprite> = {
   crystal_harvester: { rows: HARVESTER[0], frames: HARVESTER },
   wind_turbine: { rows: TURBINE[0], frames: TURBINE, spin: true },
   power_plant: { rows: ["..e..", ".eee.", "vvvvv", "vYvYv", "vvvvv"], smoke: [[2, 5, "steam"]] },
+  // two tilted mirrors throwing the sun at a hot receiver between them
+  sun_mirrors: { rows: ["..A..", "..A..", "c.s.c", "ecsce", ".eSe.", "s.S.s", "sSSSs"] },
+  // a round furnace under a big burning lens
+  solar_furnace: { rows: [".ccc.", "cYYYc", "..Y..", "..Y..", "bAFAb", "bFFFb", "BbbbB"], smoke: [[0, 5, "smoke"]] },
+  // a frosted tower of cold computers, its status lights running
+  cryo_lab: { rows: ["..j..", ".eee.", "eccce", "eLcEe", "eccce", "eEcLe", "eccce", "hSSSh"] },
   vertical_farm: { rows: [".vvv.", ".lgl.", ".vvv.", ".gla.", ".vvv.", ".lgl.", ".vvv.", ".viv."] },
   // a turbine hall on piles, its rotors turning in the tide
   tidal: { rows: ["..L..", ".sss.", "sYsYs", "sssss", "S.S.S", "SjSjS"] },
@@ -418,8 +431,8 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       for (const [x, r] of [[7, 11], [8, 11], [7, 9], [6, 7], [9, 8], [10, 5], [5, 4]]) glow(x, s + r, (bf + x + r) % 3 ? P.lava : P.lava2);
       puff(7, s + 12, "ash", 0); puff(8, s + 13, "ash", 3);
     }
-    if (t === "ice") for (const [x, h] of [[3, 4], [7, 7], [11, 5], [14, 3]]) for (let r = 0; r < h; r++) for (let dx = -1; dx <= 1; dx++) if (Math.abs(dx) <= (h - r) / 2) px(x + dx, s + r, dx < 0 ? P.ice : P.ice2);
-    if (t === "ice") { const g = (bf * 3) % 16; glow(g, s + 2, "#ffffff", (bf % 4) === 0); }
+    if (t === "ice" && !built) for (const [x, h] of [[3, 4], [7, 7], [11, 5], [14, 3]]) for (let r = 0; r < h; r++) for (let dx = -1; dx <= 1; dx++) if (Math.abs(dx) <= (h - r) / 2) px(x + dx, s + r, dx < 0 ? P.ice : P.ice2);
+    if (t === "ice" && !built) { const g = (bf * 3) % 16; glow(g, s + 2, "#ffffff", (bf % 4) === 0); }
     if (t === "swamp") {
       for (let x = 1; x < 15; x++) if (hash(i + x) > 0.45) px(x, s - 1, P.swamp2);
       for (const x of [3, 6, 10, 13]) for (let r = 0; r < 2 + (x % 3); r++) px(x + (r > 1 && (bf + x) % 2 ? 1 : 0), s + r, "#8a9a50");
@@ -465,7 +478,10 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
     // ---- district (cols 3-10, or centred without a building), building (cols 11-15)
     const d = b.district, two = slotsOf(b) > 1, dx = buildingsOn(b).length || two || tethers.includes(i) ? 3 : 5;
     if (scene && d) mark = scene.boxes[0] = newBox();
+    const seal = sealOf(blocks, i, climate);
     if (d === "city" && isLandingSite(b)) lander(dx);
+    else if (seal?.kind === "buried") buried(b.level ?? 1, dx);
+    else if (seal) glasshouse(dx);
     else if (d === "city") city(b.level ?? 1, dx);
     else if (d && DISTRICT[d]) {
       if (d === "farm") for (let x = 0; x < TILE; x++) px(x, s, (x + bf) % 3 ? P.crop : P.crop2);
@@ -540,6 +556,27 @@ export function drawStrip(blocks: Block[], frame: number, light: number, colony:
       }
       // a little shuttle hopping between the towers
       if (level >= 2 && !out) { const p = bf % 8; glow(x + p, s + 3 + level * 2 + (p % 2), P.lit, true); }
+    }
+    /** A buried city (climate.ts sealOf): armoured domes half sunk in the ground, and under them its floors of lit rooms
+     *  cut into the rock round a lift shaft, a floor more per level (never down into the deposit seam). */
+    function buried(level: number, x: number) {
+      const floors = buriedFloors(level, s);
+      for (let f = 0; f <= floors; f++) for (let c = -1; c < 9; c++) {
+        const r = s - 4 - f * 2, on = hash(i * 9 + (f * 9 + c) * 5) > 0.2;
+        px(x + c, r + 1, P.steel2);
+        if (f === floors) continue;
+        if (c === 3 || c === 4) glow(x + c, r, c === 3 && (bf + f) % 4 === 0 ? P.white : P.glass2);
+        else if (c % 3 === 1) px(x + c, r, P.wall2);
+        else glow(x + c, r, on ? P.lit : "#6a4a30", on);
+      }
+      for (let r = s - 2; r < s; r++) { px(x + 3, r, P.glass2); px(x + 4, r, P.steel2); }
+      sprite(SEALED.buried, x, s);
+    }
+    /** Greenhouses (climate.ts sealOf): the farm under one long glass roof, warm light inside. */
+    function glasshouse(x: number) {
+      sprite(SEALED.glass, x, s);
+      glow(x + 4, s + 3, P.lit);
+      puff(x + 7, s + SEALED.glass.rows.length - 1, "steam", 1);
     }
     /** A Landing Site: the colony ship (the build menu's rocket, as in orbit) standing nose up on its fins, porthole
      *  lit at night, beacon blinking, its engine still warm, and a hydroponics bed at its foot. */
@@ -855,7 +892,7 @@ export function tileScene(i: number, air: number): TileScene | null {
   const strip = drawStrip(c.blocks.map((_, k) => (k === i ? bare : land)), 0, 0, false, [], all(c.dark), foot ? [(i + 1) % n] : [], c.body, c.heat, [],
     { open: [], closed: all(c.sites.closed), mending: (c.sites.mending ?? []).filter((k) => k === i) }, c.climate, scene);
   const g = surfaceRow(b.vision >= 1 ? b.height : 1), wet = b.vision >= 1 && (b.terrain === "water" || b.terrain === "shelf");
-  const s = wet && c.climate ? Math.max(g, surfaceRow(c.climate.sea)) : g, cut = Math.min(s - TOPSOIL, g - 2);
+  const s = wet && c.climate ? Math.max(g, surfaceRow(c.climate.sea)) : g, dug = sealOf(c.blocks, i, c.climate)?.kind === "buried" ? 4 + 2 * buriedFloors(levelOf(b), s) : TOPSOIL, cut = Math.min(s - dug, g - 2);
   const ground = Array.from({ length: s }, (_, r) => r).filter((r) => (c.body === "ring" ? r >= s - HULL : (r > 0 && r <= SEAM) || r >= cut));
   const w = SCENE_TILES * TILE, h = ground.length + air, img = new ImageData(w, h);
   for (let y = 0; y < h; y++) {
@@ -914,7 +951,7 @@ function paint(key: string, w: number, h: number, put: (g: CanvasRenderingContex
 }
 /** A district's or building's own sprite as it stands on the ring, alone; `flag` colours a specialized city's. null if it has none. */
 export function structurePic(id: string, flag = ""): Pic | null {
-  const rows = id === "city" ? (flag ? FLAG_PIC : CITY_PIC) : id === "arcology" ? ARCOLOGY_PIC : (DISTRICT[id] ?? BUILDING[id])?.rows;
+  const rows = id === "buried" || id === "glass" ? SEALED[id].rows : id === "city" ? (flag ? FLAG_PIC : CITY_PIC) : id === "arcology" ? ARCOLOGY_PIC : (DISTRICT[id] ?? BUILDING[id])?.rows;
   if (!rows) return null;
   const col: Record<string, string> = { ...PAL, ...GLOW, W: P.win, "2": flag, "3": "#a8c0ff", "4": "#7890c8" };
   return paint(`${id}:${flag}`, rows[0].length, rows.length, (g) => rows.forEach((line, y) => [...line].forEach((ch, x) => {

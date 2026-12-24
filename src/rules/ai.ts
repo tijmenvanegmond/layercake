@@ -1,14 +1,14 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
 import { shiftSoon } from "./climate.ts";
-import { BUILDINGS, CITY_FOCI, CLIMATE, CORE, DISTRICTS, FLIGHT, FREIGHTER, HAPPY, LEVELS, MARKET, ORBITALS, POP, RECRUIT, TECHS, TERRAIN_ACTIONS } from "./data.ts";
+import { BUILDINGS, CITY_FOCI, CLIMATE, CORE, DISTRICTS, FLIGHT, FREIGHT, HAPPY, LEVELS, MARKET, ORBITALS, POP, RECRUIT, TECHS, TERRAIN_ACTIONS } from "./data.ts";
 import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, hoverOver, isMilitary, launchCapacity, levelOf, LIFTABLE, linksAt, maxLevelOf, orbitLinkChange, order, picksSpec, planOf, setLift, setPlan, setPower, specialized, unlocksOf, hasDeposit } from "./engine.ts";
 import type { Economy } from "./engine.ts";
 import type { Action, Block, GameState, Mult, Output, Resource, TroopId, Yield } from "./types.ts";
 import { checkRecruit, demobilise, recruit, recruitSite, standDown, unlockedBy } from "./ground.ts";
 import { happiness } from "./pops.ts";
 import { sysOf, travelTime } from "./galaxy.ts";
-import { addRoute, checkRoute, hullsAt } from "./logistics.ts";
+import { addRoute, checkRoute, holdAt, hullsAt } from "./logistics.ts";
 import type { Route } from "./logistics.ts";
 import { hostOf, market, PLAYER, spare, tariff } from "./trade.ts";
 import type { Empire } from "./empire.ts";
@@ -154,7 +154,7 @@ export function aiSwitch(s: GameState): GameState {
 }
 
 /** Buildings the AI puts on free slots for its economy (defences go up in aiMonth's armed step). */
-const ECONOMY_BUILDINGS = ["foundry", "smelter", "refinery", "oil_rig", "crystal_harvester", "recycler", "hydroponics", "purifier", "power_plant", "wind_turbine", "tidal", "battery", "lab", "observatory", "arcology", "park", "vertical_farm", "core_tap", "spaceport"];
+const ECONOMY_BUILDINGS = ["foundry", "smelter", "refinery", "oil_rig", "crystal_harvester", "recycler", "hydroponics", "purifier", "power_plant", "wind_turbine", "tidal", "sun_mirrors", "solar_furnace", "cryo_lab", "battery", "lab", "observatory", "arcology", "park", "vertical_farm", "core_tap", "spaceport"];
 /** Orbital structures it builds for its economy, in either layer (shipyards, depots and guns have their own rules). */
 const ECONOMY_ORBITALS = ORBITALS.filter((o) => ["solar", "habitat", "zero_g", "elevator"].includes(o.kind));
 const GOODS: Output[] = ["minerals", "food", "alloys", "research", "energy"];
@@ -415,7 +415,7 @@ export function aiExport(s: GameState): GameState {
   let free = launchCapacity(s).up - (s.lifts ?? []).filter((l) => l.up).reduce((t, l) => t + l.amount, 0);
   for (const k of [...LIFTABLE].sort((a, b) => s.stock[b] - s.stock[a])) {
     const cur = (s.lifts ?? []).find((l) => l.up && l.resource === k)?.amount ?? 0;
-    const stocked = s.orbitStock[k] >= 8 * FREIGHTER.hold; // enough up there to sell for a while: let another pile have the launches
+    const stocked = s.orbitStock[k] >= 8 * FREIGHT.container; // enough up there to sell for a while: let another pile have the launches
     if (cur === 0 && free >= 1 && s.stock[k] >= MARKET.aiExport && !stocked) {
       const n = Math.min(free, 10);
       s = setLift(s, { resource: k, amount: n, up: true }); free -= n;
@@ -445,9 +445,10 @@ export function aiTrade(x: Empire): Empire {
       if (hc.state.phase !== "colony" || !x.known.includes(sysOf(hc.planet))) continue;
       // it buys from your depots, but never sells into them unasked (that would spend your credits)
       for (const c of homes) for (const k of LIFTABLE) for (const side of (h.id === PLAYER ? ["buy"] : ["sell", "buy"]) as ("sell" | "buy")[]) {
-        const r = { from: c.planet, to: hc.planet, resource: k, rule: { kind: "fixed" as const, amount: FREIGHTER.hold }, trade: { side } };
-        const enough = side === "sell" ? spare(c.state, k, true) >= FREIGHTER.hold : spare(hc.state, k, h.id !== PLAYER) >= FREIGHTER.hold && !h.embargo.includes(k);
-        if (!enough) continue;
+        // the biggest load its freighters there can carry and the seller can spare, at least a container
+        const can = Math.min(holdAt(x, c.planet), side === "sell" ? spare(c.state, k, true) : h.embargo.includes(k) ? 0 : spare(hc.state, k, h.id !== PLAYER));
+        if (can < FREIGHT.container) continue;
+        const r = { from: c.planet, to: hc.planet, resource: k, rule: { kind: "fixed" as const, amount: Math.max(...FREIGHT.amounts.filter((n) => n <= can)) }, trade: { side } };
         const score = gain({ ...r, id: -1, priority: 0 }) / (1 + travelTime(x.galaxy, c.planet, hc.planet) / 24);
         if (score > (best?.score ?? 0) && gain({ ...r, id: -1, priority: 0 }) >= MARKET.aiMargin && !checkRoute(x, r)) best = { r, score };
       }

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { aiRecruit } from "./ai.ts";
 import { CLIFF, GROUND, POP, SHARED } from "./data.ts";
 import { armyFood } from "./economy.ts";
+import { larder } from "./logistics.ts";
 import { check, economy, hoverOver, newGame, settle, TERRAIN_BY_ID, tick } from "./engine.ts";
 import { boardAll, bombarding, breaching, buildWarship, checkBuildWarship, checkDrop, checkSend, colonyOn, dropOdds, dropTargets, exposedAt, landersOf, orderDrop, othersOn, sendShip, shellingOf, tickEmpire, withColony } from "./empire.ts";
 import { members, sendFleet } from "./navy.ts";
@@ -636,18 +637,59 @@ test("a city taken keeps most of its people and its share of the food store", ()
 });
 
 test("armies eat: from the depot first, pods land with rations, and hungry stacks wear down", () => {
-  const base = { ...ring([0]), pops: 4, stacks: [{ id: 1, block: 1, units: 20, troops: {} }] };
+  const base = { ...ring([0]), pops: 4, stacks: [{ id: 1, block: 1, units: 60, troops: {} }] };
   const fed = { ...base, stock: { ...base.stock, food: 0 }, orbitStock: { ...base.orbitStock, food: 50 } };
   assert.ok(armyFood(fed) > 0);
   assert.ok(economy(fed).orbitNet.food <= -armyFood(fed) + 1e-9, "the depot feeds the troops");
   const t = tick(fed);
-  assert.equal(t.stacks![0].units, 20, "fed troops keep their strength");
+  assert.equal(t.stacks![0].units, 60, "fed troops keep their strength");
   const starving = { ...base, stock: { ...base.stock, food: 0 }, orbitStock: { ...base.orbitStock, food: 0 } };
   assert.ok(economy(starving).shortages.includes("food"));
-  assert.ok(tick(starving).stacks![0].units < 20, "hungry troops lose strength");
+  assert.ok(tick(starving).stacks![0].units < 60, "hungry troops lose strength");
   // a drop brings GROUND.rations months of food
   let { e, target } = siege();
   e = tickEmpire(troopsDown(e, target, 30));
   const foothold = colonyOn(e, target)!.state;
   assert.ok(foothold.stock.food > 0, "rations came down with the pods");
+  assert.ok(foothold.orbitStock.food > foothold.stock.food, "and the transports left more in the depot");
+});
+
+test("hungry troops: who holds low orbit decides whether they eat from the depot, and starving pops don't starve fed troops", () => {
+  const base = { ...ring([0]), pops: 4, stacks: [{ id: 1, block: 1, units: 60, troops: {} }] };
+  const stocked = { ...base, stock: { ...base.stock, food: 0 }, orbitStock: { ...base.orbitStock, food: 100 } };
+  assert.equal(economy(stocked).upkeep.unfed, 0);
+  const high = tick({ ...stocked, blockaded: true, siege: 1 as const });
+  assert.equal(high.stacks![0].units, 60, "a blockade from high orbit only stops freighters");
+  const low = { ...stocked, blockaded: true, siege: 0 as const };
+  assert.ok(economy(low).upkeep.unfed > 0, "low orbit cuts them off from the depot");
+  assert.ok(tick(low).stacks![0].units < 60);
+  // a taken city full of hungry people next to troops that eat from the depot
+  const crowded = { ...stocked, pops: 40 };
+  assert.ok(economy(crowded).shortages.includes("food"), "the pops go hungry");
+  assert.equal(tick(crowded).stacks![0].units, 60, "the troops don't");
+});
+
+test("an invasion 4 lanes from home stays fed for years, and starves without freighters", () => {
+  const land = (hulls: number) => {
+    let { e, a, target } = siege();
+    const s = colonyOn(e, a)!.state;
+    e = withColony(e, a, { ...s, stock: { ...s.stock, food: 4000 }, orbitStock: { ...s.orbitStock, food: 3000, alloys: 3000 } });
+    e = { ...e, credits: 5000, hulls: Array.from({ length: hulls }, (_, i) => ({ ...e.hulls[0], id: 700 + i })) };
+    e = tickEmpire(troopsDown(e, target, 40));
+    return { e, target, start: armyStrength(colonyOn(e, target)!.state) };
+  };
+  let { e, target, start } = land(8);
+  assert.ok(start >= 30);
+  for (let m = 0; m < 60; m++) {
+    // the enemy city is left standing: a long siege, no fights
+    e = tickEmpire(e);
+    assert.equal(larder(e, target)!.hungry, false, `month ${m}: fed`);
+  }
+  assert.equal(armyStrength(colonyOn(e, target)!.state), start, "nobody starved in five years");
+  ({ e, target, start } = land(0));
+  assert.match(larder(e, target)!.why!, /no freighters/);
+  const months = larder(e, target)!.months;
+  assert.ok(months >= 18 && months < 60, `the stores last ${months} months`);
+  for (let m = 0; m <= months + 1; m++) e = tickEmpire(e);
+  assert.ok(armyStrength(colonyOn(e, target)!.state) < start, "then they starve");
 });

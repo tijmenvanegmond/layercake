@@ -44,3 +44,29 @@ test("what isn't a save says why", async () => {
   const bytes = await packSave(game().e, null, "");
   await assert.rejects(readSave(bytes.subarray(0, 40)), /cut off or damaged/);
 });
+
+test("a save code is only letters and digits, and says so when it was damaged", async () => {
+  const { e, a } = game();
+  const bytes = await packSave(e, a, "");
+  const code = saveCode(bytes);
+  assert.match(code, /^LC2[0-9A-Za-z]+$/);
+  const month = async (input: string | Uint8Array) => (await readSave(input)).empire.month;
+  // wrapped and quoted by a mail client, or as a downloaded text file
+  assert.equal(await month(code.replace(/.{70}/g, "$&\n> ")), e.month);
+  assert.equal(await month(new TextEncoder().encode(`${code}\n`)), e.month);
+  await assert.rejects(readSave(code.slice(0, -20)), /cut off/);
+  await assert.rejects(readSave("LC2"), /cut off/);
+  await assert.rejects(readSave(`${code}x`), /damaged/);
+  const at = code.length >> 1;
+  await assert.rejects(readSave(code.slice(0, at) + (code[at] === "a" ? "b" : "a") + code.slice(at + 1)), /damaged/);
+  await assert.rejects(readSave(code.toUpperCase()), /damaged|cut off/);
+});
+
+test("codes from before (LC1: + base64) still load", async () => {
+  const { e, a } = game();
+  const old = `LC1:${Buffer.from(await packSave(e, a, "")).toString("base64")}`;
+  assert.equal((await readSave(old)).colony, a);
+  assert.equal((await readSave(new TextEncoder().encode(old))).colony, a);
+  // what a chat did to one: every / and the : gone
+  await assert.rejects(readSave(old.replace(/[/:]/g, "")), /cut off or damaged/);
+});

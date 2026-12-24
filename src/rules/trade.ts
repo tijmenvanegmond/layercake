@@ -7,11 +7,12 @@
 //   "sell" carries goods there and is paid on delivery; "buy" flies out empty and brings goods home, paid on loading.
 //   The host's prices hold, plus its tariff (lower the better it likes you). Flights of kind "trade" wait in the fleet
 //   until settleTrades() runs for every faction at once; the return leg is ordinary freight, so war can intercept both.
-import { FREIGHT, FREIGHTER, MARKET } from "./data.ts";
+import { FREIGHT, MARKET } from "./data.ts";
 import { economy, LIFTABLE, waitingFor } from "./engine.ts";
-import { pathBetween, sysOf, travelTime } from "./galaxy.ts";
+import { pathBetween, sysOf } from "./galaxy.ts";
 import type { GameState, LogEntry, Resource, Stock } from "./types.ts";
 import type { Colony, Empire, Flight, Rival } from "./empire.ts";
+import { holdAt } from "./logistics.ts";
 import type { Route } from "./logistics.ts";
 
 /** "player", or a rival's id. */
@@ -88,13 +89,13 @@ export function quote(e: Empire, r: Route, home?: Stock): Quote | null {
   if (r.trade.side === "sell") {
     const unit = r2(p * (1 - t));
     const want = r.rule.kind === "fixed" ? r.rule.amount : 0;
-    const amount = Math.floor(Math.min(want, FREIGHTER.hold, own[r.resource], unit > 0 ? h.credits / unit : 0));
+    const amount = Math.floor(Math.min(want, holdAt(e, r.from), own[r.resource], unit > 0 ? h.credits / unit : 0));
     return { unit, amount: Math.max(0, amount), tariff: t };
   }
   const unit = r2(p * (1 + t));
   const coming = e.fleet.reduce((n, f) => n + ((f.route === r.id && (f.deal?.amount ?? f.cargo?.amount)) || 0), 0);
   const want = r.rule.kind === "fixed" ? r.rule.amount : Math.max(0, r.rule.level - own[r.resource] - coming);
-  const amount = Math.floor(Math.min(want, FREIGHTER.hold, spare(hostColony(h, r.to).state, r.resource, isAi(h.id)), e.credits / unit));
+  const amount = Math.floor(Math.min(want, holdAt(e, r.from), spare(hostColony(h, r.to).state, r.resource, isAi(h.id)), e.credits / unit));
   return { unit, amount: Math.max(0, amount), tariff: t };
 }
 
@@ -182,7 +183,8 @@ export function settleTrades(e: Empire, news: LogEntry[]): Empire {
         }
       }
       // the return leg: ordinary freight home, with what it bought (or what it couldn't sell)
-      const ret: Flight = { kind: "freight", from: f.to, to: f.from, depart: e.month, arrive: e.month + travelTime(e.galaxy, f.to, f.from), path: [...(f.path ?? [])].reverse() };
+      // (back the way it came, as fast as it came)
+      const ret: Flight = { kind: "freight", from: f.to, to: f.from, depart: e.month, arrive: e.month + f.arrive - f.depart, path: [...(f.path ?? [])].reverse() };
       if (f.hull !== undefined) ret.hull = f.hull;
       if (f.route !== undefined) ret.route = f.route;
       if (back >= 1) ret.cargo = { resource: d.resource, amount: back };

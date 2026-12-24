@@ -1,6 +1,6 @@
 // Actions on a ring: what they cost and take, whether they're allowed (check), ordering them into the build queue, and applying them.
 import { BUILD_TIME, BUILDERS, CLIMATE, CITY, DIG, FLIGHT, LANDER, DISTRICTS, LAYERS, TERRAIN_ACTIONS, ORBIT_COST_STEP, TETHER, POP, REFUND, RING, SPRAWL, LEVELS, GROUND } from "./data.ts";
-import { climateBlocks, depthOf, seaState, shoresOf, windOf } from "./climate.ts";
+import { bandOf, climateBlocks, depthOf, seaState, shoresOf, windOf } from "./climate.ts";
 import { coreLeft, coreMax } from "./core.ts";
 import { tooDamaged } from "./damage.ts";
 import { altitude, checkFly, fly } from "./flight.ts";
@@ -231,6 +231,8 @@ function groundFor(state: GameState, b: Block, d: DistrictDef): string | null {
   const onDeposit = d.anyDeposit && b.deposit !== "none" && b.vision >= 2;
   if (!d.terrain.includes(b.terrain) && !onDeposit) return `Can't build ${d.name} on ${t.name}${d.anyDeposit ? " without a deposit" : ""}`;
   if (t.needsTech && !state.techs.includes(t.needsTech)) return `Needs ${TECH_BY_ID[t.needsTech].name}`;
+  const special = d.terrainTech?.[b.terrain];
+  if (special && !onDeposit && !state.techs.includes(special)) return `Needs ${TECH_BY_ID[special].name}`;
   return climateBlocks(state, b, d.id);
 }
 /** What the ground of block i takes (Tijmen 2026-12-12: make buildable ground clear): the districts that can go on it
@@ -243,7 +245,7 @@ export function siteOf(state: GameState, i: number): { open: string[]; why: stri
   if (open.length) return { open, why: "" };
   const t = TERRAIN_BY_ID[b.terrain], know = (id?: string) => !id || state.techs.includes(id);
   const ways = TERRAIN_ACTIONS.filter((x) => x.from === b.terrain).map((x) => `${x.name.toLowerCase()}${know(x.tech) ? "" : ` (${TECH_BY_ID[x.tech!].name})`}`);
-  for (const tech of [t.buildTech, t.needsTech]) if (tech && !know(tech)) ways.push(`research ${TECH_BY_ID[tech].name}`);
+  for (const tech of [t.buildTech, t.needsTech, ...DISTRICTS.map((d) => d.terrainTech?.[b.terrain])]) if (tech && !know(tech)) ways.push(`research ${TECH_BY_ID[tech].name}`);
   return { open, why: ways.length ? `${t.name}: ${ways.join(" or ")} first` : `Nothing goes on ${t.name.toLowerCase()}` };
 }
 /** Why the colony ship can't land on block i (wherever it is now), or null. */
@@ -358,6 +360,7 @@ export function check(state: GameState, a: Action): string | null {
       if (bd.spec && !specialized(state, bd.spec)) return `Needs a ${FOCUS_BY_ID[bd.spec].name}`;
       if (bd.terrain && !bd.terrain.includes(b.terrain) && !(bd.anyTerrainTech && state.techs.includes(bd.anyTerrainTech)))
         return `${bd.name} only goes on ${bd.terrain.map((t) => TERRAIN_BY_ID[t].name.toLowerCase()).join(" or ")}${bd.anyTerrainTech ? ` (${TECH_BY_ID[bd.anyTerrainTech].name}: anywhere)` : ""}`;
+      if (bd.band && bandOf(state, b) !== bd.band) return `${bd.name} only goes on ${bd.band} ground`;
       if (bd.deposit && !hasDeposit(bd, b)) return b.vision >= 2 ? `${bd.name} needs ${DEPOSIT_BY_ID[bd.deposit].name.toLowerCase()} underneath` : "Deep scan this block first";
       if (bd.wind && windOf(state.climate) <= 0) return "No air here: nothing to turn a turbine";
       if (bd.tidal && !shoresOf(state.blocks, a.block)) return `${bd.name} needs a shore beside it`;
