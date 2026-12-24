@@ -12,7 +12,7 @@ import { systemXY } from "./galaxy.ts";
 import { playJump } from "./jumplook.ts";
 import type { JumpShow } from "./jumplook.ts";
 import { spotOf, through } from "./gatelook.ts";
-import { jumpXY, VIEW_R } from "./gates.ts";
+import { jumpXY } from "./gates.ts";
 import { galaxySpot, systemSpot } from "./movers.ts";
 import { layerR } from "./planet.ts";
 import { freighterRows, SHIP_ART } from "./sprites.ts";
@@ -74,12 +74,12 @@ export function jumpFeedback(was: Empire, now: Empire) {
       gates(was, now, { path: f.path!, from: f.from, dest: f.kind === "survey" ? undefined : f.to, depart: f.depart, arrive: f.arrive }, [], h && hullDef(h).perHop, `f${f.from}-${f.to}-${f.depart}`, color, seen, show, month, freighterRows((h && hullDef(h).id) ?? "freighter", f.cargo?.resource, f.cargo?.amount));
     }
   });
-  // close up at a gate the ship itself is still flying in: its streak starts at the end of the accelerator
+  // close up at a gate the ship itself is still flying in: its streak starts when it gets to the light
   const close = gateOpen();
   for (const j of shows) if (close === null) playJump(j); else setTimeout(() => { if (gateOpen() === close) playJump({ ...j, delay: 0 }); }, j.delay);
   if (jumped) sfx.jump();
 }
-/** Ships through a jump gate this month: they streak out of its accelerator, and into the far one
+/** Ships through a jump gate this month: they streak out of the middle of its ring, and out of the middle of the far one
  *  (just a flash on the maps, the ship itself in the gate's own view). */
 function gates(was: Empire, now: Empire, t: { path: readonly number[]; from?: number; dest?: number; depart: number; arrive: number }, ships: Warship[], perHop: number | undefined, key: string, color: string,
   seen: (s: number) => boolean, show: (key: string, p: { at: Pt; dir: number } | null, size: number, art: string[] | undefined, out: boolean, delay?: number) => void, month: number, art?: string[]) {
@@ -89,8 +89,8 @@ function gates(was: Empire, now: Empire, t: { path: readonly number[]; from?: nu
     if (!seg.gate || seg.a.kind !== "jump") continue;
     const out = seg.gate === "in", s = seg.sys!, n = seg.a.toward, time = out ? seg.t1 : seg.t0; // into one ring is out of this system
     if (time < a || time >= b || !seen(s) || (ui.view === "system" && s !== ui.at) || (close !== null && close !== n)) continue;
-    const way = compass(now, s, n), p = through(way, seg.gate, out ? 1 : 0, spotOf(t.depart, t.arrive, plan.total)), delay = ((time - a) / (b - a)) * month;
-    if (close !== null) { show(`${key}g${s}${out}`, { at: [CX + p[0] * VIEW_R, CY + p[1] * VIEW_R], dir: way + (out ? 0 : Math.PI) }, 1.6, art, out, delay); continue; }
+    const way = compass(now, s, n), p = through(way, seg.gate, out ? 0.96 : 0.04, spotOf(t.depart, t.arrive, plan.total)), delay = ((time - a) / (b - a)) * month;
+    if (close !== null) { show(`${key}g${s}${out}`, { at: [CX, CY], dir: Math.atan2(p[1], p[0]) + (out ? Math.PI : 0) }, 1.6, art, out, delay); continue; }
     const [x, y] = ui.view === "system" ? jumpXY(s, n) : systemXY(s), rim = ui.view === "system" ? 0 : 22;
     show(`${key}g${s}${out}`, { at: [x + Math.cos(way) * rim, y + Math.sin(way) * rim], dir: way + (out ? 0 : Math.PI) }, 0.6, undefined, out, delay);
   }
