@@ -660,7 +660,7 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Tijmen: "were gonna make ship jumping a later game thing, for a special jumpfuel unit, jumping will be a effect aswell. so freight can jump but prefer too move slowly", then "gate allows for lowcost jumps form system to system otherwise they travel very slowly".
 - Three ways to travel. Slow flight: anywhere, from the start, no fuel; a lane without a gate takes five times as long. Gate: the lane takes a month. Jump: late (Jump Drive), any charted system, there in a month, for jump fuel by distance and ship size.
 - Ships really fly: they leave orbit, cross the maps and can be turned round. Nothing can shoot them on the way.
-- Jump effect: Tijmen picked the Shockwave out of three: light is sucked in, then a flash and a square shockwave, bigger for bigger ships.
+- Jump effect: Tijmen picked the Streak out of three, after trying the Shockwave in the game ("streak is much better"): the ship stretches into a line of light and snaps back into shape where it arrives, longer for bigger ships.
 - Jump fuel is made in Fuel Refineries, twice as much beside an Oil Rig, and sits in a tank of its own in each depot. Freighters bring it to depots under your warships.
 - Freighters fly. Only a Jump Clipper or Ironclad jumps, and only with food for troops who would starve before a slow one is there; the fuel button on the Freight tab turns that off.
 - Freighters no longer get stranded behind a one-way gate: they fly home the slow way. Troops whose nearest food is years off say so, and to build gates on the way.

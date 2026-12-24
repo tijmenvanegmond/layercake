@@ -16,18 +16,17 @@ function square(x: number, y: number, s: number, fill: string, frames: Keyframe[
   layer.appendChild(c);
   c.animate(frames, { duration, delay, easing, fill: "both" }).onfinish = () => c.remove();
 }
-/** The ship itself, shrunk or grown on the spot. */
-function ghost(j: JumpShow, frames: [scale: number, opacity: number, offset?: number][], duration: number, delay: number) {
+/** The ship itself, stretched and squeezed along its course. */
+function ghost(j: JumpShow, frames: [scale: string, shift: number, opacity: number, offset?: number][], duration: number, delay: number) {
   const layer = fxLayer();
   if (!layer || !j.art) return;
   const s = 1.6 + 0.4 * j.size, w = j.art[0].length * s, h = j.art.length * s, deg = (j.dir * 180) / Math.PI;
   const g = el("g", { transform: `translate(${j.at[0]} ${j.at[1]}) rotate(${deg.toFixed(1)})` });
   const im = el("image", { href: spriteUrl(j.art, j.color), x: -w / 2, y: -h / 2, width: w, height: h, class: "px-ship", preserveAspectRatio: "none" });
   g.appendChild(im); layer.appendChild(g);
-  im.animate(frames.map(([scale, opacity, offset]) => ({ transform: `scale(${scale})`, opacity, ...(offset === undefined ? {} : { offset }) })),
+  im.animate(frames.map(([scale, shift, opacity, offset]) => ({ transform: `translateX(${shift}px) scale(${scale})`, opacity, ...(offset === undefined ? {} : { offset }) })),
     { duration, delay, easing: "ease-in", fill: "both" }).onfinish = () => g.remove();
 }
-const spin = (k: number, n: number) => (k / n) * Math.PI * 2;
 /** A white core that flares and dies. */
 function core(j: JumpShow, r: number, delay: number, tint = "#ffffff") {
   for (const [s, c, d] of [[r * 2, tint, 0], [r * 1.1, "#ffffff", 40]] as const)
@@ -36,22 +35,19 @@ function core(j: JumpShow, r: number, delay: number, tint = "#ffffff") {
 /** Violet, as the fuel is. */
 const FUEL = "#c78bff";
 
-/** Everything near is sucked in, then a flash and a square shockwave (Tijmen's pick of three, 2026-12-24). */
-function shockwave(j: JumpShow, delay: number) {
-  const n = Math.round(14 + 6 * j.size), r = 46 * j.size;
-  if (j.out) for (let k = 0; k < n; k++) {
-    const a = spin(k * 5, n) + k, d = r * (0.6 + ((k * 37) % 10) / 20);
-    square(j.at[0], j.at[1], PIX * (k % 3 ? 1 : 1.6), k % 2 ? FUEL : j.color, [{ transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d}px)`, opacity: 0 }, { opacity: 1, offset: 0.4 }, { transform: "translate(0,0)", opacity: 1 }], 380, delay + (k % 5) * 20, "ease-in");
+/** Drawn out into a line of light, gone with a flash; it comes in as the same line, snapping back into a ship
+ *  (Tijmen's pick of three, 2026-12-24). */
+function streak(j: JumpShow, delay: number) {
+  const cx = Math.cos(j.dir), cy = Math.sin(j.dir), len = 110 * j.size, n = Math.round(24 * j.size), side = j.out ? 1 : -1;
+  ghost(j, j.out ? [["1 1", 0, 1], ["1.3 .9", 4, 1, 0.35], ["7 .12", len * 0.6, 0]] : [["7 .12", -len * 0.6, 0], ["1.3 .9", -4, 1, 0.75], ["1 1", 0, 0]], 520, delay);
+  for (let k = 0; k < n; k++) {
+    const d = side * (k / n) * len, wob = k % 3 ? 0 : k % 2 ? 1.4 : -1.4, t = j.out ? k : n - k;
+    square(j.at[0] + cx * d - cy * wob * PIX * j.size, j.at[1] + cy * d + cx * wob * PIX * j.size, PIX * (k % 3 ? 1.5 : 0.8) * Math.sqrt(j.size) * (1.25 - k / n), k % 3 === 0 ? j.color : k % 3 === 1 ? "#ffffff" : FUEL,
+      [{ transform: "scale(0)", opacity: 0 }, { transform: "scale(1)", opacity: 1, offset: 0.2 }, { transform: "scale(.2)", opacity: 0 }], 520, delay + (j.out ? 170 : 0) + t * (170 / n));
   }
-  const boom = delay + (j.out ? 420 : 0);
-  ghost(j, j.out ? [[1, 1], [1, 1, 0.7], [0, 1]] : [[0, 0], [1.5, 1, 0.4], [1, 1]], 460, boom - (j.out ? 420 : 0));
-  core(j, 17 * j.size, boom, FUEL);
-  for (const [ring, c] of [[1, "#ffffff"], [0.7, FUEL], [0.45, j.color]] as const) for (let k = 0; k < 24; k++) {
-    const a = spin(k, 24), m = Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))) ** 0.6, d = (r * ring) / m;
-    square(j.at[0], j.at[1], PIX * (1 + 0.4 * j.size), c, [{ transform: "translate(0,0)", opacity: 1 }, { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d}px)`, opacity: 0 }], 620, boom + 40);
-  }
+  core(j, 13 * j.size, delay + (j.out ? 190 : 300), FUEL);
 }
 /** Draw a jump on the overlay. */
 export function playJump(j: JumpShow) {
-  if (reduced) core(j, 10 * j.size, j.delay ?? 0, FUEL); else shockwave(j, j.delay ?? 0);
+  if (reduced) core(j, 10 * j.size, j.delay ?? 0, FUEL); else streak(j, j.delay ?? 0);
 }
