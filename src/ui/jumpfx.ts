@@ -11,7 +11,7 @@ import { sfx } from "./fx.ts";
 import { systemXY } from "./galaxy.ts";
 import { playJump } from "./jumplook.ts";
 import type { JumpShow } from "./jumplook.ts";
-import { through } from "./gatelook.ts";
+import { spotOf, through } from "./gatelook.ts";
 import { jumpXY } from "./gates.ts";
 import { galaxySpot, systemSpot } from "./movers.ts";
 import { layerR } from "./planet.ts";
@@ -89,7 +89,7 @@ function gates(was: Empire, now: Empire, t: { path: readonly number[]; from?: nu
     if (!seg.gate || seg.a.kind !== "jump") continue;
     const out = seg.gate === "in", s = seg.sys!, n = seg.a.toward, time = out ? seg.t1 : seg.t0; // into one ring is out of this system
     if (time < a || time >= b || !seen(s) || (ui.view === "system" && s !== ui.at) || (close !== null && close !== n)) continue;
-    const way = compass(now, s, n), p = through(way, seg.gate, out ? 0.96 : 0.04), delay = ((time - a) / (b - a)) * month;
+    const way = compass(now, s, n), p = through(way, seg.gate, out ? 0.96 : 0.04, spotOf(t.depart, t.arrive, plan.total)), delay = ((time - a) / (b - a)) * month;
     if (close !== null) { show(`${key}g${s}${out}`, { at: [CX, CY], dir: Math.atan2(p[1], p[0]) + (out ? Math.PI : 0) }, 1.6, art, out, delay); continue; }
     const [x, y] = ui.view === "system" ? jumpXY(s, n) : systemXY(s), rim = ui.view === "system" ? 0 : 22;
     show(`${key}g${s}${out}`, { at: [x + Math.cos(way) * rim, y + Math.sin(way) * rim], dir: way + (out ? 0 : Math.PI) }, 0.6, undefined, out, delay);

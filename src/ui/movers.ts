@@ -13,7 +13,8 @@ import { fleetPower } from "../rules/navy.ts";
 import type { Warship } from "../rules/war.ts";
 import { civKey, flightText, flights } from "./fleet.ts";
 import { systemXY } from "./galaxy.ts";
-import { crossing, inGateView, jumpXY, lineUp, MAP_R, turnGates } from "./gates.ts";
+import { crossing, inGateView, jumpXY, lineUp, turnGates } from "./gates.ts";
+import { spotOf } from "./gatelook.ts";
 import { clock, gateOpen, ui } from "./state.ts";
 import { planetPos } from "./system.ts";
 import { chargeGlow, fleetMarker, shipIcon } from "./fleetart.ts";
@@ -34,8 +35,8 @@ const deg = (a: XY, b: XY) => (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Mat
 const f1 = (v: number) => v.toFixed(1);
 
 /** Where a point of a trip is drawn on system s's map. `way`: ships go into a gate from here ("in") or came out of one. */
-function sysPoint(s: number, p: NavPoint, other: NavPoint, way?: "in" | "out"): XY {
-  if (p.kind === "jump") return way ? lineUp(s, p.toward, way) : jumpXY(s, p.toward);
+function sysPoint(s: number, p: NavPoint, other: NavPoint, spot: number, way?: "in" | "out"): XY {
+  if (p.kind === "jump") return way ? lineUp(s, p.toward, way, spot) : jumpXY(s, p.toward);
   if (p.planet !== undefined && sysOf(p.planet) === s) return planetPos(idxOf(p.planet));
   // somewhere typical, on the side the trip comes from or goes to
   return other.kind === "jump" ? jumpXY(s, other.toward, NAV.typicalR) : [CX + NAV.typicalR, CY];
@@ -55,16 +56,16 @@ function place(plan: { segs: Seg[]; total: number }, depart: number, arrive: num
   const { seg, f } = at;
   if (ui.view === "system") {
     if (seg.sys !== ui.at) return null;
-    const i = plan.segs.indexOf(seg);
+    const i = plan.segs.indexOf(seg), spot = spotOf(depart, arrive, plan.total);
     if (gateOpen() !== null) {
-      const xy = inGateView(plan.segs, i, f), next = xy && (inGateView(plan.segs, i, Math.min(1, f + 0.02)) ?? xy), was = xy && (inGateView(plan.segs, i, Math.max(0, f - 0.02)) ?? xy);
+      const xy = inGateView(plan.segs, i, f, spot), next = xy && (inGateView(plan.segs, i, Math.min(1, f + 0.02), spot) ?? xy), was = xy && (inGateView(plan.segs, i, Math.max(0, f - 0.02), spot) ?? xy);
       return xy && { xy, a: xy, heading: deg(was!, next!), seg };
     }
     if (seg.gate && seg.a.kind === "jump") {
-      const mid = jumpXY(ui.at, seg.a.toward), on = (t: number) => crossing(ui.at, (seg.a as { toward: number }).toward, seg.gate!, t, mid, MAP_R);
+      const mid = jumpXY(ui.at, seg.a.toward), on = (t: number) => crossing(ui.at, (seg.a as { toward: number }).toward, seg.gate!, t, mid, spot);
       return { xy: on(f), a: on(0), heading: deg(on(Math.max(0, f - 0.02)), on(Math.min(1, f + 0.02))), seg };
     }
-    const a = sysPoint(ui.at, seg.a, seg.b, plan.segs[i - 1]?.gate), b = sysPoint(ui.at, seg.b, seg.a, plan.segs[i + 1]?.gate);
+    const a = sysPoint(ui.at, seg.a, seg.b, spot, plan.segs[i - 1]?.gate), b = sysPoint(ui.at, seg.b, seg.a, spot, plan.segs[i + 1]?.gate);
     return { xy: lerp(a, b, f), a, heading: deg(a, b), seg };
   }
   if (seg.sys === null) {
@@ -219,7 +220,7 @@ function warships(items: Item[]) {
         items.push({ key: `w${sd.id}:${key}`, xy: at.xy, inner: fleetMarker({ ships: list, color: sd.color, heading: at.heading, title: `${sd.name}${names.length ? ` (${names.join(", ")})` : ""}: ${where}, there in ${left} months · hull ${hull(list)}${sd.id === "player" ? " · click to pick" : ""}`,
           attrs: efleet(sd, list), sel: hasPicked(sd, list), hostile: sd.war, style: ui.view === "galaxy" ? "badge" : "full", scale: 2, label: ui.view === "system" ? names[0] : undefined }) });
         note(sd, list, at.xy);
-        pts = ui.view === "galaxy" ? [at.xy, ...ahead(path, at.seg).map(systemXY)] : gateOpen() !== null || at.seg.gate ? [] : [at.xy, sysPoint(ui.at, at.seg.b, at.seg.a)];
+        pts = ui.view === "galaxy" ? [at.xy, ...ahead(path, at.seg).map(systemXY)] : gateOpen() !== null || at.seg.gate ? [] : [at.xy, sysPoint(ui.at, at.seg.b, at.seg.a, 0)];
         if (sd.id === "player" && ui.view === "galaxy" && w.fleet !== undefined && !courses.has(w.fleet)) courses.set(w.fleet, pts);
         if (pts.length < 2) continue;
       } else {

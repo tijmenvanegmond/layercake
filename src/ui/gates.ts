@@ -1,6 +1,6 @@
 // Jump gates on the screen: the ring at a jump point of the system map, and a view of its own (a click on the picked gate
-// opens it): the ring close up, the ships that line up outside it, go in through the opening and leave through the light in
-// the middle, or come out of it. How a gate looks and the way through it: gatelook.ts; the ships are placed by movers.ts.
+// opens it): the ring close up, the ships that line up outside it, fly over it to the middle orbit and leave through
+// the light, or come out of it. How a gate looks and the way through it: gatelook.ts; the ships are placed by movers.ts.
 import { GATE, NAV } from "../rules/data.ts";
 import { RIVAL_BY_ID } from "../rules/empire.ts";
 import { gateAt, laneNeighbours, sysOf } from "../rules/galaxy.ts";
@@ -25,9 +25,11 @@ type XY = [number, number];
 
 /** The ring's outer edge on the system map and in its own view (map units), and the size of an art pixel in each. */
 export const MAP_R = 18, VIEW_R = 300;
-const MAP_PX = 1.5, VIEW_PX = 4;
+const MAP_PX = 1.2, VIEW_PX = 2;
 /** How far out jump points are drawn: a little inside NAV.jumpR, so a whole ring fits on the map. */
 const JUMP_AT = NAV.jumpR - 16;
+/** How much of a trip's spot counts on the map: ships come from the star's side there, and don't fly round first. */
+const ON_MAP = 0.3;
 
 /** What stands at the jump point of `s` toward `n`: a gate, one being built, the exit of a gate at the far end, or nothing. */
 export function standing(s: number, n: number): { kind: GateKind; built: number; color: string; by?: string; left?: number } | null {
@@ -40,15 +42,15 @@ export function standing(s: number, n: number): { kind: GateKind; built: number;
 
 /** The turning frame of every gate on screen. */
 const frameNow = () => (reduced ? 0 : Math.floor(performance.now() / 180) % GATE_FRAMES);
-interface Pic { n: number; R: number; angle: number; color: string; kind: GateKind; built: number }
-const urlOf = (p: Pic) => gateUrl(p.n, p.R, p.angle, p.color, frameNow(), p.kind, p.built);
+interface Pic { n: number; R: number; color: string; kind: GateKind; built: number }
+const urlOf = (p: Pic) => gateUrl(p.n, p.R, p.color, frameNow(), p.kind, p.built);
 /** A gate drawn round (x, y), its outer edge `r` out, in art pixels of `px`. */
-function gateImage(x: number, y: number, r: number, px: number, angle: number, color: string, kind: GateKind, built = 1) {
-  const R = r / px, n = Math.ceil(R + 1) * 2, w = n * px, pic: Pic = { n, R, angle, color, kind, built };
+function gateImage(x: number, y: number, r: number, px: number, color: string, kind: GateKind, built = 1) {
+  const R = r / px, n = Math.ceil(R + 1) * 2, w = n * px, pic: Pic = { n, R, color, kind, built };
   return `<image class="gate-img" data-gate='${JSON.stringify(pic)}' href="${urlOf(pic)}" x="${f1(x - w / 2)}" y="${f1(y - w / 2)}" width="${f1(w)}" height="${f1(w)}"/>`;
 }
 /** A gate as a small icon (the Yard's card). */
-export const gateIcon = () => `<svg class="gate-icon" viewBox="0 0 28 28" width="28" height="28">${gateImage(14, 14, 13, 1, -Math.PI / 4, YOU, "ring")}</svg>`;
+export const gateIcon = () => `<svg class="gate-icon" viewBox="0 0 28 28" width="28" height="28">${gateImage(14, 14, 13, 1, YOU, "ring")}</svg>`;
 /** Turn the lights of every gate on the map in view: call a few times a second. */
 export function turnGates() {
   if (ui.view !== "system" || reduced) return;
@@ -60,15 +62,15 @@ export function turnGates() {
 
 /** Where a jump point's middle is on the system map. */
 export const jumpXY = (s: number, toward: number, r = JUMP_AT): XY => { const a = jumpAngle(ui.empire.galaxy, s, toward); return [CX + Math.cos(a) * r, CY + Math.sin(a) * r]; };
-/** Where ships that use the gate at a jump point line up outside its opening on the system map. */
-export function lineUp(s: number, toward: number, way: "in" | "out"): XY {
-  const [x, y] = jumpXY(s, toward), [dx, dy] = through(jumpAngle(ui.empire.galaxy, s, toward), way, way === "in" ? 0 : 1);
+/** Where ships that use the gate at a jump point line up outside it on the system map, for a trip that crosses at `spot`: here they keep to the star's side. */
+export function lineUp(s: number, toward: number, way: "in" | "out", spot: number): XY {
+  const [x, y] = jumpXY(s, toward), [dx, dy] = through(jumpAngle(ui.empire.galaxy, s, toward), way, way === "in" ? 0 : 1, spot * ON_MAP);
   return [x + dx * MAP_R, y + dy * MAP_R];
 }
-/** Where a ship on this stretch of a trip is inside gate (s, n), `f` along it, round `mid` with the ring's edge `r` out. */
-export function crossing(s: number, n: number, way: "in" | "out", f: number, mid: XY, r: number): XY {
-  const [dx, dy] = through(jumpAngle(ui.empire.galaxy, s, n), way, f);
-  return [mid[0] + dx * r, mid[1] + dy * r];
+/** Where a ship on this stretch of a trip is inside gate (s, n), `f` along it, round `mid` as big as on the system map. */
+export function crossing(s: number, n: number, way: "in" | "out", f: number, mid: XY, spot: number): XY {
+  const [dx, dy] = through(jumpAngle(ui.empire.galaxy, s, n), way, f, spot * ON_MAP);
+  return [mid[0] + dx * MAP_R, mid[1] + dy * MAP_R];
 }
 
 /** The system map's jump points: one per lane, on the rim toward the system it leads to: its gate (one-way: out of this
@@ -79,7 +81,7 @@ export function jumpPoints(s: number) {
     const [x, y] = jumpXY(s, n), [lx, ly] = jumpXY(s, n, JUMP_AT - 36), at = standing(s, n);
     const sel = ui.empire.fleet && (ui.fleet !== null || ui.army !== null);
     return `<g class="jump ${known(n) ? "" : "dim"} ${gateAt(g, s, n) ? "open" : "shut"}" data-jump="${n}"><circle class="jump-hit" cx="${f1(x)}" cy="${f1(y)}" r="${at ? MAP_R + 3 : 18}"/>`
-      + (at ? gateImage(x, y, MAP_R, MAP_PX, jumpAngle(g, s, n), at.color, at.kind, at.built) : `<rect class="jump-gate" x="${f1(x - 6)}" y="${f1(y - 6)}" width="12" height="12" transform="rotate(45 ${f1(x)} ${f1(y)})"/>`)
+      + (at ? gateImage(x, y, MAP_R, MAP_PX, at.color, at.kind, at.built) : `<rect class="jump-gate" x="${f1(x - 6)}" y="${f1(y - 6)}" width="12" height="12" transform="rotate(45 ${f1(x)} ${f1(y)})"/>`)
       + `<text class="jump-name" x="${f1(lx)}" y="${f1(ly + 4)}">${known(n) ? g.systems[n].name : "?"}</text>`
       + `<title>${stateText(s, n)}${sel ? ". Right-click to send the picked fleet or army there" : at ? ". Click twice to look at it" : ". Click twice to go through"}</title></g>`;
   }).join("");
@@ -102,8 +104,8 @@ export function gateScene(s: number, n: number): string {
   const [hx, hy] = spot(485, Math.PI), [ox, oy] = spot(452, 0);
   const orbit = (r: number, name: string) => `<circle class="gate-orbit" cx="${CX}" cy="${CY}" r="${f1(r * VIEW_R)}"><title>${name}</title></circle>`;
   return `<g class="gate-view" data-jump="${n}"><rect class="jump-hit" x="-600" y="-600" width="2200" height="2200"/>`
-    + orbit(OUTSIDE, "Outside orbit: ships line up here") + (at?.kind === "ring" && at.built === 1 ? orbit(INSIDE, "Inside orbit: from here into the light") : "")
-    + (at ? gateImage(CX, CY, VIEW_R, VIEW_PX, a, at.color, at.kind, at.built) : "")
+    + orbit(OUTSIDE, "Outside orbit: ships line up here") + (at?.kind === "ring" && at.built === 1 ? orbit(INSIDE, "Middle orbit: from here into the light") : "")
+    + (at ? gateImage(CX, CY, VIEW_R, VIEW_PX, at.color, at.kind, at.built) : "")
     + `<circle class="gate-door" data-gatethrough="${n}" cx="${CX}" cy="${CY}" r="96"><title>${known(n) ? `Look at the far end, in ${sname(n)}` : "It leads to an unsurveyed system"}</title></circle></g>`
     + `<text class="jump-name gate-to" x="${f1(ox)}" y="${f1(oy + 5)}">⇢ ${known(n) ? esc(sname(n)) : "?"}</text>`
     + `<g class="ctx" data-ctx="star"><circle cx="${f1(hx)}" cy="${f1(hy)}" r="20" fill="url(#gsun)"/><title>${esc(sname(s))}: back to the system map</title></g>`;
@@ -153,15 +155,15 @@ export function gatePanel(s: number, n: number): string {
 }
 
 // ------------------------------------------------------------------ where ships are drawn in it
-/** Where a trip on stretch `i` of `segs`, `f` along it, is drawn in the gate's own view: on its way to the opening, going
- *  through, or leaving; null when it isn't near. */
-export function inGateView(segs: readonly Seg[], i: number, f: number): XY | null {
+/** Where a trip on stretch `i` of `segs`, `f` along it, is drawn in the gate's own view: on its way along the outside orbit,
+ *  going over the ring, or leaving; null when it isn't near. */
+export function inGateView(segs: readonly Seg[], i: number, f: number, spot: number): XY | null {
   const n = gateOpen(), seg = segs[i];
   if (n === null || seg.sys !== ui.at) return null;
   const angle = jumpAngle(ui.empire.galaxy, ui.at, n), at = ([x, y]: XY): XY => [CX + x * VIEW_R, CY + y * VIEW_R];
   const leads = (x: Seg | undefined, way: "in" | "out") => x?.gate === way && x.sys === ui.at && x.a.kind === "jump" && x.a.toward === n;
-  if (leads(seg, "in") || leads(seg, "out")) return at(through(angle, seg.gate!, f));
-  if (leads(segs[i + 1], "in") && f > 0.5) return at(outside(angle, "in", f * 2 - 1));
-  if (leads(segs[i - 1], "out") && f < 0.5) return at(outside(angle, "out", f * 2));
+  if (leads(seg, "in") || leads(seg, "out")) return at(through(angle, seg.gate!, f, spot));
+  if (leads(segs[i + 1], "in") && f > 0.5) return at(outside(angle, "in", f * 2 - 1, spot));
+  if (leads(segs[i - 1], "out") && f < 0.5) return at(outside(angle, "out", f * 2, spot));
   return null;
 }

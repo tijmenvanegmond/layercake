@@ -1,29 +1,36 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CORE, gatePixels, INSIDE, OUTSIDE, outside, through } from "./gatelook.ts";
+import { gatePixels, INSIDE, OUTSIDE, outside, spotOf, through } from "./gatelook.ts";
 
-const r = ([x, y]: [number, number]) => Math.hypot(x, y), near = (a: [number, number], b: [number, number]) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.02;
+type P = [number, number];
+const r = ([x, y]: P) => Math.hypot(x, y), gap = (a: P, b: P) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
-test("through a gate: outside orbit, the opening, the inside, the light; and out the same way back", () => {
-  for (const angle of [0, 1, -2.5]) {
-    assert.ok(Math.abs(r(through(angle, "in", 0)) - OUTSIDE) < 1e-9);
-    assert.ok(r(through(angle, "in", 1)) < 1e-9 && r(through(angle, "out", 0)) < 1e-9);
-    assert.ok(Math.abs(r(through(angle, "in", 0.6)) - INSIDE) < 1e-9);
-    assert.ok(near(outside(angle, "in", 1), through(angle, "in", 0)), "the way there ends where the way through starts");
-    assert.ok(near(outside(angle, "out", 0), through(angle, "out", 1)));
-    for (let f = 0; f < 1; f += 0.01) assert.ok(Math.hypot(through(angle, "in", f)[0] - through(angle, "in", f + 0.01)[0], through(angle, "in", f)[1] - through(angle, "in", f + 0.01)[1]) < 0.08, "no leaps");
+test("into a gate: from any spot on the outside orbit over the ring to the middle orbit, into the light; and out the same way back", () => {
+  for (const angle of [0, 1, -2.5]) for (const spot of [-2.5, -0.4, 0, 1, 2.5]) {
+    assert.ok(Math.abs(r(through(angle, "in", 0, spot)) - OUTSIDE) < 1e-9);
+    assert.ok(r(through(angle, "in", 1, spot)) < 1e-9 && r(through(angle, "out", 0, spot)) < 1e-9);
+    assert.ok(Math.abs(r(through(angle, "in", 0.6, spot)) - INSIDE) < 1e-9);
+    assert.ok(gap(outside(angle, "in", 1, spot), through(angle, "in", 0, spot)) < 1e-9, "the way there ends where the way over starts");
+    assert.ok(gap(outside(angle, "out", 0, spot), through(angle, "out", 1, spot)) < 1e-9);
+    for (let f = 0; f < 0.995; f += 0.01) {
+      assert.ok(gap(through(angle, "in", f, spot), through(angle, "in", f + 0.01, spot)) < 0.08, "no leaps");
+      assert.ok(r(outside(angle, "in", f, spot)) >= OUTSIDE - 1e-9, "round the ring, not across it");
+    }
   }
 });
 
-test("ships never fly through the ring itself, only its opening", () => {
-  const R = 60, n = 2 * (R + 2);
-  for (const angle of [0, 0.7, -2]) {
-    const px = gatePixels(n, R, angle, "#ffd36b", 0, "ring");
-    for (const way of ["in", "out"] as const) for (let f = 0; f <= 1; f += 0.005) {
-      const p = through(angle, way, f);
-      if (r(p) < CORE || r(p) > 1.02) continue;
-      const i = Math.floor(p[0] * R + n / 2), j = Math.floor(p[1] * R + n / 2);
-      assert.equal(px[(j * n + i) * 4 + 3], 0, `${angle} ${way} ${f}`);
-    }
-  }
+test("trips cross the ring all the way round", () => {
+  const spots = Array.from({ length: 60 }, (_, i) => spotOf(100 + i, 110 + i, 9));
+  assert.ok(Math.min(...spots) < -2 && Math.max(...spots) > 2 && spots.every((s) => Math.abs(s) <= 2.5));
+});
+
+test("the ring is closed once built, and only partly there before", () => {
+  const R = 100, n = 204, solid = (built: number) => {
+    const px = gatePixels(n, R, "#ffd36b", 0, "ring", built);
+    let k = 0;
+    for (let a = 0; a < 360; a++) { const t = (a * Math.PI) / 180, i = Math.floor(Math.cos(t) * 91 + n / 2), j = Math.floor(Math.sin(t) * 91 + n / 2); if (px[(j * n + i) * 4 + 3] === 255) k++; }
+    return k;
+  };
+  assert.equal(solid(1), 360);
+  assert.ok(solid(0.5) > 160 && solid(0.5) < 200);
 });
