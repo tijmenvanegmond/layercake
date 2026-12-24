@@ -4,7 +4,7 @@
 import { RIVAL_BY_ID } from "../rules/empire.ts";
 import type { Empire } from "../rules/empire.ts";
 import { pathBetween, planetOf, sysOf } from "../rules/galaxy.ts";
-import { dockOf, hullWhere, routeStatus } from "../rules/logistics.ts";
+import { dockOf, hullDef, hullWhere, routeStatus } from "../rules/logistics.ts";
 import type { Hull, HullSpot } from "../rules/logistics.ts";
 import type { GameState } from "../rules/types.ts";
 import { ui } from "./state.ts";
@@ -23,6 +23,14 @@ export function haulers(e: Empire = ui.empire): Hauler[] {
     if (e.known.includes(sysOf(at.planet))) out.push({ side: r.id, color: RIVAL_BY_ID[r.id].color, h, at });
   }
   return out;
+}
+
+/** The heaviest class first: the ship that stands for a group, and the order they are drawn in. */
+export const heavyFirst = (list: readonly Hauler[]) => [...list].sort((a, b) => b.h.hold - a.h.hold || hullDef(a.h).perHop - hullDef(b.h).perHop);
+/** What a group of freighters is called: by its class, or just freighters when they differ. */
+export function haulerName(hs: readonly Hull[]): string {
+  const names = new Set(hs.map((h) => hullDef(h).name));
+  return `${names.size === 1 ? [...names][0] : "Freighter"}${hs.length === 1 ? "" : "s"}`;
 }
 
 /** The systems a hauler's next jump goes through (its own system only when it stays in it). */
@@ -44,7 +52,7 @@ export function haulerLine(x: Hauler): string {
 export function haulerTitle(list: readonly Hauler[]): string {
   const x = list[0], who = x.side === "player" ? "Your" : `${RIVAL_BY_ID[x.side]?.name ?? "Rival"}:`;
   const lines = list.slice(0, 4).map(haulerLine), more = list.length > 4 ? ` · and ${list.length - 4} more` : "";
-  return `${who} ${list.length === 1 ? "freighter" : `${list.length} freighters`}: ${lines.join(" · ")}${more}`;
+  return `${who} ${list.length === 1 ? "" : `${list.length} `}${haulerName(list.map((y) => y.h))}: ${lines.join(" · ")}${more}`;
 }
 
 /** Where haulers over this colony dock: its first depot's slot, else the top of high orbit. */

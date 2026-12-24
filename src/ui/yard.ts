@@ -3,7 +3,7 @@
 // lists every yard in the system so a ship is two clicks away from anywhere you can see it.
 import { BELT, BODIES, COLONY_SHIP, GATE, RING, SHIP_CLASS_IDS, SHIP_CLASSES, SURVEY_SHIP } from "../rules/data.ts";
 import type { ShipClass } from "../rules/data.ts";
-import { checkBuildDrone, checkBuildGate, checkBuildFreighter, checkBuildMiner, surveyCost, checkBuildRing, checkBuildShip, checkBuildWarship, colonyOn, holdOf, empireTechs, HULL_BY_ID, landed, shipMonths, shipyardsAt, yardQueue, warshipMonths, yardCheck } from "../rules/empire.ts";
+import { checkBuildDrone, checkBuildGate, checkBuildFreighter, checkBuildMiner, surveyCost, checkBuildRing, checkBuildShip, checkBuildWarship, colonyOn, holdOf, empireTechs, HULL_BY_ID, landed, newestHull, shipMonths, shipyardsAt, yardQueue, warshipMonths, yardCheck } from "../rules/empire.ts";
 import type { Yard } from "../rules/empire.ts";
 import { gated, idxOf, laneNeighbours, planetOf, sysOf } from "../rules/galaxy.ts";
 import { gateArt } from "./movers.ts";
@@ -33,7 +33,7 @@ function jobInfo(y: Yard): { art: string; name: string; months: number } {
   const e = ui.empire;
   switch (y.kind) {
     case "warship": return { art: shipArt(y.cls ?? "frigate", 2), name: SHIP_CLASSES[y.cls ?? "frigate"].name, months: warshipMonths(e, y.cls) };
-    case "freighter": { const h = HULL_BY_ID[y.hull ?? "freighter"]; return { art: shipArt("freighter", 2), name: h.name, months: h.buildMonths }; }
+    case "freighter": { const h = HULL_BY_ID[y.hull ?? "freighter"]; return { art: shipArt(h.id, 2), name: h.name, months: h.buildMonths }; }
     case "miner": return { art: minerSprite(2), name: "Mining ship", months: BELT.minerMonths };
     case "ring": return { art: "💍", name: "Ring habitat", months: RING.buildMonths };
     case "survey": return { art: shipArt("probe", 2), name: y.target === undefined ? "Survey drone" : `Survey drone to ${e.galaxy.systems[y.target].name}`, months: SURVEY_SHIP.prepMonths };
@@ -70,9 +70,10 @@ function cards(k: number): Card[] {
   out.push(...SHIP_CLASS_IDS.map(warship));
   out.push({ name: "Colony ship", art: "🚀", cost: COLONY_SHIP.cost, months: shipMonths(e), why: checkBuildShip(e, k), attrs: `data-buildship="${k}"`,
     tip: "Settles a new world: pick one on the system or galaxy map once it's ready" });
-  for (const h of Object.values(HULL_BY_ID)) if (!h.tech || techs.includes(h.tech))
-    out.push({ name: h.name, art: shipArt("freighter", 2), cost: h.cost, months: h.buildMonths, why: checkBuildFreighter(e, k, h.id), attrs: `data-buildfreighter="${k}" data-hull="${h.id}"`,
-      tip: `Carries ${h.hold} goods a trip between depots: freight routes and the system's own hauling use it` });
+  // only the newest freighter class: it replaces the ones before it (data.ts HULLS)
+  const h = newestHull(techs);
+  out.push({ name: h.name, art: shipArt(h.id, 2), cost: h.cost, months: h.buildMonths, why: checkBuildFreighter(e, k, h.id), attrs: `data-buildfreighter="${k}" data-hull="${h.id}"`,
+    tip: `${h.desc}. Hold ${h.hold}, ${h.perHop} mo a lane` });
   out.push({ name: "Survey drone", art: shipArt("probe", 3), cost: surveyCost(e), months: SURVEY_SHIP.prepMonths, why: checkBuildDrone(e, k), attrs: `data-builddrone="${k}"`,
     tip: "A little survey ship: it flies round this world scanning (high orbit the surface, low orbit underground) on its battery, and can fly on to other worlds. To chart a new system, use Survey on the galaxy map" });
   out.push({ name: "Mining ship", art: minerSprite(2), cost: BELT.miner, months: BELT.minerMonths, why: checkBuildMiner(e, k), attrs: `data-buildminer="${k}"`,

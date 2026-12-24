@@ -4,7 +4,8 @@ import { idxOf, pid } from "../rules/galaxy.ts";
 import { DRONE, FLIGHT, LAYERS } from "../rules/data.ts";
 import { ORBITAL_ART, SHIP_ART, spriteUrl } from "./sprites.ts";
 import { debrisOrbit, orbitMiners } from "./mining.ts";
-import { dockSlot, haulers, haulerTitle } from "./haulers.ts";
+import { dockSlot, haulers, haulerTitle, heavyFirst } from "./haulers.ts";
+import { hullDef } from "../rules/logistics.ts";
 import type { Hauler } from "./haulers.ts";
 import { domesSvg } from "./siege.ts";
 import { colonyOn, dropTargets, landersOf, over, RIVAL_BY_ID, rivalOn } from "../rules/empire.ts";
@@ -376,7 +377,7 @@ function orbitHaulers(n: number, planet: number): string {
   for (const list of sides.values()) {
     const a = a0 + (k++ - (sides.size - 1) / 2) * (10 / rad(R)), [x, y] = xy(R, a), c = list[0].color;
     out += `<g class="ohauler${list[0].at.jumping ? "" : " idle"}">` + (list[0].at.jumping ? chargeGlow(x, y, 13, c, Math.min(...list.map((h) => h.at.left))) : "");
-    list.slice(0, 3).forEach((_, j) => { const [hx, hy] = xy(R - j * 6, a + j * 0.01); out += shipSprite("freighter", c, hx, hy, oneSize("freighter") * 0.9, spriteA(a, layer), list[0].side !== "player"); });
+    heavyFirst(list).slice(0, 3).forEach((s, j) => { const [hx, hy] = xy(R - j * 15, a + j * 0.01); out += shipSprite(hullDef(s.h).id, c, hx, hy, oneSize("freighter") * 0.9, spriteA(a, layer), list[0].side !== "player"); });
     if (list.length > 1) out += `<text class="ostack" x="${(x + 10).toFixed(1)}" y="${(y - 8).toFixed(1)}" fill="${c}">${list.length}</text>`;
     out += `<title>${haulerTitle(list)}</title></g>`;
   }

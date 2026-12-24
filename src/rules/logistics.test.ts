@@ -1,16 +1,17 @@
 // Logistics tests: hulls, routes, the dispatcher, sharing, delivery, and the war hooks.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FREIGHT, FREIGHTER, INTERSTELLAR_FREIGHT_MULT } from "./data.ts";
+import { FREIGHT, FREIGHTER, HULLS, INTERSTELLAR_FREIGHT_MULT } from "./data.ts";
 import { buildFreighter, buildShip, shipyardsAt, checkBuildFreighter, colonyOn, survey, surveyable, tickEmpire, withColony, sendShip } from "./empire.ts";
 import { armyFood, depotTarget, drainAsk, drainLevel, economy, feedReserve, launchCapacity, planOf, setPlan, setShare, setShares, shareOf } from "./engine.ts";
 import type { Empire } from "./empire.ts";
 import { pathBetween, pid, sysOf, travelTime } from "./galaxy.ts";
-import { addRoute, asksOf, dockOf, hullWhere, available, convoys, requestsOf, UPKEEP_MONTHS, checkRoute, deliver, deliveriesTo, dispatch, freightRate, hullsAt, colonyView, logisticsReport, nearbyFor, removeRoute, routeStatus, routeThroughput, setPriority, systemOrbit, withNearby } from "./logistics.ts";
+import { addRoute, asksOf, holdAt, hullDef, newestHull, newHull, outdated, refitHulls, dockOf, hullWhere, available, convoys, requestsOf, UPKEEP_MONTHS, checkRoute, deliver, deliveriesTo, dispatch, freightRate, hullsAt, colonyView, logisticsReport, nearbyFor, removeRoute, routeStatus, routeThroughput, setPriority, systemOrbit, withNearby } from "./logistics.ts";
 import { depotCapacity, depotUsed, order, tick } from "./engine.ts";
 import { DEPOT, ORBITALS } from "./data.ts";
 import { build, fly, landFirst, richColony, withShipyard } from "./testkit.ts";
-import type { Stock } from "./types.ts";
+import { newWarship, warMonth } from "./war.ts";
+import type { LogEntry, Stock } from "./types.ts";
 
 const orb = (e: Empire, p: number) => colonyOn(e, p)!.state.orbitStock;
 const setOrbit = (e: Empire, p: number, s: Partial<Stock>) => withColony(e, p, { ...colonyOn(e, p)!.state, orbitStock: { ...orb(e, p), ...s } });
@@ -413,4 +414,89 @@ test("troops eat food: a colony with an army asks its depot for months of ration
   e = setOrbit(e, a, { food: 300 });
   const d = dispatch(withNearby({ ...e, month: e.month + 1 }));
   assert.ok(convoys(d).some((f) => f.to === b && f.cargo!.resource === "food"), "a feeding depot elsewhere sends rations");
+});
+
+// ------------------------------------------------------------------ freighter classes
+const PATH_TECHS = ["orbital_logistics", "bulk_haulers", "freight_lines", "jump_clippers", "ironclads"];
+/** Every colony knows these techs. */
+const knowing = (e: Empire, techs: string[]): Empire => ({ ...e, colonies: e.colonies.map((c) => ({ ...c, state: { ...c.state, techs } })) });
+
+test("freighter classes: each research replaces the last one, in the yard and with new colonies", () => {
+  assert.deepEqual(PATH_TECHS.map((_, i) => newestHull(PATH_TECHS.slice(0, i + 1)).id), ["freighter", "bulk", "bulk", "clipper", "ironclad"]);
+  let { e, a } = richColony();
+  assert.match(checkBuildFreighter(e, a, "clipper")!, /Needs Jump Clippers/);
+  e = setOrbit(knowing(e, PATH_TECHS.slice(0, 4)), a, { alloys: 500 });
+  assert.match(checkBuildFreighter(e, a, "freighter")!, /replaced/);
+  assert.match(checkBuildFreighter(e, a, "bulk")!, /replaced/);
+  e = build(buildFreighter(e, a));
+  assert.equal(hullDef(e.hulls.at(-1)!).id, "clipper", "the yard builds the newest");
+});
+
+test("refits: older freighters become the newest class where they dock, one a month, from what their depot can spare", () => {
+  let { e, a } = pair();
+  e = { ...e, hulls: [...e.hulls.filter((h) => h.home === a), newHull(90, a), { ...newHull(91, a), busyUntil: e.month + 5 }] };
+  e = setOrbit(knowing(e, PATH_TECHS.slice(0, 2)), a, { alloys: 0 });
+  const news: LogEntry[] = [];
+  assert.equal(refitHulls(e, news), e, "no alloys: nothing happens");
+  const cost = HULLS[1].refit.alloys!;
+  assert.equal(asksOf(e, colonyOn(e, a)!).need.alloys, cost, "the depot asks for the alloys");
+  e = refitHulls(setOrbit(e, a, { alloys: 100 }), news);
+  assert.equal(orb(e, a).alloys, 100 - cost);
+  assert.deepEqual(e.hulls.map((h) => h.hold).sort(), [25, 25, 60], "one at a time");
+  assert.equal(holdAt(e, a), 60);
+  e = refitHulls(e, news);
+  assert.equal(outdated(e, colonyOn(e, a)!).length, 1, "the one under way waits until it is home");
+  assert.equal(refitHulls(e, news), e);
+  e = refitHulls({ ...e, month: e.month + 5 }, news);
+  assert.equal(outdated(e, colonyOn(e, a)!).length, 0);
+  assert.deepEqual(news.map((n) => n.text), ["Your freighters are becoming Bulk Haulers, one by one as they dock at home", "All your freighters are Bulk Haulers now"]);
+  // straight from the first class to the last
+  e = refitHulls(setOrbit(knowing({ ...e, hulls: [newHull(1, a)] }, PATH_TECHS), a, { alloys: 100 }), []);
+  assert.equal(hullDef(e.hulls[0]).id, "ironclad");
+});
+
+test("clippers cross lanes in half the time, there and back", () => {
+  let { e, a, b } = twoSystems();
+  const trip = (kind?: string) => {
+    let x = addRoute({ ...e, credits: 1000, hulls: [newHull(1, a, kind)] }, { from: a, to: b, resource: "food", rule: { kind: "fixed", amount: 50 } });
+    x = dispatch(x);
+    return { f: freights(x)[0], months: x.hulls[0].busyUntil - x.month, rate: routeThroughput(x, x.routes[0]) };
+  };
+  const plain = trip(), clipper = trip("clipper"), bulk = trip("bulk");
+  assert.equal(plain.f.cargo!.amount, 25);
+  assert.equal(bulk.f.cargo!.amount, 50);
+  assert.equal(bulk.months, plain.months);
+  assert.equal(plain.months - clipper.months, 4, "two months a lane saved each way");
+  assert.ok(clipper.rate > bulk.rate && bulk.rate > plain.rate);
+});
+
+test("ironclads fly past enemy warships and through a high-orbit blockade, not a low one", () => {
+  let { e, a, b } = twoSystems();
+  e = addRoute({ ...e, credits: 1000 }, { from: a, to: b, resource: "food", rule: { kind: "fixed", amount: 50 } });
+  const under = (siege: 0 | 1, kind: string): Empire => ({ ...e, avoid: [sysOf(b)], hulls: [newHull(1, a, kind)],
+    colonies: e.colonies.map((c) => (c.planet === b ? { ...c, state: { ...c.state, blockaded: true, siege } } : c)) });
+  assert.equal(freights(dispatch(under(1, "clipper"))).length, 0);
+  assert.match(routeStatus(under(1, "clipper"), e.routes[0]).text, /blockaded/);
+  assert.equal(routeStatus(under(1, "ironclad"), e.routes[0]).text, "loading");
+  assert.equal(freights(dispatch(under(1, "ironclad"))).length, 1);
+  assert.equal(freights(dispatch(under(0, "ironclad"))).length, 0, "nothing docks under guns in low orbit");
+  // an enemy fleet over the far world sinks a clipper that arrives there and lets an ironclad by
+  const target = b, rival = e.rivals[0];
+  for (const [kind, left] of [["clipper", 0], ["ironclad", 1]] as const) {
+    let x: Empire = { ...e, routes: [], hulls: [{ ...newHull(1, a, kind), busyUntil: e.month + 9 }],
+      fleet: [{ kind: "freight", from: a, to: target, depart: e.month - 9, arrive: e.month + 1, hull: 1, path: [sysOf(a), sysOf(target)], cargo: { resource: "food", amount: 50 } }],
+      rivals: e.rivals.map((r) => (r === rival ? { ...r, war: { since: e.month }, warships: Array.from({ length: 4 }, (_, i) => newWarship(900 + i, sysOf(target), target, 1, "cruiser")) } : r)) };
+    x = warMonth(x, []);
+    assert.equal(x.hulls.length, left, kind);
+    assert.equal(x.fleet.length, left, kind);
+  }
+});
+
+test("a front under a high-orbit blockade is still fed by ironclads", () => {
+  let { e, a, b } = twoSystems();
+  e = setOrbit({ ...e, credits: 1000 }, a, { food: 2000 });
+  e = { ...e, colonies: e.colonies.map((c) => (c.planet === b ? { ...c, state: { ...c.state, units: 60, blockaded: true, siege: 1 as const, orbitStock: { ...c.state.orbitStock, food: 0 } } } : c)), avoid: [sysOf(b)] };
+  const sent = (kind: string) => convoys(dispatch({ ...e, hulls: [newHull(1, a, kind), newHull(2, a, kind)] })).filter((f) => f.to === b && f.cargo!.resource === "food").length;
+  assert.equal(sent("clipper"), 0);
+  assert.ok(sent("ironclad") > 0);
 });

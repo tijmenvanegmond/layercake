@@ -73,9 +73,10 @@ export function pathBetween(g: Galaxy, a: number, b: number, avoid: readonly num
 }
 /** FTL lane hops between two systems (Infinity if no open path). */
 export const hops = (g: Galaxy, a: number, b: number, avoid: readonly number[] = []) => { const p = pathBetween(g, a, b, avoid); return p.length ? p.length - 1 : Infinity; };
-/** Months to fly between two planets: across a system, or out to the jump point, along the lanes, and in again. */
-export function travelTime(g: Galaxy, from: number, to: number, avoid: readonly number[] = []): number {
+/** Months to fly between two planets: across a system, or out to the jump point, along the lanes, and in again. `perHop`:
+ *  months per lane (faster freighter classes, HULLS). */
+export function travelTime(g: Galaxy, from: number, to: number, avoid: readonly number[] = [], perHop = TRAVEL.perHop): number {
   const a = planetOf(g, from)!, b = planetOf(g, to)!;
   const au = sysOf(from) === sysOf(to) ? Math.abs(a.orbit - b.orbit) : a.orbit + b.orbit;
-  return Math.max(1, Math.round(TRAVEL.base + TRAVEL.perAU * au + TRAVEL.perHop * hops(g, sysOf(from), sysOf(to), avoid)));
+  return Math.max(1, Math.round(TRAVEL.base + TRAVEL.perAU * au + perHop * hops(g, sysOf(from), sysOf(to), avoid)));
 }

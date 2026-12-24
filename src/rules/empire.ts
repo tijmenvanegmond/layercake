@@ -14,7 +14,7 @@ import { bombardment, groundWar, landings } from "./invasions.ts";
 import { berth, skyFire } from "./berths.ts";
 import { embarkMonth, landOrders } from "./armies.ts";
 import { zonesMonth } from "./zones.ts";
-import { dispatch, newHull, withNearby } from "./logistics.ts";
+import { dispatch, newHull, refitHulls, withNearby } from "./logistics.ts";
 import { besidesRepairs, navyMonth } from "./navy.ts";
 import { migrate, moodMonth, revolt } from "./pops.ts";
 import type { Move } from "./pops.ts";
@@ -28,7 +28,7 @@ import { settleTrades } from "./trade.ts";
 import type { GameState, LogEntry } from "./types.ts";
 import { armed, clampRel, rivalWar, warMonth } from "./war.ts";
 export { aboard, armed, isTransport, checkDeclare, checkMove, checkPeace, checkStation, checkTribute, declareWar, payTribute, tributeOf, warReady, fleetTime, moveFleet, offerPeace, over, station, stationed } from "./war.ts";
-export { addRoute, available, checkRoute, removeRoute, routeThroughput, setPriority, systemOrbit } from "./logistics.ts";
+export { addRoute, available, checkRoute, HULL_BY_ID, newestHull, removeRoute, routeThroughput, setPriority, systemOrbit } from "./logistics.ts";
 export { hops, travelTime } from "./galaxy.ts";
 export * from "./factions.ts";
 export * from "./ships.ts";
@@ -70,7 +70,7 @@ export function tickEmpire(e: Empire): Empire {
   let next: Empire = { ...e, month, credits, colonies: e.colonies.map((c) => (landed(c) || c.state.ship ? { ...c, state: tick(c.state) } : c)) };
   next = landings(embarkMonth(landOrders(next), news), news);
   next = researchMonth(next, news, month);
-  next = withNearby(shipyards(arrivals(dispatch(withNearby(next)), news), news, true));
+  next = withNearby(shipyards(arrivals(dispatch(withNearby(refitHulls(next, news))), news), news, true));
   next = probesMonth(next, news);
   // a rival's survey drones scan where they go up, at once (only your drones fly round)
   next = { ...next, rivals: next.rivals.map((r) => (r.colonies.some((c) => c.state.drones?.length) ? { ...r, colonies: r.colonies.map((c) => (c.state.drones?.length ? { ...c, state: droneScans(c.state) } : c)) } : r)) };

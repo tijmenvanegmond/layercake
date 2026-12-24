@@ -6,7 +6,7 @@ import { addStock, landed, newFaction, othersOn, r2, rivalName, shipsLeft, syste
 import type { Colony, Empire, Rival } from "./factions.ts";
 import { gated, laneNeighbours, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
-import { available, dispatch, withNearby } from "./logistics.ts";
+import { available, dispatch, refitHulls, withNearby } from "./logistics.ts";
 import { offensive, roadOpen, roadTo, transportsShort } from "./offensives.ts";
 import { newResearch } from "./research.ts";
 import { arrivals, buildGate, buildRing, buildShip, checkBuildGate, gateTargets, lacks, buildWarship, checkBuildRing, checkBuildShip, checkBuildWarship, checkSend, checkSurvey, sendShip, shipyards, shipyardsAt, survey, surveyable } from "./ships.ts";
@@ -63,7 +63,7 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
   // its ships fly and its yards build by the same rules as yours (its own news stays private)
   const theirNews: LogEntry[] = [];
   const settled = new Set(r.colonies.map((c) => c.planet));
-  const built = shipyards(arrivals(dispatch(withNearby(asEmpire(e, r))), theirNews), theirNews, false, r.id);
+  const built = shipyards(arrivals(dispatch(withNearby(refitHulls(asEmpire(e, r), theirNews))), theirNews), theirNews, false, r.id);
   if (built.galaxy !== e.galaxy) e = { ...e, galaxy: built.galaxy };
   r = backToRival(r, withNearby(built));
   for (const c of r.colonies) if (!settled.has(c.planet) && e.known.includes(sysOf(c.planet))) news.push({ tick: month, text: `The ${rivalName(r)} settled ${planetOf(e.galaxy, c.planet)!.name}`, kind: "bad" });

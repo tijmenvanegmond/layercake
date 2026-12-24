@@ -357,12 +357,16 @@ export const TECHS: TechDef[] = [
   { id: "compressed_storage", name: "Compressed Storage", branch: "orbit", cost: 120, requires: ["orbital_logistics"],
     desc: "Every depot holds 50% more.", mods: { depotMult: 0.5 } },
   { id: "bulk_haulers", name: "Bulk Haulers", branch: "orbit", cost: 150, requires: ["orbital_logistics"],
-    desc: "Unlocks the Bulk Hauler: a freighter with a 60-unit hold." },
+    desc: "Bulk Haulers replace your freighters: a hold of 60 instead of 25." },
   { id: "elevator_theory", name: "Elevator Theory", branch: "orbit", cost: 160, requires: ["orbital_logistics"], desc: "Unlocks the Space Elevator." },
   { id: "salvage_rigs", name: "Salvage Rigs", branch: "orbit", cost: 110, requires: ["orbital_logistics"],
     desc: "Crashed starships can be salvaged: +100 alloys and +50 research." },
   { id: "freight_lines", name: "Freight Lines", branch: "orbit", cost: 140, requires: ["orbital_logistics"],
     desc: "Launch capacity +50% at every colony, convoys between systems pay half the lane fee: room for farm and forge worlds to trade.", mods: { launchMult: 0.5, convoyFee: -0.5 } },
+  { id: "jump_clippers", name: "Jump Clippers", branch: "orbit", cost: 240, requires: ["bulk_haulers", "freight_lines"],
+    desc: "Jump Clippers replace your Bulk Haulers: lanes take them half as long." },
+  { id: "ironclads", name: "Ironclads", branch: "orbit", cost: 380, requires: ["jump_clippers", "war_orbital_defence"],
+    desc: "Ironclads replace your Jump Clippers: a hold of 120, and armour that takes them past enemy warships and through a high-orbit blockade." },
   { id: "mass_drivers", name: "Mass Drivers", branch: "orbit", cost: 220, requires: ["elevator_theory"],
     desc: "Every colony launches 20 more units a month.", mods: { launchUp: 20 } },
   // Surface
@@ -552,7 +556,7 @@ export const DIPLOMACY = {
 export const FREIGHT = {
   creditsPerUnit: 0.2,
   /** Cargo per trip for a "fixed" route (capped by the hold). */
-  amounts: [5, 10, 25, 50],
+  amounts: [5, 10, 25, 50, 100],
   /** Stock levels for a "keep" route: top the destination up to this. */
   keepLevels: [100, 250, 500, 2000],
   /** In-system hauls wait until they can carry at least this much (or all that is asked, if less). */
@@ -562,7 +566,6 @@ export const FREIGHT = {
   /** Routes allowed out of one colony. */
   perColony: 4,
 };
-/** Freighter hulls: built at any landed colony's shipyard, from orbital stock. Every new colony gets one (the colony ship's tender). */
 /** Warships: built at a colony's shipyard from orbital goods, they fly in stacks along FTL lanes (warships ignore
  *  blockades) and draw upkeep from their side's depots. See war.ts. */
 export const WARSHIP = {
@@ -903,11 +906,31 @@ export const GROUND = {
  *  factions), every month: with a trade pact both sides gain `exchange` research; without one, relations sour by `tension`. */
 export const SHARED = { exchange: 0.5, tension: 0.05 };
 
+/** The first freighter class: built at any landed colony's shipyard, from orbital stock. Every new colony gets one of the
+ *  newest class (the colony ship's tender). */
 export const FREIGHTER = { hold: 25, cost: { alloys: 30, minerals: 20 } as Partial<Stock>, buildMonths: 2 };
-/** Freighter hull types. The plain freighter is FREIGHTER; others need research. */
-export const HULLS = [
-  { id: "freighter", name: "Freighter", ...FREIGHTER },
-  { id: "bulk", name: "Bulk Hauler", hold: 60, cost: { alloys: 60, minerals: 40 } as Partial<Stock>, buildMonths: 3, tech: "bulk_haulers" },
+/** Freighter classes, oldest first (Tijmen 2026-12-24: "give freighters an upgrade path, each one replacing the next").
+ *  Research brings the next class: shipyards build only the newest one a side knows, and older ships refit into it by
+ *  themselves, one a month per colony as they dock at home, for `refit` from that depot (logistics.ts refitHulls).
+ *  Each class changes one thing you notice: the hold, then the time a lane takes, then getting through a war. */
+export interface HullDef {
+  id: string; name: string; hold: number; cost: Partial<Stock>; buildMonths: number;
+  /** The research that brings it (none: the first class). */
+  tech?: string;
+  /** What an older freighter pays to become one. */
+  refit: Partial<Stock>;
+  /** Months per lane (TRAVEL.perHop for the older classes). */
+  perHop: number;
+  /** Armoured: enemy warships don't stop or sink it, and it docks under a blockade from high orbit (not from low orbit). */
+  armoured?: boolean;
+  /** What is new about it, for its card. */
+  desc: string;
+}
+export const HULLS: HullDef[] = [
+  { id: "freighter", name: "Freighter", ...FREIGHTER, refit: {}, perHop: TRAVEL.perHop, desc: "Hauls goods between depots by itself" },
+  { id: "bulk", name: "Bulk Hauler", hold: 60, cost: { alloys: 60, minerals: 40 }, buildMonths: 3, tech: "bulk_haulers", refit: { alloys: 20 }, perHop: TRAVEL.perHop, desc: "More than twice the hold" },
+  { id: "clipper", name: "Jump Clipper", hold: 60, cost: { alloys: 80, minerals: 50 }, buildMonths: 3, tech: "jump_clippers", refit: { alloys: 30 }, perHop: TRAVEL.perHop / 2, desc: "Crosses lanes in half the time" },
+  { id: "ironclad", name: "Ironclad", hold: 120, cost: { alloys: 140, minerals: 80 }, buildMonths: 4, tech: "ironclads", refit: { alloys: 50 }, perHop: TRAVEL.perHop / 2, armoured: true, desc: "Twice the hold, and flies past enemy warships and through a high-orbit blockade" },
 ];
 
 /** Asteroid belts are mined by mining ships: built at a Space Shipyard like a freighter, then told to work a belt (or a

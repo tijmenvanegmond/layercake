@@ -465,7 +465,6 @@ export const SHIP_ART: Record<string, string[]> = {
     ".k.kchhgk",
     "kGGkkCck.",
     ".gg..kk.."],
-  // a freighter: a long cargo spine of containers in the side's colour, a cab up front
   // a freighter: the build card's cargo truck flying nose-right (Tijmen 2026-12-22: one sprite everywhere), a crate
   // box with the side's stripe, a cab with its window, thruster pods under it and the engine glowing at the back
   freighter: [
@@ -476,6 +475,41 @@ export const SHIP_ART: Record<string, string[]> = {
     "fkoOoOoOokhhhhSk",
     ".kkkkkkkkkkkkkk.",
     "..kSSk....kSSk.."],
+  // the next freighter classes (HULLS), the same truck growing up: a Bulk Hauler with two stacks of crates
+  bulk: [
+    "..kkkkkk.kkkkkk.....",
+    ".kooooookooooook....",
+    "fkoOoOoOkoOoOoOk....",
+    "Fkooooookooooookkkk.",
+    "FkccccccccccccckhbSk",
+    "FkoooooookoooookhbSk",
+    "fkoOoOoOkoOoOoOkhhSk",
+    ".kkkkkkkkkkkkkkkkkk.",
+    "..kSSSk.kSSk..kSSk.."],
+  // a Jump Clipper: a slim nose and two big engine pods for the short jump
+  clipper: [
+    "..kSSk................",
+    ".kssssk.kkkkkkk.......",
+    "FkkkkkkkoOoOoOokkk....",
+    "fFkccccccccccccchhkkk.",
+    "FFkCcccccccccccckhbbhk",
+    "fFkkkkkkooooooookhhhk.",
+    "FkkkkkkkoOoOoOokkkk...",
+    ".kssssk.kkkkkkk.......",
+    "..kSSk................"],
+  // an Ironclad: the crates shut away behind riveted steel plates
+  ironclad: [
+    "....kkkk....kkkk.........",
+    "..kkSssSkkkkSssSkkkk.....",
+    ".kSssssssssssssssssSkk...",
+    "FkshkshkshkshkshkshkshSk.",
+    "fFkssssssssssssssssshbbSk",
+    "FFkccccccccccccccccckhbbk",
+    "FFkCCCCCCCCCCCCCCCCckhhSk",
+    "fFkSsSsSsSsSsSsSsSsSkSSk.",
+    "FkSkSSkSSkSSkSSkSSkSSSk..",
+    ".kkSSSSSSSSSSSSSSSSkkk...",
+    "...kmmmk..kmmmk..kk......"],
   // a survey ship (it charts whole systems): a slim scout with a big dish on its nose
   survey: [
     "......kk..",

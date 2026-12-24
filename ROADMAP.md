@@ -612,3 +612,9 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Transports now leave 14 months of food in the depot above the landing, on top of the 6 the pods bring. Freighters feed armies before anything else, and keep enough food on the way for the length of the trip.
 - Hold low orbit and your army eats. Lose it and the army lives on what is on the ground, then starves. Rivals play by the same rules.
 - Troops in the field show their months of food left, and the alerts warn a year ahead with what is stopping the freighters.
+
+## Freighters have an upgrade path (2026-12-24)
+- Tijmen: "lets give freighters an upgrade path, each one replacing the next".
+- Four classes, each with one change you notice: Freighter (hold 25), Bulk Hauler (hold 60), Jump Clipper (lanes in half the time), Ironclad (hold 120, flies past enemy warships and through a high-orbit blockade). Two new techs, Jump Clippers and Ironclads, follow Bulk Haulers.
+- Shipyards build only the newest class. Older freighters refit by themselves, one a month per colony as they dock at home, for a little alloys from that depot. Rivals use the same rules.
+- A blockade from low orbit still stops everything, so an Ironclad line can be cut by coming down.
