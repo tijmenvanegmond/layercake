@@ -7,10 +7,10 @@ import type { Push } from "./cam.ts";
 import { cams, setCam, settle, stageBox } from "./camera.ts";
 import { sfx } from "./fx.ts";
 import { systemXY } from "./galaxy.ts";
-import { openPlanet, showSystem } from "./input.ts";
+import { openGate, openPlanet, showSystem } from "./input.ts";
 import { closeMenu } from "./menu.ts";
 import { render } from "./render.ts";
-import { ui } from "./state.ts";
+import { gateOpen, ui } from "./state.ts";
 import { planetPos, renderSystem } from "./system.ts";
 import { $, galaxySvg, sysSvg } from "./util.ts";
 
@@ -52,6 +52,7 @@ function zoomBy(f: number, cx: number, cy: number) {
 function levelOut() {
   closeMenu();
   if (ui.view === "planet" && ui.colony !== null) { showSystem(sysOf(ui.colony)); sfx.click(); return true; }
+  if (gateOpen() !== null) { showSystem(ui.at); sfx.click(); return true; }
   if (ui.view === "system") { ui.view = "galaxy"; ui.gsel = ui.at; sfx.click(); return true; }
   return false;
 }
@@ -84,6 +85,9 @@ function levelIn(cx: number, cy: number) {
     return true;
   }
   if (ui.view === "system") {
+    if (gateOpen() !== null) return false;
+    const j = hit?.closest("[data-jump]");
+    if (j && openGate(Number(j.getAttribute("data-jump")))) { sfx.click(); return true; }
     const el = hit?.closest("[data-planet]");
     const k = el ? Number(el.getAttribute("data-planet"))
       : nearest(ui.sys.planets.map((p, k) => [k, p.kind === "belt" ? [-1e9, -1e9] : planetPos(k)]), viewPoint(sysSvg, cx, cy), 60);

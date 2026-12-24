@@ -7,7 +7,7 @@ import type { GameState } from "../rules/types.ts";
 import { centerOf, wholePath } from "./feedback.ts";
 import { banner, burst, flashPath, floatText, ring, sfx, shake } from "./fx.ts";
 import { systemXY } from "./galaxy.ts";
-import { ui } from "./state.ts";
+import { gateOpen, ui } from "./state.ts";
 import { planetPos } from "./system.ts";
 import { ang, fmt, fresh, ORBIT_R0, xy } from "./util.ts";
 import { fleetAnchor, holderColor } from "./war.ts";
@@ -26,14 +26,14 @@ function flightAt(e: Empire, f: Flight): Pt | null {
   const t = Math.min(1, Math.max(0, (e.month - f.depart) / Math.max(1, f.arrive - f.depart)));
   const a = sysOf(f.from), b = sysOf(f.to);
   if (ui.view === "galaxy") { const p = systemXY(a), q = systemXY(b); return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]; }
-  if (ui.view === "system" && a === ui.at && b === ui.at) { const p = planetPos(idxOf(f.from)), q = planetPos(idxOf(f.to)); return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]; }
-  if (ui.view === "system" && (a === ui.at || b === ui.at)) return planetPos(idxOf(a === ui.at ? f.from : f.to));
+  if (ui.view === "system" && gateOpen() === null && a === ui.at && b === ui.at) { const p = planetPos(idxOf(f.from)), q = planetPos(idxOf(f.to)); return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]; }
+  if (ui.view === "system" && gateOpen() === null && (a === ui.at || b === ui.at)) return planetPos(idxOf(a === ui.at ? f.from : f.to));
   return null;
 }
 /** Where a system's fleet of `side` (index k in the side list) is drawn on the open map. */
 function fleetAt(sideId: string, k: number, s: number): Pt | null {
   if (ui.view === "galaxy") return galaxySpot(s, k);
-  if (ui.view === "system" && s === ui.at) return fleetAnchor(sideId, s, k);
+  if (ui.view === "system" && gateOpen() === null && s === ui.at) return fleetAnchor(sideId, s, k);
   return null;
 }
 
@@ -70,7 +70,7 @@ export function warFeedback(was: Empire, now: Empire) {
       const lost = LIFTABLE.reduce((t, k) => t + Math.max(0, o.state.orbitStock[k] - c.state.orbitStock[k]), 0);
       if (lost < 1) continue;
       let p: Pt | null = null;
-      if (ui.view === "system" && sysOf(c.planet) === ui.at) p = planetPos(idxOf(c.planet));
+      if (ui.view === "system" && gateOpen() === null && sysOf(c.planet) === ui.at) p = planetPos(idxOf(c.planet));
       else if (ui.view === "planet" && ui.colony === c.planet) p = xy(ORBIT_R0, ang(8, (now.month * 3) % 8));
       if (!p) continue;
       burst(p[0], p[1], "#ffcf6b", 10, 30); burst(p[0], p[1], "#ff6b6b", 6, 22);

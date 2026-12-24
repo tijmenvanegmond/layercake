@@ -1,20 +1,20 @@
 // Ships under way on the maps, redrawn several times a second between months so they glide: out from their planet to
 // the jump point, along the lane, across each system on the way (jump point to jump point) and in to their planet.
-// The trips come from ../rules/nav.ts; this only places them. Jump points on the system map are drawn here too.
+// The trips come from ../rules/nav.ts; this only places them. A gate's own view (gates.ts) shows the ships near it.
 import { LAYERS, NAV } from "../rules/data.ts";
 import { RIVAL_BY_ID } from "../rules/empire.ts";
 import type { Flight } from "../rules/empire.ts";
-import { gateAt, idxOf, laneNeighbours, planetOf, sysOf } from "../rules/galaxy.ts";
-import { holderColor } from "./war.ts";
+import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
 import { jumpAngle, navAt, navSegs } from "../rules/nav.ts";
 import type { NavPoint, Seg } from "../rules/nav.ts";
-import { GATE, TRAVEL } from "../rules/data.ts";
+import { TRAVEL } from "../rules/data.ts";
 import { armed, classOf, layerOf, maxHp, overPlanet, tripOf } from "../rules/war.ts";
 import { fleetPower } from "../rules/navy.ts";
 import type { Warship } from "../rules/war.ts";
 import { civKey, flightText, flights } from "./fleet.ts";
 import { systemXY } from "./galaxy.ts";
-import { clock, ui } from "./state.ts";
+import { crossing, inGateView, jumpXY, lineUp, MAP_R, turnGates } from "./gates.ts";
+import { clock, gateOpen, ui } from "./state.ts";
 import { planetPos } from "./system.ts";
 import { chargeGlow, fleetMarker, shipIcon } from "./fleetart.ts";
 import { refreshPlan } from "./command.ts";
@@ -33,11 +33,9 @@ const lerp = (a: XY, b: XY, t: number): XY => [a[0] + (b[0] - a[0]) * t, a[1] + 
 const deg = (a: XY, b: XY) => (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
 const f1 = (v: number) => v.toFixed(1);
 
-/** A jump point on the system map: on the rim, toward the system its lane leads to. */
-export const jumpXY = (s: number, toward: number, r = NAV.jumpR): XY => { const a = jumpAngle(ui.empire.galaxy, s, toward); return [CX + Math.cos(a) * r, CY + Math.sin(a) * r]; };
-/** Where a point of a trip is drawn on system s's map. */
-function sysPoint(s: number, p: NavPoint, other: NavPoint): XY {
-  if (p.kind === "jump") return jumpXY(s, p.toward);
+/** Where a point of a trip is drawn on system s's map. `way`: ships go into a gate from here ("in") or came out of one. */
+function sysPoint(s: number, p: NavPoint, other: NavPoint, way?: "in" | "out"): XY {
+  if (p.kind === "jump") return way ? lineUp(s, p.toward, way) : jumpXY(s, p.toward);
   if (p.planet !== undefined && sysOf(p.planet) === s) return planetPos(idxOf(p.planet));
   // somewhere typical, on the side the trip comes from or goes to
   return other.kind === "jump" ? jumpXY(s, other.toward, NAV.typicalR) : [CX + NAV.typicalR, CY];
@@ -57,7 +55,16 @@ function place(plan: { segs: Seg[]; total: number }, depart: number, arrive: num
   const { seg, f } = at;
   if (ui.view === "system") {
     if (seg.sys !== ui.at) return null;
-    const a = sysPoint(ui.at, seg.a, seg.b), b = sysPoint(ui.at, seg.b, seg.a);
+    const i = plan.segs.indexOf(seg);
+    if (gateOpen() !== null) {
+      const xy = inGateView(plan.segs, i, f), next = xy && (inGateView(plan.segs, i, Math.min(1, f + 0.02)) ?? xy), was = xy && (inGateView(plan.segs, i, Math.max(0, f - 0.02)) ?? xy);
+      return xy && { xy, a: xy, heading: deg(was!, next!), seg };
+    }
+    if (seg.gate && seg.a.kind === "jump") {
+      const mid = jumpXY(ui.at, seg.a.toward), on = (t: number) => crossing(ui.at, (seg.a as { toward: number }).toward, seg.gate!, t, mid, MAP_R);
+      return { xy: on(f), a: on(0), heading: deg(on(Math.max(0, f - 0.02)), on(Math.min(1, f + 0.02))), seg };
+    }
+    const a = sysPoint(ui.at, seg.a, seg.b, plan.segs[i - 1]?.gate), b = sysPoint(ui.at, seg.b, seg.a, plan.segs[i + 1]?.gate);
     return { xy: lerp(a, b, f), a, heading: deg(a, b), seg };
   }
   if (seg.sys === null) {
@@ -137,6 +144,7 @@ const note = (sd: Side, list: readonly Warship[], xy: XY) => { if (sd.id === "pl
 
 /** Warships parked: one badge per side per system on the galaxy map, one marker per side per planet on a system map. */
 function parked(items: Item[]) {
+  if (gateOpen() !== null) return; // nobody holds station at a gate
   for (const sd of sides()) {
     const groups = new Map<number, Warship[]>();
     for (const w of sd.ws) {
@@ -168,7 +176,7 @@ function haulerMarks(items: Item[]) {
   const groups = new Map<string, Hauler[]>(), away = new Map<string, Hauler[]>();
   for (const x of haulers()) {
     if (!inOrbit(x)) { const k = `${x.side}>${x.at.planet}>${x.at.to}>${x.at.arrive}`; away.set(k, [...(away.get(k) ?? []), x]); continue; }
-    if (ui.view === "system" && sysOf(x.at.planet) !== ui.at) continue;
+    if (ui.view === "system" && (sysOf(x.at.planet) !== ui.at || gateOpen() !== null)) continue;
     const key = `${x.side}|${ui.view === "galaxy" ? sysOf(x.at.planet) : x.at.planet}`;
     groups.set(key, [...(groups.get(key) ?? []), x]);
   }
@@ -211,11 +219,11 @@ function warships(items: Item[]) {
         items.push({ key: `w${sd.id}:${key}`, xy: at.xy, inner: fleetMarker({ ships: list, color: sd.color, heading: at.heading, title: `${sd.name}${names.length ? ` (${names.join(", ")})` : ""}: ${where}, there in ${left} months · hull ${hull(list)}${sd.id === "player" ? " · click to pick" : ""}`,
           attrs: efleet(sd, list), sel: hasPicked(sd, list), hostile: sd.war, style: ui.view === "galaxy" ? "badge" : "full", scale: 2, label: ui.view === "system" ? names[0] : undefined }) });
         note(sd, list, at.xy);
-        pts = ui.view === "galaxy" ? [at.xy, ...ahead(path, at.seg).map(systemXY)] : [at.xy, sysPoint(ui.at, at.seg.b, at.seg.a)];
+        pts = ui.view === "galaxy" ? [at.xy, ...ahead(path, at.seg).map(systemXY)] : gateOpen() !== null || at.seg.gate ? [] : [at.xy, sysPoint(ui.at, at.seg.b, at.seg.a)];
         if (sd.id === "player" && ui.view === "galaxy" && w.fleet !== undefined && !courses.has(w.fleet)) courses.set(w.fleet, pts);
         if (pts.length < 2) continue;
       } else {
-        if (sd.id !== "player" && !known(w.at)) continue;
+        if ((sd.id !== "player" && !known(w.at)) || gateOpen() !== null) continue;
         if (ui.view === "galaxy") { if (w.at === to) continue; pts = path.map(systemXY); }
         else if (w.at === ui.at) pts = [planetPos(idxOf(overPlanet(w))), w.at === to && w.dest !== undefined ? planetPos(idxOf(w.dest)) : jumpXY(w.at, path[1] ?? to)];
         else continue;
@@ -249,7 +257,7 @@ function miners(items: Item[]) {
         continue;
       }
       const p = m.to ?? m.at;
-      if (ui.view !== "system" || sysOf(p) !== ui.at || planetOf(g, p)?.kind === "belt") continue;
+      if (ui.view !== "system" || gateOpen() !== null || sysOf(p) !== ui.at || planetOf(g, p)?.kind === "belt") continue;
       const k = rest.get(p) ?? 0, a = -2.2 + k * 0.55, [x, y] = planetPos(idxOf(p)), r = 30 + (k % 2) * 8;
       rest.set(p, k + 1);
       items.push({ key: `m${sd.id}:${m.id}`, xy: [x + Math.cos(a) * r, y + Math.sin(a) * r], inner: minerArt(sd.color, (a * 180) / Math.PI + 90, loaded, sel, attrs, title) });
@@ -277,7 +285,7 @@ function orbiting(items: Item[]) {
       items.push({ key: `d${d.id}`, xy: at.xy, inner: mark(civ, at.heading, `Survey drone ${d.id} → ${planetOf(g, d.trip.to)?.name ?? "?"}, ${Math.max(0, d.trip.arrive - month)} months · click to pick`) });
       continue;
     }
-    if (ui.view !== "system" || sysOf(d.planet) !== ui.at) continue;
+    if (ui.view !== "system" || gateOpen() !== null || sysOf(d.planet) !== ui.at) continue;
     const k = rest.get(d.planet) ?? 0, a = 2.4 + k * 0.5, [x, y] = planetPos(idxOf(d.planet)), r = 34 + (k % 2) * 6;
     rest.set(d.planet, k + 1);
     items.push({ key: `d${d.id}`, xy: [x + Math.cos(a) * r, y + Math.sin(a) * r], inner: mark(civ, (a * 180) / Math.PI + 90, `Survey drone ${d.id} over ${planetOf(g, d.planet)?.name ?? "?"}, battery ${Math.floor(d.ship.battery)} · click to pick, right-click a planet to send it`) });
@@ -285,38 +293,11 @@ function orbiting(items: Item[]) {
   return lines;
 }
 
-/** A jump gate drawn in pixels: a ring of 16 squares round the jump point, in its builder's colour, dark inside. */
-export function gateArt(x: number, y: number, color: string) {
-  let out = `<circle class="gate-core" cx="${f1(x)}" cy="${f1(y)}" r="7"/>`;
-  for (let k = 0; k < 16; k++) {
-    const a = (k / 16) * 2 * Math.PI, px = Math.round(x + Math.cos(a) * 11 - 2), py = Math.round(y + Math.sin(a) * 11 - 2);
-    out += `<rect x="${px}" y="${py}" width="4" height="4" fill="${k % 4 === 0 ? "#fff3d6" : color}"/>`;
-  }
-  return `<g class="gate-art">${out}</g>`;
-}
-/** The system map's jump points: one per lane, on the rim toward the system it leads to; a gate where one is built
- *  (one-way: out of this system), else a dashed marker for the slow way. */
-export function jumpPoints(s: number) {
-  const g = ui.empire.galaxy;
-  return laneNeighbours(g, s).map((n) => {
-    const [x, y] = jumpXY(s, n), [lx, ly] = jumpXY(s, n, NAV.jumpR - 30), name = known(n) ? sname(n) : "?", to = known(n) ? sname(n) : "an unsurveyed system";
-    const here = gateAt(g, s, n), far = gateAt(g, n, s), open = !!here;
-    const job = ui.empire.yards.find((y) => y.kind === "gate" && y.target === n && sysOf(y.planet) === s);
-    const who = (by: string) => (by === "player" ? "yours" : `the ${RIVAL_BY_ID[by]?.name ?? "rivals"}'`);
-    const slow = "years to fly";
-    const state = (here ? `jump gate (${who(here.by)}): to ${to} in ${GATE.lane} month` : job ? `jump gate being built (${job.left} months). Until then ${to} is ${slow}` : `no jump gate: ${to} is ${slow}. Build one at a shipyard in this system (Yard)`)
-      + (far ? `. The gate on the far side (${who(far.by)}) brings ships in` : here ? `. No gate on the far side: the way back is ${slow}` : "");
-    return `<g class="jump ${known(n) ? "" : "dim"} ${open ? "open" : "shut"}" data-jump="${n}"><circle class="jump-hit" cx="${f1(x)}" cy="${f1(y)}" r="18"/>`
-      + (here ? gateArt(x, y, holderColor(here.by)) : `<rect class="jump-gate" x="${f1(x - 6)}" y="${f1(y - 6)}" width="12" height="12" transform="rotate(45 ${f1(x)} ${f1(y)})"/>`)
-      + `<text class="jump-name" x="${f1(lx)}" y="${f1(ly + 4)}">${name}</text>`
-      + `<title>Jump point, ${state}${ui.fleet !== null || ui.army !== null ? ". Right-click to send the picked fleet or army there" : ". Click twice to go through"}</title></g>`;
-  }).join("");
-}
-
 /** The moving layer of the map in view (galaxy or system): call after each render, and a few times a second.
  * Only the markers' positions change between frames, so the DOM (and any tooltip on it) stays when nothing else does. */
 export function renderMovers() {
   if (ui.view === "planet") return;
+  turnGates();
   const el = document.getElementById(ui.view === "galaxy" ? "gmovers" : "smovers");
   if (!el) return;
   spots.clear(); courses.clear();
@@ -324,7 +305,8 @@ export function renderMovers() {
   const lines = civilians(items) + haulerMarks(items) + warships(items) + miners(items) + orbiting(items);
   parked(items);
   const sig = lines + items.map((i) => `${i.key}|${i.inner}`).join("");
-  const at = (xy: XY) => `translate(${f1(xy[0])} ${f1(xy[1])})`;
+  const big = gateOpen() !== null ? " scale(1.8)" : ""; // close up, the ships are bigger too
+  const at = (xy: XY) => `translate(${f1(xy[0])} ${f1(xy[1])})${big}`;
   if (el.getAttribute("data-sig") !== sig) {
     el.innerHTML = `<g class="mv-lines">${lines}</g>` + items.map((i) => `<g class="mv" transform="${at(i.xy)}">${i.inner}</g>`).join("");
     el.setAttribute("data-sig", sig);

@@ -667,3 +667,11 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Rivals still open a gate road to you before they threaten war. Late, one that knows the Jump Drive and has the fuel can come without a road: you get the news a month ahead.
 - My calls (reversible): gates cost no fuel, a jump can't be intercepted (only shot at while it charges), jumping inside a system isn't a thing, stopping a charging jump loses the fuel.
 - Saves (v43): everything on its way arrives in the month it would have.
+
+## Jump gates are rings you fly through (2026-12-24)
+- Tijmen: "make the jump gate structures, maybe special building free ringworld? Were ships must travel trough it (from out side orbit to inside, to the other gateway point."
+- A gate is now an empty ringworld at the jump point. Every ship (yours, rivals', freighters) lines up in the orbit outside, goes in through the opening, round the inside, and leaves through the light in the middle. It comes out of the light at the far end and through the opening to the outside orbit there.
+- Click a picked gate (or zoom into it) to look at it close up: the ships going through, who comes next, and a click on the light shows the far end. While a shipyard builds one you see the ring close.
+- My calls (reversible): same price, still one month and free, still one-way. The far end without a gate has a small exit (four buoys): ships come out there, none go in, and a gate built there makes the lane two-way.
+- Saves: nothing to convert, old gates are rings right away and ships under way keep their months.
+- Not yet: holding, blockading or capturing a gate.

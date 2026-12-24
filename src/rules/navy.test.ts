@@ -410,9 +410,9 @@ test("system navigation: out to the jump point, along the lane, across each syst
   const { e, a } = richColony();
   const [home, next, far] = line(e, sysOf(a));
   const { segs, total } = navSegs(e.galaxy, [home, next, far], a, pid(far, 0));
-  assert.deepEqual(segs.map((s) => s.sys), [home, null, next, null, far]);
-  assert.equal(segs[2].a.kind, "jump");
-  assert.ok(segs[2].t1 > segs[2].t0, "crossing the middle system takes time");
+  assert.deepEqual(segs.map((s) => [s.sys, s.gate]), [[home, undefined], [home, "in"], [next, "out"], [next, undefined], [next, "in"], [far, "out"], [far, undefined]]);
+  assert.equal(segs[3].a.kind, "jump");
+  assert.ok(segs[3].t1 > segs[3].t0, "crossing the middle system takes time");
   assert.ok(Math.abs(total - segs[segs.length - 1].t1) < 1e-9);
   // a cruiser is slower than a frigate on the same trip
   assert.ok(navSegs(e.galaxy, [home, next], a, undefined, [{ cls: "cruiser" }]).total > navSegs(e.galaxy, [home, next], a).total);

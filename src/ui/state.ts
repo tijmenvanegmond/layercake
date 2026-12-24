@@ -601,6 +601,8 @@ export const ui = {
   selected: null as number | null,
   /** System picked on the galaxy map. */
   gsel: null as number | null,
+  /** The jump gate looked at close up: the one in system `at` toward `toward` (read it with gateOpen). */
+  gate: null as { at: number; toward: number } | null,
   /** The fleet picked in the outliner: right-clicks on the maps give it orders. */
   fleet: null as number | null,
   /** The mining ship picked in the outliner or on the map: right-clicks give it jobs. */
@@ -681,7 +683,7 @@ ui.over = gameOver(ui.empire);
 /** Start over in a fresh system. */
 export function resetEmpire(seed: number) {
   ui.empire = newEmpire(seed); spare = null;
-  Object.assign(ui, { menu: null, preview: null, colony: null, at: 0, selected: null, gsel: null, view: "system", won: false, pinned: null, tool: null, over: null, drop: null, fleet: null, miner: null, stack: null });
+  Object.assign(ui, { menu: null, preview: null, colony: null, at: 0, selected: null, gsel: null, view: "system", won: false, pinned: null, tool: null, over: null, drop: null, fleet: null, miner: null, stack: null, gate: null });
   try { localStorage.removeItem(CHECK_KEY); localStorage.removeItem(BACK_KEY); } catch { /* storage blocked */ }
 }
 
@@ -726,7 +728,7 @@ function play(s: Save) {
   ui.empire = s.empire; spare = null; wild.clear();
   const c = s.colony !== null && colonyOn(s.empire, s.colony) ? s.colony : s.empire.colonies[0]?.planet ?? null;
   Object.assign(ui, { colony: c, menu: null, preview: null, pinned: null, tool: null, over: gameOver(s.empire), drop: null, fleet: null, miner: null, stack: null, speed: 0,
-    won: false, gsel: null, army: null, view: c === null ? "system" : "planet", at: c === null ? 0 : sysOf(c), selected: c === null ? null : idxOf(c) });
+    won: false, gsel: null, gate: null, army: null, view: c === null ? "system" : "planet", at: c === null ? 0 : sysOf(c), selected: c === null ? null : idxOf(c) });
 }
 
 /** The galaxy clock runs once anything is happening: a landed colony, a ship in flight or spooling up, a ship on the slipway. */
@@ -765,3 +767,6 @@ export function actionFor(t: Tool, target: Target | null): Action | null {
 }
 export const sameTarget = (a: Target | null, b: Target | null) => JSON.stringify(a) === JSON.stringify(b);
 export const hoverBlock = () => (ui.hover && ui.hover.level === undefined ? ui.hover.block : null);
+
+/** The system the gate in view leads to, or null when no gate is in view (it closes by itself when you look elsewhere). */
+export const gateOpen = () => (ui.view === "system" && ui.selected === null && ui.gate?.at === ui.at ? ui.gate.toward : null);

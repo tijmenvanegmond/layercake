@@ -5,7 +5,8 @@ import type { Route } from "../rules/logistics.ts";
 import { haulerName } from "./haulers.ts";
 import { hostOf, quote } from "../rules/trade.ts";
 import { fleetsPanel, forcesPanel, systemPlan } from "./command.ts";
-import { jumpPoints, renderMovers } from "./movers.ts";
+import { gatePanel, gateScene, jumpPoints } from "./gates.ts";
+import { renderMovers } from "./movers.ts";
 import { shipTo } from "./fleet.ts";
 import { fleetTime, overPlanet } from "../rules/war.ts";
 import { FREIGHT, STARS, SYSTEM } from "../rules/data.ts";
@@ -14,7 +15,7 @@ import { idxOf, laneNeighbours, pid, planetOf, sysOf } from "../rules/galaxy.ts"
 import { orbitSpan } from "../rules/nav.ts";
 import { CLASS_BY_ID, LIFTABLE, shownGoods, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { GameState, Resource, SystemPlanet } from "../rules/types.ts";
-import { ui, viewable } from "./state.ts";
+import { gateOpen, ui, viewable } from "./state.ts";
 import type { SideTab } from "./state.ts";
 import { cams, moving } from "./camera.ts";
 import { beltPanel, beltShips } from "./bodies.ts";
@@ -67,7 +68,13 @@ const openHint = (k: number) =>
   k === ui.selected && (colonyOn(ui.empire, pid(ui.at, k)) || viewable(ui.sys.planets[k])) ? ". Click again to go in" : "";
 
 export function renderSystem() {
-  const star = STAR_BY_ID[ui.sys.star];
+  const star = STAR_BY_ID[ui.sys.star], gate = gateOpen();
+  if (gate !== null) { // close up at one of its jump gates
+    sysSvg.innerHTML = `<defs><radialGradient id="gsun"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="${star.color}"/><stop offset="1" stop-color="${star.color}" stop-opacity="0"/></radialGradient></defs>`
+      + gateScene(ui.at, gate) + `<g id="smovers"></g>`;
+    renderMovers();
+    return;
+  }
   const lum = Math.sqrt(star.luminosity);
   const [z0, z1] = [auR(SYSTEM.temperate[0] * lum), auR(SYSTEM.temperate[1] * lum)];
   let out = `<defs><radialGradient id="sun"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="${star.color}"/><stop offset="1" stop-color="${star.color}" stop-opacity="0"/></radialGradient>`
@@ -312,7 +319,9 @@ export function renderSystemSide() {
   setHtml("logistics", systemOrbitLine(ui.at) + (ours !== null ? freightPanel(ours) : ""));
   let html = "";
   const p = ui.selected !== null ? ui.sys.planets[ui.selected] : null;
-  if (!p) html = ui.empire.colonies.length ? `<h3>${ui.sys.name}</h3>${whosHere()}`
+  const gate = gateOpen();
+  if (gate !== null) html = gatePanel(ui.at, gate);
+  else if (!p) html = ui.empire.colonies.length ? `<h3>${ui.sys.name}</h3>${whosHere()}`
     : `<h3>Pick a world</h3><div>Your colony ship waits at ${ui.sys.name}. Click a planet to look at it, then send the ship. Temperate worlds (inside the faint green band) are the easiest start; hot and cold ones have harsher terrain and richer ore.</div>`;
   else {
     const k = ui.selected!, id = pid(ui.at, k);
