@@ -573,7 +573,7 @@ export const ui = {
   civ: null as string | null,
   /** The ship menu's Scrap was clicked once: a second click scraps that ship. */
   scrapArm: null as number | null,
-  /** Forces tab sections folded shut (Ships in flight and Elsewhere start folded: they can hold many ships). */
+  /** Fleets and Forces tab sections folded shut (Ships in flight and Elsewhere start folded: they can hold many ships). */
   folded: new Set<string>(["ships", "elsewhere"]),
   /** The menu whose ⋯ (rare options) is open, by key, if any. */
   more: null as string | null,
@@ -603,12 +603,12 @@ export const ui = {
   /** How the ring is drawn: pixel art bent round the planet (or the classic solid bands), and whether the sun
    *  moves round it. Kept apart from the save, like the sound setting. */
   art: loadArt(),
-  /** Which side-panel tab the planet and system views show ("military" is Forces, in every view). */
+  /** Which side-panel tab the planet and system views show ("fleets": shipyard and ships, "military": troops). */
   tab: "colony" as SideTab,
   /** The options popover (sound, ring style, new game) is open. */
   opts: false,
   /** Which side-panel tab the galaxy view shows. */
-  gtab: "military" as GalaxyTab,
+  gtab: "fleets" as GalaxyTab,
   /** The alerts tray is open. */
   tray: false,
   /** The keys overlay is open. */
@@ -616,10 +616,10 @@ export const ui = {
   /** The game is over (you lost every colony, or every rival is gone): the end screen shows and the clock stops. */
   over: null as Outcome | null,
 };
-export type GalaxyTab = "factions" | "trade" | "military" | "freight";
-export type SideTab = "colony" | "yard" | "military" | "logistics";
-/** The side tabs in order, for the Q W E R Y keys. On the system map a picked colony shows the middle three. */
-export const SIDE_TABS: SideTab[] = ["colony", "yard", "military", "logistics"];
+export type GalaxyTab = "factions" | "fleets" | "military" | "freight" | "trade";
+export type SideTab = "colony" | "fleets" | "military" | "logistics";
+/** The side tabs in order, for the Q W E R keys. */
+export const SIDE_TABS: SideTab[] = ["colony", "fleets", "military", "logistics"];
 
 function loadArt(): { pixel: boolean; night: boolean } {
   const fresh = { pixel: true, night: false };

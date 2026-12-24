@@ -403,11 +403,11 @@ document.addEventListener("keydown", (e) => {
   if (k === "N") { ui.tray = !ui.tray; sfx.click(); render(); return; }
   if (k === "F") { cycleFleet(); render(); return; }
   if (k === "Z") { const what = zoomTarget(); if (what) { zoomTo(what); sfx.click(); render(); } return; }
-  const tabKey = ["Q", "W", "E", "R"].indexOf(k);
-  // the side panel's tabs: Q W E R (Y), with Forces on E and Freight on R in every view
-  if (tabKey >= 0 && tabKey < 4 && ui.view === "galaxy") { ui.gtab = (["factions", "trade", "military", "freight"] as const)[tabKey]; sfx.click(); render(); return; }
-  if (tabKey >= 0 && ui.view === "planet" && ui.state.phase === "colony" && !ui.foreign) { ui.tab = SIDE_TABS[tabKey]; sfx.click(); render(); return; }
-  if ((tabKey === 0 || tabKey === 2) && ui.view === "planet") { ui.tab = SIDE_TABS[tabKey]; sfx.click(); render(); return; }
+  const tabKey = ["Q", "W", "E", "R", "Y"].indexOf(k);
+  // the side panel's tabs: Q W E R (and Y, Trade on the galaxy map): Fleets on W, Forces on E, Freight on R in every view
+  if (tabKey >= 0 && ui.view === "galaxy") { ui.gtab = (["factions", "fleets", "military", "freight", "trade"] as const)[tabKey]; sfx.click(); render(); return; }
+  if (tabKey >= 0 && tabKey < 4 && ui.view === "planet" && ui.state.phase === "colony" && !ui.foreign) { ui.tab = SIDE_TABS[tabKey]; sfx.click(); render(); return; }
+  if (tabKey >= 0 && tabKey <= 2 && ui.view === "planet") { ui.tab = SIDE_TABS[tabKey]; sfx.click(); render(); return; }
   if (tabKey >= 0 && tabKey <= 3 && ui.view === "system") { ui.tab = SIDE_TABS[tabKey]; sfx.click(); render(); return; }
   if (e.key === " ") { e.preventDefault(); if (clockRuns()) { ui.speed = ui.speed ? 0 : 1; sfx.click(); render(); } return; }
   if (e.key === "Tab" && ui.empire.colonies.length) { e.preventDefault(); cycleView(); render(); return; }
@@ -441,7 +441,7 @@ document.addEventListener("click", (e) => {
   } else if (el.dataset.alt && ui.state.ship) { const low = el.dataset.alt === "low"; if (ui.state.ship.low !== low) doAction({ kind: "altitude", low }); }
   else if (el.dataset.speed) { ui.speed = Number(el.dataset.speed); sfx.click(); }
   else if (el.dataset.tab) { ui.tab = el.dataset.tab as SideTab; sfx.click(); }
-  else if (el.dataset.goyard !== undefined) { ui.tab = "yard"; sfx.click(); }
+  else if (el.dataset.goyard !== undefined) { ui.tab = "fleets"; sfx.click(); }
   else if (el.dataset.gtab) { ui.gtab = el.dataset.gtab as GalaxyTab; sfx.click(); }
   else if (el.dataset.tray !== undefined) { ui.tray = !ui.tray; ui.opts = false; sfx.click(); }
   else if (el.dataset.copylog) { const k = el.dataset.copylog; void copyLog(k === "all" ? toastLog.slice() : [toastLog[Number(k)]].filter(Boolean)); return; }
@@ -525,7 +525,7 @@ document.addEventListener("click", (e) => {
     if (why) { sfx.error(); toast(why, "bad"); }
     else { ui.empire = survey(ui.empire, from, target); save(); sfx.scan(); toast(`🛰 Survey drone ${slipNote(from)}, then flies there (${travelTime(ui.empire.galaxy, from, droneGoal(ui.empire, target))} months)`, "good"); }
   }
-  else if (el.dataset.planet) { if (el.dataset.yardpick !== undefined) ui.tab = "yard"; pickPlanet(Number(el.dataset.planet)); return; }
+  else if (el.dataset.planet) { if (el.dataset.yardpick !== undefined) ui.tab = "fleets"; pickPlanet(Number(el.dataset.planet)); return; }
   else if (el.dataset.placeyard) { viewColony(Number(el.dataset.placeyard)); ui.tab = "colony"; pickTool({ kind: "orbital", id: "shipyard" }); }
   else if (el.dataset.colonize !== undefined && ui.selected !== null) colonize(ui.selected);
   else if (el.dataset.goto !== undefined) { viewColony(pid(ui.at, ui.selected!)); sfx.click(); }

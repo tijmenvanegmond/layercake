@@ -1,4 +1,4 @@
-// Commanding fleets and armies, the way a grand-strategy player expects: pick one in the Forces tab (every fleet and
+// Commanding fleets and armies, the way a grand-strategy player expects: pick one in the Fleets or Forces tab (every fleet and
 // army, with what it is doing), then right-click on the maps. Right-click a system, a planet or an orbit layer to move
 // there (Shift adds a waypoint after the others), right-click an enemy fleet to hunt it down. The picked fleet's path
 // is drawn with an ETA at each stop, and the mouse shows where a move would go and how long it takes.
@@ -83,10 +83,10 @@ export function carriersOf(planet: number): Fleet[] {
 }
 
 // ------------------------------------------------------------------ orders from the maps
-/** Picking something shows it in the Forces tab, its section unfolded (the row opens in place). Picking never moves
+/** Picking something shows it in its tab (Forces for armies, Fleets for every ship), its section unfolded (the row opens in place). Picking never moves
  *  the camera (Tijmen 2026-12-16): the Zoom to button (or Z) goes there. */
 export function showForces(section: string) {
-  ui.tab = "military"; ui.gtab = "military"; ui.folded.delete(section);
+  ui.tab = ui.gtab = section === "armies" ? "military" : "fleets"; ui.folded.delete(section);
 }
 /** Pick a fleet (or nothing). */
 export function pickFleet(id: number | null) {
@@ -198,25 +198,34 @@ const ownHere = (c: NonNullable<Ctx>) => ui.empire.colonies.filter((x) => landed
 interface ORow { kind: "fleets" | "armies" | "mining" | "ships"; html: string; near: boolean; picked: boolean; miner?: Miner }
 const SECTIONS: [ORow["kind"], string][] = [["fleets", "Fleets"], ["armies", "Armies"], ["mining", "Mining"], ["ships", "Ships"]];
 
-/** The Forces tab, the same in every view, one outline (Tijmen 2026-12-16): your fleets (and others' warships in
- *  orbit), armies (garrisons, ground stacks, troop ships), mining ships and civilian ships at this planet (planet view)
- *  or in this system (system map), every one on the galaxy map; the rest fold away under Elsewhere. Sections fold; the
- *  picked row opens in place with its orders (a fleet's orbit layer here, a garrison's levy and muster, a stack's). */
-export function forcesPanel(): string {
-  const c = viewCtx(), rows = forceRows(c);
+/** The Fleets tab, the same in every view (Tijmen 2026-12-24: "fleets and forces tabs, with recruitment options at the
+ *  top"; on a planet or system the shipyard, yard.ts, comes first): your fleets (and others' warships in orbit), mining
+ *  ships and civilian ships at this planet (planet view) or in this system (system map), every one on the galaxy map;
+ *  the rest fold away under Elsewhere. Sections fold; the picked row opens in place with its orders. */
+export function fleetsPanel(): string {
+  const c = viewCtx();
   // a blockade over a colony in view comes first, with buttons sending fleets to break it
-  let html = `<div class="outliner">${c ? ownHere(c).map(blockadeLine).join("") : ""}`;
+  return outline(c, (k) => k !== "armies", c ? ownHere(c).map(blockadeLine).join("") : "", "No warships yet: build them at a Space Shipyard.");
+}
+/** The Forces tab: recruiting first, then your troops the same way (garrisons, ground stacks, armies aboard). */
+export function forcesPanel(): string {
+  const c = viewCtx();
+  return outline(c, (k) => k === "armies", c ? recruitSection(ownHere(c)) : "", "No armies aboard ships.");
+}
+/** One outline of the kinds `show` lets through, under `head`; `none`: what the galaxy map says when there are none. */
+function outline(c: Ctx, show: (k: ORow["kind"]) => boolean, head: string, none: string): string {
+  const rows = forceRows(c).filter((r) => show(r.kind));
+  let html = `<div class="outliner">${head}`;
   const by = (k: ORow["kind"], list: ORow[]) => list.filter((r) => r.kind === k);
   const close = rows.filter((r) => r.near), far = rows.filter((r) => !r.near);
   for (const [k, label] of SECTIONS) {
     const list = by(k, close);
-    if (k === "armies" && c) html += recruitSection(ownHere(c));
     if (!list.length) continue;
     const shut = ui.folded.has(k) && !list.some((r) => r.picked);
     html += osec(k, label, k === "mining" ? minerCount(list.map((r) => r.miner!)) : `${list.length}`, shut);
     if (!shut) html += list.map((r) => r.html).join("");
   }
-  if (!close.length) html += `<div class="oempty">${c ? `Nothing of yours ${c.planet !== undefined ? "at this planet" : "in this system"}.` : "No warships yet: build them at a Space Shipyard."}</div>`;
+  if (!close.length) html += `<div class="oempty">${c ? `Nothing of yours ${c.planet !== undefined ? "at this planet" : "in this system"}.` : none}</div>`;
   if (far.length) {
     // the rest, one section: open when picked from the map
     const open = !ui.folded.has("elsewhere") || far.some((r) => r.picked);
@@ -228,7 +237,7 @@ export function forcesPanel(): string {
   }
   return html + `</div>`;
 }
-/** Recruiting, a section of its own above the armies (Tijmen 2026-12-24: "just be under forces, not under garrison"): the
+/** Recruiting, at the top of the Forces tab (Tijmen 2026-12-24: "just be under forces, not under garrison"): the
  *  cards of each colony in view that has somewhere to recruit, named when there are several. */
 function recruitSection(planets: number[]): string {
   const at = planets.map((k) => ({ k, s: colonyOn(ui.empire, k)!.state })).map((x) => ({ ...x, cards: recruitCards(x.k, x.s) })).filter((x) => x.cards);
@@ -237,7 +246,7 @@ function recruitSection(planets: number[]): string {
   return osec("recruit", "Recruit", n ? `⏳${n}` : "")
     + (ui.folded.has("recruit") ? "" : at.map((x) => (at.length > 1 ? `<div class="osub">${esc(pname(x.k))}</div>` : "") + x.cards).join(""));
 }
-/** Every row the Forces tab can show, with whether it belongs to the view. */
+/** Every row the Fleets and Forces tabs can show, with whether it belongs to the view. */
 function forceRows(c: Ctx): ORow[] {
   const out: ORow[] = [];
   for (const f of navy()) {

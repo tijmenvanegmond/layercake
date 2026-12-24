@@ -51,37 +51,40 @@ const GUN_FIRE = [
   "g..kgk....",
   "....k.....",
 ];
-// the mech (redrawn, Tijmen 2026-12-24): it stands upright, broad in the shoulders, a visor for a face, a missile rack on
-// its back shoulder and a long gun in its fist, on heavy armoured legs
-const MECH = [
-  "kkk...hh......",
-  "gsg..hccc.....",
-  "kkkk.kvvv.....",
-  ".hhhhkkkhhh...",
-  "hcccdhccdccc..",
-  "hccddcccddcc..",
-  "dddkdcccdddd..",
-  ".gg.kdddkgggg.",
-  ".gg..kkk.kssss",
-  ".kk.gkkkg.kg..",
+// the mech, a Strider (Tijmen 2026-12-24 picked "A hunter"): a low lunging cockpit, a
+// missile rack on its back, a long gun at the nose, on two legs stamped under it at their place in the stride
+const HULL = [
+  "....................",
+  ".kkkkkk.............",
+  ".gkgkgksss..........",
+  ".kkkkkkkhhh.........",
+  "...kkhhhcccch.......",
+  "..hhhccccckvvvk.....",
+  ".hcccccccckvvvvk....",
+  ".dccckccccckkkkcc...",
+  ".ddcckkcccccccccd...",
+  "..dddkkkddddddd.ssss",
+  "....kkkkkkkggggkkkk.",
+  "......gggkk....ss...",
 ];
-const MECH_FIRE = [...MECH.slice(0, 7), ".gg.kdddkgggf.", ".gg..kkk.kssff", ".kk.gkkkg.kgf."];
-const LEGS = {
-  stand: ["...hcc.hcc....", "...ccd.ccd....", "...gk...gk....", "...hcc..hcc...", "..kccd..ccdk..", "..kkkk..kkkk.."],
-  apart: ["..hcc..hcc....", "..ccd..hccd...", ".gk......gk...", ".hcc.....hcc..", "kccd.....ccdk.", "kkkk.....kkkk."],
-  lift: ["...hcc.hcc....", "...ccd.hccd...", "...gk...gk....", "...hcc.hcc....", "..kccd.kkkk...", "..kkkk........"],
-  pass: ["....hcchc.....", "....ccdcd.....", "....gk.gk.....", "....hcchc.....", "...kccdcdk....", "...kkkkkkk...."],
+const HULL_FIRE = [HULL[0], HULL[1], ".gkgkgkssf..........", ...HULL.slice(3, 8), ".ddcckkcccccccccd..f", "..dddkkkddddddd.ssff", "....kkkkkkkggggkkkkf", HULL[11]];
+// knee at the back, shin and claw reaching forward (Tijmen: "legs should bend the other way though")
+const LEG = ["..hcck.", ".hccck.", "hccck..", "dcgk...", "gkg....", "kgk....", ".ggk...", "..ggk..", "..hcck.", ".hccccc", ".kgkkgk"];
+/** The hull over two legs, each [x, how far off the ground]. */
+const mech = (legs: [number, number][], hull = HULL, leg = LEG): string[] => {
+  const top = hull.length - 1, g = [...hull, ...leg.slice(1).map(() => ".".repeat(hull[0].length))].map((r) => [...r]);
+  for (const [x, up] of legs) leg.forEach((row, r) => [...row].forEach((ch, c) => { if (ch !== ".") g[top + r - up][x + c] = ch; }));
+  return g.map((r) => r.join(""));
 };
-const mech = (legs: string[], top = MECH) => [...top, ...legs];
 /** The mech down on its knees as it lands. */
-export const MECH_CROUCH = [...MECH, ...LEGS.apart.slice(3)];
+export const MECH_CROUCH = mech([[0, 0], [11, 0]], HULL, [...LEG.slice(0, 4), ...LEG.slice(7)]);
 export const UNIT_ART: Record<UnitId, Art> = {
   infantry: person(".hh..", ".hn..", "dccgs", "dcc.."),
   engineer: person(".oo..", ".ono.", "gocgg", "gooc."),
   commando: person(".kk..", ".kvv.", "ckkgs", ".kk.."),
   artillery: { idle: [GUN], walk: [GUN], fire: [GUN, GUN_FIRE, GUN, GUN] },
   armor: { idle: [tank(T0)], walk: [tank(T0), tank(T1), tank(T2)], fire: [tank(T0), tank(T0, TANK_FIRE)] },
-  mech: { idle: [mech(LEGS.stand)], walk: [mech(LEGS.apart), mech(LEGS.lift), mech(LEGS.stand), mech(LEGS.pass)], fire: [mech(LEGS.apart), mech(LEGS.apart, MECH_FIRE)] },
+  mech: { idle: [mech([[1, 0], [10, 0]])], walk: [mech([[0, 0], [11, 0]]), mech([[3, 1], [9, 0]]), mech([[5, 0], [7, 0]]), mech([[2, 0], [10, 1]])], fire: [mech([[0, 0], [11, 0]]), mech([[0, 0], [11, 0]], HULL_FIRE)] },
 };
 /** The big ones: one to a block, the crowd stands round it. */
 export const HEAVY: UnitId[] = ["mech", "armor", "artillery"];
@@ -141,7 +144,7 @@ export function recruitCards(planet: number, s: GameState): string {
   const cards = TROOPS.map((t) => {
     const lock = unitLock(s, t.id), why = checkRecruit(s, at, t.id), n = recruitSize(s, b, t.id), by = unlockedBy(t.id);
     const tip = `${t.name}: ${t.desc}. Strength ${t.power} each${t.seats > 1 ? `, ${t.seats} seats on a transport` : ""}. ${recruitPops(s, b, t.id)} pops, ${t.recruit.months} months, on block ${at + 1}${by && !lock ? ` (${by.name})` : ""}${why ? `. ✗ ${why}` : ""}`;
-    return `<button class="rcard${why ? " off" : ""}${lock ? " locked" : ""}" data-recruit="${planet}:${at}:${t.id}" title="${esc(tip)}"><span class="rpic">${unitImg(t.id, isHeavy(t.id) ? 3 : 4)}</span>`
+    return `<button class="rcard${why ? " off" : ""}${lock ? " locked" : ""}" data-recruit="${planet}:${at}:${t.id}" title="${esc(tip)}"><span class="rpic">${unitImg(t.id, t.id === "mech" ? 2 : isHeavy(t.id) ? 3 : 4)}</span>`
       + `<b>${t.name}${n > 1 ? ` ×${n}` : ""}</b><span class="rcost">${lock ? `🔒 ${lock.replace(/^(Build a|Research) /, "")}` : `${costText(t)}<span>⏱${t.recruit.months}</span>`}</span></button>`;
   }).join("");
   const lines = [...new Set((s.training ?? []).map((t) => t.block))].map((i) => trainingOn(s, i).map((t, k) =>

@@ -12,7 +12,7 @@ import { OUTPUTS, RESOURCES } from "../rules/types.ts";
 import type { GameState, Resource } from "../rules/types.ts";
 import { isMuted } from "./fx.ts";
 import { alertButton, crumbs, renderHelp, renderTray } from "./hud.ts";
-import { forcesPanel } from "./command.ts";
+import { fleetsPanel, forcesPanel } from "./command.ts";
 import { queueEtas } from "../rules/research.ts";
 import { renderPlanet } from "./planet.ts";
 import { renderOver } from "./over.ts";
@@ -39,7 +39,7 @@ export function render() {
   draw();
   refreshTip();
   phoneAfterRender();
-  // a newly picked fleet, ship, army or miner opens in the Forces tab: bring its row into view
+  // a newly picked fleet, ship, army or miner opens in the Fleets or Forces tab: bring its row into view
   const pick = `${ui.fleet}:${ui.ship}:${ui.army}:${ui.miner}:${ui.civ}`;
   if (pick !== lastPick) { lastPick = pick; document.querySelector("#side .oitem")?.scrollIntoView({ block: "nearest" }); }
 }
@@ -75,10 +75,11 @@ function draw() {
   renderMenu();
   if (ui.foreign || ui.state.phase !== "colony") {
     // a rival's planet, or your colony ship still in orbit: the planet, and your forces
-    const tab = ui.tab === "military" ? "military" : "colony";
+    const tab = ui.tab === "military" || ui.tab === "fleets" ? ui.tab : "colony";
     side.dataset.tab = tab;
-    setHtml("tabs", tabStrip([["colony", ui.foreign ? "⚑ Planet" : "🚀 Landing", "Q"], ["military", "⚔ Forces", "E"]], tab, "data-tab", {}));
+    setHtml("tabs", tabStrip([["colony", ui.foreign ? "⚑ Planet" : "🚀 Landing", "Q"], ["fleets", "🚀 Fleets", "W"], ["military", "⚔ Forces", "E"]], tab, "data-tab", {}));
     for (const id of ["yards", "logistics"]) setHtml(id, "");
+    setHtml("fleets", fleetsPanel());
     setHtml("military", forcesPanel());
   }
   if (ui.foreign) {
@@ -169,14 +170,14 @@ function renderOpts() {
     + `<button data-art="night" class="${ui.art.night ? "on" : ""}" title="The sun moves round the planet">${ui.art.night ? "Day and night" : "Always day"}</button></div>` + saveRows());
 }
 
-const TABS: [SideTab, string, string][] = [["colony", "⚒ Colony", "Colony (Q)"], ["yard", "🛠 Yard", "Shipyard (W)"], ["military", "⚔ Forces", "Warships and troops (E)"], ["logistics", "📦 Freight", "Freight (R)"]];
+const TABS: [SideTab, string, string][] = [["colony", "⚒ Colony", "Colony (Q)"], ["fleets", "🚀 Fleets", "Shipyard and ships (W)"], ["military", "⚔ Forces", "Recruiting and troops (E)"], ["logistics", "📦 Freight", "Freight (R)"]];
 /** Planet view tabs: one panel at a time instead of a long scroll. Badges flag what wants attention. */
 function renderTabs(eco: Economy) {
   const L = eco.launch, k = ui.colony;
   const badge: Record<SideTab, string> = {
     colony: ui.state.queue.length ? `${ui.state.queue.length}` : "",
-    yard: k === null ? "" : `${ui.empire.yards.filter((y) => y.planet === k).length || ""}`,
-    military: ui.state.blockaded || (k !== null && othersOn(ui.empire, k).some((o) => ui.empire.rivals.find((r) => r.id === o.by)?.war)) ? "!" : "",
+    fleets: ui.state.blockaded ? "!" : k === null ? "" : `${ui.empire.yards.filter((y) => y.planet === k).length || ""}`,
+    military: (k !== null && othersOn(ui.empire, k).some((o) => ui.empire.rivals.find((r) => r.id === o.by)?.war)) ? "!" : "",
     logistics: Object.keys(L.held).length ? "!" : "",
   };
   setHtml("tabs", tabStrip(TABS, ui.tab, "data-tab", badge));
@@ -234,11 +235,12 @@ function repairPanel(s: GameState) {
       + (on ? (d.mending ? ` · 🔧 ${d.mending} mending, ${fmt(cost)}⛏/mo` : " · 🔧 waiting for calm or minerals") : "") + `</div>` : `<div class="zero hint">Nothing damaged</div>`);
 }
 
-/** The Yard and Forces tabs (planet view, your colony): Forces is the outline of what is at this planet. */
+/** The Fleets and Forces tabs (planet view, your colony): what you can build or recruit first, then what is here. */
 function renderYard() {
   const k = ui.colony, landedHere = k !== null && ui.state.phase === "colony";
   if (!landedHere) return;
   setHtml("yards", yardPanel(k, true));
+  setHtml("fleets", fleetsPanel());
   setHtml("military", forcesPanel());
 }
 

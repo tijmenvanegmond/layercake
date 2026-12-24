@@ -55,7 +55,7 @@ const DROP: Record<PodKind, { t: number; fall: (u: number) => number; side: numb
   commando: { t: 1.4, fall: (u) => 1 - (1 - u) ** 1.5, side: 2.6, sway: 0, tall: GLIDER.length, hot: 0 },
   artillery: { t: 1.7, fall: (u) => 1 - (1 - u) ** 2, side: 0.5, sway: 0.5, tall: 7, hot: 0 },
   armor: { t: 1.4, fall: (u) => (u < 0.5 ? 0.68 * (u / 0.5) ** 1.6 : 0.68 + 0.32 * easeOut((u - 0.5) / 0.5)), side: 0.7, sway: 0, tall: 9, hot: 0.6 },
-  mech: { t: 0.95, fall: (u) => u * u, side: 0.35, sway: 0, tall: 16, hot: 0.97 },
+  mech: { t: 0.95, fall: (u) => u * u, side: 0.35, sway: 0, tall: 22, hot: 0.97 },
 };
 /** Seconds after landing before a unit steps aside for the next. */
 const CLEAR = 0.8;

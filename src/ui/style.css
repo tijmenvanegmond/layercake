@@ -93,8 +93,10 @@ main { flex: 1; display: flex; min-height: 0; }
 @keyframes dome-flicker { 50% { opacity: .15; } }
 @media (prefers-reduced-motion: reduce) { #planet .dome-sheen, #planet .dome.down .dome-rim { animation: none; } }
 aside#side { width: 340px; overflow-y: auto; padding: 6px 8px; display: flex; flex-direction: column; gap: 8px; }
+/* five tabs on the galaxy map: only the open one has its name */
+#side[data-view="galaxy"] #tabs button:not(.on) .tl { display: none; }
 aside#side > * { flex-shrink: 0; }
-#info:empty, #tools:empty, #yards:empty, #military:empty, #logistics:empty, #tabs:empty { display: none; }
+#info:empty, #tools:empty, #yards:empty, #fleets:empty, #military:empty, #logistics:empty, #tabs:empty { display: none; }
 #info { border: 4px solid transparent; border-image: var(--f-well) 4 fill / 4px; padding: 4px 6px; font-size: 14px; }
 #info ul { margin: 2px 0; padding-left: 14px; } #info li { color: var(--dim); font-size: 13px; }
 /* side tabs (planet view): one panel at a time */
@@ -107,9 +109,9 @@ aside#side > * { flex-shrink: 0; }
 #tabs .badge.warn { background: var(--bad); color: #1a0a0a; }
 /* one tab at a time (planet and system views; the galaxy view puts its tab's body in #tools under the picked system) */
 #side:not([data-view="galaxy"]):not([data-tab="colony"]) #info, #side:not([data-view="galaxy"]):not([data-tab="colony"]) #tools,
-#side:not([data-tab="yard"]) #yards, #side:not([data-tab="military"]) #military,
+#side:not([data-tab="fleets"]) #yards, #side:not([data-tab="fleets"]) #fleets, #side:not([data-tab="military"]) #military,
 #side:not([data-tab="logistics"]) #logistics,
-#side[data-view="galaxy"] #yards, #side[data-view="galaxy"] #military, #side[data-view="galaxy"] #logistics { display: none; }
+#side[data-view="galaxy"] #yards, #side[data-view="galaxy"] #fleets, #side[data-view="galaxy"] #military, #side[data-view="galaxy"] #logistics { display: none; }
 /* the same tabs inside a picked colony on the system map */
 .subtabs { display: flex; margin: 8px 0 6px; }
 .subtabs button { flex: 1; font-size: 13px; padding: 0 2px; border-image-source: var(--f-tab); color: var(--dim); white-space: nowrap; }

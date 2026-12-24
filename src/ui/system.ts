@@ -3,7 +3,7 @@ import { allSides, checkSend, colonyOn, eta, landed, systemOrbit, launchSite, RI
 import { deliveriesTo, docked, hullsAt, routeStatus } from "../rules/logistics.ts";
 import type { Route } from "../rules/logistics.ts";
 import { hostOf, quote } from "../rules/trade.ts";
-import { forcesPanel, systemPlan } from "./command.ts";
+import { fleetsPanel, forcesPanel, systemPlan } from "./command.ts";
 import { jumpPoints, renderMovers } from "./movers.ts";
 import { FREIGHT, FREIGHTER, STARS, SYSTEM } from "../rules/data.ts";
 import { holderColor, sharedLine, systemFleets } from "./war.ts";
@@ -282,9 +282,9 @@ function whosHere() {
   return rows ? `<div class="whos">${rows}</div>` : `<div class="zero" style="font-size:12px">Nobody lives here yet.</div>`;
 }
 
-/** The system map's tabs, the planet view's in the same places: the system and the picked world (Q), the yards (W),
- *  your forces with the picked colony's orbit and ground first (E), freight (R). */
-const SYSTEM_TABS: [SideTab, string, string][] = [["colony", "☀ System", "Q"], ["yard", "🛠 Yard", "W"], ["military", "⚔ Forces", "E"], ["logistics", "📦 Freight", "R"]];
+/** The system map's tabs, the planet view's in the same places: the system and the picked world (Q), the yards and your ships (W),
+ *  your troops (E), freight (R). */
+const SYSTEM_TABS: [SideTab, string, string][] = [["colony", "☀ System", "Q"], ["fleets", "🚀 Fleets", "W"], ["military", "⚔ Forces", "E"], ["logistics", "📦 Freight", "R"]];
 const systemTab = (): SideTab => (SYSTEM_TABS.some(([t]) => t === ui.tab) ? ui.tab : "colony");
 
 export function renderSystemSide() {
@@ -300,6 +300,7 @@ export function renderSystemSide() {
   const k0 = ui.selected, mine = k0 !== null && ui.sys.planets[k0]?.kind !== "belt" ? colonyOn(ui.empire, pid(ui.at, k0)) : undefined;
   const ours = mine && landed(mine) ? mine.planet : null;
   setHtml("yards", systemYards(ui.at) + (ours !== null ? yardPanel(ours, false) : ""));
+  setHtml("fleets", fleetsPanel());
   setHtml("military", forcesPanel());
   setHtml("logistics", systemOrbitLine(ui.at) + (ours !== null ? freightPanel(ours) : ""));
   let html = "";

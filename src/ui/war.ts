@@ -142,7 +142,7 @@ export function sharedLine(planet: number) {
     + `<div style="font-size:12px">${ids.map((id) => `<span style="color:${holderColor(id)}">${id === "player" ? "You" : RIVAL_BY_ID[id]?.name}: ${count(id)}</span>`).join(" · ")} · free: ${count(null)} of ${n} blocks${!mine && count(null) ? ". You can settle beside them: land on free ground, and borders grow until they meet." : ""}</div>`;
 }
 
-/** The side panel on a rival's planet (looking only): who holds it and how much. Fleets and troops are in Forces. */
+/** The side panel on a rival's planet (looking only): who holds it and how much. Ships are in Fleets, troops in Forces. */
 export function foreignPanel(planet: number) {
   const r = ui.foreign === "wild" ? undefined : rivalOn(ui.empire, planet);
   if (!r) {
