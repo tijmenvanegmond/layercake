@@ -23,6 +23,7 @@ import { newResearch, researchMonth } from "./research.ts";
 import { diplomacy, powerSales, rivalTurn } from "./rivals.ts";
 import { borders } from "./shared.ts";
 import { arrivals, bodiesMonth, shipyards } from "./ships.ts";
+import { raidMonth } from "./raids.ts";
 import { droneScans, probesMonth } from "./probes.ts";
 import { followFlights, startScouting } from "./settlers.ts";
 import { isPerson, setTie, tieOf } from "./ties.ts";
@@ -82,6 +83,7 @@ export function tickEmpire(e: Empire): Empire {
   next = followFlights(next); // colony ships that touched down are used up
   next = landings(embarkMonth(landOrders(next), news), news);
   next = researchMonth(next, news, month);
+  next = raidMonth(next, news);
   next = withNearby(shipyards(arrivals(dispatch(withNearby(refitHulls(next, news)), news), news), news, true));
   // a rival's survey drones scan where they go up, at once (only your drones fly round)
   next = { ...next, rivals: next.rivals.map((r) => (r.colonies.some((c) => c.state.drones?.length) ? { ...r, colonies: r.colonies.map((c) => (c.state.drones?.length ? { ...c, state: droneScans(c.state) } : c)) } : r)) };

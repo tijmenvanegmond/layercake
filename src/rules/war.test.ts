@@ -4,7 +4,7 @@ import { ORBITALS, DIPLOMACY, GROUND, TECHS, WAR, WARSHIP } from "./data.ts";
 import { apply, check, economy, setLift } from "./engine.ts";
 import { buildWarship, shipyardsAt, warshipMonths, checkBuildWarship, checkMove, checkPeace, checkStation, checkTribute, colonyOn, payTribute, declareWar, moveFleet, offerPeace, station, tickEmpire, withColony } from "./empire.ts";
 import type { Empire, Rival } from "./empire.ts";
-import { laneNeighbours, pathBetween, pid, sysOf } from "./galaxy.ts";
+import { laneNeighbours, pid, sysOf } from "./galaxy.ts";
 import { battle, besieging, fleetTime, heldAgainst, newWarship, warMonth } from "./war.ts";
 import type { Warship } from "./war.ts";
 import { build, richColony, withShipyard } from "./testkit.ts";
@@ -158,22 +158,6 @@ test("an enemy fleet alone in your system blockades and raids your colony", () =
   e = months(e, 2);
   assert.equal(e.rivals[0].warships.length, 0);
   assert.equal(colonyOn(e, a)!.state.blockaded, false);
-});
-
-test("freighters flying through an enemy-held system are destroyed", () => {
-  let { e, a } = richColony();
-  const home = sysOf(a), path = pathBetween(e.galaxy, home, (home + 2) % 12);
-  assert.equal(path.length, 3);
-  const hull = e.hulls[0];
-  e = { ...e, hulls: [{ ...hull, busyUntil: 99 }],
-    fleet: [{ kind: "freight", from: a, to: pid(path[2], 0), depart: 0, arrive: 4, cargo: { resource: "alloys", amount: 25 }, hull: hull.id, path }] };
-  e = withRival(e, { war: { since: 0 }, relation: -80, warships: ships(1, path[1], 500) });
-  e = months(e, 2);
-  assert.equal(e.fleet.length, 0);
-  assert.equal(e.hulls.length, 0, "the hull is lost with its cargo");
-  assert.ok(e.news.some((n) => /destroyed/.test(n.text)));
-  // new civilian paths go around it
-  assert.ok(!pathBetween(e.galaxy, home, path[2], e.avoid).includes(path[1]));
 });
 
 test("supply: warships pay upkeep and repair at home, and wither far away", () => {

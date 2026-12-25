@@ -27,11 +27,12 @@ test("a rival's invasion: troop ships and warships gather at its base, set off t
   assert.equal(e.rivals[0].invasion?.target, a);
   assert.equal(e.rivals[0].invasion?.base, base);
   assert.ok(e.news.some((n) => /gathering an invasion fleet/.test(n.text)), "you are told");
+  const raider = (w: Warship) => w.id === e.rivals[0].raid?.ship; // the one ship that may leave alone (raids.ts)
   for (let m = 0; m < 30 && e.rivals[0].invasion?.sent === undefined; m++) {
-    assert.ok(e.rivals[0].warships.every((w) => w.at === sysOf(base) && w.to === undefined), "nobody leaves alone");
+    assert.ok(e.rivals[0].warships.every((w) => raider(w) || w.at === sysOf(base) && w.to === undefined), "nobody leaves alone");
     e = tickEmpire(e);
   }
-  const under = e.rivals[0].warships.filter((w) => w.to !== undefined), sent = e.rivals[0].invasion!.sent!;
+  const under = e.rivals[0].warships.filter((w) => w.to !== undefined && !raider(w)), sent = e.rivals[0].invasion!.sent!;
   assert.ok(under.filter(armed).length >= WAR.aiEscort && under.filter((w) => isTransport(w) && aboard(w) > 0).length >= 2, "escorts and loaded troop ships");
   assert.equal(new Set(under.map((w: Warship) => `${w.dest} ${w.arrive}`)).size, 1, "there at once");
   assert.ok(e.news.some((n) => /invasion fleet is on its way to/.test(n.text)));

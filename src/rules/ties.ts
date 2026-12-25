@@ -63,7 +63,7 @@ export function tieAfter(e: Empire, before: Rival, after: Rival, foe: string): E
 export function asFoe(e: Empire, r: Rival, foe: string): Empire {
   if (!e.ties && foe === PLAYER) return e;
   const f = factionOf(e, foe)!, others = enemiesOf(e, r.id).filter((id) => id !== foe);
-  return { ...e, colonies: f.colonies, known: f.known, credits: f.credits, warships: [...f.warships, ...others.flatMap((id) => factionOf(e, id)!.warships)] };
+  return { ...e, colonies: f.colonies, known: f.known, credits: f.credits, hulls: f.hulls, warships: [...f.warships, ...others.flatMap((id) => factionOf(e, id)!.warships)] };
 }
 
 /** Everyone a side has dealings with that can come to war: you, and whoever it has a tie with (still in the game). */

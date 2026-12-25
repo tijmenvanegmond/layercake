@@ -7,10 +7,11 @@ import { armyFood, depotTarget, drainAsk, drainLevel, economy, feedReserve, laun
 import type { Empire } from "./empire.ts";
 import { pathBetween, pid, sysOf, travelTime } from "./galaxy.ts";
 import { addRoute, asksOf, holdAt, hullDef, newestHull, newHull, outdated, refitHulls, dockOf, hullWhere, available, convoys, larder, requestsOf, UPKEEP_MONTHS, checkRoute, deliver, deliveriesTo, dispatch, freightRate, hullsAt, colonyView, logisticsReport, nearbyFor, removeRoute, routeStatus, routeThroughput, setPriority, systemOrbit, withNearby } from "./logistics.ts";
+import { raidMonth } from "./raids.ts";
 import { depotCapacity, depotUsed, order, tick } from "./engine.ts";
 import { DEPOT, ORBITALS } from "./data.ts";
 import { build, fly, landFirst, richColony, withShipyard } from "./testkit.ts";
-import { newWarship, warMonth } from "./war.ts";
+import { newWarship } from "./war.ts";
 import type { LogEntry, Stock } from "./types.ts";
 
 const orb = (e: Empire, p: number) => colonyOn(e, p)!.state.orbitStock;
@@ -383,9 +384,9 @@ test("convoys: a drained depot with no feeder in its system pulls from your othe
   const fl = withColony(e, a, { ...colonyOn(e, a)!.state, techs: [...colonyOn(e, a)!.state.techs, "freight_lines"] });
   d = dispatch(withNearby({ ...fl, month: e.month + 1 }));
   assert.ok(Math.abs(cr0 - d.credits - sent(d) * freightRate(a, b) / 2) < 1e-9, "Freight Lines: half the fee");
-  // small asks wait for a load; an enemy-held destination system gets nothing
+  // small asks wait for a load; a blockaded depot gets nothing
   assert.equal(convoys(dispatch(withNearby({ ...setOrbit(e, a, { food: FREIGHT.convoyMin - 1 }), month: e.month + 1 }))).length, 0, "too little to send");
-  assert.equal(convoys(dispatch(withNearby({ ...e, avoid: [sysOf(b)], month: e.month + 1 }))).length, 0, "no open lane, no convoy");
+  assert.equal(convoys(dispatch(withNearby({ ...withColony(e, b, { ...colonyOn(e, b)!.state, blockaded: true, siege: 1 }), month: e.month + 1 }))).length, 0, "blockaded, no convoy");
   // a feeding depot never asks: with b feeding food, nothing flies
   assert.equal(convoys(dispatch(withNearby({ ...withColony(e, b, setPlan(colonyOn(e, b)!.state, "food", "feed")), month: e.month + 1 }))).length, 0);
 });
@@ -474,24 +475,24 @@ test("clippers cross lanes without a gate in half the time, there and back; thro
   assert.equal(trip("clipper").months, trip().months);
 });
 
-test("ironclads fly past enemy warships and through a high-orbit blockade, not a low one", () => {
+test("ironclads can't be raided and dock through a high-orbit blockade, not a low one", () => {
   let { e, a, b } = twoSystems();
   e = addRoute({ ...e, credits: 1000 }, { from: a, to: b, resource: "food", rule: { kind: "fixed", amount: 50 } });
-  const under = (siege: 0 | 1, kind: string): Empire => ({ ...e, avoid: [sysOf(b)], hulls: [newHull(1, a, kind)],
+  const under = (siege: 0 | 1, kind: string): Empire => ({ ...e, hulls: [newHull(1, a, kind)],
     colonies: e.colonies.map((c) => (c.planet === b ? { ...c, state: { ...c.state, blockaded: true, siege } } : c)) });
   assert.equal(freights(dispatch(under(1, "clipper"))).length, 0);
   assert.match(routeStatus(under(1, "clipper"), e.routes[0]).text, /blockaded/);
   assert.equal(routeStatus(under(1, "ironclad"), e.routes[0]).text, "loading");
   assert.equal(freights(dispatch(under(1, "ironclad"))).length, 1);
   assert.equal(freights(dispatch(under(0, "ironclad"))).length, 0, "nothing docks under guns in low orbit");
-  // an enemy fleet over the far world sinks a clipper that arrives there and lets an ironclad by
+  // an enemy fleet over the far world raids a clipper that arrives there and lets an ironclad by
   const target = b, rival = e.rivals[0];
   for (const [kind, left] of [["clipper", 0], ["ironclad", 1]] as const) {
     let x: Empire = { ...e, routes: [], hulls: [{ ...newHull(1, a, kind), busyUntil: e.month + 9 }],
-      fleet: [{ kind: "freight", from: a, to: target, depart: e.month - 9, arrive: e.month + 1, hull: 1, path: [sysOf(a), sysOf(target)], cargo: { resource: "food", amount: 50 } }],
+      fleet: [{ kind: "freight", from: a, to: target, depart: e.month - 9, arrive: e.month, hull: 1, path: [sysOf(a), sysOf(target)], cargo: { resource: "food", amount: 50 } }],
       rivals: e.rivals.map((r) => (r === rival ? { ...r, war: { since: e.month }, warships: Array.from({ length: 4 }, (_, i) => newWarship(900 + i, sysOf(target), target, 1, "cruiser")) } : r)) };
-    x = warMonth(x, []);
-    assert.equal(x.hulls.length, left, kind);
+    x = raidMonth(x, []);
+    assert.equal(x.hulls.length, 1, "no freighter is lost");
     assert.equal(x.fleet.length, left, kind);
   }
 });

@@ -12,8 +12,8 @@
 //   Before that, older freighters docked at home refit into the newest class (refitHulls).
 //   A hull flies home -> source (empty), source -> destination (loaded), and back home. Trips between systems cost credits.
 //   Lanes without a gate take years: freighters fly them anyway, and only food for troops who would starve first jumps (jump.ts).
-// - War hooks: flights carry their path (galaxy.ts pathBetween keeps out of systems an enemy fleet holds), cargo sits in the flight
-//   until it lands (so it can be intercepted), and deliver() drops cargo whose destination is gone. A depot is a colony
+// - War hooks: cargo sits in the flight until it lands, enemy warships where it loads or unloads raid it (raids.ts), and
+//   deliver() drops cargo whose destination is gone. A depot is a colony
 //   orbit, so blockading or taking an orbit cuts it out.
 import { FREIGHT, FREIGHTER, HULLS, INTERSTELLAR_FREIGHT_MULT, JUMP, SHIP_CLASSES } from "./data.ts";
 import type { HullDef } from "./data.ts";
@@ -39,12 +39,14 @@ export interface Hull {
   trip?: { from: number; to: number; depart: number; arrive: number;
     /** The month it set off for `from`. */
     sent?: number;
+    /** Raided (raids.ts): it flies home from there, and is in its dock for repairs for this many months of busyUntil. */
+    mend?: number;
     /** Its loaded leg is a jump on fuel (jump.ts), charged over `from`. */
     jump?: true };
 }
 /** Where a hauler is this month (Tijmen 2026-12-19: haulers are real ships at the depots): docked at the depot of
  *  `planet`, or on a leg from there `to` the next one (home -> source empty, source -> destination loaded, destination ->
- *  home empty). `jump`: it is charging a jump over `planet` instead of flying. */
+ *  home empty), or docked for repairs (no `to`, months `left`). `jump`: it is charging a jump over `planet` instead of flying. */
 export interface HullSpot { planet: number; loaded: boolean; left: number; to?: number; depart?: number; arrive?: number; jump?: true }
 export function hullWhere(h: Hull, month: number): HullSpot {
   const t = h.trip;
@@ -53,7 +55,8 @@ export function hullWhere(h: Hull, month: number): HullSpot {
   // (it set off for its source as many months before it loads as it takes to get there: the month it was sent)
   if (month < t.depart) return leg(h.home, t.from, t.sent ?? month, t.depart);
   if (month < t.arrive) return { ...leg(t.from, t.to, t.depart, t.arrive, true), ...(t.jump ? { jump: true as const } : {}) };
-  return leg(t.to, h.home, t.arrive, h.busyUntil);
+  const back = h.busyUntil - (t.mend ?? 0);
+  return month >= back ? { planet: h.home, loaded: false, left: h.busyUntil - month } : leg(t.to, h.home, t.arrive, back);
 }
 /** The orbit slot a hauler docks at over this colony: its first depot, if it has one. */
 export function dockOf(s: GameState): { slot: number; layer: 0 | 1 } | null {
@@ -157,7 +160,6 @@ export function routeStatus(e: Empire, r: Route): { text: string; stalled: boole
   if (want < 1) return { text: "destination stocked", stalled: false };
   const armoured = armouredAt(e, r.from);
   if (cutOff(landedAt(e, r.from)?.state, armoured) || cutOff(landedAt(e, r.to)?.state, armoured)) return { text: "blockaded by an enemy fleet", stalled: true };
-  if (!pathBetween(e.galaxy, sysOf(r.from), sysOf(r.to), armoured ? [] : e.avoid).length) return { text: "every lane there is blockaded", stalled: true };
   const from = landedAt(e, r.from);
   if (!from || (r.trade?.side !== "buy" && from.state.orbitStock[r.resource] < 1)) return { text: `nothing to carry at ${planetOf(e.galaxy, r.from)?.name}`, stalled: true };
   const hulls = hullsAt(e, r.from);
@@ -284,8 +286,7 @@ export const deliveriesTo = (e: Empire, planet: number) => e.fleet.filter((f) =>
 // ------------------------------------------------------------------ the dispatcher
 const r2 = (x: number) => Math.round(x * 100) / 100;
 /** The systems a freighter keeps out of. */
-const avoids = (e: Empire, h: Hull): readonly number[] => (hullDef(h).armoured ? [] : e.avoid);
-const legs = (e: Empire, h: Hull, a: number, b: number) => (a === b ? 0 : travelTime(e.galaxy, a, b, avoids(e, h), hullDef(h).perHop));
+const legs = (e: Empire, h: Hull, a: number, b: number) => (a === b ? 0 : travelTime(e.galaxy, a, b, [], hullDef(h).perHop));
 
 /** Older freighters become the newest class where they dock (HULLS): one a month per colony, at once, so the rest keep
  *  hauling, and only from what its depot holds beyond everything else asked of it. */
@@ -312,11 +313,9 @@ export function refitHulls(e: Empire, news: LogEntry[]): Empire {
 /** One month of freight: lane routes by priority, then in-system hauls to requests, then overflow. Each trip is a Flight. */
 export function dispatch(e: Empire, news: LogEntry[] = []): Empire {
   if (!e.hulls.length) return e;
-  // a blockaded depot is cut off: nothing flies to or from it; lanes through enemy-held systems are avoided. Armoured
-  // freighters fly past the enemy, and dock unless it holds low orbit.
+  // a blockaded depot is cut off: nothing flies to or from it. Armoured freighters dock unless the enemy holds low orbit.
   const armada = e.hulls.some((h) => hullDef(h).armoured);
   const cols = new Map(e.colonies.filter((c) => c.state.phase === "colony" && !cutOff(c.state, armada)).map((c) => [c.planet, c]));
-  const avoid = e.avoid;
   const stocks = new Map([...cols].map(([p, c]) => [p, { ...c.state.orbitStock }]));
   const fleet = [...e.fleet];
   const hulls = e.hulls.map((h) => ({ ...h }));
@@ -325,8 +324,8 @@ export function dispatch(e: Empire, news: LogEntry[] = []): Empire {
   const idle = (system: number) => hulls.filter((h) => h.busyUntil <= e.month && sysOf(h.home) === system && cols.has(h.home));
   const calm = (p: number) => !cols.get(p)?.state.blockaded;
   /** Whether any freighter can fly from a to b, or (`armoured`) one the enemy doesn't stop. */
-  const flyable = (a: number, b: number, armoured: boolean) => armoured || (calm(a) && calm(b) && pathBetween(e.galaxy, sysOf(a), sysOf(b), avoid).length > 0);
-  /** Whether this freighter can make the trip: out to `from` and on to `to` (enemies on the way back may be gone by then). */
+  const flyable = (a: number, b: number, armoured: boolean) => armoured || (calm(a) && calm(b));
+  /** Whether this freighter can make the trip: out to `from` and on to `to`. */
   const able = (h: Hull, from: number, to: number) => { const a = !!hullDef(h).armoured; return flyable(h.home, from, a) && flyable(from, to, a); };
   /** Whether a trip is open: to any freighter, or to an armoured one idle at either end. */
   const open = (from: number, to: number) => flyable(from, to, false) || (armada && [sysOf(from), sysOf(to)].some((s) => idle(s).some((h) => hullDef(h).armoured)));
@@ -353,15 +352,13 @@ export function dispatch(e: Empire, news: LogEntry[] = []): Empire {
     credits = r2(credits - fee(n));
     const out = legs(e, h, h.home, from), there = jump ? JUMP.charge : legs(e, h, from, to);
     if (jump) burn(from, hullFuel(h, from, to));
-    const f: Flight = { kind: side ? "trade" : "freight", from, to, depart: e.month + out, arrive: e.month + out + there, hull: h.id, path: jump ? [sysOf(from), sysOf(to)] : pathBetween(e.galaxy, sysOf(from), sysOf(to), avoids(e, h), hullDef(h).perHop), ...(jump ? { jump: true as const } : {}) };
+    const f: Flight = { kind: side ? "trade" : "freight", from, to, depart: e.month + out, arrive: e.month + out + there, hull: h.id, path: jump ? [sysOf(from), sysOf(to)] : pathBetween(e.galaxy, sysOf(from), sysOf(to), [], hullDef(h).perHop), ...(jump ? { jump: true as const } : {}) };
     if (loads) f.cargo = { resource: k, amount: n };
     if (side) f.deal = { side, resource: k, amount: n };
     if (route !== undefined) f.route = route;
     fleet.push(f);
     h.trip = { from, to, depart: f.depart, arrive: f.arrive, sent: e.month, ...(jump ? { jump: true as const } : {}) };
-    // (enemy warships on every way back: it counts on them being gone by then)
-    const back = legs(e, h, to, h.home);
-    h.busyUntil = f.arrive + (Number.isFinite(back) ? back : travelTime(e.galaxy, to, h.home, [], hullDef(h).perHop));
+    h.busyUntil = f.arrive + legs(e, h, to, h.home);
     return n;
   };
   /** The idle hull in this system closest to `from` that can take a load from there to `to` (the biggest of equals). */
@@ -399,7 +396,7 @@ export function dispatch(e: Empire, news: LogEntry[] = []): Empire {
   const time = (q: number, p: number) => {
     const key = `${q}>${p}`;
     let t = times.get(key);
-    if (t === undefined) times.set(key, (t = travelTime(e.galaxy, q, p, flyable(q, p, false) ? avoid : [], slowest)));
+    if (t === undefined) times.set(key, (t = travelTime(e.galaxy, q, p, [], slowest)));
     return t;
   };
   // troops eat first: a front's convoys leave before anything else is hauled. They keep what the troops there run down over
@@ -463,7 +460,7 @@ export function dispatch(e: Empire, news: LogEntry[] = []): Empire {
 
   // 4. convoys: what a system can't fill itself comes over the lanes from your other systems, by itself. Same tiers as
   //    in a system (needs from anything beyond the others' needs, drains only from depots that feed the good), nearest
-  //    source first, loads of at least FREIGHT.convoyMin, a fee a unit; lanes through enemy-held systems are avoided.
+  //    source first, loads of at least FREIGHT.convoyMin, a fee a unit.
   if (systems.size > 1) for (const pass of ["need", "keep"] as const) {
     // (a freighter isn't tied up for years: FREIGHT.convoyFar)
     const free = pass === "need" ? beyondNeeds : spare, far = FREIGHT.convoyFar[pass];
@@ -548,9 +545,8 @@ function foodBlock(e: Empire, c: Colony, lasts: number): string | null {
   const from = e.colonies.filter((x) => x.planet !== c.planet && x.state.phase === "colony" && !x.state.blockaded && !x.state.beachhead
     && x.state.orbitStock.food - (asksOf(e, x).need.food ?? 0) >= 1);
   if (!from.length) return "No depot of yours has food to spare: grow more, or let a farm world feed its depot";
-  if (!from.some((x) => sysOf(x.planet) === sysOf(c.planet) || pathBetween(e.galaxy, sysOf(x.planet), sysOf(c.planet), armoured ? [] : e.avoid).length)) return "No open lane for freighters: enemy warships hold every way there";
   // food that is there only after they have starved is no help
-  const slow = Math.min(...from.map((x) => travelTime(e.galaxy, x.planet, c.planet, armoured ? [] : e.avoid)));
+  const slow = Math.min(...from.map((x) => travelTime(e.galaxy, x.planet, c.planet)));
   if (slow > lasts) return `The nearest food is ${slow} months away: build the jump gates on the way there`;
   if (!e.hulls.length) return "You have no freighters: build some";
   if (e.credits < 1) return "No credits left for the freight fee";

@@ -1,6 +1,6 @@
 // War juice: turns what changed in a month of war into effects on whatever map is open. Reads two empires, never rules.
 import { RIVAL_BY_ID } from "../rules/empire.ts";
-import type { Empire, Flight } from "../rules/empire.ts";
+import type { Empire } from "../rules/empire.ts";
 import { idxOf, sysOf } from "../rules/galaxy.ts";
 import { LIFTABLE } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
@@ -21,14 +21,11 @@ const YOU = "#ffd36b";
 type Pt = [number, number];
 const explode = ([x, y]: Pt, color = "#ffb057", big = 1) => { burst(x, y, "#fff3c4", Math.round(10 * big), 30 * big); burst(x, y, color, Math.round(16 * big), 55 * big); ring(x, y, color, 50 * big, 4); };
 
-/** Where a flight is drawn right now on the open map (null if it isn't on it). */
-function flightAt(e: Empire, f: Flight): Pt | null {
-  const t = Math.min(1, Math.max(0, (e.month - f.depart) / Math.max(1, f.arrive - f.depart)));
-  const a = sysOf(f.from), b = sysOf(f.to);
-  if (ui.view === "galaxy") { const p = systemXY(a), q = systemXY(b); return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]; }
-  if (ui.view === "system" && a === ui.at && b === ui.at) { const p = planetPos(idxOf(f.from)), q = planetPos(idxOf(f.to)); return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]; }
-  if (ui.view === "system" && (a === ui.at || b === ui.at)) return planetPos(idxOf(a === ui.at ? f.from : f.to));
-  return null;
+/** Where something over this planet is drawn on the open view (null if it isn't on it). */
+function overPlanetAt(planet: number): Pt | null {
+  if (ui.view === "galaxy") return systemXY(sysOf(planet));
+  if (ui.view === "system") return sysOf(planet) === ui.at ? planetPos(idxOf(planet)) : null;
+  return ui.colony === planet ? xy(ORBIT_R0, ang(8, (ui.empire.month * 3) % 8)) : null;
 }
 /** Where a system's fleet of `side` (index k in the side list) is drawn on the open map. */
 function fleetAt(sideId: string, k: number, s: number): Pt | null {
@@ -38,8 +35,8 @@ function fleetAt(sideId: string, k: number, s: number): Pt | null {
 }
 
 export function warFeedback(was: Empire, now: Empire) {
-  const sides = [{ id: "player", was: was.warships, now: now.warships, fleet: [was.fleet, now.fleet] as const },
-    ...now.rivals.map((r) => { const o = was.rivals.find((x) => x.id === r.id); return { id: r.id, was: o?.warships ?? [], now: r.warships, fleet: [o?.fleet ?? [], r.fleet] as const }; })];
+  const sides = [{ id: "player", was: was.warships, now: now.warships },
+    ...now.rivals.map((r) => { const o = was.rivals.find((x) => x.id === r.id); return { id: r.id, was: o?.warships ?? [], now: r.warships }; })];
   let booms = 0;
   // warships lost: an explosion where their fleet was
   sides.forEach((sd, k) => {
@@ -51,16 +48,15 @@ export function warFeedback(was: Empire, now: Empire) {
       setTimeout(() => explode([p[0] + (n % 3) * 8 - 8, p[1] + n * 5], sd.id === "player" ? YOU : RIVAL_BY_ID[sd.id]?.color, 1.1), n * 180);
       booms++;
     }
-    // civilian ships caught: a flash where they were, in flight
-    const gone = new Set(sd.fleet[1].map((f) => JSON.stringify(f))); // by value: a month from the worker is all new objects
-    for (const f of sd.fleet[0]) {
-      if (gone.has(JSON.stringify(f)) || f.arrive <= now.month || sd.fleet[1].some((x) => x.hull !== undefined && x.hull === f.hull && x.depart === f.depart)) continue;
-      const p = flightAt(now, f);
-      if (!p) continue;
-      explode(p, "#ff6b6b", 0.7); floatText(p[0], p[1] - 16, "intercepted", "#ff9b8b", { size: 15 });
-      booms++;
-    }
   });
+  // freighters raided: sparks and spilled cargo over the planet they were at
+  for (const r of now.month > was.month ? now.raids ?? [] : []) {
+    const p = overPlanetAt(r.planet);
+    if (!p || (r.on !== "player" && r.by !== "player" && !now.known.includes(sysOf(r.planet)))) continue;
+    burst(p[0], p[1], "#ffcf6b", 12, 34); burst(p[0], p[1], "#ff6b6b", 8, 24);
+    floatText(p[0], p[1] - 22, `${r.n > 1 ? `${r.n} freighters` : "freighter"} raided`, "#ff9b8b", { size: 15 });
+    sfx.zap();
+  }
   if (booms) { sfx.boom(); shake(Math.min(10, 3 + booms * 2)); }
   // depot raids: sparks over each blockaded depot that lost goods
   const raids = (cols: { planet: number; state: GameState }[], old: { planet: number; state: GameState }[]) => {
@@ -69,9 +65,7 @@ export function warFeedback(was: Empire, now: Empire) {
       if (!c.state.blockaded || !o) continue;
       const lost = LIFTABLE.reduce((t, k) => t + Math.max(0, o.state.orbitStock[k] - c.state.orbitStock[k]), 0);
       if (lost < 1) continue;
-      let p: Pt | null = null;
-      if (ui.view === "system" && sysOf(c.planet) === ui.at) p = planetPos(idxOf(c.planet));
-      else if (ui.view === "planet" && ui.colony === c.planet) p = xy(ORBIT_R0, ang(8, (now.month * 3) % 8));
+      const p = ui.view === "galaxy" ? null : overPlanetAt(c.planet);
       if (!p) continue;
       burst(p[0], p[1], "#ffcf6b", 10, 30); burst(p[0], p[1], "#ff6b6b", 6, 22);
       floatText(p[0], p[1] - 22, `-${fmt(lost)} raided`, "#ff9b8b", { size: 15 });

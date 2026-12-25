@@ -594,6 +594,10 @@ export const DIPLOMACY = {
   cooling: 0.1,
 };
 
+/** Raids on freighters (raids.ts): months a raided one is in repairs once home. A rival at war sends one ship raiding when its
+ *  fleet is bigger than WAR.aiReady: at most `reach` months away, for `stay` months there, then `rest` months of nothing. */
+export const RAID = { repair: 3, reach: 14, stay: 6, rest: 18 };
+
 /** Freight: freighters (hulls you build and own) carry one cargo per trip from orbit to orbit and fly back empty.
  *  Each colony's idle freighters serve its routes by priority, then balance its system if it shares. Hauls inside a
  *  system are free; trips between systems cost credits (creditsPerUnit x INTERSTELLAR_FREIGHT_MULT a unit). */
@@ -987,7 +991,7 @@ export interface HullDef {
   perHop: number;
   /** Jump fuel it burns a lane when it jumps (none: this class can't; jump.ts). */
   fuel?: number;
-  /** Armoured: enemy warships don't stop or sink it, and it docks under a blockade from high orbit (not from low orbit). */
+  /** Armoured: enemy warships don't raid it, and it docks under a blockade from high orbit (not from low orbit). */
   armoured?: boolean;
   /** What is new about it, for its card. */
   desc: string;
@@ -996,7 +1000,7 @@ export const HULLS: HullDef[] = [
   { id: "freighter", name: "Freighter", ...FREIGHTER, refit: {}, perHop: TRAVEL.perHop, desc: "Hauls goods between depots by itself" },
   { id: "bulk", name: "Bulk Hauler", hold: 6 * FREIGHT.container, cost: { alloys: 60, minerals: 40 }, buildMonths: 3, tech: "bulk_haulers", refit: { alloys: 20 }, perHop: TRAVEL.perHop, desc: "Half as much again in the hold" },
   { id: "clipper", name: "Jump Clipper", hold: 8 * FREIGHT.container, cost: { alloys: 80, minerals: 50 }, buildMonths: 3, tech: "jump_clippers", refit: { alloys: 30 }, perHop: TRAVEL.perHop / 2, fuel: 4, desc: "Flies twice as fast between the stars, with a bigger hold; jumps on fuel when troops would starve" },
-  { id: "ironclad", name: "Ironclad", hold: 12 * FREIGHT.container, cost: { alloys: 140, minerals: 80 }, buildMonths: 4, tech: "ironclads", refit: { alloys: 50 }, perHop: TRAVEL.perHop / 2, fuel: 6, armoured: true, desc: "The biggest hold, and flies past enemy warships and through a high-orbit blockade" },
+  { id: "ironclad", name: "Ironclad", hold: 12 * FREIGHT.container, cost: { alloys: 140, minerals: 80 }, buildMonths: 4, tech: "ironclads", refit: { alloys: 50 }, perHop: TRAVEL.perHop / 2, fuel: 6, armoured: true, desc: "The biggest hold, can't be raided, and docks under a high-orbit blockade" },
 ];
 
 /** Asteroid belts are mined by mining ships: built at a Space Shipyard like a freighter, then told to work a belt (or a
