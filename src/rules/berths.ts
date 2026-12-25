@@ -222,7 +222,8 @@ export function skyFire(e: Empire, news: LogEntry[] = []): Empire {
     const ws = shipsOf(e, by).filter((w) => w.slot !== undefined);
     if (!ws.length) continue;
     const hit = new Map<number, number>();
-    for (const planet of new Set(ws.map(overPlanet))) for (const g of gunShots(e, by, planet)) hit.set(g.ship, (hit.get(g.ship) ?? 0) + g.attack);
+    let yours = by === "player"; // your ships or your guns: else it is no news to you
+    for (const planet of new Set(ws.map(overPlanet))) for (const g of gunShots(e, by, planet)) { hit.set(g.ship, (hit.get(g.ship) ?? 0) + g.attack); if (g.owner === "player") yours = true; }
     if (!hit.size) continue;
     let lost = 0, debris = next.debris ?? [];
     next = patchFaction(next, by, (f) => ({ warships: f.warships.flatMap((w) => {
@@ -232,7 +233,7 @@ export function skyFire(e: Empire, news: LogEntry[] = []): Empire {
       return [{ ...w, hp: w.hp - d }];
     }) }));
     if (lost) next = { ...next, debris };
-    if (lost) news.push({ tick: e.month, text: by === "player" ? `Ground guns shot down ${lost} of your warship${lost > 1 ? "s" : ""}` : `Your ground guns shot down ${lost} ${sideName(by)} warship${lost > 1 ? "s" : ""}`, kind: by === "player" ? "bad" : "good" });
+    if (lost && yours) news.push({ tick: e.month, text: by === "player" ? `Ground guns shot down ${lost} of your warship${lost > 1 ? "s" : ""}` : `Your ground guns shot down ${lost} ${sideName(by)} warship${lost > 1 ? "s" : ""}`, kind: by === "player" ? "bad" : "good" });
   }
   return next;
 }

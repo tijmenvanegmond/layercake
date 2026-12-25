@@ -22,6 +22,8 @@
 // - Transports (Tijmen 2026-12-18: troop ships are real ships) are ships of the fleet like any other: an army flies
 //   with whatever fleet its transports are in (armies.ts). New transports form a fleet of their own where they are
 //   built (they don't join the fleet taking reinforcements).
+import { enemiesOf } from "./ties.ts";
+import { factionOf } from "./factions.ts";
 import { FLEET, WAR } from "./data.ts";
 import { pathBetween, planetOf, sysOf } from "./galaxy.ts";
 import { reroute } from "./nav.ts";
@@ -543,7 +545,7 @@ export function navyMonth(e: Empire, news: LogEntry[]): Empire {
   if (!e.warships.length && !e.navy.length && !e.rivals.some((r) => r.warships.length || r.navy.length)) return e;
   const me = sideNavy(e.galaxy, e, false, enemyColonies(e), enemyShips(e), e.month, news, targetsOf(e));
   const rivals = e.rivals.map((r) => (!r.warships.length && !r.navy.length ? r
-    : sideNavy(e.galaxy, r, true, r.war ? e.colonies : [], r.war ? me.warships.filter((w) => !flying(w)) : [], e.month, null)));
+    : sideNavy(e.galaxy, r, true, enemiesOf(e, r.id).flatMap((x) => factionOf(e, x)!.colonies), enemiesOf(e, r.id).flatMap((x) => (x === "player" ? me : factionOf(e, x)!).warships).filter((w) => !flying(w)), e.month, null)));
   return { ...me, rivals };
 }
 
@@ -562,16 +564,20 @@ export function groupLoose<S extends NavySide>(g: Galaxy, side: S, ai: boolean):
   return organise(g, side, ai, "evasive") as S;
 }
 
+/** The planets where enemies of yours have warships or armed stations (kept per empire: every fleet in a list asks). */
+const foesOver = new WeakMap<Empire, Set<number>>();
+function enemyPlanets(e: Empire): Set<number> {
+  let s = foesOver.get(e);
+  if (!s) foesOver.set(e, s = new Set([...enemyShips(e), ...platformsOf(enemyColonies(e))].map(overPlanet)));
+  return s;
+}
+
 /** What one of your fleets is up to, for the outliner. */
 export type FleetStatus = "combat" | "moving" | "repairing" | "merging" | "idle" | "patrol" | "guard" | "blockade" | "attack";
 export function fleetStatus(e: Empire, id: number): FleetStatus {
   const f = fleetIn(e, id), ws = e.warships, ms = members(ws, id);
   if (!f || !ms.length) return "idle";
-  if (isParked(ms)) {
-    const p = overPlanet(ms[0]);
-    const foes: Unit[] = [...enemyShips(e), ...platformsOf(enemyColonies(e))];
-    if (foes.some((u) => overPlanet(u) === p)) return "combat";
-  }
+  if (isParked(ms) && enemyPlanets(e).has(overPlanet(ms[0]))) return "combat";
   if (f.repairing) return "repairing";
   const k = f.order.kind;
   if (k === "patrol" || k === "guard" || k === "blockade" || k === "attack") return k;

@@ -461,8 +461,8 @@ export function aiTrade(x: Empire): Empire {
     if (!h.pact || !h.met) continue;
     for (const hc of h.colonies) {
       if (hc.state.phase !== "colony" || !x.known.includes(sysOf(hc.planet))) continue;
-      // it buys from your depots, but never sells into them unasked (that would spend your credits)
-      for (const c of homes) for (const k of DEPOT_GOODS) for (const side of (h.id === PLAYER ? ["buy"] : ["sell", "buy"]) as ("sell" | "buy")[]) {
+      // it buys from your depots, but never sells into them unasked (that would spend your credits, or another player's)
+      for (const c of homes) for (const k of DEPOT_GOODS) for (const side of (h.id === PLAYER || h.person ? ["buy"] : ["sell", "buy"]) as ("sell" | "buy")[]) {
         // the biggest load its freighters there can carry and the seller can spare, at least a container
         const can = Math.min(holdAt(x, c.planet), side === "sell" ? spare(c.state, k, true) : h.embargo.includes(k) ? 0 : spare(hc.state, k, h.id !== PLAYER));
         if (can < FREIGHT.container) continue;

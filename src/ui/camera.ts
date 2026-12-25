@@ -3,7 +3,7 @@
 // everything inside keeps its own 1000-unit view and hit testing still works; screen shake uses `transform`, apart.
 import { planetOf, sysOf, idxOf } from "../rules/galaxy.ts";
 import { bodyOfClass } from "../rules/engine.ts";
-import { between, clampPan, MAX_ZOOM, REST } from "./cam.ts";
+import { between, clampPan, inView, MAX_ZOOM, REST } from "./cam.ts";
 import type { Cam, View } from "./cam.ts";
 import { systemXY } from "./galaxy.ts";
 import { ui } from "./state.ts";
@@ -38,6 +38,8 @@ function onScreen(v: View, u: [number, number], c: Cam, side: number): [number, 
 export const moving = () => anim !== null;
 /** The planet camera's zoom once it has settled (the pixel ring draws sharper when zoomed in). */
 export const ringDetail = () => (anim || ui.view !== "planet" ? 1 : Math.min(2.5, Math.round(cams.planet.z * 2) / 2));
+/** The part of the planet view on screen (cam.ts inView), or null while the camera moves between levels. `w`, `h`: the stage. */
+export const ringInView = (w: number, h: number) => (anim || ui.view !== "planet" ? null : inView(cams.planet, baseOf("planet") * cams.planet.z, Math.min(w, h), w + 8, h + 8));
 
 /** Set the camera in view and show it (stops any zoom between levels). */
 export function setCam(c: Cam) {

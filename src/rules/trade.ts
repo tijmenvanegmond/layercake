@@ -10,6 +10,7 @@
 import { FREIGHT, MARKET } from "./data.ts";
 import { economy, LIFTABLE, waitingFor } from "./engine.ts";
 import { pathBetween, sysOf, travelTime } from "./galaxy.ts";
+import { isPerson, setTie, tieOf } from "./ties.ts";
 import type { GameState, LogEntry, Resource, Stock } from "./types.ts";
 import type { Colony, Empire, Flight, Rival } from "./empire.ts";
 import { holdAt, hullDef } from "./logistics.ts";
@@ -136,10 +137,10 @@ export function settleTrades(e: Empire, news: LogEntry[]): Empire {
   const copy = (cs: Colony[]) => cs.map((c) => ({ ...c })); // a trade swaps in a new state (never changed in place)
   const books: Book[] = [{ id: PLAYER, credits: e.credits, colonies: copy(e.colonies), fleet: [...e.fleet] },
     ...e.rivals.map((r) => ({ id: r.id, credits: r.credits, colonies: copy(r.colonies), fleet: [...r.fleet] }))];
-  const rel = new Map(e.rivals.map((r) => [r.id, r.relation]));
+  let ties = e; // relations warm as deals are made
   const rival = (id: Party) => e.rivals.find((r) => r.id === id)!;
-  const pact = (a: Party, b: Party) => (a === PLAYER ? rival(b).pact : b === PLAYER ? rival(a).pact : rival(a).partners.includes(b));
-  const relation = (a: Party, b: Party) => (a === PLAYER ? rel.get(b)! : b === PLAYER ? rel.get(a)! : MARKET.rivalRelation);
+  const pact = (a: Party, b: Party) => tieOf(e, a, b).pact;
+  const relation = (a: Party, b: Party) => tieOf(ties, a, b).relation;
   const embargo = (id: Party) => (id === PLAYER ? e.embargo : rival(id).embargo);
   const deals: Deal[] = [];
 
@@ -176,9 +177,9 @@ export function settleTrades(e: Empire, news: LogEntry[]): Empire {
           }
           back = got;
         }
-        if ((v.id === PLAYER || host!.id === PLAYER) && deals.length > before) {
-          const other = v.id === PLAYER ? host!.id : v.id;
-          rel.set(other, Math.min(100, r2(rel.get(other)! + MARKET.warmth)));
+        if ((isPerson(e, v.id) || isPerson(e, host!.id)) && deals.length > before) {
+          const t = tieOf(ties, v.id, host!.id);
+          ties = setTie(ties, v.id, host!.id, { ...t, relation: Math.min(100, r2(t.relation + MARKET.warmth)) });
         }
       }
       // the return leg: ordinary freight home, with what it bought (or what it couldn't sell)
@@ -192,9 +193,9 @@ export function settleTrades(e: Empire, news: LogEntry[]): Empire {
   }
   const mine = books[0];
   return {
-    ...e, credits: mine.credits, colonies: mine.colonies, fleet: mine.fleet,
+    ...ties, credits: mine.credits, colonies: mine.colonies, fleet: mine.fleet,
     deals: [...(e.deals ?? []), ...deals].slice(-MARKET.log),
-    rivals: e.rivals.map((r, i) => { const b = books[i + 1]; return { ...r, credits: b.credits, colonies: b.colonies, fleet: b.fleet, relation: rel.get(r.id)! }; }),
+    rivals: ties.rivals.map((r, i) => { const b = books[i + 1]; return { ...r, credits: b.credits, colonies: b.colonies, fleet: b.fleet }; }),
   };
 }
 
