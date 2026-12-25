@@ -741,9 +741,8 @@ table.over-stats td:last-child { text-align: right; color: var(--gold); font-var
 /* jump gates (src/ui/gates.ts): a pixel ring where one stands; a jump point with none is dashed */
 .gate-img { image-rendering: pixelated; pointer-events: none; }
 .jump:hover > .gate-img { filter: brightness(1.25); }
-/* a gate close up: its two orbits, the middle you can click through */
+/* a gate close up: the tesseract you can click through */
 .gate-view { cursor: default; } .gate-view:hover > .gate-img { filter: none; }
-.gate-orbit { fill: none; stroke: #7fa8ff; stroke-opacity: .35; stroke-width: 2; stroke-dasharray: 10 10; }
 .gate-door { fill: transparent; cursor: pointer; } .gate-door:hover { fill: #ffffff22; }
 .gate-to { font-size: 20px; }
 .who button.link { border: none; border-image: none; background: none; padding: 0; font-size: 13px; color: #9db4ff; cursor: pointer; }

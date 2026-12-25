@@ -1,18 +1,20 @@
 // Jump gates on the screen: the ring at a jump point of the system map, and a view of its own (a click on the picked gate
-// opens it): the ring close up, the ships that line up outside it, fly over it to the middle orbit and leave through
-// the cube, or come out of it. How a gate looks and the way through it: gatelook.ts; the ships are placed by movers.ts.
-import { GATE, NAV } from "../rules/data.ts";
+// opens it): the ring close up, the ships that line up outside it, fly over it to the inner orbit and jump from there to
+// the inner orbit at the far end, or arrive from it. How a gate looks and the way through it: gatelook.ts; the ships are placed by movers.ts.
+import { GATE, NAV, RING_LAYERS } from "../rules/data.ts";
 import { RIVAL_BY_ID } from "../rules/empire.ts";
 import { gateAt, laneNeighbours, sysOf } from "../rules/galaxy.ts";
 import { hullDef } from "../rules/logistics.ts";
 import { jumpAngle, navSegs } from "../rules/nav.ts";
 import type { Seg, Trip } from "../rules/nav.ts";
+import type { Block } from "../rules/types.ts";
 import { tripOf } from "../rules/war.ts";
 import type { Warship } from "../rules/war.ts";
 import { esc } from "./esc.ts";
 import { reduced } from "./fx.ts";
-import { GATE_FRAMES, gateUrl, INSIDE, OUTSIDE, outside, through } from "./gatelook.ts";
-import type { GateKind } from "./gatelook.ts";
+import { GATE_FRAMES, gateUrl, INSIDE, OUTSIDE, outside, ROW, through } from "./gatelook.ts";
+import type { GateKind, Strip } from "./gatelook.ts";
+import { drawStrip, H, HULL, surfaceRow, TILE } from "./pixel.ts";
 import { gateOpen, ui } from "./state.ts";
 import { CX, CY } from "./util.ts";
 import { holderColor } from "./war.ts";
@@ -24,8 +26,8 @@ const sname = (s: number) => (known(s) ? ui.empire.galaxy.systems[s].name : "an 
 type XY = [number, number];
 
 /** The ring's outer edge on the system map and in its own view (map units), and the size of an art pixel in each. */
-export const MAP_R = 18, VIEW_R = 300;
-const MAP_PX = 1.2, VIEW_PX = 2;
+export const MAP_R = 18, VIEW_R = 340;
+const MAP_PX = 1.2, VIEW_PX = (VIEW_R * ROW) / 2;
 /** How far out jump points are drawn: a little inside NAV.jumpR, so a whole ring fits on the map. */
 const JUMP_AT = NAV.jumpR - 16;
 /** How much of a trip's spot counts on the map: ships come from the star's side there, and don't fly round first. */
@@ -40,10 +42,18 @@ export function standing(s: number, n: number): { kind: GateKind; built: number;
   return far ? { kind: "exit", built: 1, color: holderColor(far.by), by: far.by } : null;
 }
 
+/** The land of a gate's ring, all the way round: nobody ever builds on it. */
+const LAND = ["fertile", "jungle", "jungle", "water", "water", "water", "plains", "fertile", "mountain", "mountain", "ice", "ice",
+  "plains", "fertile", "jungle", "water", "water", "fertile", "fertile", "mountain", "plains", "swamp", "jungle", "fertile"]
+  .map((terrain): Block => ({ terrain, height: 1, deposit: "none", district: null, building: null, level: 0, border: 0, growth: 0, owned: true, vision: 2 }));
+const strips: Strip[] = [];
+/** The ring in frame `f` as a ring habitat is drawn, flat (gatelook.ts bends it round). */
+const landStrip = (f: number): Strip => (strips[f] ??= { data: drawStrip(LAND, f, 0, true, [], [], [], "ring"), w: LAND.length * TILE, h: H, segs: LAND.length, skin: surfaceRow(1) - HULL });
+
 /** The turning frame of every gate on screen. */
-const frameNow = () => (reduced ? 0 : Math.floor(performance.now() / 180) % GATE_FRAMES);
+const frameNow = () => (reduced ? 0 : Math.floor(performance.now() / 120) % GATE_FRAMES);
 interface Pic { n: number; R: number; color: string; kind: GateKind; built: number }
-const urlOf = (p: Pic) => gateUrl(p.n, p.R, p.color, frameNow(), p.kind, p.built);
+const urlOf = (p: Pic) => gateUrl(p.n, p.R, p.color, frameNow(), landStrip, p.kind, p.built);
 /** A gate drawn round (x, y), its outer edge `r` out, in art pixels of `px`. */
 function gateImage(x: number, y: number, r: number, px: number, color: string, kind: GateKind, built = 1) {
   const R = r / px, n = Math.ceil(R + 1) * 2, w = n * px, pic: Pic = { n, R, color, kind, built };
@@ -97,14 +107,16 @@ function stateText(s: number, n: number) {
 }
 
 // ------------------------------------------------------------------ the gate's own view
-/** The gate in view: the ring, its two orbits, and the way each side leads. Click the cube in the middle to go through. */
+/** The gate in view: the ring, its two orbits, and the way each side leads. Click the tesseract in the middle to go through. */
 export function gateScene(s: number, n: number): string {
   const a = jumpAngle(ui.empire.galaxy, s, n), at = standing(s, n);
   const spot = (r: number, t: number): XY => [CX + Math.cos(a + t) * r, CY + Math.sin(a + t) * r];
   const [hx, hy] = spot(485, Math.PI), [ox, oy] = spot(452, 0);
-  const orbit = (r: number, name: string) => `<circle class="gate-orbit" cx="${CX}" cy="${CY}" r="${f1(r * VIEW_R)}"><title>${name}</title></circle>`;
+  // the same two orbits, drawn the same, as a ring habitat's
+  const orbit = (r: number, layer: 0 | 1) => `<circle class="layer-ring l${layer}" cx="${CX}" cy="${CY}" r="${f1(r * VIEW_R)}"/>`
+    + `<text class="layer-lbl" x="${f1(CX + Math.cos(0.95) * r * VIEW_R)}" y="${f1(CY + Math.sin(0.95) * r * VIEW_R + 14)}">${RING_LAYERS[layer].short.toUpperCase()}</text>`;
   return `<g class="gate-view" data-jump="${n}"><rect class="jump-hit" x="-600" y="-600" width="2200" height="2200"/>`
-    + orbit(OUTSIDE, "Outside orbit: ships line up here") + (at?.kind === "ring" && at.built === 1 ? orbit(INSIDE, "Middle orbit: from here into the cube") : "")
+    + orbit(OUTSIDE, 1) + (at?.built === 1 ? orbit(INSIDE, 0) : "")
     + (at ? gateImage(CX, CY, VIEW_R, VIEW_PX, at.color, at.kind, at.built) : "")
     + `<circle class="gate-door" data-gatethrough="${n}" cx="${CX}" cy="${CY}" r="96"><title>${known(n) ? `Look at the far end, in ${sname(n)}` : "It leads to an unsurveyed system"}</title></circle></g>`
     + `<text class="jump-name gate-to" x="${f1(ox)}" y="${f1(oy + 5)}">⇢ ${known(n) ? esc(sname(n)) : "?"}</text>`

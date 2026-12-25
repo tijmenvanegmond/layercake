@@ -201,7 +201,7 @@ const rock = (terr: string): Rock => {
 /** Where the sunlight comes from (the planet view draws its star that way too). */
 export const LIGHT = Math.atan2(-0.75, -0.66);
 /** Rows of hull under a ring habitat's ground (its outer skin, ribs and plates). */
-const HULL = 9;
+export const HULL = 9;
 
 /** Your empty, scanned land: blocks a district can go on, and blocks nothing can. */
 export interface Sites { open: number[]; closed: number[]; mending?: number[] }
