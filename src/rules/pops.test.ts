@@ -16,7 +16,7 @@ function colony(spec: string[], pops: number | undefined, food = 500): GameState
     level: d === "city" ? 1 : 0, border: d === "city" ? 9 : 0, growth: 0, owned: true, vision: 2 as const }));
   return { seed: 0, planetClass: "barren", phase: "colony", blocks, techs: [], tick: 0, log: [], nextEvent: 1e9,
     orbit: blocks.map(() => [null, null]), lifts: [], queue: [], pops,
-    stock: { minerals: 500, food, alloys: 0, research: 0 }, orbitStock: { minerals: 0, food: 0, alloys: 0, research: 0 } };
+    stock: { minerals: 500, food, alloys: 0, research: 0, fuel: 0 }, orbitStock: { minerals: 0, food: 0, alloys: 0, research: 0, fuel: 0 } };
 }
 
 const INFANTRY = TROOP_BY_ID.infantry.recruit;
@@ -106,7 +106,7 @@ test("recruitment drafts pops: infantry and specialists cost pops, never below t
   assert.equal(back.levy, false);
   assert.ok(back.pops! > full.pops!, "the extra infantry go back to the pops");
   // specialists cost a whole pop each, once trained
-  const c = colony(["city", "farm", "-", "-"], 9), rich = { minerals: 500, food: 500, alloys: 500, research: 0 };
+  const c = colony(["city", "farm", "-", "-"], 9), rich = { minerals: 500, food: 500, alloys: 500, research: 0, fuel: 0 };
   let b: GameState = { ...c, stock: rich, units: 99, blocks: c.blocks.map((x, i) => (i === 0 ? { ...x, level: 2, focus: "citadel", building: "barracks" } : x)) };
   b = recruit(b, 0, "engineer");
   for (let m = 0; m < TROOP_BY_ID.engineer.recruit.months; m++) b = raise({ ...b, tick: m });

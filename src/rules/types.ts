@@ -1,7 +1,7 @@
 // Shared types for the rules. Pure data: no DOM, no randomness, no time.
 
 /** Goods: stockpiled on the surface and in orbit, carried by freighters, traded. Energy is not a good: see Yield.energy. */
-export const RESOURCES = ["minerals", "food", "alloys", "research"] as const;
+export const RESOURCES = ["minerals", "food", "alloys", "research", "fuel"] as const;
 export type Resource = (typeof RESOURCES)[number];
 /** Goods plus power: what a block's yield can hold besides workers. */
 export type Output = Resource | "energy";

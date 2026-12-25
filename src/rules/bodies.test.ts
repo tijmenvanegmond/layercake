@@ -120,7 +120,7 @@ test("battles leave debris; a mining ship salvages it and hauls it home (auto sh
   const r = e.rivals[0];
   // a battle over your colony: your two frigates against their cruiser
   e = { ...e, known: [...new Set([...e.known, sysOf(r.colonies[0].planet)])], warships: [newWarship(1, sysOf(a), a, 1), newWarship(2, sysOf(a), a, 1)],
-    rivals: e.rivals.map((x, i) => (i === 0 ? { ...x, met: true, relation: -90, war: { since: 0 }, warships: [newWarship(1, sysOf(a), a, 1, "cruiser")] } : x)) };
+    rivals: e.rivals.map((x, i) => (i === 0 ? { ...x, met: true, relation: -90, war: { since: 0 }, warships: [{ ...newWarship(1, sysOf(a), a, 1, "cruiser"), fleet: 1 }], navy: [{ id: 1, name: "1st Fleet", order: { kind: "ai" as const }, stance: "aggressive" as const }] } : x)) };
   let k = 0;
   while (!(e.debris ?? []).length && k++ < 12) e = tickEmpire(e);
   assert.ok((e.debris ?? []).some((d) => d.planet === a), "a field over the planet");
@@ -162,7 +162,7 @@ test("ring habitats: built at a shipyard, they join the system as a lived-in rin
   let { e, a } = richColony();
   assert.match(checkBuildRing(e, a)!, /Habitat Rings/);
   e = withTech(e, a, [RING.tech]);
-  e = withColony(e, a, { ...colonyOn(e, a)!.state, orbitStock: { minerals: 1000, alloys: 1000, food: 100, research: 0 } });
+  e = withColony(e, a, { ...colonyOn(e, a)!.state, orbitStock: { minerals: 1000, alloys: 1000, food: 100, research: 0, fuel: 0 } });
   assert.equal(checkBuildRing(e, a), null);
   const count = e.colonies.length;
   e = build(buildRing(e, a));
@@ -179,7 +179,7 @@ test("ring habitats: built at a shipyard, they join the system as a lived-in rin
   assert.match(check(s, { kind: "dig", block: 0 })!, /nothing to mine/);
   assert.equal(launchCapacity(s).energyPerUnit, 0);
   // two orbits outside the rim like anywhere else, but no elevators
-  const city = s.blocks.findIndex((b) => b.district === "city"), rich = { ...s, orbitStock: { minerals: 2000, alloys: 2000, food: 0, research: 0 }, techs: [...s.techs, "elevator_theory"] };
+  const city = s.blocks.findIndex((b) => b.district === "city"), rich = { ...s, orbitStock: { minerals: 2000, alloys: 2000, food: 0, research: 0, fuel: 0 }, techs: [...s.techs, "elevator_theory"] };
   assert.equal(check(rich, { kind: "orbital", id: "shipyard", block: city, layer: 0 }), null);
   assert.equal(check(rich, { kind: "orbital", id: "shipyard", block: city, layer: 1 }), null);
   assert.match(check(rich, { kind: "orbital", id: "elevator", block: city, layer: 0 })!, /No elevators/);
@@ -218,7 +218,7 @@ test("ring habitats grow two segments where you pick, and every block keeps its 
 function enemyRing() {
   let { e, a } = richColony();
   const home = colonyOn(e, a)!.state;
-  e = withColony(e, a, { ...home, techs: [...home.techs, RING.tech], orbitStock: { minerals: 3000, alloys: 3000, food: 100, research: 0 }, units: 60, pops: 10 });
+  e = withColony(e, a, { ...home, techs: [...home.techs, RING.tech], orbitStock: { minerals: 3000, alloys: 3000, food: 100, research: 0, fuel: 0 }, units: 60, pops: 10 });
   e = build(buildRing(e, a));
   const ring = e.colonies[e.colonies.length - 1], target = ring.planet;
   e = { ...e, colonies: e.colonies.filter((c) => c !== ring), warships: [0, 1, 2, 3, 4].map((i) => newWarship(i + 900, sysOf(target), target, 0)),
@@ -248,10 +248,10 @@ test("ring habitats are invaded from the inside: pods come over the rim onto its
 test("rivals invade your ring habitats too", () => {
   let { e, a } = richColony();
   const home = colonyOn(e, a)!.state;
-  e = withColony(e, a, { ...home, techs: [...home.techs, RING.tech], orbitStock: { minerals: 3000, alloys: 3000, food: 100, research: 0 } });
+  e = withColony(e, a, { ...home, techs: [...home.techs, RING.tech], orbitStock: { minerals: 3000, alloys: 3000, food: 100, research: 0, fuel: 0 } });
   e = build(buildRing(e, a));
   const target = e.colonies[e.colonies.length - 1].planet;
-  const lots = { minerals: 2000, food: 2000, alloys: 2000, research: 0 };
+  const lots = { minerals: 2000, food: 2000, alloys: 2000, research: 0, fuel: 0 };
   e = { ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, met: true, relation: -90, war: { since: 0 }, warships: [0, 1, 2].map((k) => newWarship(500 + k, sysOf(target), target, 0)),
     colonies: r.colonies.map((c) => ({ ...c, state: withShipyard({ ...c.state, orbitStock: lots, pops: 10 }) })) } : r)) };
   let landed = false;
@@ -262,7 +262,7 @@ test("rivals invade your ring habitats too", () => {
 test("a grown rival builds ring habitats: the finished ring joins the galaxy and is lived in", () => {
   let e = openEmpire(2);
   const r0 = e.rivals[0], home = r0.colonies[0];
-  const lots = { minerals: 5000, food: 500, alloys: 5000, research: 0 };
+  const lots = { minerals: 5000, food: 500, alloys: 5000, research: 0, fuel: 0 };
   // four colonies' worth (copies of its home), Habitat Rings known, goods in orbit
   const state = withShipyard({ ...home.state, techs: [...home.state.techs, RING.tech], orbitStock: lots });
   const others = e.galaxy.systems[Math.floor(home.planet / 100)].planets.map((_, k) => Math.floor(home.planet / 100) * 100 + k).filter((p) => p !== home.planet).slice(0, 3);

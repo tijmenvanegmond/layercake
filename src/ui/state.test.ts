@@ -511,3 +511,23 @@ test("a version 41 save loads: colony ships waiting, in flight and in orbit beco
   for (let k = 0; k < 3; k++) next = tickEmpire(next);
   assert.equal(next.colonies.find((x) => x.planet === c)?.state.phase, "orbit", "there on time");
 });
+
+test("a version 42 save loads: no jump fuel yet anywhere, and what was on its way arrives when it would have", () => {
+  let e = openEmpire(6);
+  const [a, , c] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const old: any = JSON.parse(JSON.stringify({ version: 42, empire: e, colony: a })), m = e.month;
+  // spooling up in high orbit for another system, as every trip was
+  const to = e.galaxy.lanes.find(([x, y]) => x === 0 || y === 0)!.find((s) => s !== 0)!;
+  old.empire.warships = [{ id: 900, at: 0, hp: 60, planet: a, layer: 1, to, dest: to * 100, destLayer: 1, depart: m - 4, arrive: m + 2, path: [0, to] }];
+  old.empire.hulls = [{ id: 901, home: a, busyUntil: m + 3, trip: { from: a, to: a, depart: m - 2, arrive: m - 1, base: c } }];
+  delete old.empire.jumpFreight;
+  for (const x of [old.empire, ...old.empire.rivals]) for (const col of x.colonies) { delete col.state.stock.fuel; delete col.state.orbitStock.fuel; }
+  const s = migrate(old)!, em = s.empire;
+  assert.equal(s.version, SAVE_VERSION);
+  assert.ok([em, ...em.rivals].every((f) => f.jumpFreight === true && f.colonies.every((x) => x.state.stock.fuel === 0 && x.state.orbitStock.fuel === 0)));
+  assert.ok(!("base" in em.hulls[0].trip!));
+  let next = em;
+  for (let k = 0; k < 3; k++) next = tickEmpire(next);
+  assert.deepEqual([next.warships[0].at, next.warships[0].to], [to, undefined], "there on time");
+});

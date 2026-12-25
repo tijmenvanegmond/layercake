@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { apply } from "./engine.ts";
-import { COLONY_SHIP, FREIGHTER, GALAXY, POP, TRAVEL, YARD_QUEUE } from "./data.ts";
+import { COLONY_SHIP, FREIGHTER, GALAXY, GATE, POP, TRAVEL, YARD_QUEUE } from "./data.ts";
 import { generateGalaxy, laneNeighbours, pid, sysOf } from "./galaxy.ts";
 import { hops, travelTime, buildGate, checkBuildGate, gateTargets, buildShip, buildFreighter, cancelYard, checkBuildFreighter, moveYard, shipMonths, yardQueue, shipyardsAt, checkBuildShip, checkPact, checkSend, checkSurvey, colonyOn, droneGoal, sendShip, setPact, shipInOrbit, spareShips, survey, surveyable, tickEmpire, withColony } from "./empire.ts";
 import { build, fly, landFirst, richColony, rockyPlanets, openEmpire } from "./testkit.ts";
@@ -184,17 +184,20 @@ test("travel: flights take longer across lanes than inside a system", () => {
   const inside = travelTime(e.galaxy, a, b);
   const far = e.galaxy.systems.findIndex((_, s) => hops(e.galaxy, 0, s) === 2);
   const out = travelTime(e.galaxy, a, pid(far, 0));
-  assert.ok(out >= inside + 2 * TRAVEL.perHop - 1, "two lane hops cost at least their hop time");
+  assert.ok(out > inside && out <= inside + 2 * GATE.lane + 12, "a month a lane through the gates, and the way out to the edge");
+  const slow = travelTime({ ...e.galaxy, gates: [] }, a, pid(far, 0));
+  assert.equal(slow - out, 2 * (TRAVEL.perHop * TRAVEL.slow - GATE.lane), "years without them");
   assert.equal(hops(e.galaxy, 0, 0), 0);
 });
 
 
-test("jump gates: with no gate nothing leaves the system; a shipyard builds one toward a neighbour, then drones go", () => {
+test("jump gates: with no gate the next system is very far; a shipyard builds one toward it, then it is close", () => {
   const { e: open, a } = richColony();
   let e: Empire = { ...open, galaxy: { ...open.galaxy, gates: [] } };
   const [n] = gateTargets(e, a);
   assert.ok(n !== undefined, "a lane out with no gate");
-  assert.match(checkSurvey(e, a, n) ?? "", /jump gate/);
+  assert.equal(checkSurvey(e, a, n), null, "a drone can go anyway");
+  const far = travelTime(e.galaxy, a, pid(n, 0));
   assert.equal(checkBuildGate(e, a, n), null);
   e = buildGate(e, a, n);
   assert.match(checkBuildGate(e, a, n) ?? "", /already being built/);
@@ -202,5 +205,5 @@ test("jump gates: with no gate nothing leaves the system; a shipyard builds one 
   assert.deepEqual(e.galaxy.gates, [{ sys: sysOf(a), toward: n, by: "player" }]);
   assert.ok(!gateTargets(e, a).includes(n));
   assert.match(checkBuildGate(e, a, n) ?? "", /already a gate here/);
-  assert.equal(checkSurvey(e, a, n), null, "the lane is open now");
+  assert.ok(travelTime(e.galaxy, a, pid(n, 0)) < far / 3);
 });

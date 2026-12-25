@@ -8,8 +8,8 @@ const PAL: Record<string, string> = {
   k: "#161826", m: "#3a3e52", S: "#6e7488", s: "#a4aabb", h: "#d4d8e2", e: "#f2f4fa",
   o: "#e0905a", O: "#a85a30", y: "#ffe066", w: "#ffd060", r: "#ff4848", g: "#90d8ff", G: "#4a8ab8",
   b: "#4a78e0", B: "#2a4890", n: "#58e070", N: "#2e8a44", f: "#ff9a3a", F: "#ffe6a0", p: "#c890ff", t: "#7a5236",
-  // goods in containers, as on the depot bar (style.css .sharebar), light and shaded: minerals, food, alloys
-  i: "#e8904a", I: "#a85a28", v: "#8fd05a", V: "#4f8a35", u: "#7fa8ff", U: "#4a68b8",
+  // goods in containers, as on the depot bar (style.css .sharebar), light and shaded: minerals, food, alloys, jump fuel
+  i: "#e8904a", I: "#a85a28", v: "#8fd05a", V: "#4f8a35", u: "#7fa8ff", U: "#4a68b8", z: "#c78bff", Z: "#6a3ab8",
 };
 
 /** 16 x 16 art pixels each, drawn at 2x. Level 1 is small; each level adds to it. */
@@ -525,7 +525,7 @@ const FREIGHTER_ROWS: Record<string, string[]> = {
     "kSsssSsssSsssSsssSkk....",
     ".kkkkkkkkkkkkkkkkk......"],
 };
-const GOODS: Partial<Record<Resource, string>> = { minerals: "iI", food: "vV", alloys: "uU" };
+const GOODS: Partial<Record<Resource, string>> = { minerals: "iI", food: "vV", alloys: "uU", fuel: "zZ" };
 /** A freighter's art with one container (FREIGHT.container goods) in the colour of its cargo for each it has aboard,
  *  filled from the cab back, the rest of its racks empty. "mixed": some of each, for cards. */
 export function freighterRows(cls: string, cargo: Resource | "mixed" | null = null, amount = 0): string[] {

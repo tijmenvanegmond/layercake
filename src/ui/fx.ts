@@ -9,18 +9,20 @@ const MUTE_KEY = "radial-planets-muted";
 let layer: SVGSVGElement | null = null;
 let toastBox: HTMLElement | null = null;
 let shakeTarget: HTMLElement | null = null;
-const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function initFx(fx: SVGSVGElement, toasts: HTMLElement, shake: HTMLElement) {
   layer = fx; toastBox = toasts; shakeTarget = shake;
 }
 
-function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>): SVGElementTagNameMap[K] {
+export function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>): SVGElementTagNameMap[K] {
   const e = document.createElementNS(NS, tag);
   for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
   return e;
 }
 
+/** The overlay the effects are drawn on. */
+export const fxLayer = () => layer;
 /** Floating text that rises and fades. */
 export function floatText(x: number, y: number, text: string, color: string, opts: { size?: number; delay?: number; rise?: number } = {}) {
   if (!layer) return;
@@ -221,6 +223,7 @@ export const sfx = {
   boom: () => { noise(0.45, 0.13); tone(70, 0.4, "sawtooth", 0.06, 0, 35); },
   zap: () => { tone(1400, 0.12, "square", 0.03, 0, 300); noise(0.1, 0.05, 0.05); },
   pod: () => { tone(900, 0.5, "sine", 0.04, 0, 120); noise(0.35, 0.12, 0.5); tone(60, 0.3, "sawtooth", 0.07, 0.5, 30); },
+  jump: () => { tone(140, 0.45, "sawtooth", 0.035, 0, 1500); noise(0.25, 0.09, 0.4); tone(1200, 0.35, "sine", 0.05, 0.4, 260); },
   horn: () => { tone(196, 0.5, "sawtooth", 0.05); tone(147, 0.7, "sawtooth", 0.05, 0.25); },
   win: () => { [523, 659, 784, 1047, 784, 1047].forEach((f, k) => tone(f, 0.25, "triangle", 0.07, k * 0.12)); },
 };

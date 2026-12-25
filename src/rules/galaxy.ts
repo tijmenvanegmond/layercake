@@ -1,6 +1,6 @@
 // The galaxy: star systems spaced around a ring (rings all the way down), each joined to its ring
 // neighbours by FTL lanes, plus a few long lanes across. Pure and seeded, like the rest of the rules.
-import { GALAXY, TRAVEL } from "./data.ts";
+import { GALAXY, GATE, TRAVEL } from "./data.ts";
 import { rng } from "./engine.ts";
 import { generateSystem } from "./system.ts";
 import type { StarSystem } from "./types.ts";
@@ -11,9 +11,9 @@ export interface Galaxy {
   /** Where each system sits on the galaxy ring, as an angle in radians and a radius 0..1. */
   pos: { a: number; r: number }[];
   lanes: [number, number][];
-  /** Jump gates (Tijmen 2026-12-19: "we have to build jump gate at jump points to allow jumping to the next system"):
-   *  one at the jump point in system `sys` toward `toward`, built by side `by`. Ships jump from `sys` to `toward` only
-   *  through a gate there (anyone's); coming back takes a gate at the other end. */
+  /** Jump gates: one at the jump point in system `sys` toward `toward`, built by side `by`. Anyone's gate jumps every
+   *  ship from `sys` to `toward` at once, for free; coming back takes a gate at the other end. Tijmen 2026-12-24: "gate
+   *  allows for lowcost jumps form system to system otherwise they travel very slowly". */
   gates: Gate[];
 }
 /** A jump gate at the jump point in `sys` that leads to `toward`. */
@@ -56,27 +56,51 @@ export const gateAt = (g: Galaxy, sys: number, toward: number) => g.gates.find((
 /** Whether ships can jump from a to b: a gate stands in a toward b (gates are one-way, Tijmen 2026-12-19: the way
  *  back needs a gate of its own at the far end). */
 export const gated = (g: Galaxy, a: number, b: number) => !!gateAt(g, a, b);
-/** Whether a lane can be flown right now: only through a jump gate out of a (`gated`), and civilian ships (freight, colony and
- *  survey ships) won't enter a system whose orbit an enemy fleet holds (`avoid`, see war.ts; warships pass `[]`). */
-export const laneOpen = (g: Galaxy, a: number, b: number, avoid: readonly number[] = []) => gated(g, a, b) && !avoid.includes(b);
-/** The systems on the shortest open path between two systems, both ends included (empty if none). */
-export function pathBetween(g: Galaxy, a: number, b: number, avoid: readonly number[] = []): number[] {
-  const prev = new Map<number, number>([[a, a]]), todo = [a];
-  while (todo.length && !prev.has(b)) {
-    const s = todo.shift()!;
-    for (const t of laneNeighbours(g, s)) if (!prev.has(t) && laneOpen(g, s, t, avoid)) { prev.set(t, s); todo.push(t); }
+/** Months a lane takes a ship that flies one in `perHop`: through a jump gate everyone is across in GATE.lane, without
+ *  one it crawls between the stars (TRAVEL.slow times as long). */
+export const laneMonths = (g: Galaxy, a: number, b: number, perHop: number) => (gated(g, a, b) ? GATE.lane : perHop * TRAVEL.slow);
+const paths = new WeakMap<Galaxy, Map<string, number[]>>();
+/** The systems on the quickest way between two systems for a ship of this pace (`perHop`), both ends included (empty if
+ *  none). Every lane can be flown; civilian ships (freight, colony and survey ships) won't enter a system whose orbit an
+ *  enemy fleet holds (`avoid`, see war.ts; warships pass `[]`). Don't change the array: it is remembered per galaxy. */
+export function pathBetween(g: Galaxy, a: number, b: number, avoid: readonly number[] = [], perHop = TRAVEL.perHop): number[] {
+  if (a === b) return [a];
+  let known = paths.get(g);
+  if (!known) paths.set(g, (known = new Map()));
+  const key = `${a}>${b}@${perHop}!${avoid.join()}`, hit = known.get(key);
+  if (hit) return hit;
+  const at = new Map<number, number>([[a, 0]]), prev = new Map<number, number>(), done = new Set<number>();
+  for (;;) {
+    let s = -1;
+    for (const [k, t] of at) if (!done.has(k) && (s < 0 || t < at.get(s)!)) s = k;
+    if (s < 0 || s === b) break;
+    done.add(s);
+    for (const t of laneNeighbours(g, s)) {
+      const m = at.get(s)! + laneMonths(g, s, t, perHop);
+      if (!avoid.includes(t) && m < (at.get(t) ?? Infinity)) { at.set(t, m); prev.set(t, s); }
+    }
   }
-  if (!prev.has(b)) return [];
-  const path = [b];
-  while (path[0] !== a) path.unshift(prev.get(path[0])!);
+  const path = prev.has(b) ? [b] : [];
+  while (path.length && path[0] !== a) path.unshift(prev.get(path[0])!);
+  known.set(key, path);
   return path;
 }
-/** FTL lane hops between two systems (Infinity if no open path). */
+/** The shortest way that has a jump gate on every lane (empty if none): a road worth marching a war fleet down. */
+export function gateRoad(g: Galaxy, a: number, b: number): number[] {
+  const path = pathBetween(g, a, b);
+  return gatesAlong(g, path) ? path : [];
+}
+/** Whether every lane of a path has its gate. */
+export const gatesAlong = (g: Galaxy, path: readonly number[]) => path.every((s, i) => i === 0 || gated(g, path[i - 1], s));
+/** Lane hops on the quickest way between two systems (Infinity if there is none). */
 export const hops = (g: Galaxy, a: number, b: number, avoid: readonly number[] = []) => { const p = pathBetween(g, a, b, avoid); return p.length ? p.length - 1 : Infinity; };
 /** Months to fly between two planets: across a system, or out to the jump point, along the lanes, and in again. `perHop`:
- *  months per lane (faster freighter classes, HULLS). */
+ *  the ship's pace on a lane (faster freighter classes, HULLS). Infinity if every way is held against it (`avoid`). */
 export function travelTime(g: Galaxy, from: number, to: number, avoid: readonly number[] = [], perHop = TRAVEL.perHop): number {
   const a = planetOf(g, from)!, b = planetOf(g, to)!;
   const au = sysOf(from) === sysOf(to) ? Math.abs(a.orbit - b.orbit) : a.orbit + b.orbit;
-  return Math.max(1, Math.round(TRAVEL.base + TRAVEL.perAU * au + perHop * hops(g, sysOf(from), sysOf(to), avoid)));
+  const path = pathBetween(g, sysOf(from), sysOf(to), avoid, perHop);
+  if (!path.length) return Infinity;
+  const lanes = path.reduce((t, s, i) => (i ? t + laneMonths(g, path[i - 1], s, perHop) : 0), 0);
+  return Math.max(1, Math.round(TRAVEL.base + TRAVEL.perAU * au + lanes));
 }

@@ -17,7 +17,7 @@ function planet(spec: string[], techs: string[] = [], planetClass = "barren"): G
   });
   return { seed: 3, planetClass, phase: "colony", blocks, techs, tick: 0, log: [], nextEvent: 1e9,
     orbit: blocks.map(() => [null, null]), lifts: [], queue: [],
-    stock: { minerals: 5000, food: 5000, alloys: 500, research: 0 }, orbitStock: { minerals: 500, food: 500, alloys: 500, research: 0 } };
+    stock: { minerals: 5000, food: 5000, alloys: 500, research: 0, fuel: 0 }, orbitStock: { minerals: 500, food: 500, alloys: 500, research: 0, fuel: 0 } };
 }
 const ALL = TECHS.map((t) => t.id);
 

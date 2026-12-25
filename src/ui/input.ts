@@ -1,7 +1,7 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
 import { blockClimate, sealName, sealOf } from "../rules/climate.ts";
 import { DEPOT, FLIGHT, SHIP_CLASS_IDS, SHIP_CLASSES, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { buildingsOn, districtName, mateOf, actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setShares, LIFTABLE, BUILDING_BY_ID, check, picksSpec, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, speedOf, sweepCost, TECH_BY_ID, TERRAIN_BY_ID, setRepair } from "../rules/engine.ts";
+import { buildingsOn, districtName, mateOf, actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setShares, DEPOT_GOODS, BUILDING_BY_ID, check, picksSpec, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, speedOf, sweepCost, TECH_BY_ID, TERRAIN_BY_ID, setRepair } from "../rules/engine.ts";
 import { BOMBARDS } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
 import { checkDetach, checkScrap, checkTransfer, detachShip, scrapShip, shipName, transferShip, checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
@@ -139,7 +139,7 @@ document.addEventListener("pointerdown", (ev) => {
   knob.setPointerCapture(ev.pointerId);
   const draw = () => {
     const edges = [0, ...cuts, 100];
-    LIFTABLE.forEach((k, j) => {
+    DEPOT_GOODS.forEach((k, j) => {
       const seg = bar.querySelector<HTMLElement>(`[data-seg="${k}"]`), w = edges[j + 1] - edges[j];
       if (seg) { seg.style.left = `${edges[j]}%`; seg.style.width = `${w}%`; }
       const pct = document.querySelector<HTMLElement>(`[data-sharepct="${k}"]`);
@@ -156,7 +156,7 @@ document.addEventListener("pointerdown", (ev) => {
     knob.removeEventListener("pointermove", move); knob.removeEventListener("pointerup", up); knob.removeEventListener("pointercancel", up);
     bar.classList.remove("dragging");
     const edges = [0, ...cuts, 100];
-    ui.state = setShares(ui.state, Object.fromEntries(LIFTABLE.map((k, j) => [k, edges[j + 1] - edges[j]])));
+    ui.state = setShares(ui.state, Object.fromEntries(DEPOT_GOODS.map((k, j) => [k, edges[j + 1] - edges[j]])));
     save(); sfx.click(); render();
   };
   knob.addEventListener("pointermove", move); knob.addEventListener("pointerup", up); knob.addEventListener("pointercancel", up);
@@ -484,10 +484,12 @@ document.addEventListener("click", (e) => {
     const id = Number(el.dataset.fleetreturn), why = checkReturn(ui.empire, id);
     if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = returnToBase(ui.empire, id); save(); sfx.click(); }
   }
+  else if (el.dataset.fleetjump) { ui.jumping = !ui.jumping; sfx.click(); }
+  else if (el.dataset.jumpfreight !== undefined) { ui.empire = { ...ui.empire, jumpFreight: !ui.empire.jumpFreight }; save(); sfx.click(); }
   else if (el.dataset.fleetstop) {
-    // (a colony ship charging for a jump calls it off: sent to where it is)
+    // (a colony ship setting off or under way turns back to the world it left)
     const id = Number(el.dataset.fleetstop), lead = leadOf(ui.empire.warships, id);
-    ui.empire = lead && isColonyShip(lead) && jumping(lead) ? sendFleet(ui.empire, id, lead.at, overPlanet(lead), layerOf(lead)) : orderFleet(ui.empire, id, { kind: "hold" });
+    ui.empire = lead && isColonyShip(lead) && jumping(lead) ? sendFleet(ui.empire, id, lead.at, lead.from ?? overPlanet(lead), layerOf(lead)) : orderFleet(ui.empire, id, { kind: "hold" });
     save(); sfx.click();
   }
   else if (el.dataset.boardg) {
@@ -776,7 +778,7 @@ export function colonize(k: number) {
   const w = shipTo(id), left = (w?.arrive ?? 0) - ui.empire.month;
   const [x, y] = planetPos(k);
   ring(x, y, CLASS_BY_ID[p.planetClass].color, 60, 3);
-  toast(w ? `🚀 Colony ship charging to jump to ${p.name} (${className(p)}, ${p.size} blocks): there in ${left} month${left === 1 ? "" : "s"}` : `🚀 Colony ship over ${p.name}: scan, then land`, "good");
+  toast(w ? `🚀 Colony ship on its way to ${p.name} (${className(p)}, ${p.size} blocks): there in ${left} month${left === 1 ? "" : "s"}` : `🚀 Colony ship over ${p.name}: scan, then land`, "good");
   if (!w) viewColony(id); // it was waiting right above
 }
 /** A jump point has no selection of its own: this is the one clicked last, so a second click goes through. */

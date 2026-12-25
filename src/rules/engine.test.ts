@@ -18,8 +18,8 @@ function planet(spec: string[], stock: Partial<GameState["stock"]> = {}, techs: 
   });
   return { seed: 0, planetClass: "barren", phase: "colony", blocks, techs, tick: 0, log: [], nextEvent: 1e9,
     orbit: blocks.map(() => [null, null]), lifts: [], queue: [],
-    stock: { minerals: 1000, food: 1000, alloys: 0, research: 0, ...stock },
-    orbitStock: { minerals: 1000, food: 1000, alloys: 0, research: 0, ...stock } };
+    stock: { minerals: 1000, food: 1000, alloys: 0, research: 0, fuel: 0, ...stock },
+    orbitStock: { minerals: 1000, food: 1000, alloys: 0, research: 0, fuel: 0, ...stock } };
 }
 
 test("data tables reference only ids that exist", () => {
@@ -564,7 +564,7 @@ test("power: switch a block off by hand to keep the rest lit", () => {
 });
 
 test("power: Battery Banks store more, spare power is sold once they are full, launches draw power", () => {
-  const s = { ...planet(["plains/city", "plains/energy/battery", "plains/energy", "plains", "plains", "plains"], { alloys: 100 }), orbitStock: { minerals: 0, food: 0, alloys: 0, research: 0 } };
+  const s = { ...planet(["plains/city", "plains/energy/battery", "plains/energy", "plains", "plains", "plains"], { alloys: 100 }), orbitStock: { minerals: 0, food: 0, alloys: 0, research: 0, fuel: 0 } };
   assert.equal(batteryCapacity(s), POWER.baseBattery + 40);
   const low = economy({ ...s, charge: 10 }).power;
   assert.equal(low.sold, 0, "spare charges the batteries first");
@@ -595,7 +595,7 @@ test("power: a dark spaceport lifts nothing, and a solar flare halves generators
 });
 
 test("dig lowers a block, digs out its deposit, and peaks need Deep Excavation", () => {
-  let s = planet(["ore/-/-/2/minerals", "mountain/-/-/3/crystals", "plains/city", "water/-/-/0"], { minerals: 2 * DIG.cost, research: 100 });
+  let s = planet(["ore/-/-/2/minerals", "mountain/-/-/3/crystals", "plains/city", "water/-/-/0"], { minerals: 2 * DIG.cost, research: 100, fuel: 0 });
   s.blocks[2].level = 4; // big enough to reach every block, cliffs included
   s = apply(s, { kind: "dig", block: 0 });
   assert.deepEqual([s.blocks[0].terrain, s.blocks[0].height, s.blocks[0].deposit], ["plains", 1, "none"]);
@@ -682,7 +682,7 @@ test("Oil Rig and Crystal Harvester: only on their own deposit, behind a Mining 
 });
 
 test("research unlocks: arcology, spaceport (cheaper orbit), zero-g foundry, elevator", () => {
-  let s = planet(["plains/city", "plains/city", "plains", "plains", "plains", "plains"], { minerals: 2000, alloys: 500, research: 500 });
+  let s = planet(["plains/city", "plains/city", "plains", "plains", "plains", "plains"], { minerals: 2000, alloys: 500, research: 500, fuel: 0 });
   assert.match(check(s, { kind: "building", id: "arcology", block: 0 })!, /Arcology Project/);
   assert.match(check(s, { kind: "orbital", id: "zero_g", block: 0, layer: 0 })!, /Orbital Logistics/);
   assert.match(check(s, { kind: "orbital", id: "elevator", block: 0, layer: 0 })!, /Elevator Theory/);
@@ -748,7 +748,7 @@ test("sprawl: past a few of one kind, each more costs more; orbitals by family; 
 });
 
 test("new blockers: cleared only with their research, each one pays or leaves something", () => {
-  const s = planet(["plains/city", "toxic_marsh/-/-/1", "crystal_spires/-/-/3", "chasm/-/-/0", "wreck", "plains"], { minerals: 1000, research: 0 });
+  const s = planet(["plains/city", "toxic_marsh/-/-/1", "crystal_spires/-/-/3", "chasm/-/-/0", "wreck", "plains"], { minerals: 1000, research: 0, fuel: 0 });
   assert.match(check(s, { kind: "district", id: "farm", block: 1 })!, /toxic marsh/i, "a blocker takes no district");
   const jobs: [string, number, string][] = [["detox", 1, "bioremediation"], ["harvest_spires", 2, "resonance_cutting"], ["fill_chasm", 3, "deep_excavation"], ["salvage", 4, "salvage_rigs"]];
   for (const [id, block, tech] of jobs) {
@@ -944,7 +944,7 @@ test("a fresh game is playable: a simple greedy player makes alloys on most plan
 
 test("logistics: orbitals are paid from orbit, ground builds from the surface", () => {
   const s = planet(["plains/city", "plains/-", "plains/-", "plains/-"], { alloys: 0 });
-  s.orbitStock = { minerals: 0, food: 0, alloys: 0, research: 0 };
+  s.orbitStock = { minerals: 0, food: 0, alloys: 0, research: 0, fuel: 0 };
   s.stock.alloys = 500;
   s.stock.alloys = 20;
   assert.match(check(s, { kind: "orbital", id: "solar", block: 0, layer: 0 })!, /30 alloys in orbit or on the surface/);
@@ -967,7 +967,7 @@ test("logistics: orbitals are paid from orbit, ground builds from the surface", 
 
 test("logistics: launches move goods within capacity; up draws power, down is free", () => {
   let s = planet(["plains/city", "plains/-", "plains/-", "plains/-"], { alloys: 100 });
-  s.orbitStock = { minerals: 0, food: 0, alloys: 0, research: 0 };
+  s.orbitStock = { minerals: 0, food: 0, alloys: 0, research: 0, fuel: 0 };
   const cap = launchCapacity(s).up;
   assert.equal(cap, LAUNCH.base);
   s = setLift(s, { resource: "alloys", amount: 50, up: true });
@@ -997,7 +997,7 @@ test("logistics: spaceports and elevators raise launch capacity, and the elevato
   // cheapest capacity first: elevator, then spaceport, then shuttles
   const all = LAUNCH.elevator + LAUNCH.spaceport + LAUNCH.base;
   assert.equal(liftEnergy(launchCapacity(t).tiers, 0, all), LAUNCH.elevator * LAUNCH.elevatorEnergy + LAUNCH.spaceport * LAUNCH.spaceportEnergy + LAUNCH.base * LAUNCH.upEnergy);
-  const lift = (x: typeof s) => economy(setLift({ ...x, shares: { minerals: 0, food: 0, alloys: 0 }, orbitStock: { minerals: 40, food: 0, alloys: 0, research: 0 } }, { resource: "alloys", amount: 50, up: true })).launch;
+  const lift = (x: typeof s) => economy(setLift({ ...x, shares: { minerals: 0, food: 0, alloys: 0 }, orbitStock: { minerals: 40, food: 0, alloys: 0, research: 0, fuel: 0 } }, { resource: "alloys", amount: 50, up: true })).launch;
   assert.ok(lift(t).energy / 50 < lift(s).energy / lift(s).usedUp / 3, "a unit up by elevator costs a fraction of the shuttle fare");
   assert.equal(lift(t).usedUp, 50);
   assert.equal(lift(s).usedUp, LAUNCH.base + LAUNCH.spaceport, "without one it is slow too");
@@ -1085,7 +1085,7 @@ test("build queue: orders move up and down, and one waiting for goods doesn't ho
 
 test("automatic launches: what orbit waits for goes up by itself, short of capacity is reported, spare capacity tops up a buffer", () => {
   let s = planet(["plains/city", "plains/-", "plains/-", "plains/-"], { alloys: 200, minerals: 1000 });
-  s.orbitStock = { minerals: 0, food: 0, alloys: 0, research: 0 };
+  s.orbitStock = { minerals: 0, food: 0, alloys: 0, research: 0, fuel: 0 };
   s.lifts = [];
   // idle: the buffer fills from what the surface has beyond what it keeps, within capacity
   const idle = economy(s).launch;

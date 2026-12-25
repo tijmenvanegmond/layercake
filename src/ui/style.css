@@ -204,7 +204,8 @@ aside#side > * { flex-shrink: 0; }
 /* ---- juice */
 .atmos { pointer-events: none; }
 .fx-text { font-family: var(--font); font-weight: 700; text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: #0b0e1c; stroke-width: 4px; stroke-linejoin: round; transform-box: fill-box; transform-origin: center; }
-.fx-ring { transform-box: fill-box; transform-origin: center; }
+.fx-ring, .fx-px { transform-box: fill-box; transform-origin: center; }
+.fx-px { shape-rendering: crispEdges; }
 .fx-spark { filter: drop-shadow(0 0 3px currentColor); }
 .fx-flash { pointer-events: none; mix-blend-mode: screen; }
 #toasts { position: absolute; bottom: 10px; left: 10px; display: flex; flex-direction: column-reverse; gap: 2px; max-width: 360px; pointer-events: none; z-index: 5; }

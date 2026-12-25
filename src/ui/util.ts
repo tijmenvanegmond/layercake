@@ -5,9 +5,9 @@ import { px } from "./icons.ts";
 import { warpGeo } from "./warp.ts";
 
 /** Labels for goods and for power (energy is a flow, not a good, but yields and previews still show it). */
-export const RES_SHORT: Record<Output, string> = { minerals: "⛏", energy: "⚡", food: "🌾", alloys: "⚙", research: "🔬" };
-export const RES_COLOR: Record<Output, string> = { minerals: "#e0b070", energy: "#ffe066", food: "#8fe07a", alloys: "#c0c8e0", research: "#9fc4ff" };
-export const RES_NAME: Record<Output, string> = { minerals: "Minerals", energy: "Power", food: "Food", alloys: "Alloys", research: "Research" };
+export const RES_SHORT: Record<Output, string> = { minerals: "⛏", energy: "⚡", food: "🌾", alloys: "⚙", research: "🔬", fuel: "⛽" };
+export const RES_COLOR: Record<Output, string> = { minerals: "#e0b070", energy: "#ffe066", food: "#8fe07a", alloys: "#c0c8e0", research: "#9fc4ff", fuel: "#c78bff" };
+export const RES_NAME: Record<Output, string> = { minerals: "Minerals", energy: "Power", food: "Food", alloys: "Alloys", research: "Research", fuel: "Jump fuel" };
 
 /** The entries of `now` that `was` didn't have, by what they say (a month worked out in the worker comes back as new
  *  objects, so the same entry is a different object). */

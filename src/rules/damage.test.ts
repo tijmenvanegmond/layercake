@@ -15,7 +15,7 @@ function planet(spec: string[], minerals = 5000): GameState {
   });
   return { seed: 3, planetClass: "continental", phase: "colony", blocks, techs: [], tick: 10, log: [], nextEvent: 1e9,
     orbit: blocks.map(() => [null, null]), lifts: [], queue: [],
-    stock: { minerals, food: 5000, alloys: 500, research: 0 }, orbitStock: { minerals: 0, food: 0, alloys: 0, research: 0 } };
+    stock: { minerals, food: 5000, alloys: 500, research: 0, fuel: 0 }, orbitStock: { minerals: 0, food: 0, alloys: 0, research: 0, fuel: 0 } };
 }
 const at = (s: GameState, i: number, b: Partial<Block>) => ({ ...s, blocks: s.blocks.map((x, k) => (k === i ? { ...x, ...b } : x)) });
 

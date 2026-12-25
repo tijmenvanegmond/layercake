@@ -40,6 +40,8 @@ export interface Flight {
   route?: number;
   /** Systems it passes through, origin to destination: where war will block or intercept it. */
   path?: number[];
+  /** It jumps on fuel (jump.ts): it charges over `from`, then is there. */
+  jump?: true;
   /** A trade trip to a foreign depot (kind "trade"): sell the cargo there, or buy `amount` and bring it home. */
   deal?: { side: "sell" | "buy"; resource: Resource; amount: number };
 }
@@ -81,11 +83,13 @@ export interface Faction {
   /** Survey drones (probes.ts), and per planet what they have seen of worlds this side holds no colony on. */
   probes: Probe[];
   charts: Record<number, Vision[]>;
+  /** Freighters that can may jump on fuel when troops would starve before a slow one is there (logistics.ts). */
+  jumpFreight: boolean;
 }
 /** The keys of Faction, for copying one side's holdings between shapes (rivals.ts asEmpire). */
-export const FACTION_KEYS = ["known", "colonies", "routes", "fleet", "yards", "hulls", "nextId", "warships", "avoid", "navy", "credits", "embargo", "miners", "probes", "charts"] as const satisfies readonly (keyof Faction)[];
+export const FACTION_KEYS = ["known", "colonies", "routes", "fleet", "yards", "hulls", "nextId", "warships", "avoid", "navy", "credits", "embargo", "miners", "probes", "charts", "jumpFreight"] as const satisfies readonly (keyof Faction)[];
 /** A side with nothing yet (fill in what it starts with). */
-export const newFaction = (): Faction => ({ known: [], colonies: [], routes: [], fleet: [], yards: [], hulls: [], nextId: 1, warships: [], avoid: [], navy: [], credits: 0, embargo: [], miners: [], probes: [], charts: {} });
+export const newFaction = (): Faction => ({ known: [], colonies: [], routes: [], fleet: [], yards: [], hulls: [], nextId: 1, warships: [], avoid: [], navy: [], credits: 0, embargo: [], miners: [], probes: [], charts: {}, jumpFreight: true });
 
 /** You: your side, plus the galaxy and everything only the player has. */
 export interface Empire extends Faction {

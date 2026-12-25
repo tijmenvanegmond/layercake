@@ -23,7 +23,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 42;
+export const SAVE_VERSION = 43;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -308,7 +308,17 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   // v41 -> v42: colony ships are real ships (Tijmen 2026-12-24, settlers.ts): the ones waiting, in flight or in orbit
   // over a world become ships there; those in flight arrive when they would have
   41: (s) => ({ ...s, version: 42, empire: settlersV42(s.empire) }),
+  // v42 -> v43: jump fuel (Tijmen 2026-12-24, jump.ts): every depot and pile has some, none so far. Ships and freighters
+  // under way keep their months; a freighter that waited for a gate to come home flies back slowly
+  42: (s) => ({ ...s, version: 43, empire: allFields({ ...fuelV43(s.empire, s.empire.month), rivals: (s.empire.rivals ?? []).map((r: any) => fuelV43(r, s.empire.month)) }) }),
 };
+const fuelV43 = (f: any, month: number) => ({ ...f,
+  colonies: (f.colonies ?? []).map((c: any) => (c.state?.stock ? { ...c, state: { ...c.state, stock: { ...c.state.stock, fuel: 0 }, orbitStock: { ...c.state.orbitStock, fuel: 0 } } } : c)),
+  hulls: (f.hulls ?? []).map((h: any) => {
+    if (h.trip?.base === undefined) return h;
+    const { base: _b, ...trip } = h.trip;
+    return { ...h, trip, busyUntil: Number.isFinite(h.busyUntil) ? h.busyUntil : month };
+  }) });
 /** v41 -> v42: a side's colony ships were a count (`ships`: ever owned, each colony used one up), flights and colonies in
  *  their orbit phase. Now each is a warship of class "colony"; one in flight spools up over the world it left. */
 export function settlersV42(empire: any): any {
@@ -628,6 +638,8 @@ export const ui = {
   /** ticks per second, 0 = paused */
   speed: 1,
   won: false,
+  /** The next move of the picked fleet is a jump on fuel (its Jump button). */
+  jumping: false,
   /** The research window is open. */
   research: false,
   /** How the ring is drawn: pixel art bent round the planet (or the classic solid bands), and whether the sun

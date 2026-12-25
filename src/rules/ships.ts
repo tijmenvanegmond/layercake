@@ -195,7 +195,7 @@ export function shipyards(e: Empire, news: LogEntry[], drones = false, by = "pla
     else if (y.kind === "gate") {
       const sys = sysOf(y.planet), toward = y.target!;
       if (!gateAt(galaxy, sys, toward)) galaxy = { ...galaxy, gates: [...galaxy.gates, { sys, toward, by }] };
-      news.push({ tick: e.month, text: `Jump gate to ${galaxy.systems[toward].name} is open: ships can jump there`, kind: "good" });
+      news.push({ tick: e.month, text: `Jump gate to ${galaxy.systems[toward].name} is open: ships jump there in a month`, kind: "good" });
     }
     else if (y.kind === "miner") { miners.push({ id: id++, at: y.planet, auto: true, hold: {} }); news.push({ tick: e.month, text: `Mining ship ready at ${name}: on auto it finds its own belt or debris. Pick it on the system map to give it orders`, kind: "good" }); }
     else if (y.kind === "warship") { warships.push(newWarship(id++, sysOf(y.planet), y.planet, planetOf(galaxy, y.planet)?.kind === "ring" ? 0 : 1, y.cls)); news.push({ tick: e.month, text: `New ${SHIP_CLASSES[y.cls ?? "frigate"].name.toLowerCase()} at ${name}`, kind: "good" }); }
@@ -361,7 +361,6 @@ export function checkSurvey(e: Empire, from: number, system: number): string | n
   if (e.fleet.some((f) => f.kind === "survey" && sysOf(f.to) === system) || e.probes.some((d) => d.trip && sysOf(d.trip.to) === system)
     || e.yards.some((y) => y.kind === "survey" && y.target === system)) return "A survey drone is already on its way";
   if (!surveyable(e).includes(system)) return "No FTL lane from a system you know";
-  if (!pathBetween(e.galaxy, sysOf(from), system).length) return "No jump gate on the way: build one at a shipyard";
   const busy = yardCheck(e, from);
   if (busy) return busy;
   const short = lacks(available(e, from), surveyCost(e));

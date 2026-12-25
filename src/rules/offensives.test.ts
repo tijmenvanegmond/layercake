@@ -10,7 +10,7 @@ import { newWarship } from "./war.ts";
 import type { Warship } from "./war.ts";
 import { richColony, withShipyard } from "./testkit.ts";
 
-const lots = { minerals: 2000, food: 2000, alloys: 2000, research: 0 };
+const lots = { minerals: 2000, food: 2000, alloys: 2000, research: 0, fuel: 0 };
 const first = (e: Empire, fn: (r: Rival) => Partial<Rival>): Empire => ({ ...e, rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, ...fn(r) } : r)) });
 /** You (one rich colony) at war with a rival that has a stocked home with a shipyard and `n` frigates over it. */
 function atWarWithRich(n: number) {
@@ -20,7 +20,7 @@ function atWarWithRich(n: number) {
   return { e: declareWar(x, x.rivals[0].id), a };
 }
 
-test("a rival's invasion: troop ships and warships gather at its base, jump together, and the troops drop", () => {
+test("a rival's invasion: troop ships and warships gather at its base, set off together, and the troops drop", () => {
   let { e, a } = atWarWithRich(4);
   const base = e.rivals[0].colonies[0].planet, by = e.rivals[0].id;
   e = tickEmpire(e);
@@ -33,8 +33,8 @@ test("a rival's invasion: troop ships and warships gather at its base, jump toge
   }
   const under = e.rivals[0].warships.filter((w) => w.to !== undefined), sent = e.rivals[0].invasion!.sent!;
   assert.ok(under.filter(armed).length >= WAR.aiEscort && under.filter((w) => isTransport(w) && aboard(w) > 0).length >= 2, "escorts and loaded troop ships");
-  assert.equal(new Set(under.map((w: Warship) => `${w.dest} ${w.arrive}`)).size, 1, "one jump, there at once");
-  assert.ok(e.news.some((n) => /invasion fleet is jumping to/.test(n.text)));
+  assert.equal(new Set(under.map((w: Warship) => `${w.dest} ${w.arrive}`)).size, 1, "there at once");
+  assert.ok(e.news.some((n) => /invasion fleet is on its way to/.test(n.text)));
   let landed = false;
   for (let m = 0; m < 30 && !landed; m++) { e = tickEmpire(e); landed = (e.drops ?? []).some((d) => d.by === by && d.planet === a); }
   assert.ok(landed && e.month > sent, "the troops drop after they arrive");

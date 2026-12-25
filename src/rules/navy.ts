@@ -26,10 +26,11 @@ import { enemiesOf } from "./ties.ts";
 import { factionOf } from "./factions.ts";
 import { FLEET, WAR } from "./data.ts";
 import { pathBetween, planetOf, sysOf } from "./galaxy.ts";
+import { reroute } from "./nav.ts";
 import type { Galaxy } from "./galaxy.ts";
 import type { Colony, Empire, Faction, Rival } from "./empire.ts";
 import type { Layer, LogEntry } from "./types.ts";
-import { aboard, anchorIn, classOf, isColonyShip, isTransport, fleetTime, jumpShips, jumping, maxHp, stayPut, layerOf, over, overPlanet, platformsOf } from "./war.ts";
+import { aboard, anchorIn, classOf, isColonyShip, isTransport, fleetTime, flying, jumpShips, jumping, maxHp, steerShips, tripOf, wayOf, layerOf, over, overPlanet, platformsOf } from "./war.ts";
 import type { Unit, Warship } from "./war.ts";
 import { berth } from "./berths.ts";
 import type { Bombard } from "./berths.ts";
@@ -126,8 +127,7 @@ export function checkOrder(e: Empire, id: number, order: Order): string | null {
   const f = fleetIn(e, id);
   if (!f || !shipsOf(e.warships, id).length) return "No such fleet";
   if (order.kind === "ai") return "Not for your fleets";
-  const lead = leadOf(e.warships, id)!;
-  const reach = (s: number) => e.known.includes(s) && (s === lead.at || pathBetween(e.galaxy, lead.at, s).length > 0);
+  const reach = (s: number) => e.known.includes(s);
   if (order.kind === "patrol") {
     if (order.systems.length < 2 || new Set(order.systems).size < 2) return "A patrol needs two systems or more";
     if (!order.systems.every(reach)) return "Survey every stop first";
@@ -140,8 +140,6 @@ export function checkOrder(e: Empire, id: number, order: Order): string | null {
     const them = members(r.warships, order.fleet);
     if (!them.length) return "That fleet is gone";
     if (!e.known.includes(them[0].at) && !(them[0].to !== undefined && e.known.includes(them[0].to))) return "You can't see that fleet";
-    const there = them[0].to ?? them[0].at, from = headedTo(e.warships, id);
-    if (there !== from && !pathBetween(e.galaxy, from, there).length) return "No jump gate on the way there";
   }
   if (order.kind === "blockade") {
     if (!planetOf(e.galaxy, order.planet) || !reach(sysOf(order.planet))) return "Survey that system first";
@@ -159,25 +157,21 @@ export function orderFleet(e: Empire, id: number, order: Order): Empire {
   return { ...out, warships: steer(out.galaxy, out.warships, f, out.colonies, enemyColonies(out), enemyShips(out), out.month, targetsOf(out)).ws };
 }
 
-/** Why a fleet can't fly to a system (or a planet and layer in it), or null. With `queue`, from the end of its queued
- *  moves; else from where it is (or, under way, from where its current leg ends). */
-export function checkSendFleet(e: Empire, id: number, to: number, queue = false): string | null {
+/** Why a fleet can't fly to a system (or a planet and layer in it), or null. */
+export function checkSendFleet(e: Empire, id: number, to: number): string | null {
   const ms = members(e.warships, id);
   if (!ms.length) return "No such fleet";
   if (!e.known.includes(to)) return "Survey that system first";
-  const from = queue ? endOf(e, id) : headedTo(e.warships, id);
-  if (from !== to && !pathBetween(e.galaxy, from, to).length) return "No jump gate on the way there";
   return null;
 }
-/** Jump a fleet to a system (to park over `planet`, default your colony there, in `layer`): it spools up and then
- *  holds there. Over the planet it is over, changing layer is instant. A fleet spooling up for another jump calls
- *  that one off and spools up anew. Clears its queued moves and standing order, and cancels repairs (your call). */
+/** Send a fleet to a system (to park over `planet`, default your colony there, in `layer`), to hold there. Over the
+ *  planet it is over, changing layer is instant. A fleet under way turns from where it is; one charging a jump calls it
+ *  off. Clears its queued moves and standing order, and cancels repairs (your call). */
 export function sendFleet(e: Empire, id: number, to: number, planet?: number, layer: Layer = 1): Empire {
   const why = checkSendFleet(e, id, to);
   if (why) throw new Error(why);
-  const ws = e.warships.map((w) => (w.fleet === id && !w.joining && jumping(w) ? stayPut(w) : w)), ms = members(ws, id), ids = new Set(ms.map((w) => w.id));
-  const dest = planet ?? anchorIn(to, e.colonies, enemyColonies(e));
-  return berth({ ...patch(e, id, { order: { kind: "hold" }, repairing: false, route: undefined, aim: undefined }), warships: jumpShips(e.galaxy, ws, ids, to, e.month, dest, layer) });
+  const ids = new Set(members(e.warships, id).map((w) => w.id)), dest = planet ?? anchorIn(to, e.colonies, enemyColonies(e));
+  return berth({ ...patch(e, id, { order: { kind: "hold" }, repairing: false, route: undefined, aim: undefined }), warships: steerShips(e.galaxy, e.warships, ids, to, e.month, dest, layer) });
 }
 /** Send a fleet into low orbit over one tile of `planet` (Tijmen 2026-12-11): its ships take the free low slots
  *  nearest to `block`, the first right above it. From another system it flies there first. */
@@ -193,7 +187,7 @@ export function aimFleet(e: Empire, id: number, planet: number, block: number, l
 }
 /** Queue a move after the fleet's other moves (shift-click). A parked fleet with nothing queued goes at once. */
 export function queueFleet(e: Empire, id: number, to: number, planet?: number, layer: Layer = 1): Empire {
-  const why = checkSendFleet(e, id, to, true);
+  const why = checkSendFleet(e, id, to);
   if (why) throw new Error(why);
   const f = fleetIn(e, id)!, ms = members(e.warships, id);
   if (isParked(ms) && !(f.route ?? []).length) return sendFleet(e, id, to, planet, layer);
@@ -210,22 +204,20 @@ export function plannedLegs(e: Empire, id: number): Leg[] {
   if (jumping(lead)) legs.push({ from: lead.at, to: lead.to!, path: lead.path ?? [lead.at, lead.to!], arrive: month });
   for (const st of f.route ?? []) {
     if (st.system === at) continue;
-    const path = pathBetween(e.galaxy, at, st.system);
-    if (!path.length) break;
+    const path = wayOf(e.galaxy, at, st.system, ms);
     month += fleetTime(e.galaxy, at, st.system, ms);
     legs.push({ from: at, to: st.system, path, arrive: month });
     at = st.system;
   }
   return legs;
 }
-/** Months for a fleet to reach a system: after its current leg (or its queued moves, with `queue`). */
+/** Months for a fleet to reach a system: from where it is, or (`queue`) after its queued moves. */
 export function etaTo(e: Empire, id: number, to: number, queue = false): number {
-  const ms = members(e.warships, id);
-  if (!ms.length) return 0;
-  const legs = plannedLegs(e, id), lead = ms[0];
-  const start = queue && legs.length ? legs[legs.length - 1].arrive : jumping(lead) ? lead.arrive ?? e.month : e.month;
-  const from = queue ? endOf(e, id) : lead.to ?? lead.at;
-  return Math.max(0, start - e.month) + fleetTime(e.galaxy, from, to, ms);
+  const ms = members(e.warships, id), lead = ms[0];
+  if (!lead) return 0;
+  const legs = queue ? plannedLegs(e, id) : [];
+  if (legs.length) return Math.max(0, legs[legs.length - 1].arrive - e.month) + fleetTime(e.galaxy, endOf(e, id), to, ms);
+  return flying(lead) ? reroute(e.galaxy, tripOf(lead), to, undefined, ms, e.month).arrive - e.month : fleetTime(e.galaxy, lead.at, to, ms);
 }
 
 /** The nearest system with a landed colony of yours that is not blockaded (where fleets repair). */
@@ -233,8 +225,8 @@ export function homeBase(e: Empire, id: number): number | null {
   const at = headedTo(e.warships, id);
   if (at < 0) return null;
   const homes = [...new Set(landedIn(e.colonies).filter((c) => !c.state.blockaded).map((c) => sysOf(c.planet)))];
-  const d = (s: number) => (s === at ? 0 : pathBetween(e.galaxy, at, s).length - 1 || Infinity);
-  return homes.filter((s) => d(s) < Infinity).sort((a, b) => d(a) - d(b) || a - b)[0] ?? null;
+  const d = (s: number) => pathBetween(e.galaxy, at, s).length - 1;
+  return homes.sort((a, b) => d(a) - d(b) || a - b)[0] ?? null;
 }
 export function checkReturn(e: Empire, id: number): string | null {
   const ms = members(e.warships, id);
@@ -360,7 +352,8 @@ const dropIfEmpty = (navy: Fleet[], ws: readonly Warship[], id: number | undefin
 
 // ------------------------------------------------------------------ the month
 const enemyColonies = (e: Empire) => e.rivals.filter((r) => r.war).flatMap((r) => r.colonies);
-const enemyShips = (e: Empire) => e.rivals.filter((r) => r.war).flatMap((r) => r.warships);
+/** (those in orbit somewhere) */
+const enemyShips = (e: Empire) => e.rivals.filter((r) => r.war).flatMap((r) => r.warships.filter((w) => !flying(w)));
 /** The ships of an enemy fleet (for attack orders): side id and fleet id. */
 type Targets = (side: string, fleet: number) => Warship[];
 const targetsOf = (e: Empire): Targets => (side, fleet) => members(e.rivals.find((r) => r.id === side && r.war)?.warships ?? [], fleet);
@@ -371,7 +364,7 @@ const noTargets: Targets = () => [];
 function organise(g: Galaxy, side: NavySide, ai: boolean, stance: Stance): NavySide {
   let navy = [...side.navy];
   let ws = [...side.warships];
-  const hopsTo = (a: number, b: number) => (a === b ? 0 : pathBetween(g, a, b).length - 1 || Infinity);
+  const hopsTo = (a: number, b: number) => pathBetween(g, a, b).length - 1;
   const fresh = new Map<string, number>();
   const unarmed = (w: Warship) => isTransport(w) || isColonyShip(w);
   for (let k = 0; k < ws.length; k++) {
@@ -385,7 +378,7 @@ function organise(g: Galaxy, side: NavySide, ai: boolean, stance: Stance): NavyS
     if (mate !== undefined) { ws[k] = { ...w, fleet: mate }; continue; }
     // transports and colony ships don't go off to the war fleet taking reinforcements: they stay where they were built
     const take = unarmed(w) ? undefined : navy.filter((f) => f.reinforce && members(ws, f.id).length)
-      .map((f) => ({ f, d: hopsTo(w.at, leadOf(ws, f.id)!.at) })).filter((x) => x.d < Infinity).sort((a, b) => a.d - b.d || a.f.id - b.f.id)[0];
+      .map((f) => ({ f, d: hopsTo(w.at, leadOf(ws, f.id)!.at) })).sort((a, b) => a.d - b.d || a.f.id - b.f.id)[0];
     if (take) { ws[k] = { ...w, fleet: take.f.id, joining: true }; continue; }
     // a new transport joins the transports parked where it is
     const pool = isTransport(w) && !jumping(w) ? navy.find((f) => { const ms = members(ws, f.id); return ms.length > 0 && ms.every((m) => isTransport(m) && !jumping(m) && m.at === w.at && overPlanet(m) === overPlanet(w)); }) : undefined;
@@ -423,7 +416,7 @@ function join(g: Galaxy, ws: Warship[], month: number): Warship[] {
     if (!lead) { out = out.map((x) => (x.id === w.id ? clean({ ...x, joining: undefined }) : x)); continue; }
     if (!jumping(lead) && lead.at === w.at) { out = out.map((x) => (x.id === w.id ? clean({ ...x, joining: undefined, planet: overPlanet(lead), layer: layerOf(lead) }) : x)); continue; }
     const target = jumping(lead) ? lead.to! : lead.at;
-    if (target !== w.at && pathBetween(g, w.at, target).length) out = jumpShips(g, out, new Set([w.id]), target, month);
+    if (target !== w.at) out = jumpShips(g, out, new Set([w.id]), target, month);
   }
   return out;
 }
@@ -435,7 +428,6 @@ function steer(g: Galaxy, ws: Warship[], f: Fleet, own: readonly Colony[], enemy
   const at = ms[0].at, ids = new Set(ms.map((w) => w.id));
   const go = (s: number, planet: number, layer: Layer) => {
     if (s === at && ms.every((w) => overPlanet(w) === planet && layerOf(w) === layer)) return ws;
-    if (s !== at && !pathBetween(g, at, s).length) return ws;
     return jumpShips(g, ws, ids, s, month, planet, layer);
   };
   // queued moves first: stops in this system are instant, the first one elsewhere starts a flight
@@ -445,7 +437,6 @@ function steer(g: Galaxy, ws: Warship[], f: Fleet, own: readonly Colony[], enemy
     while (route.length) {
       const st = route.shift()!;
       const planet = st.planet ?? anchorIn(st.system, own, enemyCols), layer = st.layer ?? 1;
-      if (st.system !== at && !pathBetween(g, at, st.system).length) continue;
       out = jumpShips(g, out, ids, st.system, month, planet, layer);
       if (st.system !== at) break;
     }
@@ -475,9 +466,9 @@ function steer(g: Galaxy, ws: Warship[], f: Fleet, own: readonly Colony[], enemy
   }
   if (o.kind === "guard") {
     const homes = new Set(landedIn(own).map((c) => sysOf(c.planet)));
-    const dist = (a: number, b: number) => (a === b ? 0 : pathBetween(g, a, b).length - 1);
+    const dist = (a: number, b: number) => pathBetween(g, a, b).length - 1;
     const threats = [...new Set(enemy.filter((w) => homes.has(w.at)).map((w) => w.at))]
-      .filter((s) => dist(o.system, s) >= 0 && dist(o.system, s) <= FLEET.guardRange && (s === o.system || pathBetween(g, o.system, s).length))
+      .filter((s) => dist(o.system, s) <= FLEET.guardRange)
       .sort((a, b) => dist(at, a) - dist(at, b) || a - b);
     if (threats.length) {
       const s = threats[0];
@@ -511,7 +502,7 @@ function withdraw(g: Galaxy, ws: Warship[], f: Fleet, own: readonly Colony[], ow
   const worn = hullShare(ms) < FLEET.withdrawHull && !homes.has(at);
   if (!outgunned && !worn) return null;
   const dist = (s: number) => pathBetween(g, at, s).length - 1;
-  const to = safe.filter((c) => sysOf(c.planet) !== at && pathBetween(g, at, sysOf(c.planet)).length).sort((a, b) => dist(sysOf(a.planet)) - dist(sysOf(b.planet)) || a.planet - b.planet)[0];
+  const to = safe.filter((c) => sysOf(c.planet) !== at).sort((a, b) => dist(sysOf(a.planet)) - dist(sysOf(b.planet)) || a.planet - b.planet)[0];
   if (!to) return null;
   // ships joining from the same spot go too
   const ids = new Set(shipsOf(ws, f.id).filter((w) => !jumping(w) && w.at === at).map((w) => w.id));
@@ -554,7 +545,7 @@ export function navyMonth(e: Empire, news: LogEntry[]): Empire {
   if (!e.warships.length && !e.navy.length && !e.rivals.some((r) => r.warships.length || r.navy.length)) return e;
   const me = sideNavy(e.galaxy, e, false, enemyColonies(e), enemyShips(e), e.month, news, targetsOf(e));
   const rivals = e.rivals.map((r) => (!r.warships.length && !r.navy.length ? r
-    : sideNavy(e.galaxy, r, true, enemiesOf(e, r.id).flatMap((x) => factionOf(e, x)!.colonies), enemiesOf(e, r.id).flatMap((x) => (x === "player" ? me : factionOf(e, x)!).warships), e.month, null)));
+    : sideNavy(e.galaxy, r, true, enemiesOf(e, r.id).flatMap((x) => factionOf(e, x)!.colonies), enemiesOf(e, r.id).flatMap((x) => (x === "player" ? me : factionOf(e, x)!).warships).filter((w) => !flying(w)), e.month, null)));
   return { ...me, rivals };
 }
 

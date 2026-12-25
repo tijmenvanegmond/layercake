@@ -11,8 +11,9 @@ let hist = new Map<number, Sample[]>();
 let key = "";
 
 const pack = (s: Sample) => [s.month, ...RESOURCES.map((k) => Math.round(s.stock[k])), ...RESOURCES.map((k) => Math.round(s.orbit[k])), Math.round(s.pops * 10) / 10, Math.round(s.credits), Math.round(s.charge)];
+/** (Rows from before jump fuel have one good less: it is the last.) */
 function unpack(a: number[]): Sample {
-  const n = RESOURCES.length, rec = (o: number) => Object.fromEntries(RESOURCES.map((k, i) => [k, a[o + i] ?? 0])) as Record<Resource, number>;
+  const n = (a.length - 4) / 2, rec = (o: number) => Object.fromEntries(RESOURCES.map((k, i) => [k, i < n ? a[o + i] ?? 0 : 0])) as Record<Resource, number>;
   return { month: a[0], stock: rec(1), orbit: rec(1 + n), pops: a[1 + 2 * n] ?? 0, credits: a[2 + 2 * n] ?? 0, charge: a[3 + 2 * n] ?? 0 };
 }
 

@@ -8,8 +8,8 @@ import { gateAt, idxOf, laneNeighbours, planetOf, sysOf } from "../rules/galaxy.
 import { holderColor } from "./war.ts";
 import { jumpAngle, navAt, navSegs } from "../rules/nav.ts";
 import type { NavPoint, Seg } from "../rules/nav.ts";
-import { TRAVEL } from "../rules/data.ts";
-import { armed, classOf, layerOf, maxHp, overPlanet } from "../rules/war.ts";
+import { GATE, TRAVEL } from "../rules/data.ts";
+import { armed, classOf, layerOf, maxHp, overPlanet, tripOf } from "../rules/war.ts";
 import { fleetPower } from "../rules/navy.ts";
 import type { Warship } from "../rules/war.ts";
 import { civKey, flightText, flights } from "./fleet.ts";
@@ -21,8 +21,9 @@ import { refreshPlan } from "./command.ts";
 import { CX, CY } from "./util.ts";
 import { goodsIn } from "../rules/debris.ts";
 import { minerArt, minerName, minerStatus } from "./mining.ts";
-import { haulerArt, haulers, haulerTitle, heavyFirst, jumpPath } from "./haulers.ts";
+import { haulerArt, haulers, haulerTitle, heavyFirst, inOrbit, legPath } from "./haulers.ts";
 import type { Hauler } from "./haulers.ts";
+import { hullDef } from "../rules/logistics.ts";
 
 const YOU = "#ffd36b";
 const sname = (s: number) => ui.empire.galaxy.systems[s]?.name ?? "?";
@@ -130,6 +131,8 @@ export const systemSpot = (p: number, k: number): XY => { const [x, y] = planetP
 
 /** Your fleets' marker positions on the map in view (the command layer starts its paths there). */
 export const spots = new Map<number, XY>();
+/** The way ahead of your fleets under way on the galaxy map, from where each is now. */
+export const courses = new Map<number, XY[]>();
 const note = (sd: Side, list: readonly Warship[], xy: XY) => { if (sd.id === "player") for (const w of list) if (w.fleet !== undefined && !spots.has(w.fleet)) spots.set(w.fleet, xy); };
 
 /** Warships parked: one badge per side per system on the galaxy map, one marker per side per planet on a system map. */
@@ -137,7 +140,7 @@ function parked(items: Item[]) {
   for (const sd of sides()) {
     const groups = new Map<number, Warship[]>();
     for (const w of sd.ws) {
-      if (ui.view === "system" && w.at !== ui.at) continue;
+      if (w.flying || (ui.view === "system" && w.at !== ui.at)) continue;
       const key = ui.view === "galaxy" ? w.at : overPlanet(w);
       groups.set(key, [...(groups.get(key) ?? []), w]);
     }
@@ -152,65 +155,71 @@ function parked(items: Item[]) {
       note(sd, list, xy);
       const inner = fleetMarker({ ships: list, color: sd.color, heading: sd.id === "player" ? -20 : 200, title, attrs: efleet(sd, list), sel: hasPicked(sd, list), hostile: sd.war, threat,
         style: ui.view === "galaxy" ? "badge" : "full", scale: 2, label: ui.view === "system" && names.length ? (names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0]) : undefined });
-      const spool = list.find((w) => w.to !== undefined);
+      const spool = list.find((w) => w.jump);
       items.push({ key: `p${sd.id}:${key}`, xy, inner: (spool ? chargeGlow(0, 0, ui.view === "galaxy" ? 11 : 20, sd.color, (spool.arrive ?? 0) - ui.empire.month) : "") + inner });
     }
   }
 }
 
-/** Freighters (haulers.ts): over a planet like every ship, docked or spooling up for their next jump. On the system
- *  map one marker per side per planet beside it, with a dotted line where the loaded ones jump; on the galaxy map a
- *  count per side per system, and your jumps to other systems as dotted lines. */
+/** Freighters (haulers.ts): the docked ones (and one charging a jump) one marker per side per planet beside it on the
+ *  system map, a count per side per system on the galaxy map; the rest fly along their trip. */
 function haulerMarks(items: Item[]) {
   let lines = "";
-  const groups = new Map<string, Hauler[]>();
+  const groups = new Map<string, Hauler[]>(), away = new Map<string, Hauler[]>();
   for (const x of haulers()) {
+    if (!inOrbit(x)) { const k = `${x.side}>${x.at.planet}>${x.at.to}>${x.at.arrive}`; away.set(k, [...(away.get(k) ?? []), x]); continue; }
     if (ui.view === "system" && sysOf(x.at.planet) !== ui.at) continue;
     const key = `${x.side}|${ui.view === "galaxy" ? sysOf(x.at.planet) : x.at.planet}`;
     groups.set(key, [...(groups.get(key) ?? []), x]);
   }
-  const drawn = new Set<string>();
+  for (const [key, list] of away) {
+    const x = heavyFirst(list)[0], path = legPath(x);
+    const at = place(navSegs(ui.empire.galaxy, path, x.at.planet, x.at.to, [], hullDef(x.h).perHop), x.at.depart!, x.at.arrive!);
+    if (!at) continue;
+    if (x.cargo && x.side === "player") lines += trail(path, at.seg, x.color, at.xy, "haul");
+    const count = list.length > 1 ? `<text class="ostack" x="9" y="-6" fill="${x.color}">${list.length}</text>` : "";
+    items.push({ key: `a${key}`, xy: at.xy, inner: `<g class="ship hauler">${shipIcon(haulerArt(x), x.color, at.heading, ui.view === "galaxy" ? 1 : 2)}${count}<title>${haulerTitle(list)}</title></g>` });
+  }
   for (const [key, list] of groups) {
     const x = list[0], k = x.side === "player" ? 0 : 1 + ui.empire.rivals.findIndex((r) => r.id === x.side);
     let xy: XY;
     if (ui.view === "galaxy") { const [gx, gy] = systemXY(sysOf(x.at.planet)); xy = [gx - 30, gy - 10 + k * 12]; }
     else { const [px, py] = planetPos(idxOf(x.at.planet)), a = Math.PI - 0.25 + k * 0.5; xy = [px + Math.cos(a) * 44, py + Math.sin(a) * 44]; }
-    const busy = list.filter((y) => y.at.jumping).length;
+    const busy = list.filter((y) => y.at.jump).length;
     const count = list.length > 1 ? `<text class="ostack" x="9" y="-6" fill="${x.color}">${list.length}</text>` : "";
-    const glow = busy ? chargeGlow(0, 0, ui.view === "galaxy" ? 8 : 12, x.color, Math.min(...list.filter((y) => y.at.jumping).map((y) => y.at.left))) : "";
+    const glow = busy ? chargeGlow(0, 0, ui.view === "galaxy" ? 8 : 12, x.color, Math.min(...list.filter((y) => y.at.jump).map((y) => y.at.left))) : "";
     items.push({ key: `h${key}`, xy, inner: glow + `<g class="ship hauler ${busy ? "" : "idle"}">${shipIcon(haulerArt(heavyFirst(list)[0]), x.color, 0, ui.view === "galaxy" ? 1 : 2)}${count}<title>${haulerTitle(list)}</title></g>` });
-    // where the loaded ones jump next (one line per destination)
-    for (const y of list) {
-      if (!y.at.jumping || y.at.to === undefined || (ui.view === "galaxy" && x.side !== "player")) continue;
-      const line = `${key}>${y.at.to}`;
-      if (drawn.has(line)) continue;
-      drawn.add(line);
-      const path = jumpPath(y);
-      let pts: XY[];
-      if (ui.view === "galaxy") { if (path.length < 2) continue; pts = path.map(systemXY); }
-      else pts = [xy, path.length < 2 ? planetPos(idxOf(y.at.to)) : jumpXY(ui.at, path[1])];
-      lines += `<path class="flight-line haul" d="${pts.map(([px, py], i) => `${i ? "L" : "M"}${f1(px)} ${f1(py)}`).join(" ")}" stroke="${x.color}"/>`;
-    }
   }
   return lines;
 }
 
-/** Warships spooling up for a jump (Tijmen 2026-12-19): they are still parked where they are (parked() draws them);
- *  a dotted line shows where they jump to and the months left. */
-function warships() {
+/** Warships on a trip: under way, a marker where they fly now; setting off or charging a jump, still parked where they are
+ *  (parked() draws them). Either way a dotted line on to where they go and the months left. */
+function warships(items: Item[]) {
   let lines = "";
+  const g = ui.empire.galaxy;
   for (const sd of sides()) {
     const groups = new Map<string, Warship[]>();
-    for (const w of sd.ws) if (w.to !== undefined) { const k = `${w.fleet ?? ""}-${w.at}-${w.to}-${w.arrive}`; groups.set(k, [...(groups.get(k) ?? []), w]); }
-    for (const list of groups.values()) {
-      const w = list[0], to = w.to!;
-      if (sd.id !== "player" && !known(w.at)) continue;
-      const path = w.path?.length ? w.path : [w.at, to], left = Math.max(0, (w.arrive ?? 0) - ui.empire.month);
+    for (const w of sd.ws) if (w.to !== undefined) { const k = `${w.fleet ?? ""}-${w.at}-${w.to}-${w.arrive}-${w.from ?? w.planet}`; groups.set(k, [...(groups.get(k) ?? []), w]); }
+    for (const [key, list] of groups) {
+      const w = list[0], to = w.to!, t = tripOf(w), path = t.path, left = Math.max(0, (w.arrive ?? 0) - ui.empire.month);
       let pts: XY[];
-      if (ui.view === "galaxy") { if (w.at === to) continue; pts = path.map(systemXY); }
-      else if (ui.view === "system" && w.at === ui.at) pts = [planetPos(idxOf(overPlanet(w))), w.at === to && w.dest !== undefined ? planetPos(idxOf(w.dest)) : jumpXY(w.at, path[1] ?? to)];
-      else if (ui.view === "system" && to === ui.at && w.dest !== undefined) pts = [jumpXY(to, path[path.length - 2] ?? w.at), planetPos(idxOf(w.dest))];
-      else continue;
+      if (w.flying) {
+        const at = place(navSegs(g, path, t.from, t.dest, list), t.depart, t.arrive);
+        if (!at || (sd.id !== "player" && !(at.seg.sys === null ? at.seg.lane!.some(known) : known(at.seg.sys)))) continue;
+        const names = fleetNames(sd, list), where = `${mix(list)} on the way to ${known(to) ? (w.dest !== undefined && planetOf(g, w.dest)?.name) || sname(to) : "somewhere beyond your charts"}`;
+        items.push({ key: `w${sd.id}:${key}`, xy: at.xy, inner: fleetMarker({ ships: list, color: sd.color, heading: at.heading, title: `${sd.name}${names.length ? ` (${names.join(", ")})` : ""}: ${where}, there in ${left} months · hull ${hull(list)}${sd.id === "player" ? " · click to pick" : ""}`,
+          attrs: efleet(sd, list), sel: hasPicked(sd, list), hostile: sd.war, style: ui.view === "galaxy" ? "badge" : "full", scale: 2, label: ui.view === "system" ? names[0] : undefined }) });
+        note(sd, list, at.xy);
+        pts = ui.view === "galaxy" ? [at.xy, ...ahead(path, at.seg).map(systemXY)] : [at.xy, sysPoint(ui.at, at.seg.b, at.seg.a)];
+        if (sd.id === "player" && ui.view === "galaxy" && w.fleet !== undefined && !courses.has(w.fleet)) courses.set(w.fleet, pts);
+        if (pts.length < 2) continue;
+      } else {
+        if (sd.id !== "player" && !known(w.at)) continue;
+        if (ui.view === "galaxy") { if (w.at === to) continue; pts = path.map(systemXY); }
+        else if (w.at === ui.at) pts = [planetPos(idxOf(overPlanet(w))), w.at === to && w.dest !== undefined ? planetPos(idxOf(w.dest)) : jumpXY(w.at, path[1] ?? to)];
+        else continue;
+      }
       const end = pts[pts.length - 1];
       lines += `<path class="flight-line war jump" d="${pts.map(([x, y], i) => `${i ? "L" : "M"}${f1(x)} ${f1(y)}`).join(" ")}" stroke="${sd.color}"/>`
         + `<g class="eta-tick"><circle cx="${f1(end[0])}" cy="${f1(end[1])}" r="12"/><text x="${f1(end[0])}" y="${f1(end[1] - 16)}">⇢ ${left} mo</text></g>`;
@@ -286,7 +295,7 @@ export function gateArt(x: number, y: number, color: string) {
   return `<g class="gate-art">${out}</g>`;
 }
 /** The system map's jump points: one per lane, on the rim toward the system it leads to; a gate where one is built
- *  (one-way: out of this system), else a dashed marker no ship can jump out through. */
+ *  (one-way: out of this system), else a dashed marker for the slow way. */
 export function jumpPoints(s: number) {
   const g = ui.empire.galaxy;
   return laneNeighbours(g, s).map((n) => {
@@ -294,14 +303,13 @@ export function jumpPoints(s: number) {
     const here = gateAt(g, s, n), far = gateAt(g, n, s), open = !!here;
     const job = ui.empire.yards.find((y) => y.kind === "gate" && y.target === n && sysOf(y.planet) === s);
     const who = (by: string) => (by === "player" ? "yours" : `the ${RIVAL_BY_ID[by]?.name ?? "rivals"}'`);
-    const back = far ? `, and back` : `; the way back needs a gate on the far side`;
-    const state = here ? `jump gate (${who(here.by)}): ships can jump to ${to}${back}`
-      : far ? `ships come in from ${to} through the gate there (${who(far.by)}), but can't jump back without a gate here (Yard)`
-      : job ? `jump gate being built (${job.left} months): no ship can jump to ${to} yet` : `no jump gate: no ship can jump to ${to}. Build one at a shipyard in this system (Yard)`;
+    const slow = "years to fly";
+    const state = (here ? `jump gate (${who(here.by)}): to ${to} in ${GATE.lane} month` : job ? `jump gate being built (${job.left} months). Until then ${to} is ${slow}` : `no jump gate: ${to} is ${slow}. Build one at a shipyard in this system (Yard)`)
+      + (far ? `. The gate on the far side (${who(far.by)}) brings ships in` : here ? `. No gate on the far side: the way back is ${slow}` : "");
     return `<g class="jump ${known(n) ? "" : "dim"} ${open ? "open" : "shut"}" data-jump="${n}"><circle class="jump-hit" cx="${f1(x)}" cy="${f1(y)}" r="18"/>`
       + (here ? gateArt(x, y, holderColor(here.by)) : `<rect class="jump-gate" x="${f1(x - 6)}" y="${f1(y - 6)}" width="12" height="12" transform="rotate(45 ${f1(x)} ${f1(y)})"/>`)
       + `<text class="jump-name" x="${f1(lx)}" y="${f1(ly + 4)}">${name}</text>`
-      + `<title>Jump point, ${state}${open ? (ui.fleet !== null || ui.army !== null ? ". Right-click to send the picked fleet or army there" : ". Click twice to go through") : ""}</title></g>`;
+      + `<title>Jump point, ${state}${ui.fleet !== null || ui.army !== null ? ". Right-click to send the picked fleet or army there" : ". Click twice to go through"}</title></g>`;
   }).join("");
 }
 
@@ -311,9 +319,9 @@ export function renderMovers() {
   if (ui.view === "planet") return;
   const el = document.getElementById(ui.view === "galaxy" ? "gmovers" : "smovers");
   if (!el) return;
-  spots.clear();
+  spots.clear(); courses.clear();
   const items: Item[] = [];
-  const lines = civilians(items) + haulerMarks(items) + warships() + miners(items) + orbiting(items);
+  const lines = civilians(items) + haulerMarks(items) + warships(items) + miners(items) + orbiting(items);
   parked(items);
   const sig = lines + items.map((i) => `${i.key}|${i.inner}`).join("");
   const at = (xy: XY) => `translate(${f1(xy[0])} ${f1(xy[1])})`;

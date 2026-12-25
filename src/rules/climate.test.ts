@@ -17,7 +17,7 @@ function world(spec: string[], climate: Climate | undefined, techs: string[] = [
   });
   return { seed: 3, planetClass: "continental", phase: "colony", blocks, techs, tick: 10, log: [], nextEvent: 1e9,
     orbit: blocks.map(() => [null, null]), lifts: [], queue: [], ...(climate ? { climate } : {}),
-    stock: { minerals: 5000, food: 5000, alloys: 500, research: 0 }, orbitStock: { minerals: 0, food: 0, alloys: 0, research: 0 } };
+    stock: { minerals: 5000, food: 5000, alloys: 500, research: 0, fuel: 0 }, orbitStock: { minerals: 0, food: 0, alloys: 0, research: 0, fuel: 0 } };
 }
 const mild: Climate = { temp: 18, atmo: "normal", sea: 1 };
 

@@ -9,7 +9,7 @@ import { asFoe, enemiesOf, mainFoe } from "./ties.ts";
 import { newWarship } from "./war.ts";
 import { openEmpire, richColony, withShipyard } from "./testkit.ts";
 
-const lots = { minerals: 2000, food: 2000, alloys: 2000, research: 0 };
+const lots = { minerals: 2000, food: 2000, alloys: 2000, fuel: 0, research: 0 };
 /** You, an AI rival with `n` frigates over a stocked home, and a second seat that a person plays, with a bare one on dry land: they have met. */
 function three(n = 0) {
   const e = richColony().e, [ai, seat] = e.rivals.map((r) => r.id);

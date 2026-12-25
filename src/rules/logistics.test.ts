@@ -1,12 +1,12 @@
 // Logistics tests: hulls, routes, the dispatcher, sharing, delivery, and the war hooks.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FREIGHT, FREIGHTER, HULLS, INTERSTELLAR_FREIGHT_MULT } from "./data.ts";
+import { FREIGHT, FREIGHTER, HULLS, INTERSTELLAR_FREIGHT_MULT, TRAVEL } from "./data.ts";
 import { buildFreighter, buildShip, shipyardsAt, checkBuildFreighter, colonyOn, survey, surveyable, tickEmpire, withColony, sendShip } from "./empire.ts";
 import { armyFood, depotTarget, drainAsk, drainLevel, economy, feedReserve, launchCapacity, planOf, setPlan, setShare, setShares, shareOf } from "./engine.ts";
 import type { Empire } from "./empire.ts";
 import { pathBetween, pid, sysOf, travelTime } from "./galaxy.ts";
-import { addRoute, asksOf, holdAt, hullDef, newestHull, newHull, outdated, refitHulls, dockOf, hullWhere, available, convoys, requestsOf, UPKEEP_MONTHS, checkRoute, deliver, deliveriesTo, dispatch, freightRate, hullsAt, colonyView, logisticsReport, nearbyFor, removeRoute, routeStatus, routeThroughput, setPriority, systemOrbit, withNearby } from "./logistics.ts";
+import { addRoute, asksOf, holdAt, hullDef, newestHull, newHull, outdated, refitHulls, dockOf, hullWhere, available, convoys, larder, requestsOf, UPKEEP_MONTHS, checkRoute, deliver, deliveriesTo, dispatch, freightRate, hullsAt, colonyView, logisticsReport, nearbyFor, removeRoute, routeStatus, routeThroughput, setPriority, systemOrbit, withNearby } from "./logistics.ts";
 import { depotCapacity, depotUsed, order, tick } from "./engine.ts";
 import { DEPOT, ORBITALS } from "./data.ts";
 import { build, fly, landFirst, richColony, withShipyard } from "./testkit.ts";
@@ -58,7 +58,7 @@ test("depots: each colony's orbit has a capacity; Orbital Depots add to it; laun
   const s = colonyOn(e, a)!.state;
   assert.equal(depotCapacity(s), DEPOT.base);
   assert.ok(ORBITALS.some((o) => o.id === "depot"));
-  const full = { ...s, orbitStock: { minerals: DEPOT.base, food: 0, alloys: 0, research: 0 }, lifts: [{ resource: "minerals" as const, amount: 10, up: true }] };
+  const full = { ...s, orbitStock: { minerals: DEPOT.base, food: 0, alloys: 0, research: 0, fuel: 0 }, lifts: [{ resource: "minerals" as const, amount: 10, up: true }] };
   assert.equal(economy(full).launch.moved[0], 0, "no room: nothing goes up");
 });
 
@@ -66,7 +66,7 @@ test("a depot full of one good doesn't jam: goods nobody asked for go down to ma
   const { e, a } = pair();
   const s = colonyOn(e, a)!.state;
   // the jam Tijmen hit: the depot is full of one good (food here), and the minerals a build needs can't come up
-  const jammed = { ...s, orbitStock: { minerals: 0, food: DEPOT.base, alloys: 0, research: 0 }, lifts: [{ resource: "minerals" as const, amount: 10, up: true }] };
+  const jammed = { ...s, orbitStock: { minerals: 0, food: DEPOT.base, alloys: 0, research: 0, fuel: 0 }, lifts: [{ resource: "minerals" as const, amount: 10, up: true }] };
   const eco = economy(jammed);
   assert.ok(eco.launch.moved[0] > 0, "minerals still go up");
   assert.ok((eco.launch.cleared.food ?? 0) >= eco.launch.moved[0], "food went down to make room");
@@ -78,7 +78,7 @@ test("a depot full of one good doesn't jam: goods nobody asked for go down to ma
 test("a depot over capacity sends goods nobody asked for down, but keeps what builds wait for", () => {
   const { e, a } = pair();
   const s = colonyOn(e, a)!.state;
-  const over = { ...s, lifts: [], orbitStock: { minerals: 300, food: 300, alloys: 0, research: 0 },
+  const over = { ...s, lifts: [], orbitStock: { minerals: 300, food: 300, alloys: 0, research: 0, fuel: 0 },
     queue: [{ action: { kind: "orbital" as const, id: "solar", block: 0, layer: 0 as const }, left: 4, total: 4, paid: { surface: {}, orbit: {} }, waiting: { minerals: 300 } }] };
   const eco = economy(over);
   assert.equal(eco.launch.cleared.minerals ?? 0, 0, "minerals are waited for: they stay");
@@ -150,14 +150,14 @@ test("freighters fly home -> source -> destination -> home, and use the closest 
   assert.equal(hullsAt(e, a)[0].busyUntil, e.month + 2 * travelTime(e.galaxy, a, b));
 });
 
-test("haulers are always over a planet: loading at the source and spooling up, then over the destination, then home", () => {
+test("haulers really fly their legs: loaded to the destination, then empty home", () => {
   let { e, a, b } = pair();
   e = setOrbit(e, b, { alloys: 0 });
   e = dispatch({ ...withNearby(e), month: e.month + 1 });
   const f = freights(e)[0], h = e.hulls.find((x) => x.id === f.hull)!, t = travelTime(e.galaxy, a, b);
-  assert.deepEqual(hullWhere(h, e.month), { planet: a, jumping: true, to: b, loaded: true, left: t });
-  assert.deepEqual(hullWhere(h, f.arrive), { planet: b, jumping: true, to: a, loaded: false, left: t }, "unloaded, spooling home");
-  assert.deepEqual(hullWhere(h, h.busyUntil), { planet: a, jumping: false, loaded: false, left: 0 }, "docked at home");
+  assert.deepEqual(hullWhere(h, e.month), { planet: a, to: b, depart: e.month, arrive: f.arrive, loaded: true, left: t });
+  assert.deepEqual(hullWhere(h, f.arrive), { planet: b, to: a, depart: f.arrive, arrive: h.busyUntil, loaded: false, left: t }, "unloaded, on its way home");
+  assert.deepEqual(hullWhere(h, h.busyUntil), { planet: a, loaded: false, left: 0 }, "docked at home");
   assert.ok(dockOf(colonyOn(e, a)!.state) === null || typeof dockOf(colonyOn(e, a)!.state)!.slot === "number");
   const s = colonyOn(e, a)!.state;
   assert.deepEqual(dockOf({ ...s, orbit: s.orbit.map((o, i) => (i === 3 ? [o[0], "depot"] : [null, null])) }), { slot: 3, layer: 1 }, "it docks at the depot");
@@ -455,8 +455,10 @@ test("refits: older freighters become the newest class where they dock, one a mo
   assert.equal(hullDef(e.hulls[0]).id, "ironclad");
 });
 
-test("clippers cross lanes in half the time, there and back", () => {
+test("clippers cross lanes without a gate in half the time, there and back; through a gate every class is as fast", () => {
   let { e, a, b } = twoSystems();
+  const gated = e;
+  e = { ...e, galaxy: { ...e.galaxy, gates: [] } };
   const trip = (kind?: string) => {
     let x = addRoute({ ...e, credits: 1000, hulls: [newHull(1, a, kind)] }, { from: a, to: b, resource: "food", rule: { kind: "fixed", amount: 200 } });
     x = dispatch(x);
@@ -466,8 +468,10 @@ test("clippers cross lanes in half the time, there and back", () => {
   assert.equal(plain.f.cargo!.amount, 100);
   assert.equal(bulk.f.cargo!.amount, 150);
   assert.equal(bulk.months, plain.months);
-  assert.equal(plain.months - clipper.months, 4, "two months a lane saved each way");
+  assert.equal(plain.months - clipper.months, 2 * 2 * TRAVEL.slow, "two months a lane, times the slow flight, saved each way");
   assert.ok(clipper.rate > bulk.rate && bulk.rate > plain.rate);
+  e = gated;
+  assert.equal(trip("clipper").months, trip().months);
 });
 
 test("ironclads fly past enemy warships and through a high-orbit blockade, not a low one", () => {
@@ -501,39 +505,28 @@ test("a front under a high-orbit blockade is still fed by ironclads", () => {
   assert.ok(sent("ironclad") > 0);
 });
 
-test("no jump gate back: routes and top-ups don't fly, a needed load does and its freighter stays to serve there", () => {
+test("no jump gates: food for troops still goes, the long way, and its freighter comes home; nobody tops up a far depot", () => {
   let { e, a, b } = twoSystems();
-  const out = { sys: sysOf(a), toward: sysOf(b), by: "player" }, back = { sys: sysOf(b), toward: sysOf(a), by: "player" };
-  const gates = (e: Empire, ...g: typeof out[]): Empire => ({ ...e, galaxy: { ...e.galaxy, gates: g } });
-  e = gates({ ...e, credits: 1000, hulls: [newHull(1, a), newHull(2, a)] }, out);
+  e = { ...e, credits: 1000, hulls: [newHull(1, a), newHull(2, a)], galaxy: { ...e.galaxy, gates: [] } };
+  const way = travelTime(e.galaxy, a, b);
+  assert.ok(way >= TRAVEL.perHop * TRAVEL.slow);
   const routed = addRoute(e, { from: a, to: b, resource: "food", rule: { kind: "fixed", amount: 25 } });
-  assert.equal(dispatch(routed).fleet.filter((f) => f.route !== undefined).length, 0);
-  assert.match(routeStatus(routed, routed.routes[0]).text, /no jump gate back/);
-  // troops over there: food goes, and the freighter's home is there from now on
+  assert.equal(freights(dispatch(routed))[0].arrive, e.month + way, "your own route flies however long it takes");
   let front = setOrbit(setOrbit(e, a, { food: 2000 }), b, { food: 0 });
-  front = { ...front, colonies: front.colonies.map((c) => (c.planet === b ? { ...c, state: { ...c.state, units: 60 } } : c)) };
-  const news: LogEntry[] = [];
-  const sent = dispatch(front, news), gone = sent.hulls.filter((h) => h.home === b);
-  assert.ok(gone.length > 0);
-  assert.equal(news.filter((n) => /no jump gate leads back/.test(n.text)).length, 1, "said once");
-  assert.equal(hullWhere(gone[0], sent.month).planet, a, "drawn where it loads");
-  assert.ok(gone.every((h) => Number.isFinite(h.busyUntil) && h.busyUntil === h.trip!.arrive));
-  // other needs never take a colony's last freighter
-  const needy = { ...setOrbit(setOrbit(e, a, { minerals: 500 }), b, { food: 0, minerals: 0 }), yards: [{ planet: b, left: 3, kind: "miner" as const, waiting: { minerals: 100 } }] };
-  assert.equal(dispatch(needy).hulls.filter((h) => h.home === a).length, 1);
-  // a gate back: the freighter hauls for its new home, fetching goods from the old one
-  let linked = gates({ ...needy, hulls: gone.slice(0, 1), month: gone[0].busyUntil }, out, back);
-  linked = dispatch(linked);
-  const f = freights(linked).find((x) => x.hull === gone[0].id)!;
-  assert.equal(f.from, a); assert.equal(f.to, b);
-  assert.equal(linked.hulls[0].home, b);
-  assert.equal(linked.hulls[0].busyUntil, f.arrive);
+  front = { ...front, colonies: front.colonies.map((c) => (c.planet === b ? { ...c, state: { ...c.state, units: 60, stock: { ...c.state.stock, food: 0 } } } : c)) };
+  assert.match(larder(front, b)!.why!, /The nearest food is \d+ months away: build the jump gates/);
+  const sent = dispatch(front), h = sent.hulls.find((x) => x.trip)!;
+  assert.deepEqual([h.home, h.busyUntil], [a, e.month + 2 * way], "it comes home again");
+  // topping up a drained share isn't worth years of a freighter's time
+  const drain = { ...setOrbit(setOrbit(e, a, { minerals: 500 }), b, { minerals: 0 }) };
+  assert.ok(2 * way > FREIGHT.convoyFar.keep);
+  assert.equal(dispatch({ ...drain, colonies: drain.colonies.map((c) => (c.planet === b ? { ...c, state: { ...c.state, shares: { minerals: "drain" } } } : c)) } as Empire).fleet.length, 0);
 });
 
 test("regression: a depot full of alloys over their share makes room for the food it is short of", () => {
   const { e, a } = richColony();
   const s0 = colonyOn(e, a)!.state, cap = depotCapacity(s0);
-  let s = { ...s0, stock: { ...s0.stock, food: 5000 }, orbitStock: { minerals: depotTarget(s0, "minerals"), food: 0, alloys: cap - depotTarget(s0, "minerals"), research: 0 } };
+  let s = { ...s0, stock: { ...s0.stock, food: 5000 }, orbitStock: { minerals: depotTarget(s0, "minerals"), food: 0, alloys: cap - depotTarget(s0, "minerals"), research: 0, fuel: 0 } };
   const l = economy(s).launch;
   assert.ok((l.cleared.alloys ?? 0) >= 1, "alloys beyond their share go down");
   assert.ok(l.auto.some((x) => x.resource === "food" && x.amount >= 1), "food goes up in their place");

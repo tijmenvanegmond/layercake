@@ -2,7 +2,7 @@
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
 import { shiftSoon } from "./climate.ts";
 import { BUILDINGS, CITY_FOCI, CLIMATE, CORE, DISTRICTS, FLIGHT, FREIGHT, HAPPY, LEVELS, MARKET, ORBITALS, POP, RECRUIT, TECHS, TERRAIN_ACTIONS } from "./data.ts";
-import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, hoverOver, isMilitary, launchCapacity, levelOf, LIFTABLE, linksAt, maxLevelOf, orbitLinkChange, order, picksSpec, planOf, setLift, setPlan, setPower, specialized, unlocksOf, hasDeposit } from "./engine.ts";
+import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, hoverOver, isMilitary, launchCapacity, levelOf, DEPOT_GOODS, linksAt, maxLevelOf, orbitLinkChange, order, picksSpec, planOf, setLift, setPlan, setPower, specialized, unlocksOf, hasBuilding, hasDeposit } from "./engine.ts";
 import type { Economy } from "./engine.ts";
 import type { Action, Block, GameState, Mult, Output, Resource, TroopId, Yield } from "./types.ts";
 import { checkRecruit, demobilise, recruit, recruitSite, standDown, unlockedBy } from "./ground.ts";
@@ -169,6 +169,7 @@ export function needs(s: GameState, e: Economy): Record<Output | "housing" | "fl
     minerals: e.net.minerals < 4 ? 3 : e.net.minerals < 8 ? 1.5 : 1,
     alloys: e.net.alloys + e.orbitNet.alloys <= 0 ? 4.5 : e.net.alloys + e.orbitNet.alloys < 5 ? 3 : 2,
     research: 1.2,
+    fuel: 0, // (only a side at odds with somebody makes it, aiMonth)
     // pops fill new homes only while there are jobs for them (or about to be)
     housing: e.housing - e.workersDemand < 2 ? 1.2 : 0.1,
     // the minerals a month it keeps for building on (a ring habitat has no ground to mine: there it lives on what it has)
@@ -203,7 +204,7 @@ function wait(s: GameState, e: Economy, a: Action): number {
 }
 /** The colony with goods to spare on the surface: what it could build once it has saved up (orbit stays as it is, so
  *  the month's launches don't swing the sums). */
-const richOf = (s: GameState): GameState => ({ ...s, stock: { minerals: 1e9, food: 1e9, alloys: 1e9, research: s.stock.research } });
+const richOf = (s: GameState): GameState => ({ ...s, stock: { minerals: 1e9, food: 1e9, alloys: 1e9, research: s.stock.research, fuel: 0 } });
 /** Neighbour links block k would gain if it became `as` (good ones count 1, bad ones -1). */
 function linkGain(blocks: Block[], k: number, as: Block, techs: readonly string[]): number {
   const sum = (bs: Block[]) => linksAt(bs, k, techs).reduce((t, x) => t + (x.synergy.bad ? -1 : 1), 0);
@@ -385,7 +386,7 @@ export function aiShipyard(s: GameState): GameState {
     }
   }
   if (s.phase !== "colony" || countOrbital(s, "shipyard") || s.queue.some((o) => o.action.kind === "orbital" && o.action.id === "shipyard")) return s;
-  const lots = { ...s, orbitStock: { minerals: 1e9, energy: 1e9, food: 1e9, alloys: 1e9, research: 0 } };
+  const lots = { ...s, orbitStock: { minerals: 1e9, energy: 1e9, food: 1e9, alloys: 1e9, research: 0, fuel: 0 } };
   // low orbit first (cheaper, and out of the line of fire), else high
   const slot = ([0, 1] as const).flatMap((layer) => s.blocks.map((_, block) => ({ block, layer })))
     .find((x) => !check(lots, { kind: "orbital", id: "shipyard", ...x }));
@@ -394,6 +395,15 @@ export function aiShipyard(s: GameState): GameState {
   const a = { kind: "orbital", id: "shipyard", ...slot } as const;
   if (check(s, a) && !/^Needs /.test(check(s, a)!)) return s;
   return { ...order({ ...s, nearby: lots.orbitStock }, a), nearby: s.nearby };
+}
+
+/** A Fuel Refinery (jump.ts), beside an Oil Rig if it has one: a rival at odds with somebody wants one (rivals.ts). */
+export function aiRefinery(s: GameState): GameState {
+  if (s.phase !== "colony") return s;
+  const spots = s.blocks.map((_, block) => block).filter((block) => !check(s, { kind: "building", id: "fuel_refinery", block }));
+  const oil = (k: number) => [k - 1, k + 1].filter((j) => { const b = s.blocks[(j + s.blocks.length) % s.blocks.length]; return !b.holder && hasBuilding(b, "oil_rig"); }).length;
+  const block = spots.sort((a, b) => oil(b) - oil(a))[0];
+  return block === undefined ? s : order(s, { kind: "building", id: "fuel_refinery", block });
 }
 
 // ------------------------------------------------------------------ trade
@@ -413,7 +423,7 @@ export function aiFood(s: GameState): GameState {
 export function aiExport(s: GameState): GameState {
   if (s.phase !== "colony") return s;
   let free = launchCapacity(s).up - (s.lifts ?? []).filter((l) => l.up).reduce((t, l) => t + l.amount, 0);
-  for (const k of [...LIFTABLE].sort((a, b) => s.stock[b] - s.stock[a])) {
+  for (const k of [...DEPOT_GOODS].sort((a, b) => s.stock[b] - s.stock[a])) {
     const cur = (s.lifts ?? []).find((l) => l.up && l.resource === k)?.amount ?? 0;
     const stocked = s.orbitStock[k] >= 8 * FREIGHT.container; // enough up there to sell for a while: let another pile have the launches
     if (cur === 0 && free >= 1 && s.stock[k] >= MARKET.aiExport && !stocked) {
@@ -444,7 +454,7 @@ export function aiTrade(x: Empire): Empire {
     for (const hc of h.colonies) {
       if (hc.state.phase !== "colony" || !x.known.includes(sysOf(hc.planet))) continue;
       // it buys from your depots, but never sells into them unasked (that would spend your credits, or another player's)
-      for (const c of homes) for (const k of LIFTABLE) for (const side of (h.id === PLAYER || h.person ? ["buy"] : ["sell", "buy"]) as ("sell" | "buy")[]) {
+      for (const c of homes) for (const k of DEPOT_GOODS) for (const side of (h.id === PLAYER || h.person ? ["buy"] : ["sell", "buy"]) as ("sell" | "buy")[]) {
         // the biggest load its freighters there can carry and the seller can spare, at least a container
         const can = Math.min(holdAt(x, c.planet), side === "sell" ? spare(c.state, k, true) : h.embargo.includes(k) ? 0 : spare(hc.state, k, h.id !== PLAYER));
         if (can < FREIGHT.container) continue;

@@ -69,7 +69,7 @@ test("while it scouts, the ship is where its flight has it, and ordering a landi
 test("an enemy fleet shoots a colony ship down: its world closes and the colonists are lost; escorts are shot first", () => {
   let e = openEmpire(4);
   const [a] = rockyPlanets(e);
-  e = hunted(fly(sendShip(e, a)), a, 6);
+  e = hunted(fly(sendShip(e, a)), a, 14);
   const alone = months(e, Math.ceil(4 / WAR.pace));
   assert.equal(ship(alone), undefined);
   assert.equal(colonyOn(alone, a), null);
