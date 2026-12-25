@@ -8,11 +8,12 @@ import { jumpAngle, navSegs } from "../rules/nav.ts";
 import { classOf, layerOf, tripOf } from "../rules/war.ts";
 import type { Warship } from "../rules/war.ts";
 import { sfx } from "./fx.ts";
+import { FOLD_AT } from "./hub.ts";
 import { systemXY } from "./galaxy.ts";
 import { playJump } from "./jumplook.ts";
 import type { JumpShow } from "./jumplook.ts";
 import { galaxySpot, jumpXY, systemSpot } from "./movers.ts";
-import { layerR, midR } from "./planet.ts";
+import { foldGate, layerR, midR } from "./planet.ts";
 import { freighterRows, SHIP_ART } from "./sprites.ts";
 import { ui } from "./state.ts";
 import { planetPos } from "./system.ts";
@@ -53,7 +54,9 @@ export function jumpFeedback(was: Empire, now: Empire) {
         // up to three ships of a stack, one after the other, the biggest first
         const n = [...done].filter((d) => d.startsWith(`${w.fleet}:out`)).length;
         if (n > 2) continue;
-        if (seen(w.at)) show(`${w.fleet}:out${w.id}`, spot(was, k, w.planet ?? w.at * 100, w, x.at, false), SIZE[cls] ?? 1, art, true, n * 130);
+        const gate = !!w.mid && ui.view === "planet" && ui.colony === w.planet; // it folds up round them first
+        if (gate && !shows.length) foldGate();
+        if (seen(w.at)) show(`${w.fleet}:out${w.id}`, spot(was, k, w.planet ?? w.at * 100, w, x.at, false), SIZE[cls] ?? 1, art, true, (gate ? FOLD_AT : 0) + n * (gate ? 60 : 130));
         if (seen(x.at)) show(`${w.fleet}:in${w.id}`, spot(now, k, x.planet ?? x.at * 100, x, w.at, true), SIZE[cls] ?? 1, art, false, 250 + n * 130);
         jumped ||= !!shows.length;
       } else if (w.flying && !w.jump) gates(was, now, tripOf(w), [w], undefined, `${w.fleet ?? w.id}`, color, seen, show, month);

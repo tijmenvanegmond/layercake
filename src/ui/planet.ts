@@ -18,8 +18,8 @@ import { LIGHT, pixelRing } from "./pixel.ts";
 import type { Sites } from "./pixel.ts";
 import { planetR } from "./system.ts";
 import { reduced } from "./fx.ts";
-import { armPixels, coreUrl, hubUrl } from "./hub.ts";
-import type { Arm } from "./hub.ts";
+import { foldAt, HUB_FRAMES, hubUrl, legUrl } from "./hub.ts";
+import type { Arm, Hub, HubLook } from "./hub.ts";
 import { lightStep, orbUrl } from "./orbs.ts";
 import { baseOf } from "./camera.ts";
 import { cityPops } from "../rules/pops.ts";
@@ -214,7 +214,7 @@ const starColor = () => STARS.find((x) => x.id === ui.sys.star)?.color ?? "#ffe2
 function core(body: string, n: number, pixel: boolean): string {
   if (body === "ring") {
     const arms = strutArms(n), reach = arms.length ? strutReach(ui.state) : 0;
-    if (reach) return hubArms(arms, true) + `<image class="osprite" id="jump-core" x="${CX - coreR()}" y="${CY - coreR()}" width="${2 * coreR()}" height="${2 * coreR()}" href="${coreUrl(CORE_PX, 0)}"/>`
+    if (reach) return strutLegs(arms, n) + `<image class="osprite" id="jump-gate" ${hubBox()} href="${hubUrl(hubN(), gate(arms, true, 0, 0))}"/>`
       + `<circle cx="${CX}" cy="${CY}" r="${coreR()}" fill="transparent"><title>Jump point: ships over this ring jump up to ${reach} lanes from here without fuel (${strutsAt(ui.state).length} struts)</title></circle>`;
     // the hub: a docking drum on spokes out to the rim (they end where the hull starts)
     let o = "";
@@ -222,27 +222,35 @@ function core(body: string, n: number, pixel: boolean): string {
     const d = [8, 7, 6, 5, 4, 3, 2].find((x) => n % x === 0 && n / x >= 2) ?? 2;
     const h = hubR(), rim = geo.inv - 182;
     for (let k = 0; k < d; k++) { const a = ang(n, (k * n) / d) - Math.PI / n; o += `<path class="spoke" d="M${CX + (h - 2) * Math.cos(a)},${CY + (h - 2) * Math.sin(a)} L${CX + rim * Math.cos(a)},${CY + rim * Math.sin(a)}"/>`; }
-    return o + (arms.length ? hubArms(arms, false) : "") + `<circle class="hub" cx="${CX}" cy="${CY}" r="${h.toFixed(1)}"/><circle class="hub-in" cx="${CX}" cy="${CY}" r="${(h * 0.55).toFixed(1)}"/>`;
+    return o + (arms.length ? strutLegs(arms, n) + `<image class="osprite" ${hubBox()} href="${hubUrl(hubN(), gate(arms, false, 0, 0))}"/>` : "") + `<circle class="hub" cx="${CX}" cy="${CY}" r="${h.toFixed(1)}"/><circle class="hub-in" cx="${CX}" cy="${CY}" r="${(h * 0.55).toFixed(1)}"/>`;
   }
   return pixel ? "" : `<circle cx="${CX}" cy="${CY}" r="146" fill="url(#core)" stroke="#2a3050" stroke-width="2"/>`; // pixel: drawn by pixel.ts
 }
-/** The jump point in a ring's middle: its radius on screen, and how many art pixels wide it is drawn. */
-const coreR = () => Math.round(Math.min(120, rad(layerR(0)) * 0.55)), CORE_PX = 72, ARM_PX = 2.5;
+/** The jump point in a ring's middle: its radius on screen, the size of an art pixel, and the look. */
+const coreR = () => Math.round(Math.min(120, rad(layerR(0)) * 0.55)), ART = 2.5, LOOK: HubLook = "cross";
 /** The struts of the ring in view, as arms at the angle they stand at. */
 function strutArms(n: number): Arm[] {
   const works = new Set(strutsAt(ui.state));
   return ui.state.orbit.flatMap((o, i) => (o[0] === "strut" ? [{ a: ang(n, i), on: works.has(i) }] : []));
 }
-function hubArms(arms: Arm[], open: boolean): string {
-  const R = rad(layerR(0)), w = 2 * Math.ceil(R / ARM_PX), to = (open ? coreR() + 8 : hubR()) / ARM_PX;
-  const key = `arms${w},${to},${open},${arms.map((x) => `${x.a.toFixed(3)}${x.on ? "+" : "-"}`).join()}`;
-  return `<image class="osprite" x="${CX - (w * ARM_PX) / 2}" y="${CY - (w * ARM_PX) / 2}" width="${w * ARM_PX}" height="${w * ARM_PX}" href="${hubUrl(key, w, () => armPixels(w, arms, R / ARM_PX - 3, to, open))}"/>`;
+const box = (n: number) => `x="${CX - (n * ART) / 2}" y="${CY - (n * ART) / 2}" width="${n * ART}" height="${n * ART}"`;
+const hubN = () => 2 * Math.ceil(rad(layerR(0)) / ART + 6), hubBox = () => box(hubN());
+const gate = (arms: Arm[], open: boolean, f: number, fold: number): Hub => ({ arms, from: rad(layerR(0)) / ART, to: (open ? coreR() + 14 : hubR()) / ART, core: open ? coreR() / ART : 0, f, fold, look: LOOK });
+/** The struts stand on the ground, on the seams either side of the segment under them. */
+function strutLegs(arms: Arm[], n: number): string {
+  const ground = rad(bands(1).terrain[1]) / ART, w = 2 * Math.ceil(ground + 6);
+  return `<image class="osprite" ${box(w)} href="${legUrl(w, arms, rad(layerR(0)) / ART, ground, Math.PI / n)}"/>`;
 }
-/** Every movers' step: the jump point in a ring's middle turns. */
-export function turnCore(now: number) {
-  if (ui.view !== "planet" || reduced) return;
-  const el = document.getElementById("jump-core"), url = el && coreUrl(CORE_PX, now);
-  if (el && el.getAttribute("href") !== url) el.setAttribute("href", url!);
+let folding = -Infinity, drawn = 0;
+/** Ships jump from the middle of the ring in view: its gate folds up round them, and opens again. */
+export function foldGate() { folding = performance.now(); }
+/** Every frame: the gate in a ring's middle turns, and folds when ships jump. */
+export function turnGate() {
+  const el = ui.view === "planet" && !reduced ? document.getElementById("jump-gate") : null, now = performance.now(), fold = foldAt(now - folding);
+  if (!el || now - drawn < (fold ? 33 : 110)) return;
+  drawn = now;
+  const url = hubUrl(hubN(), gate(strutArms(ui.state.blocks.length), true, Math.floor(now / 110) % HUB_FRAMES, fold));
+  if (el.getAttribute("href") !== url) el.setAttribute("href", url);
 }
 /** Behind the ring, faint, what this world goes round and what goes round with it; click one to go there.
  *  The star sits where the sunlight comes from; a moon's (or ring habitat's) planet hangs big in its sky; its moons and
@@ -365,7 +373,7 @@ export function renderOrbit(shown: GameState, eco: Economy): string {
         const cls = ["pip", `o-${id}`, occ ? "occupied" : "", synPos.has(`${i}-${layer}`) ? "syn" : "", badPos.has(`${i}-${layer}`) ? "badlink" : "", isNew ? "ghost" : "", hov ? "hover" : "", dmg ? "hurt" : ""].join(" ");
         const def = ORBITAL_BY_ID[id], q = ui.state.phase === "colony" ? queuedOn(ui.state, i, layer) : undefined;
         const up = q ? ` (upgrading: ${queueEta(ui.state, ui.state.queue.indexOf(q))} months)` : "";
-        out += `<g class="${cls}" data-pip="${i}-${layer}">${hit(i, layer)}${hov ? arc(i, layer) : ""}${orbitalSprite(id, x, y, scale, spriteA(a, layer))}`
+        out += `<g class="${cls}" data-pip="${i}-${layer}">${hit(i, layer)}${hov ? arc(i, layer) : ""}${id === "strut" ? "" : orbitalSprite(id, x, y, scale, spriteA(a, layer))}`
           + `<title>${def.name}${def.level > 1 ? ` (level ${def.level})` : ""}, ${layerName(layer).toLowerCase()} over ${hull ? "segment" : "block"} ${i + 1}${dmg ? `, damaged: ${dmg}` : ""}${occ ? ", occupied by enemy warships beside it: switched off" : ""}${up}${inFront.has(`${i}-${layer}`) ? `, ${inFront.get(`${i}-${layer}`)} warship${inFront.get(`${i}-${layer}`)! > 1 ? "s" : ""} in front` : ""}</title>`
           + (q ? `<text class="pip-lbl up" x="${(x + 8 * scale).toFixed(1)}" y="${(y - 7 * scale).toFixed(1)}" font-size="11">⚒</text>` : "") + `</g>`;
         continue;
@@ -527,8 +535,8 @@ export function shipSprite(cls: string | string[], color: string, x: number, y: 
   return `<image class="osprite" href="${spriteUrl(art, color, flip)}" x="${(x - w / 2).toFixed(1)}" y="${(y - h / 2).toFixed(1)}" width="${w}" height="${h}" transform="rotate(${upright(a)} ${x.toFixed(1)} ${y.toFixed(1)})"/>`;
 }
 
-/** Where a stack from this slot waits in the middle of a ring before it jumps, as an orbit radius: round the jump point. */
-export const midR = () => geo.inv - coreR() * 0.25;
+/** Where ships wait in the middle of a ring before they jump, as an orbit radius. */
+export const midR = () => geo.inv - 1;
 /** Warships over this planet, as pixel ships on their layer's ring (in the gaps between slots), yours first. */
 function orbitFleets(n: number, shown: GameState): string {
   if (ui.colony === null) return "";

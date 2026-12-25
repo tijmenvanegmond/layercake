@@ -673,7 +673,7 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - A Jump Strut is an orbital for a ring habitat's inner orbit (Jump Drive). From four working struts on, your ships over the ring jump from its middle without fuel, one lane far for every two struts. A longer reach takes a bigger ring.
 - Tijmen's pick: they come out in any charted system in reach. The way back is on its own: fly, gates or fuel.
 - Each way to travel has its use: a gate serves one lane, one way, cheap and early, for everyone and all freight; jump fuel goes from anywhere to anywhere at a price per ship and lane; a ring is dear and stays where it is, but then whole fleets leave for free, for you alone.
-- In the middle turns the tesseract Tijmen picked for the gates ("B. But maybe a tesseract"), held by an arm from every strut. Ships wait round it for a month and streak off toward where they go.
+- Look, reworked the same day ("the gate should fold on a jump, and rework both the cube and the struts look", "struts should touch the ring below them"): every strut stands on the ring on two legs, either side of the segment under it, and holds the gate with a jointed arm. The gate is a tesseract laid open as eight cubes. When ships jump it folds up round them, for real, through the fourth dimension, shuts to a spark as they streak off, and opens again.
 - An occupied strut, or one without power, doesn't count, so warships beside your struts shut the way. Rivals put up struts on their rings once they are at odds with somebody.
 - My calls (reversible): 120 alloys and 60 minerals a strut, 2 power each; ships already charging still go when a strut fails; freighters don't use it.
 - No save change.
