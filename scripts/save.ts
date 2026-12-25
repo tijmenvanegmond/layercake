@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { readSave, packSave } from "../src/ui/savefile.ts";
 import { gameOver, landed, tickEmpire, TURN_FAILED } from "../src/rules/empire.ts";
 import type { Empire, Faction } from "../src/rules/empire.ts";
+import { isWorker } from "../src/rules/war.ts";
 import { economy } from "../src/rules/engine.ts";
 import { planetOf } from "../src/rules/galaxy.ts";
 
@@ -20,7 +21,7 @@ const kb = (x: unknown) => `${(JSON.stringify(x ?? null).length / 1024).toFixed(
 const pops = (f: Faction) => Math.round(f.colonies.filter(landed).reduce((t, c) => t + (c.state.pops ?? 0), 0));
 const side = (name: string, f: Faction, extra = "") =>
   console.log(`  ${name.padEnd(10)} ${String(f.colonies.filter(landed).length).padStart(3)} colonies ${String(pops(f)).padStart(5)} pops `
-    + `${String(f.warships.length).padStart(4)} warships ${String(f.navy.length).padStart(3)} fleets ${String(f.warships.filter((w) => w.cls === "transport").length).padStart(2)} transports `
+    + `${String(f.warships.filter((w) => !isWorker(w)).length).padStart(4)} warships ${String(f.navy.length).padStart(3)} fleets ${String(f.warships.filter((w) => w.cls === "transport").length).padStart(2)} transports `
     + `${String(f.fleet.length).padStart(3)} in flight ${String(Math.round(f.credits)).padStart(7)} cr ${extra}`);
 
 function summary(e: Empire) {

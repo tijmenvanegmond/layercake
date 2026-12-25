@@ -21,7 +21,7 @@ import { holderColor } from "./war.ts";
 
 type Pt = [number, number];
 // ------------------------------------------------------------------ what jumped this month
-const SIZE: Record<string, number> = { frigate: 1, transport: 1, colony: 1.2, cruiser: 1.35, battleship: 1.9 };
+const SIZE: Record<string, number> = { frigate: 1, transport: 1, colony: 1.2, cruiser: 1.35, battleship: 1.9, miner: 1, probe: 0.7 };
 const compass = (e: Empire, from: number, to: number) => jumpAngle(e.galaxy, from, to);
 /** Where a ship of the k-th side over `planet` is drawn in the view that is open (null: not in it), and the way it points. */
 function spot(e: Empire, k: number, planet: number, w: Warship | null, away: number, back: boolean): { at: Pt; dir: number } | null {
@@ -48,14 +48,15 @@ export function jumpFeedback(was: Empire, now: Empire) {
     for (const w of [...sd.was.warships].sort((a, b) => classOf(b).hp - classOf(a).hp)) {
       const x = after.get(w.id), cls = classOf(w).id, art = SHIP_ART[cls];
       if (!x || w.to === undefined) continue;
+      const group = w.fleet ?? `s${w.id}`;
       if (w.jump && x.to === undefined) {
         // up to three ships of a stack, one after the other, the biggest first
-        const n = [...done].filter((d) => d.startsWith(`${w.fleet}:out`)).length;
+        const n = [...done].filter((d) => d.startsWith(`${group}:out`)).length;
         if (n > 2) continue;
-        if (seen(w.at)) show(`${w.fleet}:out${w.id}`, spot(was, k, w.planet ?? w.at * 100, w, x.at, false), SIZE[cls] ?? 1, art, true, n * 130);
-        if (seen(x.at)) show(`${w.fleet}:in${w.id}`, spot(now, k, x.planet ?? x.at * 100, x, w.at, true), SIZE[cls] ?? 1, art, false, 250 + n * 130);
+        if (seen(w.at)) show(`${group}:out${w.id}`, spot(was, k, w.planet ?? w.at * 100, w, x.at, false), SIZE[cls] ?? 1, art, true, n * 130);
+        if (seen(x.at)) show(`${group}:in${w.id}`, spot(now, k, x.planet ?? x.at * 100, x, w.at, true), SIZE[cls] ?? 1, art, false, 250 + n * 130);
         jumped ||= !!shows.length;
-      } else if (w.flying && !w.jump) gates(was, now, tripOf(w), [w], undefined, `${w.fleet ?? w.id}`, color, seen, show, month);
+      } else if (w.flying && !w.jump) gates(was, now, tripOf(w), [w], undefined, `${group}`, color, seen, show, month);
     }
     for (const h of sd.now.hulls) {
       const t = h.trip;

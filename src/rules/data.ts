@@ -635,7 +635,7 @@ export const WARSHIP = {
  *  three times the hull, hit harder, slow, and need a Drydock (shipyard level 2). Battleships (2026-12-12) are the
  *  siege ships: eight frigates of hull, very slow, and the heaviest bombs (a ship bombs for its attack); they need a
  *  Fleet Yard (level 3). `yard`: the shipyard size a class needs. A fleet flies at its slowest ship. */
-export type ShipClass = "frigate" | "cruiser" | "battleship" | "transport" | "colony";
+export type ShipClass = "frigate" | "cruiser" | "battleship" | "transport" | "colony" | "miner" | "probe";
 export const SHIP_CLASS_IDS: ShipClass[] = ["frigate", "cruiser", "battleship", "transport"];
 export interface ShipClassDef {
   id: ShipClass; name: string; cost: Partial<Stock>; buildMonths: number; hp: number; attack: number; perHop: number;
@@ -668,6 +668,12 @@ export const SHIP_CLASSES: Record<ShipClass, ShipClassDef> = {
   // needs a grown city and colonists), so it isn't in SHIP_CLASS_IDS.
   colony: { id: "colony", name: "Colony ship", cost: COLONY_SHIP.cost, buildMonths: COLONY_SHIP.buildMonths, hp: 60, attack: 0, perHop: 4,
     upkeep: {}, repair: 5, desc: "Carries colonists to a new world: scans it from orbit, then lands as its first city. No guns: keep an escort", yard: 1, cover: [0, 0], fuel: 4 },
+  // Tijmen 2026-12-25 (mining ships and survey drones are ships like the rest): they hold an orbit, fly, jump and can be
+  // shot. No guns, no upkeep, never in a fleet: they work on their own orders (bodies.ts, probes.ts); a fleet can escort them.
+  miner: { id: "miner", name: "Mining ship", cost: { alloys: 50, minerals: 30 }, buildMonths: 3, hp: 40, attack: 0, perHop: 4,
+    upkeep: {}, repair: 5, desc: "Digs at belts and salvages debris, and hauls it home. No guns", yard: 1, cover: [0, 0], fuel: 2 },
+  probe: { id: "probe", name: "Survey drone", cost: SURVEY_SHIP.cost, buildMonths: SURVEY_SHIP.prepMonths, hp: 15, attack: 0, perHop: 4,
+    upkeep: {}, repair: 5, desc: "Flies round a world and scans the ground under it. No guns", yard: 1, cover: [0, 0], fuel: 1 },
 };
 /** Warships in orbit slots (berths.ts, Tijmen 2026-12-11): in low orbit each ship holds a slot, covers a few blocks
  *  either side of it (ShipClassDef.cover: drop cover, pods), and bombs the block right under it: `wear` damage
@@ -998,16 +1004,11 @@ export const HULLS: HullDef[] = [
  *  its hold. Full (`hold`), it flies the load to its depot (the nearest colony, or the one you pick), unloads, and goes
  *  back. A belt has room for `size` ships working it (BODIES.belt), shared by every faction. */
 export const BELT = {
-  miner: { alloys: 50, minerals: 30 } as Partial<Stock>,
-  minerMonths: 3,
   yield: { minerals: 6 } as Partial<Stock>,
   /** What else a belt gives per ship, one per belt by its seed: metal-rich, icy, crystal or plain rock. */
   extras: [{ name: "metal-rich", give: { alloys: 3 } }, { name: "icy", give: { food: 4 } }, { name: "crystalline", give: { research: 3 } }, { name: "rocky", give: { minerals: 4 } }] as { name: string; give: Partial<Stock> }[],
   /** Goods a mining ship carries before it flies home to unload. */
   hold: 60,
-  /** Months per AU a mining ship takes to cross a system (light tugs, quicker than TRAVEL); trips between systems take
-   *  the usual time. */
-  perAU: 0.3,
   /** Ships a rival keeps per belt in a system it holds, and how often it thinks about adding one (months). */
   aiMiners: 2, aiEvery: 6,
 };
@@ -1022,8 +1023,6 @@ export const DEBRIS = {
   rate: 16,
   /** Share of each good that drifts off a month, and below how many goods in all a field is gone. */
   decay: 0.015, min: 4,
-  /** A mining ship caught by an enemy fleet leaves this share of its cost (and its hold). */
-  minerShare: 0.5,
   /** An auto miner only bothers with a field holding at least this much. */
   worth: 20,
 };

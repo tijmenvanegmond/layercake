@@ -17,7 +17,7 @@ export const openEmpire = (seed: number): Empire => { const e = newEmpire(seed);
 
 /** Run months until every ship (not freighters) has landed. */
 export function fly(e: Empire): Empire {
-  for (let k = 0; k < 200 && (e.fleet.some((f) => f.kind !== "freight") || e.warships.some((w) => isColonyShip(w) && jumping(w)) || e.probes.some((d) => d.trip)); k++) e = tickEmpire(e);
+  for (let k = 0; k < 200 && (e.fleet.some((f) => f.kind !== "freight") || e.warships.some((w) => (isColonyShip(w) || w.cls === "probe") && jumping(w))); k++) e = tickEmpire(e);
   return e;
 }
 /** A finished colony ship waiting over your first colony (or your home system's first world). */
@@ -41,7 +41,7 @@ export function landFirst(e: Empire, planet: number): Empire {
   return withColony(e, planet, s);
 }
 
-/** Land on a, grow its city and fill its stock, ready to build a ship. */
+/** Land on a, grow its city and fill its stock, ready to build a ship (the drones it came with are gone: no ships at all). */
 export function richColony(seed = 1) {
   let e = openEmpire(seed);
   const [a, b] = rockyPlanets(e);
@@ -54,6 +54,7 @@ export function richColony(seed = 1) {
   const climate = s.climate && { ...s.climate, temp: Math.min(s.climate.temp, 40) };
   const grown = { ...s, blocks, climate, stock: lots, orbitStock: { ...lots, research: 0 } };
   e = withColony(e, a, withShipyard({ ...grown, pops: economy(grown).housing })); // a full city: pops to spare for colonists and crews
+  e = { ...e, probes: [], warships: [] };
   return { e, a, b };
 }
 /** A Space Shipyard in low orbit over the first city (ships are built in orbit). */

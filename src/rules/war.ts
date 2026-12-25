@@ -21,7 +21,8 @@
 //   (it repairs at home). A fleet blockading an enemy colony lives off the raid. Anything else loses hull to attrition.
 // - Any two sides can be at war (ties.ts). Rivals only pick wars with people (you, or whoever plays another seat); they
 //   arm when relations sour, declare when hostile and armed, defend their systems, strike, and sue for peace when beaten.
-import { addDebris, wreckOf } from "./debris.ts";
+import { wreckage } from "./bodies.ts";
+import { addDebris } from "./debris.ts";
 import { DEFENCE, DIPLOMACY, LAYERS, RIVALS, SHIP_CLASSES, TROOPS, WAR, WARSHIP } from "./data.ts";
 import type { ShipClass } from "./data.ts";
 import { LIFTABLE, ORBITAL_BY_ID, orbitals } from "./engine.ts";
@@ -103,6 +104,8 @@ export const flying = (w: Warship) => !!w.flying;
 export const armed = (w: { cls?: ShipClass }) => classOf(w).attack > 0;
 export const isTransport = (w: { cls?: ShipClass }) => w.cls === "transport";
 export const isColonyShip = (w: { cls?: ShipClass }) => w.cls === "colony";
+/** Mining ships and survey drones: ships that work on orders of their own (bodies.ts, probes.ts), never in a fleet. */
+export const isWorker = (w: { cls?: ShipClass }) => w.cls === "miner" || w.cls === "probe";
 /** Seats one of each kind of troops takes aboard a transport (TROOPS). */
 export const SEATS = Object.fromEntries(TROOPS.map((t) => [t.id, t.seats])) as Record<UnitId, number>;
 /** Seats taken aboard a transport. */
@@ -454,7 +457,7 @@ export function sideMonth<S extends Side>(g: Galaxy, side: S, held: Set<number>,
     if (home.has(w.at) && pay(w.at, c.upkeep)) return [{ ...w, hp: Math.min(c.hp, w.hp + c.repair + (docks.get(overPlanet(w)) ?? 0)) }];
     const near = laneNeighbours(g, w.at).filter((s) => home.has(s));
     if (near.some((s) => pay(s, c.upkeep))) return [w];
-    if (isColonyShip(w)) return [w]; // it lives off its own stores
+    if (!Object.keys(c.upkeep).length) return [w]; // it lives off its own stores
     const hp = w.hp - WARSHIP.attrition;
     if (hp <= 0) { starved++; return []; }
     return [{ ...w, hp }];
@@ -493,12 +496,17 @@ export function warMonth(e: Empire, news: LogEntry[]): Empire {
     if (lost) news.push({ tick: month, text: you ? `${Math.round(lost)} of your troops went down with their transports` : `Your guns sank enemy transports with ${Math.round(lost)} troops aboard`, kind: you ? "bad" : "good" });
     // and so did colonists
     for (const u of before) if (!u.platform && isColonyShip(u) && !left.has(u.id)) news.push({ tick: month, text: `${you ? "Your" : "An enemy"} colony ship was destroyed over ${planetOf(g, overPlanet(u))?.name ?? "?"} with everyone aboard`, kind: you ? "bad" : "good" });
+    // mining ships and drones
+    for (const u of before) if (!u.platform && isWorker(u) && !left.has(u.id)) news.push({ tick: month, text: `${you ? "Your" : "An enemy"} ${classOf(u).name.toLowerCase()} was destroyed over ${planetOf(g, overPlanet(u))?.name ?? "?"}`, kind: you ? "bad" : "good" });
   };
   const homeOf = (cols: readonly Colony[]) => new Set(landedIn(cols).map((c) => c.planet));
   let myCols = e.colonies;
   const fought = new Set<number>();
   const battles: BattleRecord[] = [];
   let debris = e.debris ?? [];
+  const wrecks = (fights: { planet: number; a: Fighter[]; b: Fighter[] }[], a: Faction, b: Faction) => {
+    for (const f of fights) for (const [f1, us] of [[a, f.a], [b, f.b]] as const) for (const u of us) if (u.dmg >= u.hp) debris = addDebris(debris, f.planet, wreckage(f1, u.id, u.what), month);
+  };
   // battles over each planet, then who holds which orbits
   const againstMe = new Set<number>(), mySiege = new Map<number, Layer>();
   const held = new Map<string, Set<number>>(), theirSiege = new Map<string, Map<number, Layer>>();
@@ -514,10 +522,10 @@ export function warMonth(e: Empire, news: LogEntry[]): Empire {
     myCols = settlePlatforms(myCols, myUnits, res.a, g, true, news, month);
     const theirs = res.b.filter(isShip).map(stripUnit);
     const cols = settlePlatforms(r.colonies, theirUnits, res.b, g, false, news, month);
-    for (const f of res.fights) for (const u of [...f.a, ...f.b]) if (u.dmg >= u.hp) debris = addDebris(debris, f.planet, wreckOf(u.what), month);
+    wrecks(res.fights, e, r);
     for (const f of res.fights) battles.push({ planet: f.planet, foe: r.id, mine: f.a, theirs: f.b, mineHome: homeOf(myCols).has(f.planet), theirHome: homeOf(r.colonies).has(f.planet) });
     // battles run for months: news when ships go down, and when one begins
-    for (const f of res.fights) if (f.lostA || f.lostB || !(e.battles ?? []).some((b) => b.planet === f.planet)) news.push({ tick: month, text: f.lostA || f.lostB ? `Battle over ${planetOf(g, f.planet)?.name ?? nameOf(g, f.system)} with the ${name}: you lost ${f.lostA}, they lost ${f.lostB}` : `Battle begins over ${planetOf(g, f.planet)?.name ?? nameOf(g, f.system)} with the ${name}`, kind: f.lostA > f.lostB ? "bad" : f.lostB > f.lostA ? "good" : "info" });
+    for (const f of res.fights) if (![f.a, f.b].some((us) => us.every((u) => isWorker({ cls: u.what as ShipClass })))) if (f.lostA || f.lostB || !(e.battles ?? []).some((b) => b.planet === f.planet)) news.push({ tick: month, text: f.lostA || f.lostB ? `Battle over ${planetOf(g, f.planet)?.name ?? nameOf(g, f.system)} with the ${name}: you lost ${f.lostA}, they lost ${f.lostB}` : `Battle begins over ${planetOf(g, f.planet)?.name ?? nameOf(g, f.system)} with the ${name}`, kind: f.lostA > f.lostB ? "bad" : f.lostB > f.lostA ? "good" : "info" });
     for (const s of heldAgainst(mine, theirs)) againstMe.add(s);
     held.set(r.id, heldAgainst(theirs, mine));
     for (const [p, l] of sieges(myCols, [...mine, ...platformsOf(myCols)], theirs)) minLayer(mySiege, p, l);
@@ -533,7 +541,7 @@ export function warMonth(e: Empire, news: LogEntry[]): Empire {
     for (const p of res.fought) fought.add(p);
     const wa = res.a.filter(isShip).map(stripUnit), wb = res.b.filter(isShip).map(stripUnit);
     const ca = settlePlatforms(a.colonies, ua, res.a, g, false, [], month), cb = settlePlatforms(b.colonies, ub, res.b, g, false, [], month);
-    for (const f of res.fights) for (const u of [...f.a, ...f.b]) if (u.dmg >= u.hp) debris = addDebris(debris, f.planet, wreckOf(u.what), month);
+    wrecks(res.fights, a, b);
     rivals = rivals.map((r, k) => (k === i ? { ...r, warships: wa, colonies: ca } : k === j ? { ...r, warships: wb, colonies: cb } : r));
     for (const [id, own, other, cols] of [[a.id, wa, wb, ca], [b.id, wb, wa, cb]] as const) {
       held.set(id, new Set([...(held.get(id) ?? []), ...heldAgainst(own, other)]));

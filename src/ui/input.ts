@@ -6,13 +6,13 @@ import { BOMBARDS } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
 import { checkDetach, checkScrap, checkTransfer, detachShip, scrapShip, shipName, transferShip, checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
 import type { Order, Stance } from "../rules/navy.ts";
-import { buildDrone, buildGate, checkBuildGate, checkBuildDrone, droneGoal, buildMiner, buildRing, cancelYard, moveYard, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, recallFromBelt, sendMiner, checkBoard, boardGarrison, callTransports, checkBoardGarrison, checkCallTransports, checkLandFleet, checkUnload, landFleet, unload } from "../rules/empire.ts";
-import { attackFleet, carriersOf, commandTo, pickArmy, pickCiv, pickFleet, pickGarrison, pickMiner, pickShip, refreshPlan, showForces } from "./command.ts";
+import { buildDrone, buildGate, checkBuildGate, checkBuildDrone, droneGoal, buildMiner, buildRing, cancelYard, moveYard, checkMinerJob, checkBuildMiner, minerShip, orderMinerShip, checkBuildRing, recallFromBelt, sendMiner, checkBoard, boardGarrison, callTransports, checkBoardGarrison, checkCallTransports, checkLandFleet, checkUnload, landFleet, unload } from "../rules/empire.ts";
+import { attackFleet, carriersOf, commandTo, escortShip, pickArmy, pickCiv, pickFleet, pickGarrison, pickMiner, pickShip, refreshPlan, showForces } from "./command.ts";
 import { minerName } from "./mining.ts";
 import { focusOn } from "./camera.ts";
 import { civByKey, pickedProbe, pickedScout, shipTo } from "./fleet.ts";
 import { systemXY } from "./galaxy.ts";
-import { aboard, isColonyShip, jumping, layerOf, overPlanet } from "../rules/war.ts";
+import { aboard, armed, fleetTime, isColonyShip, jumping, layerOf, overPlanet } from "../rules/war.ts";
 import type { Warship } from "../rules/war.ts";
 import { buildWarship, checkBuildWarship, checkDeclare, checkDrop, enemyOn, checkPeace, checkTribute, declareWar, payTribute, dropOdds, offerPeace, orderDrop } from "../rules/empire.ts";
 import { addRoute, buildShip, colonyOn, checkBuildShip, checkRoute, checkSend, checkSurvey, removeRoute, sendShip, setPact, setPriority, survey, checkPact, travelTime, buildFreighter, checkBuildFreighter, HULL_BY_ID } from "../rules/empire.ts";
@@ -30,7 +30,7 @@ import { HOTKEYS, render, renderNewGame, TOOL_TEXT, toolKey } from "./render.ts"
 import { actionFor, clockRuns, resetEmpire, SIDE_TABS, rewind, rewindPoint, sameTarget, save, saveArt, ui, viewable } from "./state.ts";
 import { checkMove, checkRecruit, mergeStacks, muster, recruit, cancelRecruit, TROOP_BY_ID, musterSite, orderMove, setLevy, splitStack, standDown } from "../rules/ground.ts";
 import { moveHint, pickedStack } from "./ground.ts";
-import { checkProbeFly, checkProbeTo, flyProbe, landed, probeHeight, sendProbe, withColony } from "../rules/empire.ts";
+import { checkProbeFly, checkProbeTo, droneShip, flyProbe, landed, probeHeight, sendProbe, withColony } from "../rules/empire.ts";
 import { elementOf } from "./target.ts";
 import type { BlockTool, GalaxyTab, SideTab, Target, Tool } from "./state.ts";
 import type { Probe } from "../rules/probes.ts";
@@ -211,7 +211,8 @@ function act(a: Action) {
 function flier(): { drone: Probe | null } | null {
   if (ui.view !== "planet" || ui.colony === null || ui.drop !== null || (ui.fleet !== null && pickedScout() !== ui.colony) || ui.army !== null || pickedStack()) return null;
   const drone = pickedProbe();
-  if (drone && drone.planet === ui.colony && !drone.trip) return { drone };
+  const dw = drone && droneShip(ui.empire, drone);
+  if (drone && dw && !jumping(dw) && drone.planet === ui.colony) return { drone };
   return ui.state.phase === "orbit" && ui.state.ship && !ui.foreign ? { drone: null } : null;
 }
 /** The orbit spot under the mouse (svg coordinates). */
@@ -539,7 +540,7 @@ document.addEventListener("click", (e) => {
     const target = Number(el.dataset.survey), from = Number(($("sv-from") as HTMLSelectElement).value);
     const why = checkSurvey(ui.empire, from, target);
     if (why) { sfx.error(); toast(why, "bad"); }
-    else { ui.empire = survey(ui.empire, from, target); save(); sfx.scan(); toast(`🛰 Survey drone ${slipNote(from)}, then flies there (${travelTime(ui.empire.galaxy, from, droneGoal(ui.empire, target))} months)`, "good"); }
+    else { ui.empire = survey(ui.empire, from, target); save(); sfx.scan(); toast(`🛰 Survey drone ${slipNote(from)}, then flies there (${fleetTime(ui.empire.galaxy, sysOf(from), target, [{ cls: "probe" }], from, droneGoal(ui.empire, target))} months)`, "good"); }
   }
   else if (el.dataset.planet) { if (el.dataset.yardpick !== undefined) ui.tab = "fleets"; pickPlanet(Number(el.dataset.planet)); return; }
   else if (el.dataset.placeyard) { viewColony(Number(el.dataset.placeyard)); ui.tab = "colony"; pickTool({ kind: "orbital", id: "shipyard" }); }
@@ -567,8 +568,8 @@ document.addEventListener("click", (e) => {
     else {
       const idle = new Set(ui.empire.miners.filter((x) => !x.job && !x.auto).map((x) => x.id));
       ui.empire = sendMiner(ui.empire, job); save(); sfx.build();
-      const m = ui.empire.miners.find((x) => idle.has(x.id) && x.job);
-      if (m) { ui.miner = m.id; toast(`⛏ ${minerName(m)} on its way: ${m.to !== undefined ? `there in ${Math.max(0, (m.arrive ?? 0) - ui.empire.month)} months` : "starts work now"}`, "good"); }
+      const m = ui.empire.miners.find((x) => idle.has(x.id) && x.job), mw = m && minerShip(ui.empire, m.id);
+      if (m) { ui.miner = m.id; toast(`⛏ ${minerName(m)} on its way: ${mw?.to !== undefined ? `there in ${Math.max(0, (mw.arrive ?? 0) - ui.empire.month)} months` : "starts work now"}`, "good"); }
     }
   }
   else if (el.dataset.recallminer) { ui.empire = recallFromBelt(ui.empire, Number(el.dataset.recallminer)); save(); sfx.click(); }
@@ -785,7 +786,8 @@ export function colonize(k: number) {
 let pickedJump: string | null = null;
 /** Change a mining ship's orders, or say why not. */
 function minerOrder(id: number, o: Parameters<typeof orderMinerShip>[2]) {
-  try { ui.empire = orderMinerShip(ui.empire, id, o); save(); sfx.click(); } catch (err) { sfx.error(); toast((err as Error).message, "bad"); }
+  const jump = ui.jumping && !!o.job; // its jump button is on: this order is the jump
+  try { ui.empire = orderMinerShip(ui.empire, id, o, jump); if (jump) ui.jumping = false; save(); sfx.click(); } catch (err) { sfx.error(); toast((err as Error).message, "bad"); }
 }
 /** A click on one of your mining ships on the map picks it. */
 function clickMiner(e: Event) {
@@ -824,8 +826,15 @@ const enemyFleetAt = (e: Event) => {
   return { side, fleet: Number(f) };
 };
 galaxySvg.addEventListener("contextmenu", (e) => {
+  if (ui.miner !== null || pickedProbe()) {
+    const s = (e.target as Element).closest("[data-gsys]");
+    if (!s) return;
+    e.preventDefault(); workerToSystem(Number(s.getAttribute("data-gsys"))); render(); return;
+  }
   if (ui.fleet === null && ui.army === null) return;
   e.preventDefault();
+  const ward = escortee(e);
+  if (ward !== null) { escortShip(ward); render(); return; }
   const foe = enemyFleetAt(e);
   if (foe && ui.fleet !== null) { attackFleet(foe.side, foe.fleet); render(); return; }
   const g = (e.target as Element).closest("[data-gsys]");
@@ -846,6 +855,8 @@ sysSvg.addEventListener("contextmenu", (e) => {
   if (ui.civ !== null && civRightClick(e)) return;
   if (ui.fleet === null && ui.army === null) return;
   e.preventDefault();
+  const ward = escortee(e);
+  if (ward !== null) { escortShip(ward); render(); return; }
   const foe = enemyFleetAt(e);
   if (foe && ui.fleet !== null) { attackFleet(foe.side, foe.fleet); render(); return; }
   const j = (e.target as Element).closest("[data-jump]");
@@ -863,9 +874,40 @@ function civRightClick(e: MouseEvent): boolean {
   const to = pid(ui.at, Number(g.getAttribute("data-planet"))), name = planetOf(ui.empire.galaxy, to)?.name ?? "?";
   const why = checkProbeTo(ui.empire, drone.id, to);
   if (why) { sfx.error(); toast(why, "bad"); render(); return true; }
-  ui.empire = sendProbe(ui.empire, drone.id, to); toast(`🛰 Survey drone ${drone.id} flies to ${name}`, "info");
-  save(); sfx.click(); render();
+  flyDrone(drone.id, to, name); render();
   return true;
+}
+/** Send a drone of yours to a planet: it jumps when its jump button is on. */
+function flyDrone(id: number, to: number, name: string) {
+  const jump = ui.jumping;
+  try { ui.empire = sendProbe(ui.empire, id, to, jump); ui.jumping = false; save(); sfx.click(); toast(`🛰 Survey drone ${id} ${jump ? "jumps" : "flies"} to ${name}`, "info"); }
+  catch (err) { sfx.error(); toast((err as Error).message, "bad"); }
+}
+/** With a mining ship or a drone picked, a right-click on a system of the galaxy map: to a belt or debris there, or to
+ *  the first world there it can scan. */
+function workerToSystem(s: number) {
+  const e = ui.empire, drone = pickedProbe();
+  if (!e.known.includes(s)) { sfx.error(); toast("Survey that system first", "bad"); return; }
+  if (drone) {
+    const to = droneGoal(e, s), why = checkProbeTo(e, drone.id, to);
+    if (why) { sfx.error(); toast(why, "bad"); } else flyDrone(drone.id, to, planetOf(e.galaxy, to)?.name ?? "?");
+    return;
+  }
+  const field = (e.debris ?? []).find((d) => sysOf(d.planet) === s), belt = e.galaxy.systems[s].planets.findIndex((p) => p.kind === "belt");
+  if (field) minerOrder(ui.miner!, { job: { kind: "salvage", at: field.planet } });
+  else if (belt >= 0) minerOrder(ui.miner!, { job: { kind: "belt", at: pid(s, belt) } });
+  else { sfx.error(); toast("Nothing to mine there", "bad"); }
+}
+/** The ship without guns of yours under the mouse, that a picked fleet could escort. */
+function escortee(e: Event): number | null {
+  const el = (e.target as Element).closest("[data-miner],[data-civ],[data-scout],[data-myfleet],[data-ship]");
+  if (!el || ui.fleet === null) return null;
+  const at = (k: string) => el.getAttribute(k), ws = ui.empire.warships;
+  if (at("data-miner")) return Number(at("data-miner"));
+  if (at("data-civ")) return at("data-civ")!.startsWith("probe:") ? Number(at("data-civ")!.slice(6)) : null;
+  const ids = (at("data-myfleet") ?? at("data-scout") ?? "").split(",").filter((x) => x).map(Number);
+  const list = at("data-ship") ? ws.filter((w) => at("data-ship")!.split(",").includes(String(w.id))) : ws.filter((w) => ids.includes(w.fleet ?? -1));
+  return list.length && list.every((w) => !armed(w) && w.fleet !== ui.fleet) ? list[0].id : null;
 }
 /** With a mining ship picked, a right-click on the system map: a belt or a debris field is its new job, your colony its
  *  new home. */
@@ -954,6 +996,12 @@ function zoomTo(what: string) {
   closeMenu();
   const known = (s: number) => ui.empire.known.includes(s);
   const onGalaxy = (xy: [number, number], s: number) => { ui.view = "galaxy"; ui.gsel = s; focusOn("galaxy", xy, 2.2); };
+  /** A ship under way: on the map it crosses. */
+  const followTrip = (w: Warship) => {
+    if (w.to !== w.at) { onGalaxy(alongPath(w.path ?? [w.at, w.to!], w.depart ?? 0, w.arrive ?? 0), w.to!); return; }
+    if (ui.view !== "system" || ui.at !== w.at) showSystem(w.at);
+    focusOn("system", [CX, CY], 1);
+  };
   const warship = (w: Warship, ship: boolean) => {
     const p = overPlanet(w), k = idxOf(p);
     if (ship && known(w.at) && (colonyOn(ui.empire, p) || viewable(ui.empire.galaxy.systems[w.at].planets[k]))) {
@@ -967,18 +1015,15 @@ function zoomTo(what: string) {
   else if (kind === "army") lookAtPlanet(Number(arg));
   else if (kind === "miner") {
     // a mining ship: its system map, centred on the body it is at (or the star while it flies in the system)
-    const m = ui.empire.miners.find((x) => x.id === Number(arg));
-    if (!m) return;
-    const there = m.to !== undefined && (m.arrive ?? 0) <= ui.empire.month ? m.to : m.at, flyingNow = m.to !== undefined && (m.arrive ?? 0) > ui.empire.month;
-    if (!known(sysOf(there))) return;
-    if (flyingNow) { if (ui.view !== "system" || ui.at !== sysOf(m.to!)) showSystem(sysOf(m.to!)); focusOn("system", [CX, CY], 1); }
-    else lookAtPlanet(there);
+    const w = minerShip(ui.empire, Number(arg));
+    if (w?.flying) followTrip(w); else if (w) lookAtPlanet(overPlanet(w));
   }
   else if (kind === "civ" && arg.startsWith("probe:")) {
     const d = ui.empire.probes.find((x) => x.id === Number(arg.slice(6)));
     if (!d) return;
     const p = d.planet;
-    if (d.trip) { const a = sysOf(d.planet), b = sysOf(d.trip.to); if (a === b) { if (ui.view !== "system" || ui.at !== a) showSystem(a); focusOn("system", [CX, CY], 1); } else onGalaxy(alongPath(d.trip.path, d.trip.depart, d.trip.arrive), b); return; }
+    const w = droneShip(ui.empire, d);
+    if (w?.flying) { followTrip(w); return; }
     if (ui.view !== "planet" || ui.colony !== p) viewColony(p);
   }
   else if (kind === "civ") {

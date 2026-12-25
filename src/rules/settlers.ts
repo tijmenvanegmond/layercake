@@ -16,7 +16,7 @@ import { aloft } from "./flight.ts";
 import { pid, planetOf, sysOf } from "./galaxy.ts";
 import { newHull } from "./logistics.ts";
 import { detachShip } from "./navy.ts";
-import { charted, newProbe } from "./probes.ts";
+import { charted, launch, seatDrones } from "./probes.ts";
 import { freeLand, syncRing } from "./shared.ts";
 import type { GameState, Layer, LogEntry, Vision } from "./types.ts";
 import { clampRel, fleetTime, isColonyShip, jumping, jumpShips, layerOf, overPlanet, stayPut } from "./war.ts";
@@ -123,10 +123,11 @@ function scout(e: Empire, w: Warship, planet: number, news: LogEntry[]): Empire 
   const id = e.nextId, tenders = 1 + techSum(empireTechs(e), "tenders");
   const tenderHulls = Array.from({ length: tenders }, (_, k) => newHull(id + k, planet));
   // and its survey drones (probes.ts), which go up on the far side of the world from the ship, over the first world it scouts
-  const drones = w.launched ? [] : Array.from({ length: DRONE.carried }, (_, k) => newProbe(e, id + tenders + k, planet, (at + Math.floor(n / 2) + k) % n));
   const { [planet]: _seen, ...charts } = e.charts;
-  return { ...e, colonies: [...e.colonies, { planet, state, ship: w.id }], rivals, hulls: [...e.hulls, ...tenderHulls], probes: [...e.probes, ...drones], charts,
-    nextId: id + tenders + drones.length, warships: e.warships.map((x) => (x.id === w.id ? { ...x, launched: true } : x)) };
+  let next: Empire = { ...e, colonies: [...e.colonies, { planet, state, ship: w.id }], rivals, hulls: [...e.hulls, ...tenderHulls], charts,
+    nextId: id + tenders, warships: e.warships.map((x) => (x.id === w.id ? { ...x, launched: true } : x)) };
+  if (!w.launched) for (let k = 0; k < DRONE.carried; k++) next = launch(next, planet, (at + Math.floor(n / 2) + k) % n);
+  return next;
 }
 
 /** One side's colony ships and the worlds they scout brought in line: a ship that landed is used up; one that left or was
@@ -158,7 +159,7 @@ export function followFlight<F extends Faction>(f: F): F {
       warships = warships.map((x) => (x === w ? { ...rest, slot, layer } : x));
     }
   }
-  return changed ? { ...f, colonies, warships, hulls, navy, charts } : f;
+  return seatDrones(changed ? { ...f, colonies, warships, hulls, navy, charts } : f);
 }
 /** Every side's (followFlight), after orders and through the month. */
 export function followFlights(e: Empire): Empire {

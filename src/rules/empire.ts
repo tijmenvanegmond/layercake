@@ -83,10 +83,8 @@ export function tickEmpire(e: Empire): Empire {
   next = landings(embarkMonth(landOrders(next), news), news);
   next = researchMonth(next, news, month);
   next = withNearby(shipyards(arrivals(dispatch(withNearby(refitHulls(next, news)), news), news), news, true));
-  next = probesMonth(next, news);
   // a rival's survey drones scan where they go up, at once (only your drones fly round)
   next = { ...next, rivals: next.rivals.map((r) => (r.colonies.some((c) => c.state.drones?.length) ? { ...r, colonies: r.colonies.map((c) => (c.state.drones?.length ? { ...c, state: droneScans(c.state) } : c)) } : r)) };
-  next = bodiesMonth(next, month, news);
   // a faction that is gone (no colony, no colony ship) stays gone: it plays no more turns
   const rivals: Rival[] = [];
   let galaxy = next.galaxy;
@@ -99,7 +97,7 @@ export function tickEmpire(e: Empire): Empire {
   next = { ...next, rivals, galaxy };
   next = withNearby(settleTrades(next, news));
   next = diplomacy(next, news);
-  // your transports and colony ships don't count as a fleet to the rivals' war plans
+  // your ships without guns don't count as a fleet to the rivals' war plans
   const unarmedOut = { ...next, warships: next.warships.filter(armed) };
   // (nor do another player's)
   const armedOnly = { ...unarmedOut, rivals: next.rivals.map((r) => (r.person ? { ...r, warships: r.warships.filter(armed) } : r)) };
@@ -108,6 +106,8 @@ export function tickEmpire(e: Empire): Empire {
   next = { ...next, ...(plans.ties ? { ties: plans.ties } : {}), rivals: next.rivals.map((r, i) => (r.person ? r : plans.rivals[i])) };
   next = warMonth(next, news);
   next = navyMonth(next, news);
+  // those that arrived work on this month: drones sweep, mining ships dig, unload and set off again
+  next = bodiesMonth(probesMonth(next, news), month);
   next = startScouting(followFlights(next), news);
   next = berth(next, true);
   next = zonesMonth(next, news);

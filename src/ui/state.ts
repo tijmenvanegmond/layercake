@@ -23,7 +23,7 @@ export type Target = { block: number; level?: number };
 
 // ------------------------------------------------------------------ saves
 /** Bump SAVE_VERSION when the saved shape changes, and add a step to MIGRATIONS that upgrades the previous version. */
-export const SAVE_VERSION = 43;
+export const SAVE_VERSION = 44;
 const MAIN_KEY = "radial-planets-save";
 /** Preview builds (VITE_SAVE_KEY=...) save under their own key, so they never overwrite the main game's save; they start from a copy of it. */
 export const SAVE_KEY: string = (import.meta as { env?: Record<string, string> }).env?.VITE_SAVE_KEY || MAIN_KEY;
@@ -311,7 +311,31 @@ const MIGRATIONS: Record<number, (s: any) => any> = {
   // v42 -> v43: jump fuel (Tijmen 2026-12-24, jump.ts): every depot and pile has some, none so far. Ships and freighters
   // under way keep their months; a freighter that waited for a gate to come home flies back slowly
   42: (s) => ({ ...s, version: 43, empire: allFields({ ...fuelV43(s.empire, s.empire.month), rivals: (s.empire.rivals ?? []).map((r: any) => fuelV43(r, s.empire.month)) }) }),
+  // v43 -> v44: mining ships and survey drones are real ships (Tijmen 2026-12-25, bodies.ts and probes.ts): each gets a
+  // warship of its own id where it was, and those under way arrive when they would have
+  43: (s) => ({ ...s, version: 44, empire: { ...workersV44(s.empire, s.empire.month ?? 0), rivals: (s.empire.rivals ?? []).map((r: any) => workersV44(r, s.empire.month ?? 0)) } }),
 };
+/** v43 -> v44: a side's mining ships and drones kept their own place and trip; both move to a ship in `warships`. */
+export function workersV44(f: any, month: number): any {
+  const warships = [...(f.warships ?? [])], taken = new Set(warships.map((w: any) => w.id));
+  let next = f.nextId ?? 1;
+  const add = (old: number, cls: "miner" | "probe", at: number, trip: any, berth: any): number => {
+    let id = old;
+    while (taken.has(id)) id = next++;
+    taken.add(id);
+    const ship = { id, hp: SHIP_CLASSES[cls].hp, cls };
+    if (!trip || trip.arrive <= month) { const p = trip?.to ?? at; warships.push({ ...ship, at: sysOf(p), planet: p, ...berth }); return id; }
+    const path = trip.path?.length ? trip.path : [...new Set([sysOf(at), sysOf(trip.to)])], depart = trip.depart ?? month;
+    warships.push({ ...ship, at: sysOf(at), to: sysOf(trip.to), depart, arrive: trip.arrive, path, dest: trip.to, destLayer: 1,
+      ...(depart < month ? { from: at, flying: true } : { planet: at, ...berth }) });
+    return id;
+  };
+  const miners = (f.miners ?? []).map(({ at, to, depart, arrive, path, ...rest }: any) =>
+    ({ ...rest, id: add(rest.id, "miner", at, to === undefined ? null : { to, depart, arrive: arrive ?? 0, path }, { layer: 1 }) }));
+  const probes = (f.probes ?? []).map(({ trip, ...rest }: any) =>
+    ({ ...rest, id: add(rest.id, "probe", rest.planet, trip, { layer: rest.ship?.low ? 0 : 1, slot: rest.ship?.at ?? 0 }) }));
+  return { ...f, miners, probes, warships, nextId: next };
+}
 const fuelV43 = (f: any, month: number) => ({ ...f,
   colonies: (f.colonies ?? []).map((c: any) => (c.state?.stock ? { ...c, state: { ...c.state, stock: { ...c.state.stock, fuel: 0 }, orbitStock: { ...c.state.orbitStock, fuel: 0 } } } : c)),
   hulls: (f.hulls ?? []).map((h: any) => {

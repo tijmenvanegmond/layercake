@@ -1,10 +1,9 @@
 // UI for the bodies that aren't planets: an asteroid belt's panel and its mining ships on the system map, and the
 // ring habitat's extend line. (Mining ships and rings are built from the shipyard panel, yard.ts.)
 import { BELT, BODIES, RING } from "../rules/data.ts";
-import { beltKind, beltYield, minerIncome, underWay } from "../rules/bodies.ts";
-import type { Miner } from "../rules/bodies.ts";
+import { beltKind, beltYield, minerIncome } from "../rules/bodies.ts";
 import { goodsIn } from "../rules/debris.ts";
-import { minerArt, minerName, minerStatus } from "./mining.ts";
+import { minerArt, minerName, minersOver, minerStatus } from "./mining.ts";
 import { checkMinerJob, minersAt, RIVAL_BY_ID } from "../rules/empire.ts";
 import { bodyOfClass, check, extendCost, queueEta } from "../rules/engine.ts";
 import { planetOf } from "../rules/galaxy.ts";
@@ -34,14 +33,14 @@ export function beltPanel(belt: number): string {
   return html;
 }
 
+/** Where round a belt the k-th of n ships over it is drawn. */
+export const beltAngle = (belt: number, k = 0, n = 1) => -Math.PI / 2 + (2 * Math.PI * k) / Math.max(n, 1) + belt * 0.37;
 /** Mining ships at work on a belt on the system map: a little pixel ship each, in its side's colour, spread round
  *  the band. (Ships flying to and from it are drawn by movers.ts.) */
 export function beltShips(belt: number, cx: number, cy: number, r: number): string {
-  const e = ui.empire, here: { by: string; m: Miner }[] = [];
-  for (const [by, ms] of [["player", e.miners], ...e.rivals.map((x) => [x.id, x.miners] as const)] as [string, Miner[]][])
-    for (const m of ms) if (!underWay(m, e.month) && (m.to ?? m.at) === belt) here.push({ by, m });
-  return here.map(({ by, m }, k) => {
-    const a = -Math.PI / 2 + (2 * Math.PI * k) / Math.max(here.length, 1) + belt * 0.37, px = cx + r * Math.cos(a), py = cy + r * Math.sin(a);
+  const here = minersOver(belt);
+  return here.map(({ id: by, m }, k) => {
+    const a = beltAngle(belt, k, here.length), px = cx + r * Math.cos(a), py = cy + r * Math.sin(a);
     const mine = by === "player";
     return `<g transform="translate(${px.toFixed(1)} ${py.toFixed(1)})">${minerArt(holderColor(by), (a * 180) / Math.PI + 180, goodsIn(m.hold) > 0, mine && ui.miner === m.id, mine ? `data-miner="${m.id}"` : "",
       `${sideName(by)}${mine ? `r ${minerName(m)}: digging, hold ${Math.round(goodsIn(m.hold))}/${BELT.hold}. Click to pick` : "'s mining ship"}`)}</g>`;

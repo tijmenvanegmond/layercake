@@ -180,8 +180,8 @@ export const colonyOn = (e: Empire, planet: number) => e.colonies.find((c) => c.
 export const shipInOrbit = (e: Empire) => e.colonies.find((c) => !landed(c)) ?? null;
 
 // ------------------------------------------------------------------ sides (for the mining berths, bodies.ts)
-export const playerSide = (e: Empire) => ({ id: PLAYER, colonies: e.colonies, miners: e.miners, known: e.known, avoid: e.avoid });
-export const allSides = (e: Empire) => [playerSide(e), ...e.rivals.map((r) => ({ id: r.id, colonies: r.colonies, miners: r.miners, known: r.known, avoid: r.avoid }))];
+export const playerSide = (e: Empire) => ({ id: PLAYER, colonies: e.colonies, miners: e.miners, warships: e.warships, known: e.known, avoid: e.avoid });
+export const allSides = (e: Empire) => [playerSide(e), ...e.rivals.map((r) => ({ id: r.id, colonies: r.colonies, miners: r.miners, warships: r.warships, known: r.known, avoid: r.avoid }))];
 
 // ------------------------------------------------------------------ research, shared by every colony
 /** Every tech any colony knows. */

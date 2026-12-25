@@ -2,17 +2,18 @@
 // round planets on the system map and its line in the planet panel. The ships themselves are drawn moving on the
 // maps by movers.ts (minerArt here).
 import { BELT, DEBRIS } from "../rules/data.ts";
-import { beltYield, depotOf, minerIncome, minerTime, underWay } from "../rules/bodies.ts";
+import { beltYield, depotOf, headedFor, minerIncome, minerTime } from "../rules/bodies.ts";
 import type { Job, Miner } from "../rules/bodies.ts";
 import { goodsIn } from "../rules/debris.ts";
 import type { Debris } from "../rules/debris.ts";
-import { checkMinerJob, landed, playerSide, RIVAL_BY_ID } from "../rules/empire.ts";
+import { checkMinerJob, landed, minerShip, minersWithShips, playerSide, RIVAL_BY_ID } from "../rules/empire.ts";
 import { laneNeighbours, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import type { Resource, Stock } from "../rules/types.ts";
+import { flying, jumping, maxHp, overPlanet } from "../rules/war.ts";
 import { esc } from "./esc.ts";
-import { moreBtn, moreRow, openRow, ZOOM_BTN } from "./command.ts";
+import { jumpBtn, moreBtn, moreRow, openRow, ZOOM_BTN } from "./command.ts";
 import { ui } from "./state.ts";
-import { orbitRadius, RES_SHORT, xy } from "./util.ts";
+import { ang, orbitRadius, RES_SHORT, xy } from "./util.ts";
 import { minerRows, spriteUrl, WRECK_ART } from "./sprites.ts";
 import { holderColor } from "./war.ts";
 
@@ -26,14 +27,16 @@ const jobText = (j: Job) => `${j.kind === "belt" ? "⛏" : "♻"} ${pname(j.at)}
 
 /** What a ship is doing, as a status word, a class for its colour, and where. */
 export function minerStatus(m: Miner): { label: string; cls: string; where: string } {
-  const e = ui.empire, depot = depotOf(e.galaxy, playerSide(e), m);
-  if (m.to !== undefined && underWay(m, e.month)) {
-    const left = months((m.arrive ?? 0) - e.month), home = goodsIn(m.hold) > 0 && depot?.planet === m.to && m.to !== m.job?.at;
-    return home ? { label: "⇣ Hauling", cls: "good", where: `${goodsText(m.hold)} → ${pname(m.to)} · ${left}` } : { label: "➤ Flying", cls: "", where: `${pname(m.to)} · ${left}` };
+  const e = ui.empire, w = minerShip(e, m.id);
+  if (!w) return { label: "Lost", cls: "bad", where: "" };
+  const at = headedFor(w), depot = depotOf(e.galaxy, playerSide(e), m, at);
+  if (jumping(w)) {
+    const left = months((w.arrive ?? 0) - e.month), home = goodsIn(m.hold) > 0 && depot?.planet === at && at !== m.job?.at;
+    return home ? { label: "⇣ Hauling", cls: "good", where: `${goodsText(m.hold)} → ${pname(at)} · ${left}` } : { label: w.jump ? "⛽ Jumping" : "➤ Flying", cls: "", where: `${pname(at)} · ${left}` };
   }
-  if (m.job && m.at === m.job.at) return m.job.kind === "belt" ? { label: "⛏ Mining", cls: "", where: pname(m.at) } : { label: "♻ Salvaging", cls: "warn", where: pname(m.at) };
-  if (goodsIn(m.hold) > 0 && depot?.planet === m.at && depot.state.blockaded) return { label: "⚠ Can't unload", cls: "bad", where: `${pname(m.at)} is blockaded` };
-  return { label: m.auto ? "… Looking for work" : "Idle", cls: "dim", where: pname(m.at) };
+  if (m.job && at === m.job.at) return m.job.kind === "belt" ? { label: "⛏ Mining", cls: "", where: pname(at) } : { label: "♻ Salvaging", cls: "warn", where: pname(at) };
+  if (goodsIn(m.hold) > 0 && depot?.planet === at && depot.state.blockaded) return { label: "⚠ Can't unload", cls: "bad", where: `${pname(at)} is blockaded` };
+  return { label: m.auto ? "… Looking for work" : "Idle", cls: "dim", where: pname(at) };
 }
 
 /** The Mining section's count: ships, and how many haul or sit idle. */
@@ -53,29 +56,32 @@ const holdPips = (f: number) => `<span class="hold" title="Hold ${Math.round(f *
 
 /** Jobs worth offering a ship: belts in systems where you have a colony and next door, and every debris field you
  *  know of, nearest first. */
-function jobsFor(m: Miner): Job[] {
+function jobsFor(from: number): Job[] {
   const e = ui.empire, mine = new Set(e.colonies.filter(landed).map((c) => sysOf(c.planet)));
   const near = new Set([...mine, ...[...mine].flatMap((s) => laneNeighbours(e.galaxy, s))].filter((s) => e.known.includes(s)));
   const jobs: Job[] = (e.debris ?? []).filter((d) => e.known.includes(sysOf(d.planet))).map((d) => ({ kind: "salvage", at: d.planet }));
   for (const s of near) e.galaxy.systems[s].planets.forEach((p, k) => { if (p.kind === "belt") jobs.push({ kind: "belt", at: pid(s, k) }); });
-  const from = m.to ?? m.at, t = (j: Job) => minerTime(e.galaxy, from, j.at);
+  const t = (j: Job) => minerTime(e.galaxy, from, j.at);
   return jobs.sort((a, b) => t(a) - t(b)).slice(0, 8);
 }
 
 /** The picked mining ship, opened under its row: its hold and income, its jobs (nearest first, one line each), the
  *  main verbs (auto, unload, stop), and where it unloads under ⋯. */
 function minerBody(m: Miner): string {
-  const e = ui.empire, depot = depotOf(e.galaxy, playerSide(e), m);
+  const e = ui.empire, w = minerShip(e, m.id);
+  if (!w) return "";
+  const at = headedFor(w), depot = depotOf(e.galaxy, playerSide(e), m, at);
   const inc = minerIncome(e.galaxy, [m], e.debris ?? []);
   let html = `<div class="row ptitle"><span class="fstats"><span title="What it carries: full (${BELT.hold}), it flies home to unload at ${depot ? esc(pname(depot.planet)) : "?"}">⛏${Math.round(goodsIn(m.hold))}/${BELT.hold}</span>`
+    + `<span title="Hull left of full. No guns: pick a fleet and right-click this ship to escort it">✚${w.hp}/${maxHp(w)}</span>`
     + `${m.job ? `<span title="Roughly, over its trips">${goodsText(inc, "+")}/mo</span>` : ""}</span>${moreBtn(`miner:${m.id}`)}${ZOOM_BTN(`miner:${m.id}`)}</div>`;
   // jobs: a button each, nearest first (what it pays and how far in the tip)
-  const jobs = jobsFor(m);
+  const jobs = jobsFor(at);
   if (jobs.length) {
     html += `<div class="minejobs">`;
     for (const j of jobs) {
       const why = checkMinerJob(e, j, m.id), on = m.job?.kind === j.kind && m.job.at === j.at;
-      const t = minerTime(e.galaxy, m.to ?? m.at, j.at);
+      const t = minerTime(e.galaxy, at, j.at);
       const what = j.kind === "belt" ? `${goodsText(beltYield(planetOf(e.galaxy, j.at)!), "+")}/mo dug` : `${Math.round(goodsIn(debrisOf(j.at)?.goods ?? {}))} goods of wreckage`;
       html += `<button class="${on ? "on" : ""}" data-minerjob="${m.id}" data-kind="${j.kind}" data-at="${j.at}" ${why ? `disabled title="${why}"` : `title="Work here: ${what}, ${t ? `${months(t)} away` : "right here"}"`}>`
         + `${jobText(j)} <small>${t ? months(t) : "here"}</small></button>`;
@@ -84,8 +90,9 @@ function minerBody(m: Miner): string {
   }
   const homes = e.colonies.filter(landed);
   html += `<div class="row fverbs"><button data-minerauto="${m.id}" class="${m.auto ? "on" : ""}" title="${m.auto ? "Auto: it picks its own job every trip (fresh debris first). Click to stop that" : "Auto: let it pick its own job every trip, the best paying belt or debris field near your colonies"}">⟳ Auto</button>`
-    + `<button data-minerhomego="${m.id}" ${goodsIn(m.hold) > 0 && depot && depot.planet !== m.at ? `title="Unload now: take what it carries home"` : `disabled title="Nothing to take home, or it is home"`}>⇣</button>`
+    + `<button data-minerhomego="${m.id}" ${goodsIn(m.hold) > 0 && depot && depot.planet !== at ? `title="Unload now: take what it carries home"` : `disabled title="Nothing to take home, or it is home"`}>⇣</button>`
     + `<button data-minerstop="${m.id}" ${m.job || m.auto ? `title="Stop: drop its job, it waits where it ends up"` : `disabled title="Nothing to stop"`}>■</button>`
+    + jumpBtn(w)
     + `</div>`
     + moreRow(`miner:${m.id}`, `<span class="zero">Unload at</span><select id="mh-${m.id}" data-minerhome="${m.id}" title="Where it unloads"><option value="-1" ${m.home === undefined ? "selected" : ""}>Nearest colony</option>`
       + homes.map((c) => `<option value="${c.planet}" ${m.home === c.planet ? "selected" : ""}>${esc(pname(c.planet))}</option>`).join("") + `</select>`);
@@ -136,8 +143,8 @@ export function debrisOrbit(planet: number): string {
   const goods = goodsIn(d.goods), P = 4.5, clumps = clumpsOf(planet, goods);
   const n = Math.min(90, 16 + Math.round(goods / 4)), hulks = Math.min(clumps.length, 1 + Math.floor(goods / 40));
   const fade = 0.5 + 0.5 * Math.min(1, goods / 150);
-  const who = [{ id: "player", ms: e.miners }, ...e.rivals.filter((r) => e.known.includes(sysOf(planet))).map((r) => ({ id: r.id, ms: r.miners }))];
-  const working = who.flatMap((s) => s.ms.filter((m) => m.job?.kind === "salvage" && m.job.at === planet && m.at === planet && !underWay(m, e.month)).map((m) => ({ id: s.id, m })));
+  const who = minersOver(planet);
+  const working = who.filter(({ m }) => m.job?.kind === "salvage" && m.job.at === planet);
   const tip = `♻ Debris field in high orbit: ${goodsText(d.goods)} to salvage · ${e.month - d.since} mo old, drifting apart`
     + (working.length ? ` · ${working.length} mining ship${working.length > 1 ? "s" : ""} salvaging` : " · send a mining ship to salvage it");
   // one slow turn round the planet, carried on where it was: the view is rebuilt every month
@@ -169,14 +176,20 @@ export function debrisOrbit(planet: number): string {
   return out + `</g></g>`;
 }
 
-/** Mining ships at rest over a planet on the planet view (home to unload, idle, or between jobs), parked in high orbit
- *  at the upper left; the ones salvaging here are drawn with the debris. */
-export function orbitMiners(planet: number): string {
-  const e = ui.empire, R = orbitRadius(1) + 26;
-  const who = [{ id: "player", ms: e.miners }, ...e.rivals.filter((r) => e.known.includes(sysOf(planet))).map((r) => ({ id: r.id, ms: r.miners }))];
-  const here = who.flatMap((s) => s.ms.filter((m) => m.at === planet && !underWay(m, e.month) && !(m.job?.kind === "salvage" && m.job.at === planet && debrisOf(planet))).map((m) => ({ id: s.id, m })));
-  return here.map(({ id, m }, k) => {
-    const a = -2.5 + k * 0.07, [x, y] = xy(R + (k % 2) * 14, a), mine = id === "player", st = mine ? minerStatus(m) : null;
+/** Every side's mining ships in orbit over this body, that you can see. */
+export const minersOver = (planet: number) => [{ id: "player", f: ui.empire as Pick<typeof ui.empire, "miners" | "warships"> }, ...ui.empire.rivals.filter(() => ui.empire.known.includes(sysOf(planet))).map((r) => ({ id: r.id, f: r }))]
+  .flatMap(({ id, f }) => minersWithShips(f).filter(({ w }) => !flying(w) && overPlanet(w) === planet).map((x) => ({ id, ...x })));
+
+/** Mining ships at rest over a planet of `n` blocks on the planet view (home to unload, idle, or between jobs), in the
+ *  slot they hold; the ones salvaging here are drawn with the debris. */
+export function orbitMiners(n: number, planet: number): string {
+  const R = orbitRadius(1) + 26, seen = new Map<number, number>();
+  const here = minersOver(planet).filter(({ m }) => !(m.job?.kind === "salvage" && m.job.at === planet && debrisOf(planet)));
+  return here.map(({ id, m, w }) => {
+    // over the slot it holds; those sharing one side by side
+    const s = w.slot ?? 0, k = seen.get(s) ?? 0;
+    seen.set(s, k + 1);
+    const a = ang(n, s) + k * 0.07, [x, y] = xy(R + (k % 2) * 14, a), mine = id === "player", st = mine ? minerStatus(m) : null;
     return `<g transform="translate(${f1(x)} ${f1(y)})">${minerArt(holderColor(id), (a * 180) / Math.PI + 90, goodsIn(m.hold) > 0, mine && ui.miner === m.id, mine ? `data-miner="${m.id}"` : "",
       mine ? `Your ${minerName(m)}: ${st!.label} ${st!.where}, hold ${Math.round(goodsIn(m.hold))}/${BELT.hold}. Click to pick` : `${RIVAL_BY_ID[id].name}'s mining ship`, 2.2)}</g>`;
   }).join("");

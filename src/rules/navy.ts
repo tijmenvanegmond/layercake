@@ -11,6 +11,7 @@
 //     lanes, then come back;
 //   * blockade: go to an enemy colony and sit in low orbit over it (the deepest blockade; troops can land);
 //   * attack: follow one enemy fleet (to where it sits, or to where it is flying) until it is gone;
+//   * escort: stay with one ship of yours (a mining ship, a drone, a colony ship) wherever it flies, until it is gone;
 //   * ai: a rival's fleet, moved by its war plans (war.ts rivalWar).
 // - Moves can be queued (Fleet.route): a fleet flies to each stop in turn, then holds. Giving a fleet that is under
 //   way a move replaces what comes after its current leg.
@@ -30,7 +31,7 @@ import { reroute } from "./nav.ts";
 import type { Galaxy } from "./galaxy.ts";
 import type { Colony, Empire, Faction, Rival } from "./empire.ts";
 import type { Layer, LogEntry } from "./types.ts";
-import { aboard, anchorIn, classOf, isColonyShip, isTransport, fleetTime, flying, jumpShips, jumping, maxHp, steerShips, tripOf, wayOf, layerOf, over, overPlanet, platformsOf } from "./war.ts";
+import { aboard, anchorIn, armed, classOf, isColonyShip, isTransport, isWorker, fleetTime, flying, jumpShips, jumping, maxHp, steerShips, tripOf, wayOf, layerOf, over, overPlanet, platformsOf } from "./war.ts";
 import type { Unit, Warship } from "./war.ts";
 import { berth } from "./berths.ts";
 import type { Bombard } from "./berths.ts";
@@ -43,6 +44,7 @@ export type Order =
   | { kind: "guard"; system: number }
   | { kind: "blockade"; planet: number }
   | { kind: "attack"; side: string; fleet: number }
+  | { kind: "escort"; ship: number }
   | { kind: "ai" };
 /** A queued move: a system, and where to park in it (default: your colony there, high orbit). */
 export interface Stop { system: number; planet?: number; layer?: Layer }
@@ -140,6 +142,11 @@ export function checkOrder(e: Empire, id: number, order: Order): string | null {
     const them = members(r.warships, order.fleet);
     if (!them.length) return "That fleet is gone";
     if (!e.known.includes(them[0].at) && !(them[0].to !== undefined && e.known.includes(them[0].to))) return "You can't see that fleet";
+  }
+  if (order.kind === "escort") {
+    const w = shipIn(e, order.ship);
+    if (!w) return "No such ship";
+    if (w.fleet === id) return "It is in this fleet";
   }
   if (order.kind === "blockade") {
     if (!planetOf(e.galaxy, order.planet) || !reach(sysOf(order.planet))) return "Survey that system first";
@@ -345,7 +352,7 @@ export function scrapShip(e: Empire, ship: number): Empire {
   const why = checkScrap(e, ship);
   if (why) throw new Error(why);
   const warships = e.warships.filter((x) => x.id !== ship);
-  return { ...e, warships, navy: dropIfEmpty(e.navy, warships, shipIn(e, ship)!.fleet) };
+  return { ...e, warships, navy: dropIfEmpty(e.navy, warships, shipIn(e, ship)!.fleet), miners: e.miners.filter((m) => m.id !== ship), probes: e.probes.filter((d) => d.id !== ship) };
 }
 /** Strike fleet `id` off when no ship is left in it. */
 const dropIfEmpty = (navy: Fleet[], ws: readonly Warship[], id: number | undefined) => (id === undefined || ws.some((w) => w.fleet === id) ? navy : navy.filter((f) => f.id !== id));
@@ -366,11 +373,11 @@ function organise(g: Galaxy, side: NavySide, ai: boolean, stance: Stance): NavyS
   let ws = [...side.warships];
   const hopsTo = (a: number, b: number) => pathBetween(g, a, b).length - 1;
   const fresh = new Map<string, number>();
-  const unarmed = (w: Warship) => isTransport(w) || isColonyShip(w);
+  const unarmed = (w: Warship) => !armed(w);
   for (let k = 0; k < ws.length; k++) {
     const w = ws[k];
-    // a rival's transports and colony ships run their own errands (rivals.ts): never in a fleet
-    if (ai && unarmed(w)) { if (w.fleet !== undefined) { const { fleet: _f, joining: _j, ...rest } = w; ws[k] = rest; } continue; }
+    // mining ships and drones work on their own, and so do a rival's transports and colony ships (rivals.ts): never in a fleet
+    if (isWorker(w) || (ai && unarmed(w))) { if (w.fleet !== undefined) { const { fleet: _f, joining: _j, ...rest } = w; ws[k] = rest; } continue; }
     if (w.fleet !== undefined && navy.some((f) => f.id === w.fleet)) continue;
     // ships found together stay together (but every colony ship is a fleet of its own)
     const key = `${isColonyShip(w) ? `c${w.id}-` : ""}${w.at}-${jumping(w) ? `f${w.to}-${w.arrive}` : `${w.planet ?? ""}-${layerOf(w)}`}`;
@@ -450,6 +457,11 @@ function steer(g: Galaxy, ws: Warship[], f: Fleet, own: readonly Colony[], enemy
     if (jumping(t)) return { ws: t.to === at ? ws : go(t.to!, t.dest ?? anchorIn(t.to!, own, enemyCols), 1), order: o };
     return { ws: go(t.at, overPlanet(t), layerOf(t)), order: o };
   }
+  if (o.kind === "escort") {
+    const w = ws.find((x) => x.id === o.ship);
+    if (!w) return { ws, order: { kind: "hold" } };
+    return { ws: jumping(w) ? go(w.to!, w.dest ?? anchorIn(w.to!, own, enemyCols), 1) : go(w.at, overPlanet(w), 1), order: o };
+  }
   // an aggressive fleet goes for enemy warships parked elsewhere in its system (not off a blockade)
   if (stanceOf(f) === "aggressive" && o.kind !== "blockade" && !over(enemy, overPlanet(ms[0])).length) {
     const prey = enemy.filter((w) => w.at === at).sort((a, b) => overPlanet(a) - overPlanet(b))[0];
@@ -467,7 +479,7 @@ function steer(g: Galaxy, ws: Warship[], f: Fleet, own: readonly Colony[], enemy
   if (o.kind === "guard") {
     const homes = new Set(landedIn(own).map((c) => sysOf(c.planet)));
     const dist = (a: number, b: number) => pathBetween(g, a, b).length - 1;
-    const threats = [...new Set(enemy.filter((w) => homes.has(w.at)).map((w) => w.at))]
+    const threats = [...new Set(enemy.filter((w) => homes.has(w.at) && !isWorker(w)).map((w) => w.at))]
       .filter((s) => dist(o.system, s) <= FLEET.guardRange)
       .sort((a, b) => dist(at, a) - dist(at, b) || a - b);
     if (threats.length) {
@@ -514,7 +526,9 @@ function withdraw(g: Galaxy, ws: Warship[], f: Fleet, own: readonly Colony[], ow
 function sideNavy<S extends NavySide>(g: Galaxy, side: S, ai: boolean, enemyCols: readonly Colony[], enemy: readonly Warship[], month: number, news: LogEntry[] | null, targets: Targets = noTargets): S {
   const org = organise(g, side, ai, "evasive");
   let ws = join(g, org.warships, month);
-  const ownUnits: Unit[] = [...ws, ...platformsOf(side.colonies)], enemyUnits: Unit[] = [...enemy, ...platformsOf(enemyCols)];
+  // (enemy mining ships and drones are prey, not a threat)
+  const threats = enemy.filter((w) => !isWorker(w));
+  const ownUnits: Unit[] = [...ws.filter((w) => !isWorker(w)), ...platformsOf(side.colonies)], enemyUnits: Unit[] = [...threats, ...platformsOf(enemyCols)];
   const enemyHomes = new Set(landedIn(enemyCols).map((c) => c.planet));
   const homes = new Set(landedIn(side.colonies).filter((c) => !c.state.blockaded).map((c) => sysOf(c.planet)));
   const navy = org.navy.map((f) => {
@@ -524,7 +538,7 @@ function sideNavy<S extends NavySide>(g: Galaxy, side: S, ai: boolean, enemyCols
       f = { ...f, repairing: false };
       if (news) news.push({ tick: month, text: `${f.name} is repaired${f.order.kind === "hold" || f.order.kind === "ai" ? "" : " and back on its orders"}`, kind: "info" });
     }
-    const back = withdraw(g, ws, f, side.colonies, ownUnits, enemyUnits, enemyHomes, enemy, month);
+    const back = withdraw(g, ws, f, side.colonies, ownUnits, enemyUnits, enemyHomes, threats, month);
     if (back) {
       ws = back;
       const where = members(ws, f.id)[0];
@@ -534,6 +548,7 @@ function sideNavy<S extends NavySide>(g: Galaxy, side: S, ai: boolean, enemyCols
     const r = steer(g, ws, f, side.colonies, enemyCols, enemy, month, targets);
     ws = r.ws;
     if (news && f.order.kind === "attack" && r.order.kind === "hold") news.push({ tick: month, text: `${f.name}: the enemy fleet it was hunting is gone`, kind: "info" });
+    if (news && f.order.kind === "escort" && r.order.kind === "hold") news.push({ tick: month, text: `${f.name}: the ship it escorted is gone`, kind: "info" });
     return r.order === f.order && r.route === f.route ? f : { ...f, order: r.order, route: r.route };
   });
   return { ...side, navy, warships: ws };
@@ -549,11 +564,11 @@ export function navyMonth(e: Empire, news: LogEntry[]): Empire {
   return { ...me, rivals };
 }
 
-/** Run a rival's war plans (which move whole stacks) without touching its fleets that are repairing, its transports or its colony ships. */
+/** Run a rival's war plans (which move whole stacks) without touching its fleets that are repairing or its ships without guns. */
 export function besidesRepairs(r: Rival, plan: (r: Rival) => Rival): Rival {
   const resting = new Set(r.navy.filter((f) => f.repairing).map((f) => f.id));
-  // transports aren't part of the war plans either: they carry the troops on their own errands (rivals.ts)
-  const aside = r.warships.filter((w) => isTransport(w) || isColonyShip(w) || (w.fleet !== undefined && resting.has(w.fleet)));
+  // ships without guns aren't part of the war plans either: they run their own errands (rivals.ts, bodies.ts)
+  const aside = r.warships.filter((w) => !armed(w) || (w.fleet !== undefined && resting.has(w.fleet)));
   if (!aside.length) return plan(r);
   const out = plan({ ...r, warships: r.warships.filter((w) => !aside.includes(w)) });
   return { ...out, warships: [...out.warships, ...aside] };
@@ -573,14 +588,14 @@ function enemyPlanets(e: Empire): Set<number> {
 }
 
 /** What one of your fleets is up to, for the outliner. */
-export type FleetStatus = "combat" | "moving" | "repairing" | "merging" | "idle" | "patrol" | "guard" | "blockade" | "attack";
+export type FleetStatus = "combat" | "moving" | "repairing" | "merging" | "idle" | "patrol" | "guard" | "blockade" | "attack" | "escort";
 export function fleetStatus(e: Empire, id: number): FleetStatus {
   const f = fleetIn(e, id), ws = e.warships, ms = members(ws, id);
   if (!f || !ms.length) return "idle";
   if (isParked(ms) && enemyPlanets(e).has(overPlanet(ms[0]))) return "combat";
   if (f.repairing) return "repairing";
   const k = f.order.kind;
-  if (k === "patrol" || k === "guard" || k === "blockade" || k === "attack") return k;
+  if (k === "patrol" || k === "guard" || k === "blockade" || k === "attack" || k === "escort") return k;
   if (!isParked(ms) || (f.route ?? []).length) return "moving";
   if (shipsOf(ws, id).length > ms.length) return "merging";
   return "idle";

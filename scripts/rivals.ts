@@ -1,5 +1,6 @@
 // Headless rival-only long games: what rivals make of each system. Run: node scripts/rivals.ts (M=months SEEDS=1,2,3)
 import { newEmpire, tickEmpire, landed } from "../src/rules/empire.ts";
+import { isWorker } from "../src/rules/war.ts";
 import { economy, levelOf, buildingsOn, isHub, isLandingSite } from "../src/rules/engine.ts";
 import { planetOf } from "../src/rules/galaxy.ts";
 
@@ -29,7 +30,7 @@ for (const seed of SEEDS) {
     put("pops", Math.round(cs.reduce((t, c) => t + (c.state.pops ?? 0), 0)));
     put("alloys/mo", Math.round(cs.reduce((t, c) => t + economy(c.state).net.alloys + economy(c.state).orbitNet.alloys, 0)));
     put("research/mo", Math.round(cs.reduce((t, c) => t + economy(c.state).net.research, 0)));
-    put("miners", r.miners.length); put("freighters", r.hulls.length); put("warships", r.warships.length); put("credits", Math.round(r.credits));
+    put("miners", r.miners.length); put("freighters", r.hulls.length); put("warships", r.warships.filter((w) => !isWorker(w)).length); put("credits", Math.round(r.credits));
     put("districts", ds.length); put("dist L2", ds.filter((b) => levelOf(b) === 2).length); put("dist L3", ds.filter((b) => levelOf(b) === 3).length);
     put("dist 2nd bldg", ds.filter((b) => buildingsOn(b).length === 2).length); put("dist no bldg", ds.filter((b) => buildingsOn(b).length === 0).length);
     put("landing sites", cities.filter(isLandingSite).length);

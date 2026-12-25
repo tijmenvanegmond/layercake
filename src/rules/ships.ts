@@ -1,18 +1,22 @@
 // Ships and shipyards: flights and arrivals, colony, troop, war and freight ships, surveys, mining ships and ring habitats.
-import { aiMiners, bestJob, minerTime, checkJob, idleMiner, mineMonth, minersOn, orderMiner, ringBody, ringColony } from "./bodies.ts";
-import type { Job } from "./bodies.ts";
+import { aiMiners, bestJob, headedFor, minerTime, checkJob, idleMiner, mineMonth, minersOn, orderMiner, ringBody, ringColony } from "./bodies.ts";
+import type { Job, Miner } from "./bodies.ts";
 import { driftDebris } from "./debris.ts";
-import { BELT, BODIES, COLONY_SHIP, GATE, POP, RING, SHIP_CLASSES, SURVEY_SHIP, YARD_QUEUE } from "./data.ts";
+import { BODIES, COLONY_SHIP, GATE, POP, RING, SHIP_CLASSES, SURVEY_SHIP, YARD_QUEUE } from "./data.ts";
 import type { ShipClass } from "./data.ts";
 import { bodyOfClass, ORBITAL_BY_ID, orbitals, TECH_BY_ID, techMult, techSum, yardsBlocked } from "./engine.ts";
-import { allSides, colonyOn, empireTechs, gone, landed, playerSide, withColony } from "./factions.ts";
+import { allSides, colonyOn, empireTechs, factionOf, gone, landed, playerSide, withColony } from "./factions.ts";
 import type { Colony, Empire, Flight, Rival, Yard } from "./factions.ts";
 import { gateAt, gated, laneNeighbours, pathBetween, pid, planetOf, sysOf, travelTime } from "./galaxy.ts";
 import { draft, draftable } from "./ground.ts";
 import { available, deliver, HULL_BY_ID, newestHull, newHull } from "./logistics.ts";
-import { newProbe } from "./probes.ts";
+import { launch } from "./probes.ts";
 import type { LogEntry, Resource, Stock } from "./types.ts";
-import { newWarship } from "./war.ts";
+import { enemiesOf } from "./ties.ts";
+import { PLAYER } from "./trade.ts";
+import { jumpAlone } from "./jump.ts";
+import { armed, flying, jumpShips, newWarship, overPlanet } from "./war.ts";
+import type { Warship } from "./war.ts";
 
 // ------------------------------------------------------------------ travel
 /** Months until a flight lands. */
@@ -180,7 +184,9 @@ export function shipyards(e: Empire, news: LogEntry[], drones = false, by = "pla
   });
   const done = yards.filter((y) => y.left <= 0);
   let id = e.nextId;
-  const hulls = [...e.hulls], fleet = [...e.fleet], warships = [...e.warships], miners = [...e.miners], probes = [...e.probes];
+  const hulls = [...e.hulls], fleet = [...e.fleet], miners = [...e.miners];
+  let warships = [...e.warships];
+  const surveys: { from: number; to: number | null }[] = [];
   let galaxy = e.galaxy;
   for (const y of done) {
     const name = planetOf(e.galaxy, y.planet)!.name;
@@ -197,13 +203,13 @@ export function shipyards(e: Empire, news: LogEntry[], drones = false, by = "pla
       if (!gateAt(galaxy, sys, toward)) galaxy = { ...galaxy, gates: [...galaxy.gates, { sys, toward, by }] };
       news.push({ tick: e.month, text: `Jump gate to ${galaxy.systems[toward].name} is open: ships jump there in a month`, kind: "good" });
     }
-    else if (y.kind === "miner") { miners.push({ id: id++, at: y.planet, auto: true, hold: {} }); news.push({ tick: e.month, text: `Mining ship ready at ${name}: on auto it finds its own belt or debris. Pick it on the system map to give it orders`, kind: "good" }); }
+    else if (y.kind === "miner") { warships.push(newWarship(id, sysOf(y.planet), y.planet, 1, "miner")); miners.push({ id: id++, auto: true, hold: {} }); news.push({ tick: e.month, text: `Mining ship ready at ${name}: on auto it finds its own belt or debris. Pick it on the system map to give it orders`, kind: "good" }); }
     else if (y.kind === "warship") { warships.push(newWarship(id++, sysOf(y.planet), y.planet, planetOf(galaxy, y.planet)?.kind === "ring" ? 0 : 1, y.cls)); news.push({ tick: e.month, text: `New ${SHIP_CLASSES[y.cls ?? "frigate"].name.toLowerCase()} at ${name}`, kind: "good" }); }
     else if (y.kind === "survey" && drones) {
       // one survey order (Tijmen 2026-12-19: "merge the survey drone build orders"): a drone, sent on to the system
       // it was ordered for, if any (it charts it on arrival, then sweeps the first world there it can scan)
-      const d = newProbe(e, id++, y.planet), to = y.target === undefined ? null : droneGoal(e, y.target);
-      probes.push(to === null ? d : { ...d, trip: { to, depart: e.month, arrive: e.month + travelTime(e.galaxy, y.planet, to), path: pathBetween(e.galaxy, sysOf(y.planet), y.target!) } });
+      const to = y.target === undefined ? null : droneGoal(e, y.target);
+      surveys.push({ from: y.planet, to });
       news.push({ tick: e.month, text: to === null ? `Survey drone ready at ${name}: pick it to fly it` : `Survey drone launched from ${name} to ${e.galaxy.systems[y.target!].name}`, kind: "good" });
     }
     else if (y.kind === "survey") {
@@ -215,7 +221,13 @@ export function shipyards(e: Empire, news: LogEntry[], drones = false, by = "pla
       news.push({ tick: e.month, text: `Colony ship ready over ${name}: pick it and right-click a world, or pick the world and send it`, kind: "good" });
     }
   }
-  return { ...e, galaxy, colonies, fleet, yards: yards.filter((y) => y.left > 0), hulls, warships, miners, probes, nextId: id };
+  let next: Empire = { ...e, galaxy, colonies, fleet, yards: yards.filter((y) => y.left > 0), hulls, warships, miners, nextId: id };
+  for (const x of surveys) {
+    const drone = next.nextId;
+    next = launch(next, x.from);
+    if (x.to !== null) next = { ...next, warships: jumpShips(galaxy, next.warships, new Set([drone]), sysOf(x.to), e.month, x.to) };
+  }
+  return next;
 }
 
 /** Why this colony's shipyard can't start a ring habitat, or null. */
@@ -238,13 +250,13 @@ export function buildRing(e: Empire, planet: number): Empire {
 export function checkBuildMiner(e: Empire, planet: number): string | null {
   const busy = yardCheck(e, planet);
   if (busy) return busy;
-  const short = lacks(available(e, planet), BELT.miner);
+  const short = lacks(available(e, planet), SHIP_CLASSES.miner.cost);
   return short ? `Needs ${short[1]} ${short[0]} in orbit` : null;
 }
 export function buildMiner(e: Empire, planet: number): Empire {
   const why = checkBuildMiner(e, planet);
   if (why) throw new Error(why);
-  return pay(e, { planet, left: BELT.minerMonths, kind: "miner" }, BELT.miner);
+  return pay(e, { planet, left: SHIP_CLASSES.miner.buildMonths, kind: "miner" }, SHIP_CLASSES.miner.cost);
 }
 /** Why you can't give this job to a mining ship (`id`: that ship; none: your nearest idle one), or null. */
 export function checkMinerJob(e: Empire, job: Job, id?: number): string | null {
@@ -252,23 +264,28 @@ export function checkMinerJob(e: Empire, job: Job, id?: number): string | null {
   if (!me) return id === undefined ? "No idle mining ship: build one at a shipyard" : "No such ship";
   return checkJob(e.galaxy, allSides(e), playerSide(e), e.known, e.debris ?? [], job, me);
 }
+/** The ship of one of your mining ships. */
+export const minerShip = (e: Pick<Empire, "warships">, id: number): Warship | undefined => e.warships.find((w) => w.id === id);
 /** Give this job to your nearest idle mining ship. */
 export function sendMiner(e: Empire, job: Job): Empire {
   const why = checkMinerJob(e, job);
   if (why) throw new Error(why);
-  const idle = e.miners.filter((m) => !m.job && !m.auto), time = (m: { at: number; to?: number }) => minerTime(e.galaxy, m.to ?? m.at, job.at, e.avoid);
+  const idle = e.miners.filter((m) => !m.job && !m.auto), time = (m: Miner) => { const w = minerShip(e, m.id); return w ? minerTime(e.galaxy, headedFor(w), job.at) : Infinity; };
   const m = idle.reduce((a, b) => (time(b) < time(a) ? b : a));
-  return { ...e, miners: orderMiner(e.galaxy, playerSide(e), m.id, e.month, { job }) };
+  return { ...e, ...orderMiner(e.galaxy, playerSide(e), m.id, e.month, { job }) };
 }
+/** A side's mining ships, each with its warship (where it is, its hull). */
+export const minersWithShips = (f: Pick<Empire, "miners" | "warships">) => f.miners.flatMap((m) => { const w = f.warships.find((x) => x.id === m.id); return w ? [{ m, w }] : []; });
 /** Change one of your mining ships' orders: a new job (null: stop), auto on or off, its home colony (null: nearest),
- *  or take its load home now. */
-export function orderMinerShip(e: Empire, id: number, o: { job?: Job | null; auto?: boolean; home?: number | null; unload?: boolean }): Empire {
+ *  or take its load home now. `jump`: it jumps there on fuel (jump.ts). */
+export function orderMinerShip(e: Empire, id: number, o: { job?: Job | null; auto?: boolean; home?: number | null; unload?: boolean }, jump = false): Empire {
   if (o.job) { const why = checkMinerJob(e, o.job, id); if (why) throw new Error(why); }
-  const m = e.miners.find((x) => x.id === id);
-  if (!m) throw new Error("No such ship");
-  if (o.auto && o.job === undefined) o = { ...o, job: bestJob(e.galaxy, allSides(e), playerSide(e), m, e.debris ?? []) ?? m.job ?? null };
+  const m = e.miners.find((x) => x.id === id), w = minerShip(e, id);
+  if (!m || !w) throw new Error("No such ship");
+  if (o.auto && o.job === undefined) o = { ...o, job: bestJob(e.galaxy, allSides(e), playerSide(e), m, headedFor(w), e.debris ?? []) ?? m.job ?? null };
   if (o.auto === undefined && o.job !== undefined) o = { ...o, auto: false };
-  return { ...e, miners: orderMiner(e.galaxy, playerSide(e), id, e.month, o) };
+  const next = { ...e, ...orderMiner(e.galaxy, playerSide(e), id, e.month, o) };
+  return jump ? jumpAlone(next, id) : next;
 }
 /** Take one of your ships off this belt (the last one sent): it stops and waits for new orders. */
 export function recallFromBelt(e: Empire, belt: number): Empire {
@@ -278,26 +295,33 @@ export function recallFromBelt(e: Empire, belt: number): Empire {
 }
 /** Who mines this belt: ships per side ("player" or a rival id). */
 export const minersAt = (e: Empire, belt: number) => minersOn(allSides(e), belt);
+/** The bodies where a side's ships without guns would be shot at: enemy guns in orbit, none of its own. */
+function dangerTo(e: Empire, id: string): Set<number> {
+  const guns = (x: string) => factionOf(e, x)!.warships.filter((w) => armed(w) && !flying(w)).map(overPlanet);
+  const out = new Set(enemiesOf(e, id).flatMap(guns));
+  if (out.size) for (const p of guns(id)) out.delete(p);
+  return out;
+}
 /** Mining ships dig, salvage and haul (debris fields drift apart a little first); rivals add ships now and then; ring
  *  habitats keep their size on the map. */
-export function bodiesMonth(e: Empire, month: number, news: LogEntry[] = []): Empire {
+export function bodiesMonth(e: Empire, month: number): Empire {
   let debris = driftDebris(e.debris ?? []);
   let next: Empire = e;
   if (e.miners.length) {
-    const r = mineMonth(e.galaxy, allSides(e), playerSide(e), debris, month, true, news);
-    next = { ...next, colonies: r.colonies as Colony[], miners: r.miners };
+    const r = mineMonth(e.galaxy, allSides(e), { ...playerSide(e), danger: dangerTo(e, PLAYER) }, debris, month);
+    next = { ...next, colonies: r.colonies as Colony[], miners: r.miners, warships: r.warships };
     debris = r.debris;
   }
   const rivals = next.rivals.map((r, i) => {
     if (gone(r)) return r;
     let x: Rival = r;
     if (r.miners.length) {
-      const m = mineMonth(next.galaxy, allSides(next), { id: r.id, colonies: r.colonies, miners: r.miners, known: r.known, avoid: r.avoid }, debris, month, false, news);
-      x = { ...r, colonies: m.colonies as Colony[], miners: m.miners };
+      const m = mineMonth(next.galaxy, allSides(next), { id: r.id, colonies: r.colonies, miners: r.miners, warships: r.warships, known: r.known, avoid: r.avoid, danger: dangerTo(next, r.id) }, debris, month);
+      x = { ...r, colonies: m.colonies as Colony[], miners: m.miners, warships: m.warships };
       debris = m.debris;
     }
-    const add = aiMiners(next.galaxy, allSides(next), { id: x.id, colonies: x.colonies, miners: x.miners }, x.known, month, i, x.nextId);
-    if (add) x = { ...x, colonies: add.colonies as Colony[], miners: add.miners, nextId: (x.nextId) + 1 };
+    const add = aiMiners(next.galaxy, allSides(next), { id: x.id, colonies: x.colonies, miners: x.miners, warships: x.warships }, x.known, month, i, x.nextId);
+    if (add) x = { ...x, colonies: add.colonies as Colony[], miners: add.miners, warships: add.warships, nextId: x.nextId + 1 };
     return x;
   });
   next = { ...next, rivals, debris };
@@ -358,7 +382,7 @@ export function checkSurvey(e: Empire, from: number, system: number): string | n
   const c = colonyOn(e, from);
   if (!c || !landed(c)) return "Survey ships launch from a landed colony";
   if (e.known.includes(system)) return "Already surveyed";
-  if (e.fleet.some((f) => f.kind === "survey" && sysOf(f.to) === system) || e.probes.some((d) => d.trip && sysOf(d.trip.to) === system)
+  if (e.fleet.some((f) => f.kind === "survey" && sysOf(f.to) === system) || e.warships.some((w) => w.cls === "probe" && w.to === system)
     || e.yards.some((y) => y.kind === "survey" && y.target === system)) return "A survey drone is already on its way";
   if (!surveyable(e).includes(system)) return "No FTL lane from a system you know";
   const busy = yardCheck(e, from);

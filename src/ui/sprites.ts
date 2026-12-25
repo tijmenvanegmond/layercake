@@ -558,6 +558,8 @@ const ORE = "oOyoOoyO";
 export const minerRows = (loaded: boolean): string[] =>
   MINER_ROWS.map((r, y) => [...r].map((ch, x) => (ch === "x" ? (loaded ? ORE[(x * 3 + y * 5) % ORE.length] : "m") : ch)).join(""));
 
+SHIP_ART.miner = minerRows(false);
+
 /** Wrecks for debris fields: a broken-off bow, a gutted mid-section and a twisted spar, grey with rust and burn marks. */
 export const WRECK_ART: string[][] = [
   ["..kk....",

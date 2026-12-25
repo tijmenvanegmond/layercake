@@ -1,6 +1,7 @@
 // The end screen: you lost your last colony, or every rival is gone. A short summary and the ways on from here.
 // Clicks go through input.ts like every other button (data-over-*).
 import { isColonyShip, RIVAL_BY_ID } from "../rules/empire.ts";
+import { isWorker } from "../rules/war.ts";
 import { knownTechs } from "../rules/research.ts";
 import { rewindPoint, ui } from "./state.ts";
 import type { Save } from "./state.ts";
@@ -24,7 +25,7 @@ export function renderOver() {
     ["🪐 Most colonies", best.colonies],
     ["👥 Most pops", best.pops],
     ["🔬 Techs", knownTechs(e).length],
-    ["⚔ Warships", e.warships.filter((w) => !isColonyShip(w)).length],
+    ["⚔ Warships", e.warships.filter((w) => !isColonyShip(w) && !isWorker(w)).length],
     [won ? "🌌 Rivals left" : "🌌 Still out there", won ? "none" : left.join(", ") || "nobody"],
   ];
   setHtml("over", `<div class="over-title ${won ? "won" : "lost"}">${won ? "GALAXY HELD" : "GAME OVER"}</div>`
