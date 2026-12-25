@@ -273,6 +273,8 @@ image.orb { image-rendering: pixelated; pointer-events: none; }
 .belt-rocks.b2 { stroke-width: 2; stroke-dasharray: 1 9 2 6; opacity: .5; }
 .belt:hover .belt-hit { stroke: #ffffff12; }
 .belt.sel .belt-hit { stroke: #7fa8ff22; }
+@keyframes jumpdot { 50% { fill: #ffae3a; transform: rotate(45deg) scale(.7); } }
+#system .jump-dot { fill: #6cc8f8; animation: jumpdot 1.6s steps(4) infinite; pointer-events: none; }
 #planet .spoke { stroke: #3a4258; stroke-width: 7; }
 #planet .hub { fill: #2a3044; stroke: #5a6478; stroke-width: 3; }
 #planet .hub-in { fill: #141826; stroke: #9fe0c8; stroke-width: 2; stroke-dasharray: 4 5; }

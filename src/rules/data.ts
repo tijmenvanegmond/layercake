@@ -389,7 +389,7 @@ export const TECHS: TechDef[] = [
   { id: "tender_fleets", name: "Tender Fleets", branch: "interstellar", cost: 220, requires: ["colony_pods", "bulk_haulers"],
     desc: "Every new colony arrives with a second freighter.", mods: { tenders: 1 } },
   { id: "jump_drive", name: "Jump Drive", branch: "interstellar", cost: 450, requires: ["tender_fleets", "freight_lines"],
-    desc: "Ships can jump to any charted system without a gate, there in a month, for jump fuel. Unlocks the Fuel Refinery that makes it." },
+    desc: "Ships can jump to any charted system without a gate, there in a month, for jump fuel. Unlocks the Fuel Refinery that makes it, and Jump Struts: ring habitats with enough of them send ships far without fuel." },
   // Orbit & logistics
   { id: "wide_field", name: "Wide-Field Optics", branch: "orbit", cost: 60, desc: "Surveys reach 1 block further.", mods: { surveyScan: 1 } },
   { id: "orbital_logistics", name: "Orbital Logistics", branch: "orbit", cost: 100, desc: "Unlocks the Spaceport (needs a Market City) and the Zero-G Foundry." },
@@ -682,6 +682,12 @@ export const BERTH = { wear: 1 };
 export const JUMP = { tech: "jump_drive", charge: 1, tank: 300, ready: 3,
   /** Ship fuel (the sum of the classes') a rival wants to be able to move before it counts on jumping to war. */
   army: 16 };
+/** Jump struts (jump.ts, Tijmen 2026-12-25 "its a ring world and you jump-gate struts in inner orbit allowing for ships in
+ *  the middle to do long jumps"): from `min` of them on, ships over that ring jump from its middle without fuel, one lane
+ *  far for every `perLane` struts that work. */
+export const STRUT = { min: 4, perLane: 2,
+  /** Struts a rival at odds with somebody puts up on a ring of its own. */
+  ai: 8 };
 /** A ship sees the half of the planet facing it from high orbit (`high`: blocks either side, as a share of the ring) and
  *  `low` blocks either side from low orbit; it fires only at what it sees (battleship salvos excepted). */
 export const SIGHT = { high: 0.25, low: 2 };
@@ -1262,6 +1268,8 @@ export const ORBITALS: OrbitalDef[] = [
     guns: { hp: 110, attack: 18 }, desc: "110 hull, hits almost like two frigates" },
   { id: "defence3", kind: "defence", level: 3, from: "defence2", name: "Bastion", short: "Def", cost: { alloys: 120, minerals: 60 }, tech: "war_siege", effect: { add: { energy: -3 } }, layers: [1, 0],
     guns: { hp: 180, attack: 28 }, desc: "180 hull, hits like a cruiser" },
+  { id: "strut", kind: "strut", level: 1, name: "Jump Strut", short: "Jmp", cost: { alloys: 120, minerals: 60 }, tech: "jump_drive", effect: { add: { energy: -2 } }, layers: [0], ringOnly: true,
+    desc: `Reaches into the middle of the ring. With ${STRUT.min} working struts your ships over the ring jump from there without fuel, one lane far for every ${STRUT.perLane} struts` },
   // Ground-based guns: they stand on a military district and fire up through every layer. Low orbit is screened by high
   // orbit, so a cannon is the last gun to fall; it also shoots at enemy drop pods coming down past it. Built and paid for
   // on the ground (no launches needed), so a blockaded colony can still put one up and fight back (2026-12-11).
@@ -1455,7 +1463,7 @@ export const BUILD_ROLE: Record<string, string> = {
   shield_dome: "No landings nearby", barracks: "Bigger garrison, trains engineers", war_factory: "Builds tanks and mechs", commando_school: "Trains commandos",
   artillery_park: "Trains artillery",
   // orbitals, by family
-  depot: "Stores goods in orbit", shipyard: "Builds your ships", solar: "Power for the colony below", habitat: "Workers living in orbit",
+  depot: "Stores goods in orbit", strut: "Free long jumps from the ring's middle", shipyard: "Builds your ships", solar: "Power for the colony below", habitat: "Workers living in orbit",
   zero_g: "Forges alloys in orbit", elevator: "Lifts goods, boosts the block below", defence: "Guards this world in orbit", cannon: "Fires at enemy ships and drop pods",
   // shaping the land
   reclaim: "Sea into fertile land", clear_jungle: "Jungle into plains", drain: "Swamp into plains", thaw: "Ice into plains", fill_crater: "Crater into plains",

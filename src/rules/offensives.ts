@@ -8,14 +8,14 @@
 //   enough of both, they all go together, the warships go down to low orbit (war.ts) and the troops drop
 //   (invasions.ts landings). Empty transports go back for more while a foothold stands. A colony taken, or a landing beaten,
 //   ends it, and the next one waits (Rival.invadeAfter). With the fuel for all of them they jump: there in a month, road or no road.
-import { GROUND, JUMP, POP, WAR } from "./data.ts";
+import { GROUND, POP, WAR } from "./data.ts";
 import { holdOf } from "./armies.ts";
 import { landed, r2, rivalName, systemsOf } from "./factions.ts";
 import type { Colony, Empire, Rival } from "./factions.ts";
 import { gateRoad, laneNeighbours, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import { draft, draftable, garrisonCap, strongEnough } from "./ground.ts";
-import { charge, fuelIn, jumpFuel, knowsJump, lanesApart } from "./jump.ts";
+import { charge, fromRing, fuelIn, jumpFuel, jumpsFrom, knowsJump, lanesApart } from "./jump.ts";
 import type { LogEntry, TroopId, Troops } from "./types.ts";
 import { aboard, armed, besieging, flying, isTransport, jumpShips, jumping, overPlanet, platformsOf, SEATS, unitAttack } from "./war.ts";
 import type { Unit, Warship } from "./war.ts";
@@ -57,7 +57,7 @@ export function transportsFor(c: Colony, hold: number): number {
 /** How far its army has to go from one of its worlds to another: systems along the gates, or lanes if it can jump; null: it can't. */
 function wayTo(g: Galaxy, r: Rival, from: number, to: number): number | null {
   const a = sysOf(from), b = sysOf(to);
-  return gateRoad(g, a, b).length || (knowsJump(r) && fuelIn(r.colonies, a) >= JUMP.army * lanesApart(g, a, b) ? lanesApart(g, a, b) + 1 : null);
+  return gateRoad(g, a, b).length || (knowsJump(r) && jumpsFrom(g, r.colonies, r.colonies.find((c) => c.planet === from)!, b) ? lanesApart(g, a, b) + 1 : null);
 }
 /** Your colony it goes for and the colony it gathers at: few jumps, a small garrison, few warships there,
  *  and rather where its own ships already are. */
@@ -169,8 +169,8 @@ export function offensive(e: Empire, r: Rival, month: number, news: LogEntry[]):
   // after a long wait it goes with what it has: the troop ships wait in high orbit while the warships wear you down
   if (!strong && month - v.since < WAR.patience) return r;
   if (v.base === v.target) return { ...r, invasion: { ...v, sent: month } }; // already there: landings() takes them down
-  // with fuel for all of them they jump there; without a road they wait for it
-  const a = sysOf(v.base), b = sysOf(v.target), jump = a !== b && knowsJump(r) && fuelIn(r.colonies, a) >= jumpFuel(g, a, b, [...escort, ...army]);
+  // from a ring with struts, or with fuel for all of them, they jump there; without a road they wait for it
+  const a = sysOf(v.base), b = sysOf(v.target), jump = a !== b && knowsJump(r) && (fromRing(g, r.colonies, [...escort, ...army], b) || fuelIn(r.colonies, a) >= jumpFuel(g, a, b, [...escort, ...army]));
   if (!jump && !gateRoad(g, a, b).length) return r;
   const { warships: ws, colonies } = jump ? charge(r, [...escort, ...army], v.target, month, g) : { warships: send(g, r.warships, [...escort, ...army], v.target, month), colonies: r.colonies };
   const arrive = ws.find((w) => w.id === army[0].id)!.arrive ?? month;

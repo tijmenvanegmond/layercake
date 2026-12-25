@@ -1,5 +1,5 @@
 // The system map: the star, orbits and planets, and the side panel for picking a world.
-import { allSides, checkSend, colonyOn, knowsJump, landed, systemOrbit, RIVAL_BY_ID, rivalOn, routeThroughput, shipFor, spareShips } from "../rules/empire.ts";
+import { allSides, checkSend, colonyOn, knowsJump, landed, systemOrbit, RIVAL_BY_ID, rivalOn, routeThroughput, shipFor, spareShips, strutReach } from "../rules/empire.ts";
 import { deliveriesTo, docked, holdAt, hullDef, hullsAt, newestHull, outdated, routeMonths, routeStatus } from "../rules/logistics.ts";
 import type { Route } from "../rules/logistics.ts";
 import { haulerName } from "./haulers.ts";
@@ -112,6 +112,8 @@ function ownerRing(ids: string[], r: number) {
   }).join("");
 }
 const ownerText = (ids: string[]) => (ids.length ? ` · ${ids.map((id) => (id === "player" ? "yours" : RIVAL_BY_ID[id]?.name ?? id)).join(" + ")}` : "");
+/** Do ships jump from the middle of this ring (jump.ts)? */
+const jumpPoint = (planet: number) => allSides(ui.empire).some((f) => f.colonies.some((c) => c.planet === planet && strutReach(c.state) > 0));
 /** One body on the map, drawn at 0,0 (placeBodies moves it round its orbit): its pixel picture lit from the star,
  *  a ring in the colours of whoever lives there, its name, and the paths of its moons. */
 function bodySvg(p: SystemPlanet, k: number) {
@@ -122,6 +124,7 @@ function bodySvg(p: SystemPlanet, k: number) {
   return `<g class="${cls}" data-planet="${k}" data-body="${k}" data-lived="${ids.length ? 1 : 0}">${paths}`
     + `<circle class="halo" r="${f1(r + (p.parent !== undefined ? 5 : 9) * K)}"/>${ownerRing(ids, r + 3.5 * K)}`
     + `<image class="orb" x="${f1(-r)}" y="${f1(-r)}" width="${f1(2 * r)}" height="${f1(2 * r)}"/>`
+    + (p.kind === "ring" && jumpPoint(pid(ui.at, k)) ? `<rect class="jump-dot" x="-2.5" y="-2.5" width="5" height="5"/>` : "")
     + `<text class="body-name" y="${f1(r + (p.parent !== undefined ? 5 : 9) * K + 14 * K)}" font-size="${f1((p.parent !== undefined ? 11 : 14) * K)}"${name ? ` style="fill:${name}"` : ""}>${p.name}</text>`
     + debrisArt(pid(ui.at, k), 0, 0, r)
     + `<title>${p.name}: ${className(p)}${sizeText(p)}${ownerText(ids)}${openHint(k)}${debrisOf(pid(ui.at, k)) ? " · debris field" : ""}</title></g>`;

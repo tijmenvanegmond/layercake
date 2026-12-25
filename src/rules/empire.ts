@@ -43,7 +43,7 @@ export * from "./zones.ts";
 export * from "./formations.ts";
 export { isPerson, setTie, tieOf } from "./ties.ts";
 export * from "./probes.ts";
-export { checkJump, fuelIn, jumpFleet, jumpFuel, knowsJump, lanesApart } from "./jump.ts";
+export { checkJump, fromRing, fuelIn, jumpFleet, jumpFuel, knowsJump, lanesApart, strutReach, strutsAt } from "./jump.ts";
 
 export function newEmpire(seed: number): Empire {
   const galaxy = generateGalaxy(seed);

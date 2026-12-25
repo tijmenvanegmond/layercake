@@ -7,7 +7,7 @@ import { checkWin, tickFeedback } from "./feedback.ts";
 import { jumpFeedback } from "./jumpfx.ts";
 import { warFeedback } from "./warfx.ts";
 import { drawSiege, siegeFeedback } from "./siege.ts";
-import { glideColonyShip } from "./planet.ts";
+import { glideColonyShip, turnGate } from "./planet.ts";
 import { initFx, setClock, sfx, toast } from "./fx.ts";
 import { render, renderNewGame } from "./render.ts";
 import { autosave, checkpoint, clock, clockRuns, SAVE_KEY, ui } from "./state.ts";
@@ -99,6 +99,7 @@ function step(now: number) {
   clock.phase = Math.min(0.999, acc);
   timed("bodies", placeBodies); // the system map's bodies glide every frame
   if (now - lastMovers > 90) { lastMovers = now; timed("movers", renderMovers); }
+  timed("gate", turnGate);
   timed("siege", () => drawSiege(now));
   glideColonyShip();
   const running = !!ui.speed && clockRuns() && !ui.over;

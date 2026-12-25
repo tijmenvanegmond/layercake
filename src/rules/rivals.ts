@@ -1,5 +1,5 @@
 // Rival empires: each takes its turn through the player's rules (asEmpire), plus diplomacy and pacts.
-import { aiExport, aiFocus, aiFood, aiMonth, aiRefinery, aiShipyard, aiTrade } from "./ai.ts";
+import { aiExport, aiFocus, aiFood, aiMonth, aiRefinery, aiStruts, aiShipyard, aiTrade } from "./ai.ts";
 import { CITY, COLONY_SHIP, DIPLOMACY, GATE, LANDER, MARKET, RING, SHIP_CLASSES, SURVEY_SHIP, WAR, WARSHIP } from "./data.ts";
 import { check, economy, hasBuilding, isLandingSite, LIFTABLE, order, planOf, setPlan, tick } from "./engine.ts";
 import { addStock, landed, newFaction, othersOn, pairKey, r2, rivalName, sideName, systemsOf } from "./factions.ts";
@@ -120,6 +120,8 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
     const k = colonies.findIndex((c) => makesFuel(aiRefinery(c.state)));
     if (k >= 0) colonies = colonies.map((c, j) => (j === k ? { ...c, state: aiRefinery(c.state) } : c));
   }
+  // and Jump Struts on its rings: from there an army needs no fuel either
+  if ((sour.war || arming) && knowsJump(r)) colonies = colonies.map((c) => (landed(c) ? { ...c, state: aiStruts(c.state) } : c));
   r = { ...r, credits: r2(r.credits + powerSales(colonies)) };
   colonies = colonies.map((c) => ({ ...c, state: tick(c.state) }));
   if (r.pact) colonies = colonies.map((c) => (landed(c) ? { ...c, state: addStock(c.state, "research", DIPLOMACY.pactResearch) } : c));

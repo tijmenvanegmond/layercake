@@ -5,7 +5,7 @@
 // The rules live in ../rules/navy.ts (fleets) and ../rules/empire.ts (armies); buttons are handled in input.ts.
 import { hullDef } from "../rules/logistics.ts";
 import { DRONE, FLIGHT, JUMP } from "../rules/data.ts";
-import { checkJump, checkUnload, fuelIn, jumpFleet, jumpFuel, knowsJump, progress, colonyOn, exposedAt, landed, landersOf, othersOn, over, RIVAL_BY_ID, rivalOn, scoutAt, stationed } from "../rules/empire.ts";
+import { checkJump, checkUnload, fromRing, fuelIn, jumpFleet, jumpFuel, knowsJump, strutReach, progress, colonyOn, exposedAt, landed, landersOf, othersOn, over, RIVAL_BY_ID, rivalOn, scoutAt, stationed } from "../rules/empire.ts";
 import type { Flight, Lander, Probe } from "../rules/empire.ts";
 import { idxOf, laneNeighbours, pathBetween, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import { strength } from "../rules/ground.ts";
@@ -141,7 +141,7 @@ export function commandTo(s: number, planet: number | undefined, layer: Layer | 
     const no = checkJump(ui.empire, f.id, s);
     if (no) { sfx.error(); toast(no, "bad"); return true; }
     ui.empire = jumpFleet(ui.empire, f.id, s, planet); ui.jumping = false;
-    save(); sfx.orbit(); toast(`⛽ ${f.name} charges to jump to ${sname(s)}: there next month`, "info");
+    save(); sfx.orbit(); toast(members(ws(), f.id).some((w) => w.mid) ? `${f.name} goes to the middle of the ring to jump to ${sname(s)}: there next month` : `⛽ ${f.name} charges to jump to ${sname(s)}: there next month`, "info");
     return true;
   }
   const why = checkSendFleet(ui.empire, f.id, s);
@@ -187,7 +187,7 @@ export function statusLine(f: Fleet) {
   const o = f.order;
   const more = st === "guard" && o.kind === "guard" ? sname(o.system) : st === "blockade" && o.kind === "blockade" ? pname(o.planet)
     : st === "attack" && o.kind === "attack" ? (RIVAL_BY_ID[o.side]?.name.split(" ")[0] ?? "enemy") : st === "patrol" && o.kind === "patrol" ? o.systems.map(sname).join("↔") : where;
-  const [label, cls] = lead.jump ? ["⛽ Charging", ""] : STATUS[st];
+  const [label, cls] = lead.jump ? [lead.mid ? "Charging" : "⛽ Charging", ""] : STATUS[st];
   return `<span class="st ${cls}">${label}</span> <span class="where">${esc(more)}</span>`;
 }
 
@@ -350,6 +350,7 @@ export const moreRow = (key: string, html: string) => (ui.more === key && html ?
  *  here, stance, bombing, return, stop), the rest under ⋯, and the picked ship of it (if any). */
 function fleetBody(f: Fleet) {
   const ships = shipsOf(ws(), f.id), ms = members(ws(), f.id), lead = ms[0] ?? ships[0], fuel = lead ? Math.floor(fuelIn(ui.empire.colonies, lead.at)) : 0;
+  const under = lead && ms.every((w) => overPlanet(w) === overPlanet(lead)) ? colonyOn(ui.empire, overPlanet(lead)) : undefined, reach = under ? strutReach(under.state) : 0;
   const mix = fleetMix(ships).map(([c, n]) => `${n}× ${SHIP_CLASSES[c as ShipClass].name}`).join(", ");
   const stance = stanceOf(f), beside = fleetsBeside(ui.empire, f.id), split = checkSplit(ui.empire, f.id), ret = checkReturn(ui.empire, f.id);
   const legs = plannedLegs(ui.empire, f.id);
@@ -374,7 +375,7 @@ function fleetBody(f: Fleet) {
     + (settler ? "" : obtn(`data-fleetstance="${f.id}"`, `${st.icon} ${st.name}`, null, `${st.name}: ${st.tip}. Click: ${nextSt.name}`)
     + obtn(`data-fleetbomb="${f.id}" data-bomb="${nextB}"`, BOMB_TEXT[bomb].icon, null, `Bombing: ${BOMB_TEXT[bomb].name}. ${BOMB_TEXT[bomb].tip}. Click: ${BOMB_TEXT[nextB].name}`))
     + obtn(`data-fleetreturn="${f.id}"`, "⌂", ret, "Return: back to the nearest home system to repair, and hold there")
-    + (knowsJump(ui.empire) ? obtn(`data-fleetjump="${f.id}"`, "⛽ Jump", ms.some(jumping) ? "Under way: it can jump once it is in orbit" : fuel ? null : `No jump fuel in your depots at ${sname(lead.at)}`, `Jump without a gate: then right-click a system, however far, and it is there in ${JUMP.charge} month. Burns ${jumpFuel(ui.empire.galaxy, 0, laneNeighbours(ui.empire.galaxy, 0)[0], ms)} fuel a lane, ${fuel} at hand here`, ui.jumping) : "")
+    + (knowsJump(ui.empire) ? obtn(`data-fleetjump="${f.id}"`, "⛽ Jump", ms.some(jumping) ? "Under way: it can jump once it is in orbit" : fuel || reach ? null : `No jump fuel in your depots at ${sname(lead.at)}`, `${reach ? `Free from the middle of this ring, up to ${reach} lanes: right-click a system. Further burns fuel: ` : `Jump without a gate: then right-click a system, however far, and it is there in ${JUMP.charge} month. Burns `}${jumpFuel(ui.empire.galaxy, 0, laneNeighbours(ui.empire.galaxy, 0)[0], ms)} fuel a lane, ${fuel} at hand here`, ui.jumping) : "")
     + obtn(`data-fleetstop="${f.id}"`, "■ Stop", f.order.kind === "hold" && !(f.route ?? []).length && !(settler && jumping(lead)) ? "Nothing to stop" : null, settler ? "Call it off: back to the world it left" : "Drop its orders and waypoints, it holds once this leg is over")
     + `</div>`
     + moreRow(`fleet:${f.id}`, `<span class="zero" title="Rename">✎</span><input id="fn-op-${f.id}" class="fname" data-fleetname="${f.id}" value="${esc(f.name)}" maxlength="${FLEET.nameMax}" title="Rename">`
@@ -466,7 +467,7 @@ export function galaxyPlan() {
       const why = checkSendFleet(ui.empire, f.id, h), spot = lead?.flying ? spots.get(f.id) : undefined;
       if (ui.jumping && lead && h !== lead.at) {
         const no = checkJump(ui.empire, f.id, h);
-        out += `<path class="plan-ghost jump ${no ? "bad" : ""}" d="${d([at(lead.at), at(h)])}"/>` + label(at(h), no ?? `${jumpFuel(ui.empire.galaxy, lead.at, h, members(ws(), f.id))} fuel · ${months(JUMP.charge)}`, no ? "bad" : "ghost");
+        out += `<path class="plan-ghost jump ${no ? "bad" : ""}" d="${d([at(lead.at), at(h)])}"/>` + label(at(h), no ?? `${fromRing(ui.empire.galaxy, ui.empire.colonies, members(ws(), f.id), h) ? "free" : `${jumpFuel(ui.empire.galaxy, lead.at, h, members(ws(), f.id))} fuel`} · ${months(JUMP.charge)}`, no ? "bad" : "ghost");
       } else if (spot && !ui.shift) {
         out += `<path class="plan-ghost ${why ? "bad" : ""}" d="${d([spot, at(h)])}"/>` + label(at(h), why ?? months(etaTo(ui.empire, f.id, h)), why ? "bad" : "ghost");
       } else if (h !== from) {
