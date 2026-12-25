@@ -214,7 +214,7 @@ const starColor = () => STARS.find((x) => x.id === ui.sys.star)?.color ?? "#ffe2
 function core(body: string, n: number, pixel: boolean): string {
   if (body === "ring") {
     const arms = strutArms(n), reach = arms.length ? strutReach(ui.state) : 0;
-    if (reach) return strutLegs(arms, n) + `<image class="osprite" id="jump-gate" ${hubBox()} href="${hubUrl(hubN(), gate(arms, true, 0, 0))}"/>`
+    if (reach) return strutLegs(arms) + `<image class="osprite" id="jump-gate" ${hubBox()} href="${hubUrl(hubN(), gate(arms, true, 0, 0))}"/>`
       + `<circle cx="${CX}" cy="${CY}" r="${coreR()}" fill="transparent"><title>Jump point: ships over this ring jump up to ${reach} lanes from here without fuel (${strutsAt(ui.state).length} struts)</title></circle>`;
     // the hub: a docking drum on spokes out to the rim (they end where the hull starts)
     let o = "";
@@ -222,12 +222,12 @@ function core(body: string, n: number, pixel: boolean): string {
     const d = [8, 7, 6, 5, 4, 3, 2].find((x) => n % x === 0 && n / x >= 2) ?? 2;
     const h = hubR(), rim = geo.inv - 182;
     for (let k = 0; k < d; k++) { const a = ang(n, (k * n) / d) - Math.PI / n; o += `<path class="spoke" d="M${CX + (h - 2) * Math.cos(a)},${CY + (h - 2) * Math.sin(a)} L${CX + rim * Math.cos(a)},${CY + rim * Math.sin(a)}"/>`; }
-    return o + (arms.length ? strutLegs(arms, n) + `<image class="osprite" ${hubBox()} href="${hubUrl(hubN(), gate(arms, false, 0, 0))}"/>` : "") + `<circle class="hub" cx="${CX}" cy="${CY}" r="${h.toFixed(1)}"/><circle class="hub-in" cx="${CX}" cy="${CY}" r="${(h * 0.55).toFixed(1)}"/>`;
+    return o + (arms.length ? strutLegs(arms) + `<image class="osprite" ${hubBox()} href="${hubUrl(hubN(), gate(arms, false, 0, 0))}"/>` : "") + `<circle class="hub" cx="${CX}" cy="${CY}" r="${h.toFixed(1)}"/><circle class="hub-in" cx="${CX}" cy="${CY}" r="${(h * 0.55).toFixed(1)}"/>`;
   }
   return pixel ? "" : `<circle cx="${CX}" cy="${CY}" r="146" fill="url(#core)" stroke="#2a3050" stroke-width="2"/>`; // pixel: drawn by pixel.ts
 }
 /** The jump point in a ring's middle: its radius on screen, the size of an art pixel, and the look. */
-const coreR = () => Math.round(Math.min(120, rad(layerR(0)) * 0.55)), ART = 2.5, LOOK: HubLook = "cross";
+const coreR = () => Math.round(Math.min(96, rad(layerR(0)) * 0.5)), ART = 2.5, LOOK: HubLook = "gem";
 /** The struts of the ring in view, as arms at the angle they stand at. */
 function strutArms(n: number): Arm[] {
   const works = new Set(strutsAt(ui.state));
@@ -235,11 +235,11 @@ function strutArms(n: number): Arm[] {
 }
 const box = (n: number) => `x="${CX - (n * ART) / 2}" y="${CY - (n * ART) / 2}" width="${n * ART}" height="${n * ART}"`;
 const hubN = () => 2 * Math.ceil(rad(layerR(0)) / ART + 6), hubBox = () => box(hubN());
-const gate = (arms: Arm[], open: boolean, f: number, fold: number): Hub => ({ arms, from: rad(layerR(0)) / ART, to: (open ? coreR() + 14 : hubR()) / ART, core: open ? coreR() / ART : 0, f, fold, look: LOOK });
-/** The struts stand on the ground, on the seams either side of the segment under them. */
-function strutLegs(arms: Arm[], n: number): string {
+const gate = (arms: Arm[], open: boolean, f: number, fold: number): Hub => ({ arms, from: rad(layerR(0)) / ART, to: (open ? coreR() + 18 : hubR()) / ART, core: open ? coreR() / ART : 0, f, fold, look: LOOK });
+/** The struts stand on the ground of the segment under them. */
+function strutLegs(arms: Arm[]): string {
   const ground = rad(bands(1).terrain[1]) / ART, w = 2 * Math.ceil(ground + 6);
-  return `<image class="osprite" ${box(w)} href="${legUrl(w, arms, rad(layerR(0)) / ART, ground, Math.PI / n)}"/>`;
+  return `<image class="osprite" ${box(w)} href="${legUrl(w, arms, rad(layerR(0)) / ART, ground)}"/>`;
 }
 let folding = -Infinity, drawn = 0;
 /** Ships jump from the middle of the ring in view: its gate folds up round them, and opens again. */
