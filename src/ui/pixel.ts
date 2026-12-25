@@ -9,7 +9,9 @@ import { bandAt, sealOf } from "../rules/climate.ts";
 import { CLIFF } from "../rules/data.ts";
 import { ui } from "./state.ts";
 import { $, svg } from "./util.ts";
-import { ringDetail } from "./camera.ts";
+import { cropTo } from "./cam.ts";
+import type { Crop } from "./cam.ts";
+import { ringDetail, ringInView } from "./camera.ts";
 import { makeWarp, TILE, warpGeo } from "./warp.ts";
 import type { Warp } from "./warp.ts";
 import type { Soldier } from "./war.ts";
@@ -808,6 +810,8 @@ export function pixelRing(blocks: Block[], colony: boolean, army: Soldier[] = []
 }
 
 let box = { w: 0, h: 0 }, measured = 0;
+/** The part of the ring's picture on the canvas (only what is on screen, zoomed in), and the picture's size it was cut from. */
+let crop: Crop | null = null, cropSize = 0;
 const measure = () => { box = { w: svg.clientWidth, h: svg.clientHeight }; measured = performance.now(); };
 window.addEventListener("resize", () => { measure(); shown = ""; draw(); });
 
@@ -827,17 +831,24 @@ function draw() {
   if (side <= 0) { box.w = 0; return; }
   // zoomed in, the ring is drawn at more pixels so its art stays crisp (the camera scales the canvas with the stage)
   const detail = ringDetail(), size = Math.min(1400 * detail, Math.round(side * (window.devicePixelRatio || 1) * detail));
+  // and only the part on screen: the whole ring at that sharpness is up to 3500 pixels square, dear to show at every frame
+  const seen = warp!.crops && detail > 1 ? ringInView(box.w, box.h) : null;
+  crop = seen ? cropTo(seen, size, cropSize === size ? crop : null) : { x: 0, y: 0, w: size, h: size };
+  cropSize = size;
   // nothing changed since the last picture: no work at all
-  const key = `${size}:${frame}:${light}:${current.ver}`;
+  const key = `${size}:${crop.x},${crop.y},${crop.w},${crop.h}:${frame}:${light}:${current.ver}`;
   if (key === shown) return;
   shown = key;
-  Object.assign(cv.style, { width: `${side}px`, height: `${side}px`, left: `${(box.w - side) / 2}px`, top: `${(box.h - side) / 2}px` });
+  // the part is put in place by a transform: the browser rounds a box to whole pixels, and the zoom would blow that up
+  const u = side / size, whole = crop.w === size && crop.h === size, left = (box.w - side) / 2, top = (box.h - side) / 2;
+  Object.assign(cv.style, whole ? { width: `${side}px`, height: `${side}px`, left: `${left}px`, top: `${top}px`, transform: "" }
+    : { width: `${crop.w}px`, height: `${crop.h}px`, left: "0", top: "0", transform: `translate(${left + crop.x * u}px, ${top + crop.y * u}px) scale(${u})` });
   if (coreOn) {
     const k = (2 * R0) / 1000, cs = side * k;
     Object.assign(coreCv!.style, { width: `${cs}px`, height: `${cs}px`, left: `${(box.w - cs) / 2}px`, top: `${(box.h - cs) / 2}px` });
     coreCv!.getContext("2d")!.putImageData(new ImageData(drawCore(frame, current.heat, current.body, current.taps, current.blocks.length), CORE_PX, CORE_PX), 0, 0);
   }
-  warp!.resize(size);
+  warp!.resize(size, crop);
   warp!.draw(drawStrip(current.blocks, frame, light, current.colony, current.army, current.dark, current.tethers, current.body, current.heat, current.glows, current.sites, current.climate), current.blocks.length, H);
 }
 

@@ -22,6 +22,30 @@ export function clampPan(c: Cam, side: number): Cam {
   return { z: c.z, x: clamp(c.x, -lim, lim), y: clamp(c.y, -lim, lim) };
 }
 
+/** A square-or-less part of a picture `size` pixels wide: its corner, width and height, in those pixels. */
+export interface Crop { x: number; y: number; w: number; h: number }
+/** The part of the view on screen under camera c, in fractions of the view's square (0..1 across it): `k` is the view's
+ *  whole scale (its own times the zoom), `side` its square and `w`, `h` the window it shows through, in screen pixels. */
+export function inView(c: Cam, k: number, side: number, w: number, h: number) {
+  const at = (px: number) => 0.5 + px / (k * side);
+  return { x0: at(-w / 2 - c.x), x1: at(w / 2 - c.x), y0: at(-h / 2 - c.y), y1: at(h / 2 - c.y) };
+}
+/** Room drawn round the part in view, as a share of it, so a short pan needs no new picture. */
+const ROOM = 0.15, GRID = 64;
+/** Which part of a picture `size` pixels wide to draw so that `v` is covered. Keeps `old` while it still covers it without
+ *  being far too big; the edges sit on a grid of 64 pixels so the canvas isn't resized at every step. */
+export function cropTo(v: ReturnType<typeof inView>, size: number, old: Crop | null): Crop {
+  const px = (t: number) => clamp(t, 0, 1) * size;
+  const [x0, x1, y0, y1] = [px(v.x0), px(v.x1), px(v.y0), px(v.y1)];
+  const span = (a: number, b: number): [number, number] => {
+    const room = (b - a) * ROOM, lo = Math.max(0, Math.floor((a - room) / GRID) * GRID);
+    return [lo, Math.max(1, Math.min(size, Math.ceil((b + room) / GRID) * GRID) - lo)];
+  };
+  const [x, w] = span(x0, x1), [y, h] = span(y0, y1);
+  if (old && old.x <= x0 && old.y <= y0 && old.x + old.w >= x1 && old.y + old.h >= y1 && old.w * old.h <= 1.5 * w * h) return old;
+  return { x, y, w, h };
+}
+
 /** Partway (t from 0 to 1) from a to b, eased out; zoom moves evenly in log space, so a big zoom doesn't rush its start. */
 export function between(a: Cam, b: Cam, t: number): Cam {
   const e = 1 - (1 - clamp(t, 0, 1)) ** 3;
