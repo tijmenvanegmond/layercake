@@ -291,6 +291,8 @@ image.orb { image-rendering: pixelated; pointer-events: none; }
 #system .ctx:hover { opacity: 1; }
 #planet-wrap.panning, #planet-wrap.panning * { cursor: grabbing !important; }
 #stage { touch-action: none; }
+/* dragged, the stage moves as one ready picture instead of being painted again at every step (only then: zooming in needs a fresh one) */
+#planet-wrap.panning #stage { will-change: translate; }
 #planet .rig text { pointer-events: none; }
 .ringline { margin: 4px 0 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .sys-planet .halo { fill: transparent; stroke: transparent; stroke-width: 2; }
@@ -565,7 +567,10 @@ table.market button.on { background: #5a2a2a; }
 
 /* ------------------------------------------------------------------ pixel ring (src/ui/pixel.ts): a canvas under the SVG */
 #pixels, #pixcore { position: absolute; pointer-events: none; image-rendering: pixelated; }
+#pixels { transform-origin: 0 0; }
 #planet.px .wedge path.hit { fill: transparent; stroke: none; }
+/* a wild block's tint would filter an empty shape: skip it unless the block shows something (a filter is dear zoomed in) */
+#planet.px .wedge.wild:not(.valid, .invalid, .nb, .scanwin, .scannew, .pending, .range) path.hit:not(.fog) { filter: none; }
 #planet.px .wedge.invalid { opacity: 1; }
 #planet.px .wedge.invalid path.hit { fill: #080a18; fill-opacity: .55; }
 #planet.px .wedge.valid path.hit { fill: #5fd38a; fill-opacity: .05; stroke: none; }

@@ -571,16 +571,20 @@ export function groupLoose<S extends NavySide>(g: Galaxy, side: S, ai: boolean):
   return organise(g, side, ai, "evasive") as S;
 }
 
+/** The planets where enemies of yours have warships or armed stations (kept per empire: every fleet in a list asks). */
+const foesOver = new WeakMap<Empire, Set<number>>();
+function enemyPlanets(e: Empire): Set<number> {
+  let s = foesOver.get(e);
+  if (!s) foesOver.set(e, s = new Set([...enemyShips(e), ...platformsOf(enemyColonies(e))].map(overPlanet)));
+  return s;
+}
+
 /** What one of your fleets is up to, for the outliner. */
 export type FleetStatus = "combat" | "moving" | "repairing" | "merging" | "idle" | "patrol" | "guard" | "blockade" | "attack";
 export function fleetStatus(e: Empire, id: number): FleetStatus {
   const f = fleetIn(e, id), ws = e.warships, ms = members(ws, id);
   if (!f || !ms.length) return "idle";
-  if (isParked(ms)) {
-    const p = overPlanet(ms[0]);
-    const foes: Unit[] = [...enemyShips(e), ...platformsOf(enemyColonies(e))];
-    if (foes.some((u) => overPlanet(u) === p)) return "combat";
-  }
+  if (isParked(ms) && enemyPlanets(e).has(overPlanet(ms[0]))) return "combat";
   if (f.repairing) return "repairing";
   const k = f.order.kind;
   if (k === "patrol" || k === "guard" || k === "blockade" || k === "attack") return k;

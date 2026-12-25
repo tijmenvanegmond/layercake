@@ -120,7 +120,7 @@ function step(now: number) {
       warFeedback(was, ui.empire);
       siegeFeedback(was, ui.empire);
     });
-    timed("render", () => afterShow(() => render())); // troops hidden while their pods come down appear once they land
+    if (showing()) afterShow(() => render()); // troops hidden while their pods come down appear once they land
     // your first colony ship arriving anywhere: go straight to it
     const settled = ui.empire.colonies.find((c) => !colonyOn(was, c.planet));
     if (settled && (ui.colony === null || (!colonyOn(ui.empire, ui.colony) && ui.foreign !== "wild") || settled.planet === ui.colony)) {
