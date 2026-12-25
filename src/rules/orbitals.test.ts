@@ -25,7 +25,7 @@ test("every upgrade chain is well formed: levels count up from a level-1 entry o
     assert.equal(below.level + 1, o.level, o.id);
     assert.deepEqual(below.layers, o.layers, `${o.id} sits where ${below.id} does`);
   }
-  assert.equal(new Set(ORBITALS.filter((o) => !o.from).map((o) => o.id)).size, 9, "the eight structures plus the orbital cannon");
+  assert.equal(new Set(ORBITALS.filter((o) => !o.from).map((o) => o.id)).size, 10, "the eight structures, the orbital cannon and a ring's jump strut");
 });
 
 test("orbitals upgrade in place: the slot keeps one id, the upgrade costs its step, scrapping refunds the whole chain", () => {

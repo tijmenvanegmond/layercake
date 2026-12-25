@@ -273,6 +273,8 @@ image.orb { image-rendering: pixelated; pointer-events: none; }
 .belt-rocks.b2 { stroke-width: 2; stroke-dasharray: 1 9 2 6; opacity: .5; }
 .belt:hover .belt-hit { stroke: #ffffff12; }
 .belt.sel .belt-hit { stroke: #7fa8ff22; }
+@keyframes jumpdot { 50% { fill: #ffae3a; transform: rotate(45deg) scale(.7); } }
+#system .jump-dot { fill: #6cc8f8; animation: jumpdot 1.6s steps(4) infinite; pointer-events: none; }
 #planet .spoke { stroke: #3a4258; stroke-width: 7; }
 #planet .hub { fill: #2a3044; stroke: #5a6478; stroke-width: 3; }
 #planet .hub-in { fill: #141826; stroke: #9fe0c8; stroke-width: 2; stroke-dasharray: 4 5; }
@@ -738,15 +740,9 @@ table.over-stats td:last-child { text-align: right; color: var(--gold); font-var
 .jump:hover .jump-gate { stroke: var(--gold); fill: #2c3256; }
 .jump-name { fill: #9db4ff; font-size: 12px; text-anchor: middle; pointer-events: none; paint-order: stroke; stroke: #0b0c18; stroke-width: 3px; }
 .jump.dim .jump-gate { stroke: #4a5280; } .jump.dim .jump-name { fill: #4a5280; }
-/* jump gates (src/ui/gates.ts): a pixel ring where one stands; a jump point with none is dashed */
-.gate-img { image-rendering: pixelated; pointer-events: none; }
-.jump:hover > .gate-img { filter: brightness(1.25); }
-/* a gate close up: the tesseract you can click through */
-.gate-view { cursor: default; } .gate-view:hover > .gate-img { filter: none; }
-.gate-door { fill: transparent; cursor: pointer; } .gate-door:hover { fill: #ffffff22; }
-.gate-to { font-size: 20px; }
-.who button.link { border: none; border-image: none; background: none; padding: 0; font-size: 13px; color: #9db4ff; cursor: pointer; }
-.who button.link:hover { color: #fff; text-decoration: underline; }
+/* jump gates: a pixel ring where one is built; a shut jump point (no gate at either end) is dashed */
+.gate-core { fill: #0b0c18; stroke: #9db4ff; stroke-width: 1; opacity: .9; }
+.jump:hover .gate-core { fill: #2c3256; }
 .jump.shut .jump-gate { stroke-dasharray: 3 3; fill: none; opacity: .7; }
 .ftl.shut { stroke-dasharray: 4 6; opacity: .45; }
 /* a jump drive charging (fleetart.ts chargeGlow): a dotted ring that turns and pulses */

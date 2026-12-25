@@ -27,8 +27,7 @@ import { checkWin, feedback, orderFeedback, reject } from "./feedback.ts";
 import { closeMenu, damageLine, menuAction, menuClick, menuEl, openMenu } from "./menu.ts";
 import { copyLog, ring, sfx, shake, toast, toastLog, toggleMute } from "./fx.ts";
 import { HOTKEYS, render, renderNewGame, TOOL_TEXT, toolKey } from "./render.ts";
-import { standing } from "./gates.ts";
-import { actionFor, clockRuns, gateOpen, resetEmpire, SIDE_TABS, rewind, rewindPoint, sameTarget, save, saveArt, ui, viewable } from "./state.ts";
+import { actionFor, clockRuns, resetEmpire, SIDE_TABS, rewind, rewindPoint, sameTarget, save, saveArt, ui, viewable } from "./state.ts";
 import { checkMove, checkRecruit, mergeStacks, muster, recruit, cancelRecruit, TROOP_BY_ID, musterSite, orderMove, setLevy, splitStack, standDown } from "../rules/ground.ts";
 import { moveHint, pickedStack } from "./ground.ts";
 import { checkProbeFly, checkProbeTo, flyProbe, landed, probeHeight, sendProbe, withColony } from "../rules/empire.ts";
@@ -545,7 +544,6 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.planet) { if (el.dataset.yardpick !== undefined) ui.tab = "fleets"; pickPlanet(Number(el.dataset.planet)); return; }
   else if (el.dataset.placeyard) { viewColony(Number(el.dataset.placeyard)); ui.tab = "colony"; pickTool({ kind: "orbital", id: "shipyard" }); }
   else if (el.dataset.colonize !== undefined && ui.selected !== null) colonize(ui.selected);
-  else if (el.dataset.gatethrough !== undefined) { gateThrough(Number(el.dataset.gatethrough)); sfx.click(); }
   else if (el.dataset.goto !== undefined) { viewColony(pid(ui.at, ui.selected!)); sfx.click(); }
   else if (el.dataset.builddrone) {
     const k = Number(el.dataset.builddrone), why = checkBuildDrone(ui.empire, k);
@@ -885,13 +883,9 @@ function minerRightClick(e: MouseEvent): boolean {
 }
 sysSvg.addEventListener("click", (e) => {
   if (clickMiner(e) || clickMyFleet(e) || goContext(e)) return;
-  if (gateOpen() !== null) { // close up at a gate: its light leads to the far end
-    if ((e.target as Element).closest("[data-gatethrough]")) { gateThrough(gateOpen()!); sfx.click(); render(); }
-    return;
-  }
-  // a jump point: a second click opens its gate, or without one goes on to the system it leads to
+  // a jump point: a second click goes through to the system it leads to
   const j = (e.target as Element).closest("[data-jump]");
-  if (j) { const n = Number(j.getAttribute("data-jump")); const key = `${ui.at}:${n}`; if (pickedJump !== key) { pickedJump = key; sfx.click(); render(); } else { pickedJump = null; if (!openGate(n)) goSystem(n); sfx.click(); render(); } return; }
+  if (j) { const n = Number(j.getAttribute("data-jump")); const key = `${ui.at}:${n}`; if (pickedJump !== key) { pickedJump = key; sfx.click(); render(); } else { pickedJump = null; if (ui.empire.known.includes(n)) showSystem(n); else { ui.view = "galaxy"; ui.gsel = n; } sfx.click(); render(); } return; }
   const g = (e.target as Element).closest("[data-planet]");
   pickedJump = null;
   if (!g) { ui.selected = null; render(); return; }
@@ -1023,24 +1017,9 @@ function cycleView() {
   }
   sfx.click();
 }
-/** A system's map, or the galaxy map with it picked while it is uncharted. */
-function goSystem(s: number) { if (ui.empire.known.includes(s)) showSystem(s); else { ui.view = "galaxy"; ui.gsel = s; } }
-/** Look at the gate (or the exit of one) at this system's jump point toward `n` close up; false if nothing stands there. */
-export function openGate(n: number): boolean {
-  if (!standing(ui.at, n)) return false;
-  closeMenu();
-  ui.selected = null; ui.gate = { at: ui.at, toward: n };
-  return true;
-}
-/** Through the gate in view, to look at the far end of it. */
-function gateThrough(n: number) {
-  const from = ui.at;
-  goSystem(n);
-  if (ui.view === "system") openGate(from);
-}
 export function showSystem(s: number) {
   closeMenu();
-  ui.view = "system"; ui.at = s; ui.gate = null;
+  ui.view = "system"; ui.at = s;
   ui.selected = ui.colony !== null && sysOf(ui.colony) === s ? idxOf(ui.colony) : null;
 }
 
@@ -1058,8 +1037,7 @@ function goUp() {
     if (ui.tool && ui.state.phase === "colony") ui.tool = null;
     else if (ui.colony !== null && (ui.state.phase === "colony" || ui.foreign)) showSystem(sysOf(ui.colony));
   } else if (ui.view === "system") {
-    if (gateOpen() !== null) showSystem(ui.at);
-    else if (ui.selected !== null) ui.selected = null; else { ui.view = "galaxy"; ui.gsel = ui.at; }
+    if (ui.selected !== null) ui.selected = null; else { ui.view = "galaxy"; ui.gsel = ui.at; }
   } else ui.gsel = null;
 }
 

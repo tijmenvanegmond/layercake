@@ -4,13 +4,12 @@
 // their AU, and every FTL lane ends at a jump point on the rim (NAV.jumpR), in the direction of the system it leads to.
 // A trip between systems is a chain of segments: out from the planet to the jump point, along the lane, across every
 // system on the way (jump point to jump point), and in from the last jump point to the planet. A trip inside a system
-// goes straight from orbit to orbit. A lane without a jump gate is a long flight between the stars; one with a gate has no flight
-// at all: the ship goes from the orbit outside the gate ring to the middle of it, and out from the middle of the ring at the
-// far end, half the lane's month each (galaxy.ts laneMonths). Times are in months; warships use them (rounded up), civilian ships keep their own
+// goes straight from orbit to orbit. A lane with a jump gate is crossed in a month, one without takes far longer (galaxy.ts
+// laneMonths). Times are in months; warships use them (rounded up), civilian ships keep their own
 // travel times and only borrow the shape to be drawn.
 import { NAV, SHIP_CLASSES } from "./data.ts";
 import type { ShipClass } from "./data.ts";
-import { gated, idxOf, laneMonths, pathBetween, sysOf } from "./galaxy.ts";
+import { idxOf, laneMonths, pathBetween, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 
 /** Log of the innermost and outermost orbits in a system (moons, belts and a ringworld come after the planets in the list). */
@@ -35,9 +34,8 @@ export function jumpAngle(g: Galaxy, s: number, n: number): number {
 
 /** Where a ship can be inside a system: over a planet (unknown: somewhere typical), or at a jump point. */
 export type NavPoint = { kind: "planet"; planet?: number } | { kind: "jump"; toward: number };
-/** One stretch of a trip: inside system `sys` from a to b, or along the lane between two systems (`sys` null). `gate`: through
- *  the ring at the jump point a (= b) of `sys`, "in" from its outside orbit to the middle or "out" the other way. */
-export interface Seg { sys: number | null; lane?: [number, number]; gate?: "in" | "out"; a: NavPoint; b: NavPoint; t0: number; t1: number }
+/** One stretch of a trip: inside system `sys` from a to b, or along the lane between two systems (`sys` null). */
+export interface Seg { sys: number | null; lane?: [number, number]; a: NavPoint; b: NavPoint; t0: number; t1: number }
 
 /** How much slower than a frigate these ships go (they keep together, at the slowest one's pace). */
 export const paceOf = (ships: readonly { cls?: ShipClass }[] = []) =>
@@ -61,11 +59,7 @@ export function navSegs(g: Galaxy, path: readonly number[], from?: number, to?: 
   const n = path.length;
   push({ sys: path[0], a: { kind: "planet", planet: from }, b: { kind: "jump", toward: path[1] } }, (NAV.jumpR - radius(g, from)) * perUnit * k);
   for (let i = 0; i < n - 1; i++) {
-    const here: NavPoint = { kind: "jump", toward: path[i + 1] }, there: NavPoint = { kind: "jump", toward: path[i] }, months = laneMonths(g, path[i], path[i + 1], hop);
-    if (gated(g, path[i], path[i + 1])) {
-      push({ sys: path[i], gate: "in", a: here, b: here }, months / 2);
-      push({ sys: path[i + 1], gate: "out", a: there, b: there }, months / 2);
-    } else push({ sys: null, lane: [path[i], path[i + 1]], a: here, b: there }, months);
+    push({ sys: null, lane: [path[i], path[i + 1]], a: { kind: "jump", toward: path[i + 1] }, b: { kind: "jump", toward: path[i] } }, laneMonths(g, path[i], path[i + 1], hop));
     if (i + 1 < n - 1) {
       const s = path[i + 1], chord = 2 * NAV.jumpR * Math.sin(angleGap(jumpAngle(g, s, path[i]), jumpAngle(g, s, path[i + 2])) / 2);
       push({ sys: s, a: { kind: "jump", toward: path[i] }, b: { kind: "jump", toward: path[i + 2] } }, chord * perUnit * k);
@@ -105,6 +99,6 @@ export function reroute(g: Galaxy, was: Trip, to: number, dest: number | undefin
   const lane = here.seg.lane, on = was.path.indexOf(lane ? lane[1] : here.seg.sys!);
   const ahead = trip([...was.path.slice(0, on), ...pathBetween(g, was.path[on], to, [], perHop)], was.from, () => now);
   if (!lane) return ahead;
-  const back = trip([lane[1], ...pathBetween(g, lane[0], to, [], perHop)], undefined, (p) => p.segs[1].t0 + (1 - here.f) * laneMonths(g, lane[1], lane[0], perHop));
+  const back = trip([lane[1], ...pathBetween(g, lane[0], to, [], perHop)], undefined, (p) => p.segs[1].t0 + (1 - here.f) * (p.segs[1].t1 - p.segs[1].t0));
   return back.arrive < ahead.arrive ? back : ahead;
 }

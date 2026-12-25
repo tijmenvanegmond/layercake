@@ -1,7 +1,7 @@
 // A simple greedy planner that plays one planet game with the same check/apply as the player.
 // Used by rival factions, and by the smoke test that proves fresh planets are playable.
 import { shiftSoon } from "./climate.ts";
-import { BUILDINGS, CITY_FOCI, CLIMATE, CORE, DISTRICTS, FLIGHT, FREIGHT, HAPPY, LEVELS, MARKET, ORBITALS, POP, RECRUIT, TECHS, TERRAIN_ACTIONS } from "./data.ts";
+import { BUILDINGS, CITY_FOCI, CLIMATE, CORE, DISTRICTS, FLIGHT, FREIGHT, HAPPY, LEVELS, MARKET, ORBITALS, POP, RECRUIT, STRUT, TECHS, TERRAIN_ACTIONS } from "./data.ts";
 import { freeSlot, SLOTS, apply, bodyOfClass, builders, BUILDING_BY_ID, DISTRICT_BY_ID, FOCUS_BY_ID, ORBITAL_BY_ID, buildingsOn, check, countOrbital, orbitals, costOf, economy, freeSurface, heatOf, hoverOver, isMilitary, launchCapacity, levelOf, DEPOT_GOODS, linksAt, maxLevelOf, orbitLinkChange, order, picksSpec, planOf, setLift, setPlan, setPower, specialized, unlocksOf, hasBuilding, hasDeposit } from "./engine.ts";
 import type { Economy } from "./engine.ts";
 import type { Action, Block, GameState, Mult, Output, Resource, TroopId, Yield } from "./types.ts";
@@ -404,6 +404,14 @@ export function aiRefinery(s: GameState): GameState {
   const oil = (k: number) => [k - 1, k + 1].filter((j) => { const b = s.blocks[(j + s.blocks.length) % s.blocks.length]; return !b.holder && hasBuilding(b, "oil_rig"); }).length;
   const block = spots.sort((a, b) => oil(b) - oil(a))[0];
   return block === undefined ? s : order(s, { kind: "building", id: "fuel_refinery", block });
+}
+
+/** The next Jump Strut on a ring habitat (jump.ts), one at a time up to STRUT.ai: a rival at odds with somebody wants them. */
+export function aiStruts(s: GameState): GameState {
+  if (s.phase !== "colony" || bodyOfClass(s.planetClass) !== "ring" || countOrbital(s, "strut") >= STRUT.ai) return s;
+  if (s.queue.some((o) => o.action.kind === "orbital" && o.action.id === "strut")) return s;
+  const block = s.blocks.findIndex((_, i) => !check(s, { kind: "orbital", id: "strut", block: i, layer: 0 }));
+  return block < 0 ? s : order(s, { kind: "orbital", id: "strut", block, layer: 0 });
 }
 
 // ------------------------------------------------------------------ trade

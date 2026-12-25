@@ -87,7 +87,7 @@ export const evenSize = (size: number, min = MIN_BLOCKS, max = MAX_BLOCKS) => {
 export const bodyOfClass = (planetClass: string): Body => PLANET_CLASSES.find((c) => c.id === planetClass)?.body ?? "planet";
 export const bodyOf = (s: Pick<GameState, "planetClass">): BodyDef => BODIES[bodyOfClass(s.planetClass)];
 /** Can this orbital go in this layer here? (A ring habitat takes no elevators: its spin launches for free.) */
-export const fitsLayer = (s: Pick<GameState, "planetClass">, o: OrbitalDef, layer: number) => o.layers.includes(layer as Layer) && !(bodyOf(s).hull && o.grounded);
+export const fitsLayer = (s: Pick<GameState, "planetClass">, o: OrbitalDef, layer: number) => o.layers.includes(layer as Layer) && !(bodyOf(s).hull ? o.grounded : o.ringOnly);
 /** The colony's own small yield (more on a ringworld, lit from the hub). */
 export function baseYield(s: Pick<GameState, "planetClass">): Partial<Record<Output, number>> {
   const out: Partial<Record<Output, number>> = { ...BASE_YIELD };

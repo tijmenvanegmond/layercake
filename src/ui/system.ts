@@ -1,12 +1,11 @@
 // The system map: the star, orbits and planets, and the side panel for picking a world.
-import { allSides, checkSend, colonyOn, knowsJump, landed, systemOrbit, RIVAL_BY_ID, rivalOn, routeThroughput, shipFor, spareShips } from "../rules/empire.ts";
+import { allSides, checkSend, colonyOn, knowsJump, landed, systemOrbit, RIVAL_BY_ID, rivalOn, routeThroughput, shipFor, spareShips, strutReach } from "../rules/empire.ts";
 import { deliveriesTo, docked, holdAt, hullDef, hullsAt, newestHull, outdated, routeMonths, routeStatus } from "../rules/logistics.ts";
 import type { Route } from "../rules/logistics.ts";
 import { haulerName } from "./haulers.ts";
 import { hostOf, quote } from "../rules/trade.ts";
 import { fleetsPanel, forcesPanel, systemPlan } from "./command.ts";
-import { gatePanel, gateScene, jumpPoints } from "./gates.ts";
-import { renderMovers } from "./movers.ts";
+import { jumpPoints, renderMovers } from "./movers.ts";
 import { shipTo } from "./fleet.ts";
 import { fleetTime, overPlanet } from "../rules/war.ts";
 import { FREIGHT, STARS, SYSTEM } from "../rules/data.ts";
@@ -15,7 +14,7 @@ import { idxOf, laneNeighbours, pid, planetOf, sysOf } from "../rules/galaxy.ts"
 import { orbitSpan } from "../rules/nav.ts";
 import { CLASS_BY_ID, LIFTABLE, shownGoods, TERRAIN_BY_ID } from "../rules/engine.ts";
 import type { GameState, Resource, SystemPlanet } from "../rules/types.ts";
-import { gateOpen, ui, viewable } from "./state.ts";
+import { ui, viewable } from "./state.ts";
 import type { SideTab } from "./state.ts";
 import { cams, moving } from "./camera.ts";
 import { beltPanel, beltShips } from "./bodies.ts";
@@ -68,13 +67,7 @@ const openHint = (k: number) =>
   k === ui.selected && (colonyOn(ui.empire, pid(ui.at, k)) || viewable(ui.sys.planets[k])) ? ". Click again to go in" : "";
 
 export function renderSystem() {
-  const star = STAR_BY_ID[ui.sys.star], gate = gateOpen();
-  if (gate !== null) { // close up at one of its jump gates
-    sysSvg.innerHTML = `<defs><radialGradient id="gsun"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="${star.color}"/><stop offset="1" stop-color="${star.color}" stop-opacity="0"/></radialGradient></defs>`
-      + gateScene(ui.at, gate) + `<g id="smovers"></g>`;
-    renderMovers();
-    return;
-  }
+  const star = STAR_BY_ID[ui.sys.star];
   const lum = Math.sqrt(star.luminosity);
   const [z0, z1] = [auR(SYSTEM.temperate[0] * lum), auR(SYSTEM.temperate[1] * lum)];
   let out = `<defs><radialGradient id="sun"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="${star.color}"/><stop offset="1" stop-color="${star.color}" stop-opacity="0"/></radialGradient>`
@@ -119,6 +112,8 @@ function ownerRing(ids: string[], r: number) {
   }).join("");
 }
 const ownerText = (ids: string[]) => (ids.length ? ` · ${ids.map((id) => (id === "player" ? "yours" : RIVAL_BY_ID[id]?.name ?? id)).join(" + ")}` : "");
+/** Do ships jump from the middle of this ring (jump.ts)? */
+const jumpPoint = (planet: number) => allSides(ui.empire).some((f) => f.colonies.some((c) => c.planet === planet && strutReach(c.state) > 0));
 /** One body on the map, drawn at 0,0 (placeBodies moves it round its orbit): its pixel picture lit from the star,
  *  a ring in the colours of whoever lives there, its name, and the paths of its moons. */
 function bodySvg(p: SystemPlanet, k: number) {
@@ -129,6 +124,7 @@ function bodySvg(p: SystemPlanet, k: number) {
   return `<g class="${cls}" data-planet="${k}" data-body="${k}" data-lived="${ids.length ? 1 : 0}">${paths}`
     + `<circle class="halo" r="${f1(r + (p.parent !== undefined ? 5 : 9) * K)}"/>${ownerRing(ids, r + 3.5 * K)}`
     + `<image class="orb" x="${f1(-r)}" y="${f1(-r)}" width="${f1(2 * r)}" height="${f1(2 * r)}"/>`
+    + (p.kind === "ring" && jumpPoint(pid(ui.at, k)) ? `<rect class="jump-dot" x="-2.5" y="-2.5" width="5" height="5"/>` : "")
     + `<text class="body-name" y="${f1(r + (p.parent !== undefined ? 5 : 9) * K + 14 * K)}" font-size="${f1((p.parent !== undefined ? 11 : 14) * K)}"${name ? ` style="fill:${name}"` : ""}>${p.name}</text>`
     + debrisArt(pid(ui.at, k), 0, 0, r)
     + `<title>${p.name}: ${className(p)}${sizeText(p)}${ownerText(ids)}${openHint(k)}${debrisOf(pid(ui.at, k)) ? " · debris field" : ""}</title></g>`;
@@ -319,9 +315,7 @@ export function renderSystemSide() {
   setHtml("logistics", systemOrbitLine(ui.at) + (ours !== null ? freightPanel(ours) : ""));
   let html = "";
   const p = ui.selected !== null ? ui.sys.planets[ui.selected] : null;
-  const gate = gateOpen();
-  if (gate !== null) html = gatePanel(ui.at, gate);
-  else if (!p) html = ui.empire.colonies.length ? `<h3>${ui.sys.name}</h3>${whosHere()}`
+  if (!p) html = ui.empire.colonies.length ? `<h3>${ui.sys.name}</h3>${whosHere()}`
     : `<h3>Pick a world</h3><div>Your colony ship waits at ${ui.sys.name}. Click a planet to look at it, then send the ship. Temperate worlds (inside the faint green band) are the easiest start; hot and cold ones have harsher terrain and richer ore.</div>`;
   else {
     const k = ui.selected!, id = pid(ui.at, k);

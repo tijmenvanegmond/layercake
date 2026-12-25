@@ -6,8 +6,7 @@ import { bodyOfClass } from "../rules/engine.ts";
 import { between, clampPan, MAX_ZOOM, REST } from "./cam.ts";
 import type { Cam, View } from "./cam.ts";
 import { systemXY } from "./galaxy.ts";
-import { jumpXY, MAP_R, VIEW_R } from "./gates.ts";
-import { gateOpen, ui } from "./state.ts";
+import { ui } from "./state.ts";
 import { planetPos, drawnR } from "./system.ts";
 import { $, ringZoom } from "./util.ts";
 
@@ -70,7 +69,7 @@ function step(now: number) {
   if (anim) requestAnimationFrame(step);
 }
 
-const keyOf = () => (ui.view === "planet" ? `planet:${ui.colony}` : ui.view === "system" ? `system:${ui.at}${gateOpen() === null ? "" : `:${gateOpen()}`}` : "galaxy");
+const keyOf = () => (ui.view === "planet" ? `planet:${ui.colony}` : ui.view === "system" ? `system:${ui.at}` : "galaxy");
 let shown = "";
 const LEVEL: Record<View, number> = { galaxy: 0, system: 1, planet: 2 };
 /** How big the inner view's subject is in its own units: a ring's outer orbit, a system's outer edge. */
@@ -103,11 +102,6 @@ export function syncCamera() {
       const [x, y] = onScreen(pv, at.u, old, side), r = at.r * baseOf(pv) * old.z;
       from = { z: Math.max(0.03, Math.min(0.9, r / (SUBJECT[nv] * baseOf(nv)))), x, y };
     }
-  } else if (nv === "system" && pv === "system" && prevId === ui.at) {
-    // to a gate from the map of its system (the ring grows from where it stands), or back
-    const n = gateOpen(), g = prev.split(":")[2], at = jumpXY(ui.at, n ?? Number(g)), k = MAP_R / VIEW_R;
-    if (n !== null && g === undefined) { const [x, y] = onScreen(pv, at, old, side); from = { z: k * old.z, x, y }; }
-    else if (n === null) { const z = Math.min(8, 1 / k), [x, y] = onScreen(nv, at, { z, x: 0, y: 0 }, side); from = { z, x: -x, y: -y }; }
   } else if (LEVEL[nv] < LEVEL[pv] && prevId !== null) {
     // out: start zoomed in on where the old view sits in the new one, as big as it was
     const at = anchorOut(pv, nv, prevId);

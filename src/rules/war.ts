@@ -60,6 +60,8 @@ export interface Warship {
   flying?: true;
   from?: number;
   jump?: true;
+  /** That jump starts in the middle of the ring habitat it is over, on its struts, without fuel. */
+  mid?: true;
   /** The fleet it belongs to (navy.ts), and whether it is still on its way to join it. */
   fleet?: number;
   joining?: boolean;
@@ -214,7 +216,7 @@ export const tripOf = (w: Warship): Trip => ({ path: w.path?.length ? w.path : [
 /** Call off a trip: a ship still in orbit stays there. One already on its way flies on (steerShips turns it round). */
 export function stayPut(w: Warship): Warship {
   if (w.flying) return w;
-  const { to: _t, depart: _d, arrive: _a, path: _p, dest: _de, destLayer: _l, jump: _j, ...rest } = w;
+  const { to: _t, depart: _d, arrive: _a, path: _p, dest: _de, destLayer: _l, jump: _j, mid: _m, ...rest } = w;
   return rest;
 }
 /** Ships that set off last month leave orbit once this month's battles are fought: nobody slips away from under the guns. */

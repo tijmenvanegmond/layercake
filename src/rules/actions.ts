@@ -293,6 +293,7 @@ export function check(state: GameState, a: Action): string | null {
     // over your own block, or over the block opposite yours when nobody holds it
     if (!b.owned && (b.holder || !mate.owned)) return b.holder ? "Another faction holds the block below" : `Hold this block or block ${mateOf(n, a.block) + 1} opposite it`;
     if (o.onDistrict && (!b.owned || b.holder || b.district !== o.onDistrict)) return `${o.name} stands over a ${DISTRICT_BY_ID[o.onDistrict].name.toLowerCase()} district you hold`;
+    if (o.ringOnly && !bodyOf(state).hull) return `${o.name}s only fit a ring habitat`;
     if (bodyOf(state).hull && o.grounded) return "No elevators on a ring: launches are free";
     if (!o.layers.includes(a.layer)) return `${o.name} goes in ${o.layers.map((l) => LAYERS[l].name.toLowerCase()).join(" or ")}`;
     const here = state.orbit[a.block][a.layer];

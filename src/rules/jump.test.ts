@@ -1,11 +1,14 @@
 // Jump fuel tests: who may jump, what it burns, freighters that jump for the starving, and rivals that jump.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { JUMP, SHIP_CLASSES } from "./data.ts";
+import { JUMP, SHIP_CLASSES, STRUT } from "./data.ts";
 import { colonyOn, declareWar, tickEmpire, withColony } from "./empire.ts";
 import type { Empire, Rival } from "./empire.ts";
 import { laneNeighbours, pid, sysOf, travelTime } from "./galaxy.ts";
-import { charge, checkJump, fuelIn, jumpFleet, jumpFuel, lanesApart } from "./jump.ts";
+import { aiStruts } from "./ai.ts";
+import { check } from "./engine.ts";
+import { charge, checkJump, fuelIn, jumpFleet, jumpFuel, jumpReady, lanesApart, strutReach } from "./jump.ts";
+import type { GameState } from "./types.ts";
 import { asksOf, convoys, dispatch, hullWhere, newHull } from "./logistics.ts";
 import { groupLoose, sendFleet } from "./navy.ts";
 import { richColony, withShipyard } from "./testkit.ts";
@@ -97,4 +100,54 @@ test("a rival at war with the Jump Drive makes fuel, and jumps its army in witho
 test("charging ships over one world leaves the rest alone", () => {
   const { e, a, near } = fleetAt(), x = withFuel(e, a, 20), out = charge(x, x.warships.slice(0, 1), pid(near, 0), x.month, x.galaxy);
   assert.deepEqual(out.warships.map((w) => !!w.jump), [true, false]);
+});
+
+/** The colony as a ring habitat of 12 segments with this many struts in its inner orbit, and power for them. */
+const asRing = (s: GameState, struts: number): GameState => ({ ...s, planetClass: "ring_habitat", techs: [...new Set([...s.techs, JUMP.tech])], charge: 0,
+  blocks: s.blocks.slice(0, 12).map((b) => ({ ...b, owned: true, holder: undefined })),
+  orbit: s.blocks.slice(0, 12).map((_, i) => [i < struts ? "strut" : null, i < 8 ? "solar3" : null]) });
+
+test("jump struts only fit the inner orbit of a ring habitat", () => {
+  const { e, a } = fleetAt(), s = colonyOn(e, a)!.state, ring = { ...asRing(s, 0), orbitStock: { ...s.orbitStock, alloys: 500, minerals: 500 } };
+  assert.match(check({ ...s, techs: [...s.techs, JUMP.tech] }, { kind: "orbital", id: "strut", block: 0, layer: 0 })!, /only fit a ring habitat/);
+  assert.equal(check(ring, { kind: "orbital", id: "strut", block: 0, layer: 0 }), null);
+  assert.ok(check(ring, { kind: "orbital", id: "strut", block: 9, layer: 1 }));
+  assert.match(check({ ...ring, techs: [] }, { kind: "orbital", id: "strut", block: 0, layer: 0 })!, /Jump Drive/);
+});
+
+test("enough struts open the middle of a ring: ships over it jump as far as they reach, without fuel", () => {
+  const { e: e0, a, near, far, fleet, home } = fleetAt(), s = colonyOn(e0, a)!.state;
+  const ring = (n: number, extra: Partial<GameState> = {}) => withColony(e0, a, { ...asRing(s, n), orbitStock: { ...s.orbitStock, fuel: 0 }, ...extra });
+  const reach = (n: number, extra: Partial<GameState> = {}) => strutReach(colonyOn(ring(n, extra), a)!.state);
+  assert.deepEqual([STRUT.min - 1, STRUT.min, STRUT.min + 1, STRUT.min + 2].map((n) => reach(n)), [0, 2, 2, 3]);
+  assert.equal(checkJump(ring(4), fleet, far), null);
+  assert.match(checkJump(ring(3), fleet, near)!, /jump fuel/, "too few struts: only on fuel");
+  const beyond = e0.galaxy.systems.findIndex((_, t) => lanesApart(e0.galaxy, home, t) === 3);
+  assert.match(checkJump({ ...ring(4), known: [home, beyond] }, fleet, beyond)!, /struts reach 2 lanes, this is 3/);
+  let e = jumpFleet(ring(4, { orbitStock: { ...s.orbitStock, fuel: 30 } }), fleet, far, pid(far, 0));
+  assert.equal(fuelIn(e.colonies, home), 30, "no fuel burnt");
+  assert.ok(e.warships.every((w) => w.jump && w.mid));
+  for (let m = 0; m <= JUMP.charge; m++) e = tickEmpire(e);
+  assert.ok(e.warships.every((w) => w.at === far && !w.jump && !w.mid), "there");
+  assert.match(checkJump({ ...e, known: [home, far] }, fleet, home)!, /jump fuel/, "the way back is on its own");
+  // an enemy beside a strut switches it off, and so does a lack of power: the way is shut
+  assert.equal(reach(4, { occupied: ["0-0"] }), 0);
+  assert.equal(reach(4, { orbit: s.blocks.slice(0, 12).map((_, i) => [i < 4 ? "strut" : null, null]), blocks: asRing(s, 0).blocks.map((b) => ({ ...b, district: undefined, building: undefined, building2: undefined })) as never }), 0);
+});
+
+test("ships over another world of the system don't jump from the ring", () => {
+  const { e, a, near, fleet } = fleetAt(), x = withColony(e, a, asRing(colonyOn(e, a)!.state, 4)), there = pid(sysOf(a), (a % 100) + 1);
+  assert.match(checkJump({ ...x, warships: x.warships.map((w) => ({ ...w, planet: there })) }, fleet, near)!, /jump fuel/);
+});
+
+test("a rival puts struts on its ring, and then its army can jump without fuel", () => {
+  const { e, a, far } = fleetAt(), s0 = colonyOn(e, a)!.state;
+  let s = asRing({ ...s0, orbitStock: { ...s0.orbitStock, alloys: 5000, minerals: 5000, fuel: 0 } }, 0);
+  s = aiStruts(s);
+  assert.equal(s.queue.filter((o) => o.action.kind === "orbital" && o.action.id === "strut").length, 1);
+  assert.equal(aiStruts(s), s, "one at a time");
+  assert.equal(aiStruts(s0), s0, "nothing on a planet");
+  const cols = (n: number) => [{ planet: a, state: asRing({ ...s0, orbitStock: { ...s0.orbitStock, fuel: 0 } }, n) }];
+  assert.equal(jumpReady(e.galaxy, cols(3), [far]), false);
+  assert.equal(jumpReady(e.galaxy, cols(4), [far]), true);
 });

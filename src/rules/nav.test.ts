@@ -55,9 +55,8 @@ test("navSegs: a trip across systems is planet -> jump, lanes and crossings, jum
   const { segs, total } = navSegs(g, p, pid(0, 0), pid(4, 0));
   assert.deepEqual(segs[0].a, { kind: "planet", planet: pid(0, 0) });
   assert.equal(segs.at(-1)!.b.kind, "planet");
-  assert.deepEqual(segs.filter((s) => s.gate).map((s) => [s.sys, s.gate]), p.slice(1).flatMap((n, i) => [[p[i], "in"], [n, "out"]]), "through the ring at both ends of every hop");
-  assert.ok(segs.every((s) => s.sys !== null), "with a gate nobody flies between the stars");
-  assert.equal(segs.filter((s) => !s.gate && s.a.kind === "jump" && s.b.kind === "jump").length, p.length - 2, "one crossing per system on the way");
+  assert.equal(segs.filter((s) => s.sys === null).length, p.length - 1, "one lane per hop");
+  assert.equal(segs.filter((s) => s.sys !== null && s.a.kind === "jump" && s.b.kind === "jump").length, p.length - 2, "one crossing per system on the way");
   for (let i = 1; i < segs.length; i++) assert.equal(segs[i].t0, segs[i - 1].t1);
   assert.equal(segs.at(-1)!.t1, total);
   assert.deepEqual(navSegs(g, []), { segs: [], total: 0 });
@@ -97,20 +96,6 @@ test("the quickest way takes the gates, even the long way round", () => {
   const p = pathBetween(g2, 1, 0);
   assert.ok(p.length > 2, "a dozen gates beat one lane without");
   assert.deepEqual(pathBetween(g2, 0, 1), [0, 1], "there is none that way");
-});
-
-test("gates: going through takes the lane's month, half in each ring, and without one the lane is flown", () => {
-  const bare = generateGalaxy(5), [a, b] = bare.lanes[0], one = { ...bare, gates: [{ sys: a, toward: b, by: "player" }] };
-  const out = navSegs(one, [a, b], pid(a, 0), pid(b, 0)).segs, back = navSegs(one, [b, a], pid(b, 0), pid(a, 0)).segs;
-  assert.deepEqual(out.map((s) => [s.sys, s.gate]), [[a, undefined], [a, "in"], [b, "out"], [b, undefined]]);
-  assert.ok(Math.abs(out[2].t1 - out[1].t0 - laneMonths(one, a, b, 1.5)) < 1e-9);
-  assert.deepEqual(out[1].a, { kind: "jump", toward: b });
-  assert.deepEqual(out[2].a, { kind: "jump", toward: a }, "it comes out at the jump point that leads back");
-  assert.deepEqual(back.map((s) => [s.sys, s.gate]), [[b, undefined], [null, undefined], [a, undefined]], "one-way: the far end's exit takes nobody in");
-  // a fleet still in the first ring can turn back to a world of its own system
-  const plan = navSegs(one, [a, b], pid(a, 0), pid(b, 0)), months = navMonths(plan.total, false), month = plan.segs[1].t0 / plan.total * months + 0.05;
-  const home = reroute(one, { path: [a, b], from: pid(a, 0), dest: pid(b, 0), depart: 0, arrive: months }, a, pid(a, 0), [], month);
-  assert.deepEqual(home.path, [a]);
 });
 
 test("reroute: ships turn from where they are: back along a lane they just entered, on along one they are nearly out of", () => {

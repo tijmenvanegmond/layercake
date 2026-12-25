@@ -668,11 +668,12 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - My calls (reversible): gates cost no fuel, a jump can't be intercepted (only shot at while it charges), jumping inside a system isn't a thing, stopping a charging jump loses the fuel.
 - Saves (v43): everything on its way arrives in the month it would have.
 
-## Jump gates are ringworlds round a tesseract (2026-12-24)
-- Tijmen: "make the jump gate structures, maybe special building free ringworld? Were ships must travel trough it (from out side orbit to inside, to the other gateway point."
-- A gate is now a ringworld at the jump point, with the land of a ring habitat and no buildings, and a tesseract turning in the middle. It has a ring's normal inner and outer orbit. Every ship (yours, rivals', freighters) comes to the outer orbit, flies over the ring from wherever it is, and jumps from the inner orbit to the inner orbit of the ring at the far end (Tijmen: "orbits should be normal ring orbits, the ships jump from inner orbit to other inner orbit").
-- Click a picked gate (or zoom into it) to look at it close up: the ships going through, who comes next, and a click on the tesseract shows the far end. While a shipyard builds one you see the ring close.
-- The look: Tijmen picked a cube in a cube, "but maybe a tesseract. Also the ring should be a ringworld", after a crown of teeth, a violet swirl, accelerators, a machine-held glow and wormholes. The tesseract turns through the fourth dimension, so its hot inner cube comes out through the cold outer one.
-- My calls (reversible): same price, still one month and free, still one-way. The far end without a gate has a small exit (four buoys): ships come out there, none go in, and a gate built there makes the lane two-way.
-- Saves: nothing to convert, old gates are rings right away and ships under way keep their months.
-- Not yet: holding, blockading or capturing a gate.
+## Jump struts on ring worlds (2026-12-25)
+- Tijmen, after trying jump gates as rings of their own: "a good experimentation, what if instead its a ring world and you jump-gate truts in inner orbit alowing for ships in the middle to do long jumps". Gates went back to what they were.
+- A Jump Strut is an orbital for a ring habitat's inner orbit (Jump Drive). From four working struts on, your ships over the ring jump from its middle without fuel, one lane far for every two struts. A longer reach takes a bigger ring.
+- Tijmen's pick: they come out in any charted system in reach. The way back is on its own: fly, gates or fuel.
+- Each way to travel has its use: a gate serves one lane, one way, cheap and early, for everyone and all freight; jump fuel goes from anywhere to anywhere at a price per ship and lane; a ring is dear and stays where it is, but then whole fleets leave for free, for you alone.
+- In the middle turns the tesseract Tijmen picked for the gates ("B. But maybe a tesseract"), held by an arm from every strut. Ships wait round it for a month and streak off toward where they go.
+- An occupied strut, or one without power, doesn't count, so warships beside your struts shut the way. Rivals put up struts on their rings once they are at odds with somebody.
+- My calls (reversible): 120 alloys and 60 minerals a strut, 2 power each; ships already charging still go when a strut fails; freighters don't use it.
+- No save change.
