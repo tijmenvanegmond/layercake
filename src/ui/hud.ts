@@ -54,6 +54,6 @@ export function renderHelp() {
   el.hidden = !ui.help;
   if (!ui.help) return;
   setHtml("help", `<h3>Keys</h3><table class="keys">${KEYS.map(([k, v]) => `<tr><td><kbd>${k}</kbd></td><td>${v}</td></tr>`).join("")}</table>`
-    + `<h3>Mouse</h3><table class="keys"><tr><td>Click</td><td>a block or orbit slot: what can go there</td></tr><tr><td>Right-click</td><td>drop the tool; with a fleet, army or miner picked (Fleets and Forces tabs, W and E): send it to a system, planet or orbit layer, or attack an enemy fleet</td></tr><tr><td>Click again</td><td>on a picked planet or system: open it</td></tr><tr><td>Wheel, pinch, + -</td><td>zoom; keep going past the limit to go a level in or out</td></tr><tr><td>Drag</td><td>pan</td></tr><tr><td>Faint things behind</td><td>the star, planet or neighbours there: click to go</td></tr></table>`
+    + `<h3>Mouse</h3><table class="keys"><tr><td>Click</td><td>a block or orbit slot: what can go there</td></tr><tr><td>Right-click</td><td>drop the tool; with a fleet, army or miner picked (Fleets and Forces tabs, W and E): send it to a system, planet or orbit layer, attack an enemy fleet, or escort a ship of yours</td></tr><tr><td>Click again</td><td>on a picked planet or system: open it</td></tr><tr><td>Wheel, pinch, + -</td><td>zoom; keep going past the limit to go a level in or out</td></tr><tr><td>Drag</td><td>pan</td></tr><tr><td>Faint things behind</td><td>the star, planet or neighbours there: click to go</td></tr></table>`
     + `<button data-help class="big">Got it</button>`);
 }

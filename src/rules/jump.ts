@@ -17,7 +17,7 @@ import { laneNeighbours, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import { berth } from "./berths.ts";
 import { members } from "./navy.ts";
-import { anchorIn, flying, jumping, jumpShips } from "./war.ts";
+import { anchorIn, flying, jumping, jumpShips, stayPut } from "./war.ts";
 import type { Warship } from "./war.ts";
 
 /** Lanes between two systems the shortest way, whether gates stand on them or not. */
@@ -48,8 +48,9 @@ export const jumpReady = (g: Galaxy, colonies: Colony[], to: Iterable<number>) =
   && [...new Set(colonies.filter(landed).map((c) => sysOf(c.planet)))].some((a) => fuelIn(colonies, a) >= JUMP.army * Math.min(...[...to].map((b) => lanesApart(g, a, b))));
 
 /** Why a fleet can't jump to a system, or null. */
-export function checkJump(e: Empire, fleet: number, to: number): string | null {
-  const ships = members(e.warships, fleet);
+export const checkJump = (e: Empire, fleet: number, to: number): string | null => checkJumpOf(e, members(e.warships, fleet), to);
+/** Why these ships (in orbit together) can't jump to a system, or null. */
+export function checkJumpOf(e: Empire, ships: readonly Warship[], to: number): string | null {
   if (!ships.length) return "No such fleet";
   if (!knowsJump(e)) return "Research the Jump Drive first";
   if (!e.known.includes(to)) return "Survey that system first";
@@ -67,6 +68,14 @@ export function jumpFleet(e: Empire, fleet: number, to: number, planet?: number)
   const ships = members(e.warships, fleet), dest = planet ?? anchorIn(to, e.colonies, e.rivals.filter((r) => r.war).flatMap((r) => r.colonies));
   const navy = e.navy.map((f) => (f.id === fleet ? { ...f, order: { kind: "hold" as const }, repairing: false, route: undefined, aim: undefined } : f));
   return berth({ ...e, navy, ...charge(e, ships, dest, e.month, e.galaxy) });
+}
+/** A ship in no fleet (a mining ship, a drone) that set course for another system jumps there instead, if it can. */
+export function jumpAlone(e: Empire, id: number): Empire {
+  const w = e.warships.find((x) => x.id === id);
+  if (!w || !jumping(w) || w.jump || w.to === w.at || w.dest === undefined) return e;
+  const still = stayPut(w), why = checkJumpOf(e, [still], w.to!);
+  if (why) throw new Error(why);
+  return { ...e, ...charge({ colonies: e.colonies, warships: e.warships.map((x) => (x === w ? still : x)) }, [still], w.dest, e.month, e.galaxy) };
 }
 /** These ships (over one planet, with the fuel at hand) charge up and jump to `planet`: the side's ships and colonies after. */
 export function charge(f: { colonies: Colony[]; warships: Warship[] }, ships: readonly Warship[], planet: number, month: number, g: Galaxy): { warships: Warship[]; colonies: Colony[] } {

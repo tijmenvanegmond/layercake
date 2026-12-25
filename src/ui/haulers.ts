@@ -50,6 +50,7 @@ export const legPath = (x: Hauler) => (x.at.to === undefined || sysOf(x.at.to) =
 export function haulerLine(x: Hauler): string {
   const e = ui.empire, mine = x.side === "player";
   if (x.at.to === undefined) {
+    if (x.at.left) return `raided, in repairs at ${pname(x.at.planet)} for ${x.at.left} mo`;
     const stuck = mine ? e.routes.filter((r) => r.from === x.h.home).map((r) => ({ r, st: routeStatus(e, r) })).find((y) => y.st.stalled) : undefined;
     return `docked at ${pname(x.at.planet)}${stuck ? `, its route to ${pname(stuck.r.to)} waits: ${stuck.st.text}` : ", ready"}`;
   }

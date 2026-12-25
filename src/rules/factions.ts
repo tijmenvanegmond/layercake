@@ -112,6 +112,8 @@ export interface Empire extends Faction {
   debris?: Debris[];
   /** This month's space battles you fought in (war.ts), for the orbit show. */
   battles?: BattleRecord[];
+  /** This month's raids on freighters (raids.ts): over which planet, by whom, on whom, how many, and the cargo they dropped. */
+  raids?: { planet: number; by: string; on: string; n: number; goods: Partial<Record<Resource, number>> }[];
   /** The research queue and progress (techs themselves live on every colony's state). */
   research: Research;
   /** Recent deals between factions (yours, and rivals' you can see). */
@@ -151,6 +153,8 @@ export interface Rival extends Faction {
   /** Its offensive against you (offensives.ts): your colony it goes for, its own where the fleet and the army gather, since
    *  when, and once they set off the month they are there. */
   invasion?: { target: number; base: number; since: number; sent?: number };
+  /** The ship it sent raiding (raids.ts; -1: none any more), where, and until when. */
+  raid?: { ship: number; target: number; until: number };
   /** The month it met you (missing in old saves: long ago). */
   metAt?: number;
   /** Getting ready for war on you (war.ts rivalWar): its fleet masses at `staging` (a system of its own) and it declares
@@ -180,8 +184,8 @@ export const colonyOn = (e: Empire, planet: number) => e.colonies.find((c) => c.
 export const shipInOrbit = (e: Empire) => e.colonies.find((c) => !landed(c)) ?? null;
 
 // ------------------------------------------------------------------ sides (for the mining berths, bodies.ts)
-export const playerSide = (e: Empire) => ({ id: PLAYER, colonies: e.colonies, miners: e.miners, known: e.known, avoid: e.avoid });
-export const allSides = (e: Empire) => [playerSide(e), ...e.rivals.map((r) => ({ id: r.id, colonies: r.colonies, miners: r.miners, known: r.known, avoid: r.avoid }))];
+export const playerSide = (e: Empire) => ({ id: PLAYER, colonies: e.colonies, miners: e.miners, warships: e.warships, known: e.known, avoid: e.avoid });
+export const allSides = (e: Empire) => [playerSide(e), ...e.rivals.map((r) => ({ id: r.id, colonies: r.colonies, miners: r.miners, warships: r.warships, known: r.known, avoid: r.avoid }))];
 
 // ------------------------------------------------------------------ research, shared by every colony
 /** Every tech any colony knows. */

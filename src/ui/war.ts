@@ -6,7 +6,7 @@ import type { TroopId, UnitId } from "../rules/types.ts";
 import { aboard, armed, atWarWith, checkBoardGarrison, seatsLow, transportsOver, checkTribute, colonyOn, othersOn, over, RIVAL_BY_ID, rivalOn, shellingOf, stationed } from "../rules/empire.ts";
 import type { Rival } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
-import { layerOf, maxHp, overPlanet } from "../rules/war.ts";
+import { isWorker, layerOf, maxHp, overPlanet } from "../rules/war.ts";
 import { buildingsOn, CLASS_BY_ID, hasBuilding, ringDist } from "../rules/engine.ts";
 import type { Warship } from "../rules/war.ts";
 import { systemXY } from "./galaxy.ts";
@@ -28,7 +28,7 @@ const hull = (ws: Warship[]) => `${Math.round((ws.reduce((t, w) => t + w.hp, 0) 
 export const shipMix = (ws: readonly Warship[]) => ([...SHIP_CLASS_IDS, "colony"] as const).map((c) => [c, ws.filter((w) => (w.cls ?? "frigate") === c).length] as const)
   .filter(([, n]) => n).map(([c, n]) => `${n} ${SHIP_CLASSES[c].name.toLowerCase()}${n > 1 ? "s" : ""}`).join(", ");
 /** Enemy (at-war) rivals you can see at a system: you see fleets in systems you know. */
-const enemiesAt = (s: number) => (ui.empire.known.includes(s) ? ui.empire.rivals.filter((r) => stationed(r.warships, s).length) : []);
+const enemiesAt = (s: number) => (ui.empire.known.includes(s) ? ui.empire.rivals.filter((r) => stationed(r.warships, s).some((w) => !isWorker(w))) : []);
 
 export const holderColor = (id: string) => (id === "player" ? YOU : RIVAL_BY_ID[id]?.color ?? "#e06060");
 export const holderName = (id: string) => (id === "player" ? "your troops" : `${RIVAL_BY_ID[id]?.name ?? "enemy"} troops`);
@@ -164,7 +164,7 @@ export function foreignPanel(planet: number) {
 export function blockadeLine(k: number) {
   const c = colonyOn(ui.empire, k);
   if (!c?.state.blockaded) return "";
-  const who = ui.empire.rivals.filter((r) => over(r.warships, k).length).map((r) => RIVAL_BY_ID[r.id].name).join(", ");
+  const who = ui.empire.rivals.filter((r) => over(r.warships, k).some(armed)).map((r) => RIVAL_BY_ID[r.id].name).join(", ");
   const d = c.state.siege ?? 0;
   const what = d === 0 ? "launches stop, freighters can't reach this depot, the shipyards wait, and raiders take a tenth of the depot every month"
     : "freighters can't reach this depot; launches and shipyards still run";
@@ -180,7 +180,7 @@ const sidesSeen = (): Side[] => [{ id: "player", color: YOU, name: "You", ws: ui
 function blockadesIn(s: number) {
   const out: { planet: number; color: string }[] = [];
   for (const c of ui.empire.colonies) if (sysOf(c.planet) === s && c.state.blockaded) {
-    const by = ui.empire.rivals.find((r) => over(r.warships, c.planet).length);
+    const by = ui.empire.rivals.find((r) => over(r.warships, c.planet).some(armed));
     out.push({ planet: c.planet, color: by ? RIVAL_BY_ID[by.id].color : "#ff6b6b" });
   }
   for (const r of ui.empire.rivals) for (const c of r.colonies) if (sysOf(c.planet) === s && c.state.blockaded) out.push({ planet: c.planet, color: YOU });
@@ -258,7 +258,7 @@ export function groundSvg(planet: number, s: GameState) {
 export function systemWarPanel(s: number) {
   const ws = ui.empire.warships;
   let html = "";
-  const here = stationed(ws, s);
+  const here = stationed(ws, s).filter((w) => !isWorker(w));
   /** "2 over Kalo (high), 1 over Mer (low)" */
   const where = (l: Warship[]) => {
     const m = new Map<string, number>();
@@ -267,7 +267,7 @@ export function systemWarPanel(s: number) {
   };
   if (here.length) html += `<span class="chip" style="color:${YOU}" title="Your warships here: ${where(here)}">⚔${here.length} ✚${hull(here)}</span>`;
   for (const r of enemiesAt(s)) {
-    const l = stationed(r.warships, s), name = r.met ? RIVAL_BY_ID[r.id].name : "Unknown";
+    const l = stationed(r.warships, s).filter((w) => !isWorker(w)), name = r.met ? RIVAL_BY_ID[r.id].name : "Unknown";
     html += `<span class="chip ${r.war || r.threat ? "bad" : ""}" style="color:${RIVAL_BY_ID[r.id].color}" title="${name} warships: ${where(l)}${r.war ? ", at war with you" : r.threat ? ", massing for war on you" : ""}">⚑⚔${l.length}${r.war ? " !" : ""}</span>`;
   }
   html = html ? `<div class="row chips">${html}</div>` : "";

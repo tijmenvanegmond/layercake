@@ -19,7 +19,7 @@ import { atWarWith, factionOf, shipsOf, sideOf, sides } from "./factions.ts";
 import { idxOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
 import { jumpAngle } from "./nav.ts";
-import { classOf, isColonyShip, jumping, layerOf, overPlanet, platformsOf, unitAttack } from "./war.ts";
+import { classOf, isColonyShip, isWorker, jumping, layerOf, overPlanet, platformsOf, unitAttack } from "./war.ts";
 import type { Unit, Warship } from "./war.ts";
 import { fleetPower } from "./navy.ts";
 import { ringSize, slotOf } from "./berths.ts";
@@ -91,7 +91,7 @@ export function incoming(e: Empire, by: string, planet: number): { side: string;
   for (const id of sides(e)) {
     if (id === by || !atWarWith(e, by, id)) continue;
     for (const w of shipsOf(e, id)) {
-      if (!jumping(w) || w.dest !== planet || (w.arrive ?? 0) - e.month > FORM.warn) continue;
+      if (!jumping(w) || isWorker(w) || w.dest !== planet || (w.arrive ?? 0) - e.month > FORM.warn) continue;
       const c = cameFrom(w);
       if (c === undefined) continue;
       const slot = entrySlot(e.galaxy, n, planet, c), k = `${id}:${slot}`;
@@ -128,13 +128,14 @@ function spread(n: number, ships: readonly Warship[], a0: number): { w: Warship;
 }
 
 /** Where every ship in high orbit over `planet` heads this month (Auto; berths.ts moves them there
- *  a step at a time; the planet view draws the moves). Ships without a slot yet are left out. */
+ *  a step at a time; the planet view draws the moves). Ships without a slot yet are left out,
+ *  and so are mining ships and drones, which stay where they work. */
 export function highPosts(e: Empire, planet: number): Post[] {
   const n = ringSize(e, planet);
   if (!n) return [];
   const out: Post[] = [];
   for (const id of sides(e)) {
-    const ws = shipsOf(e, id).filter((w) => overPlanet(w) === planet && layerOf(w) === 1 && w.slot !== undefined && w.slot < n);
+    const ws = shipsOf(e, id).filter((w) => overPlanet(w) === planet && layerOf(w) === 1 && !isWorker(w) && w.slot !== undefined && w.slot < n);
     if (!ws.length) continue;
     const sideAt = new Map<number, string>();
     const foes: Unit[] = sides(e).filter((o) => o !== id && atWarWith(e, id, o))

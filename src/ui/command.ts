@@ -4,8 +4,8 @@
 // is drawn with an ETA at each stop, and the mouse shows where a move would go and how long it takes.
 // The rules live in ../rules/navy.ts (fleets) and ../rules/empire.ts (armies); buttons are handled in input.ts.
 import { hullDef } from "../rules/logistics.ts";
-import { DRONE, FLIGHT, JUMP } from "../rules/data.ts";
-import { checkJump, checkUnload, fuelIn, jumpFleet, jumpFuel, knowsJump, progress, colonyOn, exposedAt, landed, landersOf, othersOn, over, RIVAL_BY_ID, rivalOn, scoutAt, stationed } from "../rules/empire.ts";
+import { FLIGHT, JUMP } from "../rules/data.ts";
+import { checkJump, checkUnload, fuelIn, jumpFleet, jumpFuel, knowsJump, progress, colonyOn, droneShip, exposedAt, landed, landersOf, minersWithShips, othersOn, over, RIVAL_BY_ID, rivalOn, scoutAt, stationed } from "../rules/empire.ts";
 import type { Flight, Lander, Probe } from "../rules/empire.ts";
 import { idxOf, laneNeighbours, pathBetween, pid, planetOf, sysOf } from "../rules/galaxy.ts";
 import { strength } from "../rules/ground.ts";
@@ -16,7 +16,7 @@ import type { Fleet, FleetStatus, Stance } from "../rules/navy.ts";
 import { FLEET, LAYERS, SHIP_CLASSES } from "../rules/data.ts";
 import type { ShipClass } from "../rules/data.ts";
 import type { Layer, Troops } from "../rules/types.ts";
-import { aboard, classOf, isColonyShip, overPlanet, layerOf, jumping, maxHp } from "../rules/war.ts";
+import { aboard, classOf, isColonyShip, isWorker, overPlanet, layerOf, jumping, maxHp } from "../rules/war.ts";
 import type { Warship } from "../rules/war.ts";
 import { forceText } from "./fleetart.ts";
 import { systemXY } from "./galaxy.ts";
@@ -33,7 +33,7 @@ import { blockadeLine, garrisonBody } from "./war.ts";
 import { recruitCards, unitChips, unitText } from "./units.ts";
 import { larderChip, stackBody, stackDoing } from "./ground.ts";
 import { garrisonCap } from "../rules/ground.ts";
-import { underWay } from "../rules/bodies.ts";
+import { headedFor } from "../rules/bodies.ts";
 import type { Miner } from "../rules/bodies.ts";
 
 const sname = (s: number) => ui.empire.galaxy.systems[s]?.name ?? "?";
@@ -112,7 +112,7 @@ export function pickShip(id: number) {
   ui.fleet = w?.fleet ?? null;
   showForces("fleets");
 }
-export function pickCiv(key: string) { ui.civ = key; ui.ship = null; ui.fleet = null; ui.army = null; ui.scrapArm = null; ui.miner = null; ui.garrison = null; showForces("ships"); }
+export function pickCiv(key: string) { ui.civ = key; ui.jumping = false; ui.ship = null; ui.fleet = null; ui.army = null; ui.scrapArm = null; ui.miner = null; ui.garrison = null; showForces("ships"); }
 /** Open a colony's garrison row (or close it). */
 export function pickGarrison(planet: number | null) {
   ui.garrison = planet; ui.fleet = null; ui.army = null; ui.ship = null; ui.civ = null; ui.scrapArm = null; ui.miner = null;
@@ -157,8 +157,20 @@ export function commandTo(s: number, planet: number | undefined, layer: Layer | 
 /** Right-click on an enemy fleet with a fleet picked: hunt it. */
 /** Pick a mining ship (or nothing). */
 export function pickMiner(id: number | null) {
-  ui.miner = id; ui.fleet = null; ui.army = null; ui.ship = null; ui.civ = null; ui.scrapArm = null; ui.garrison = null;
+  ui.miner = id; ui.jumping = false; ui.fleet = null; ui.army = null; ui.ship = null; ui.civ = null; ui.scrapArm = null; ui.garrison = null;
   if (id !== null) showForces("mining");
+}
+/** The name of the ship a fleet escorts. */
+const escorted = (id: number) => { const w = ws().find((x) => x.id === id); return w && shipName(w); };
+/** Right-click on a ship of yours without guns, with a fleet picked: go with it wherever it flies. */
+export function escortShip(id: number): boolean {
+  const f = fleetById(ui.fleet);
+  if (!f) return false;
+  const o = { kind: "escort" as const, ship: id }, why = checkOrder(ui.empire, f.id, o);
+  if (why) { sfx.error(); toast(why, "bad"); return true; }
+  ui.empire = orderFleet(ui.empire, f.id, o);
+  save(); sfx.click(); toast(`🛡 ${f.name} escorts ${escorted(id)}`, "info");
+  return true;
 }
 export function attackFleet(side: string, fleet: number): boolean {
   const f = fleetById(ui.fleet);
@@ -175,7 +187,7 @@ export function attackFleet(side: string, fleet: number): boolean {
 // ------------------------------------------------------------------ the outliner
 const STATUS: Record<FleetStatus, [string, string]> = {
   combat: ["⚔ In combat", "bad"], moving: ["➤ Moving", ""], repairing: ["✚ Repairing", "warn"], merging: ["⇢ Merging", ""],
-  idle: ["Idle", "dim"], patrol: ["⟲ Patrol", ""], guard: ["🛡 Guard", ""], blockade: ["⛔ Blockade", "good"], attack: ["⚔ Hunting", "bad"],
+  idle: ["Idle", "dim"], patrol: ["⟲ Patrol", ""], guard: ["🛡 Guard", ""], blockade: ["⛔ Blockade", "good"], attack: ["⚔ Hunting", "bad"], escort: ["🛡 Escort", ""],
 };
 /** What a fleet is doing, short: status, and where. */
 export function statusLine(f: Fleet) {
@@ -186,6 +198,7 @@ export function statusLine(f: Fleet) {
   if (st === "idle" && isColonyShip(lead)) return `<span class="st ${scouted ? "" : "dim"}">${!scouted ? "Waiting" : scouted.state.ship!.descent !== undefined ? "⬇ Landing" : "🛰 Scouting"}</span> <span class="where">${esc(pname(overPlanet(lead)))}</span>`;
   const o = f.order;
   const more = st === "guard" && o.kind === "guard" ? sname(o.system) : st === "blockade" && o.kind === "blockade" ? pname(o.planet)
+    : st === "escort" && o.kind === "escort" ? (escorted(o.ship) ?? where)
     : st === "attack" && o.kind === "attack" ? (RIVAL_BY_ID[o.side]?.name.split(" ")[0] ?? "enemy") : st === "patrol" && o.kind === "patrol" ? o.systems.map(sname).join("↔") : where;
   const [label, cls] = lead.jump ? ["⛽ Charging", ""] : STATUS[st];
   return `<span class="st ${cls}">${label}</span> <span class="where">${esc(more)}</span>`;
@@ -269,7 +282,7 @@ function forceRows(c: Ctx): ORow[] {
   }
   // other sides' warships over the planet (or in the system) in view, by side and layer: you can't order them
   if (c) for (const r of ui.empire.rivals) for (const l of [1, 0] as Layer[]) {
-    const there = c.planet !== undefined ? over(r.warships, c.planet, l) : stationed(r.warships, c.sys).filter((w) => layerOf(w) === l);
+    const there = (c.planet !== undefined ? over(r.warships, c.planet, l) : stationed(r.warships, c.sys).filter((w) => layerOf(w) === l)).filter((w) => !isWorker(w));
     if (!there.length || !ui.empire.known.includes(c.sys)) continue;
     const def = RIVAL_BY_ID[r.id];
     out.push({ kind: "fleets", near: true, picked: false, html: `<div class="orow ro theirs" title="${LAYERS[l].desc}"><span class="on" style="color:${def.color}">⚑ ${esc(def.name)}</span><span class="os">${forceText(there)}</span>`
@@ -309,10 +322,9 @@ function forceRows(c: Ctx): ORow[] {
     }
   }
   if (ui.army !== null && !arms.some((x) => x.kind === "waiting" && x.planet === ui.army)) ui.army = null;
-  for (const m of ui.empire.miners) {
-    const away = underWay(m, ui.empire.month);
+  for (const { m, w } of minersWithShips(ui.empire)) {
     out.push({ kind: "mining", html: minerRow(m), picked: ui.miner === m.id, miner: m,
-      near: near(c, [...(away ? [] : [m.at]), ...(m.job ? [m.job.at] : [])], away ? [sysOf(m.at), sysOf(m.to!)] : []) });
+      near: near(c, [headedFor(w), ...(m.job ? [m.job.at] : [])], jumping(w) ? [w.at] : []) });
   }
   // your civilian ships under way (survey and freight)
   const civ = ui.empire.fleet;
@@ -325,9 +337,11 @@ function forceRows(c: Ctx): ORow[] {
   }
   // your survey drones (probes.ts)
   for (const d of ui.empire.probes) {
-    const key = `probe:${d.id}`, open = ui.civ === key, where = d.trip ? `→ ${pname(d.trip.to)} · ${months(d.trip.arrive - ui.empire.month)}` : pname(d.planet);
-    out.push({ kind: "ships", near: near(c, d.trip ? [d.planet, d.trip.to] : [d.planet]), picked: open, html: openRow(`<button class="orow civrow ${open ? "on" : ""}" data-civpick="${key}" title="${open ? "Close" : "Pick it"}">`
-      + `<span class="on">Survey drone ${d.id}</span><span class="os">🔋${Math.floor(d.ship.battery)}</span><span class="ol"><span class="st dim">${d.trip ? "➤ Flying" : d.ship.low ? "Low orbit" : "High orbit"}</span> <span class="where">${esc(where)}</span></span></button>`, open ? probeBody(d) : "") });
+    const w = droneShip(ui.empire, d);
+    if (!w) continue;
+    const key = `probe:${d.id}`, open = ui.civ === key, away = jumping(w), where = away ? `→ ${pname(headedFor(w))} · ${months((w.arrive ?? 0) - ui.empire.month)}` : pname(d.planet);
+    out.push({ kind: "ships", near: near(c, [d.planet, headedFor(w)]), picked: open, html: openRow(`<button class="orow civrow ${open ? "on" : ""}" data-civpick="${key}" title="${open ? "Close" : "Pick it"}">`
+      + `<span class="on">Survey drone ${d.id}</span><span class="os">🔋${Math.floor(d.ship.battery)}</span><span class="ol"><span class="st dim">${away ? (w.jump ? "⛽ Jumping" : "➤ Flying") : d.ship.low ? "Low orbit" : "High orbit"}</span> <span class="where">${esc(where)}</span></span></button>`, open ? probeBody(d, w) : "") });
   }
   const live = (k: string) => civ.some((f) => civKey(f) === k) || (k.startsWith("probe:") && ui.empire.probes.some((d) => `probe:${d.id}` === k));
   if (ui.civ !== null && !live(ui.civ)) ui.civ = null;
@@ -387,7 +401,7 @@ function fleetBody(f: Fleet) {
 
 /** The Zoom to button of a menu: the camera goes to the thing (see zoomTo in input.ts; Z does the same). */
 export const ZOOM_BTN = (what: string) => `<button class="zoomto" data-zoomto="${what}" title="Zoom to it (Z)">⌖ Zoom to</button>`;
-const SHIP_ICON: Record<string, string> = { frigate: "▸", cruiser: "◆", battleship: "■", transport: "▭", colony: "▲" };
+const SHIP_ICON: Record<string, string> = { frigate: "▸", cruiser: "◆", battleship: "■", transport: "▭", colony: "▲", miner: "⛏", probe: "🛰" };
 
 /** One warship, opened inside its fleet: what it is (its class in the tip), its hull and guns, and what can be done
  *  with it alone. Orders on the maps go to its fleet: Detach first to send it alone. */
@@ -415,13 +429,21 @@ function civBody(f: Flight) {
   return html;
 }
 
+/** The Jump button of a ship in no fleet (a mining ship, a drone): then its next order to another system is a jump. */
+export function jumpBtn(w: Warship): string {
+  if (!knowsJump(ui.empire)) return "";
+  const fuel = Math.floor(fuelIn(ui.empire.colonies, w.at));
+  return obtn(`data-fleetjump="ship"`, "⛽ Jump", jumping(w) ? "Under way: it can jump once it is in orbit" : fuel ? null : `No jump fuel in your depots at ${sname(w.at)}`,
+    `Jump without a gate: its next order to another system takes ${JUMP.charge} month. Burns ${classOf(w).fuel} fuel a lane, ${fuel} at hand here`, ui.jumping);
+}
+
 /** The picked survey drone: its battery, its height, and how to send it. */
-function probeBody(d: Probe) {
-  const pct = Math.round((100 * d.ship.battery) / DRONE.battery);
+function probeBody(d: Probe, w: Warship) {
+  const pct = Math.round((100 * d.ship.battery) / FLIGHT.battery);
   const alt = (low: boolean, label: string) => `<button data-probealt="${d.id}:${low ? "low" : "high"}" class="${d.ship.low === low ? "on" : ""}">${label}</button>`;
-  return `<div class="row ptitle"><span class="fwhere">${d.trip ? `${esc(pname(d.planet))} → ${esc(pname(d.trip.to))}` : `Over ${esc(pname(d.planet))}`}</span>${ZOOM_BTN(`civ:probe:${d.id}`)}</div>`
-    + `<div class="shipbar"><span>🔋 ${Math.floor(d.ship.battery)}/${DRONE.battery} · +${d.ship.charge}/mo</span><i style="width:${pct}%"></i></div>`
-    + `<div class="row fbtns">${alt(false, "High orbit")}${alt(true, "Low orbit")}</div>`
+  return `<div class="row ptitle"><span class="fwhere">${jumping(w) ? `${esc(pname(d.planet))} → ${esc(pname(headedFor(w)))}` : `Over ${esc(pname(d.planet))}`}</span><span class="fstats"><span title="Hull left of full. No guns: pick a fleet and right-click this drone to escort it">✚${w.hp}/${maxHp(w)}</span></span>${ZOOM_BTN(`civ:probe:${d.id}`)}</div>`
+    + `<div class="shipbar"><span>🔋 ${Math.floor(d.ship.battery)}/${FLIGHT.battery} · +${d.ship.charge}/mo</span><i style="width:${pct}%"></i></div>`
+    + `<div class="row fbtns">${alt(false, "High orbit")}${alt(true, "Low orbit")}${jumpBtn(w)}</div>`
     + `<div class="shipdesc">High orbit surveys the surface, low orbit scans underground. Right-click a block to fly there, a planet on the system map to fly on</div>`;
 }
 

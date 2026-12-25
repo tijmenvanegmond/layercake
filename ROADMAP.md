@@ -673,3 +673,18 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Rivals still open a gate road to you before they threaten war. Late, one that knows the Jump Drive and has the fuel can come without a road: you get the news a month ahead.
 - My calls (reversible): gates cost no fuel, a jump can't be intercepted (only shot at while it charges), jumping inside a system isn't a thing, stopping a charging jump loses the fuel.
 - Saves (v43): everything on its way arrives in the month it would have.
+
+## Mining ships and survey drones are ships like the rest (2026-12-25)
+- Tijmen: "did we finish making all ships somewhat consistent?", then yes to mining ships and drones first and freighters that can be raided after.
+- They sit in orbit slots, fly slowly, use gates and jump on fuel like a warship, have a hull, and can be shot down. A mining ship that is lost leaves its load behind as debris.
+- An enemy fleet in the system no longer destroys mining ships at once: it has to come and shoot. A mining ship leaves when guns turn up over it and goes back to work by itself.
+- A fleet can escort one: pick the fleet, right-click the ship.
+- My calls (reversible): no upkeep and no fleets for them, so the fleet list stays short; the pace of trips is what it was.
+- Saves (v44): each gets its ship where it was, and those under way arrive in the month they would have.
+
+## Freighters can be raided (2026-12-25)
+- The last step of making all ships alike. Freighters stay automatic.
+- Under way they are safe. Where they load or unload, an enemy warship over the planet catches one a month: it drops its cargo as debris and is out for three months of repairs. No freighter is lost, so nothing has to be rebuilt.
+- Every warship or defence platform of yours over the planet keeps one raider busy. Ironclads can't be raided. Your own warships raid rivals the same way.
+- Before, one enemy fleet anywhere in a system destroyed every freighter there and stopped all freight in it. Now it troubles only the world it is over; a blockaded depot is still cut off.
+- A rival at war sends one light ship to your busiest unguarded world or mining belt now and then. You hear it when it sets out, and it leaves when a warship turns up.

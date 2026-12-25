@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DRONE, FLIGHT } from "./data.ts";
 import { newGame } from "./engine.ts";
-import { buildDrone, checkBuildDrone, checkProbeTo, checkSend, colonyOn, droneGoal, flyProbe, probeHeight, sendProbe, sendShip, survey, surveyable, tickEmpire } from "./empire.ts";
+import { buildDrone, checkBuildDrone, checkProbeTo, checkSend, colonyOn, droneGoal, droneShip, flyProbe, probeHeight, sendProbe, sendShip, survey, surveyable, tickEmpire } from "./empire.ts";
 import type { Empire } from "./empire.ts";
 import { pid } from "./galaxy.ts";
 import { build, fly, richColony, rockyPlanets, openEmpire, withShip } from "./testkit.ts";
@@ -24,8 +24,8 @@ test("a colony ship arrives with its survey drones, which fly round, sweep on ba
   assert.equal(checkProbeTo(e, d.id, a), "Already there");
   assert.match(checkProbeTo(e, d.id, pid(0, 99))!, /No such planet/);
   e = sendProbe(e, d.id, b);
-  assert.equal(e.probes[0].trip!.to, b);
-  for (let k = 0; k < 60 && e.probes[0].trip; k++) e = tickEmpire(e);
+  assert.equal(droneShip(e, e.probes[0])!.dest, b);
+  for (let k = 0; k < 60 && e.probes[0].planet !== b; k++) e = tickEmpire(e);
   assert.equal(e.probes[0].planet, b);
   e = months(probeHeight(e, d.id, true), 2);
   assert.ok(e.charts[b].some((v) => v === 2), "a deep sweep from low orbit, on the chart");
@@ -60,13 +60,13 @@ test("one survey order: the Yard builds a drone that stays round its world, or f
   e = build(buildDrone(e, a));
   assert.equal(e.probes.length, before + 1);
   const d = e.probes[e.probes.length - 1];
-  assert.deepEqual([d.planet, d.trip], [a, undefined], "ready over its own world");
+  assert.deepEqual([d.planet, droneShip(e, d)!.to], [a, undefined], "ready over its own world");
   assert.ok(d.ship.battery >= DRONE.battery);
   assert.match(checkBuildDrone({ ...e, colonies: e.colonies.map((c) => (c.planet === a ? { ...c, state: { ...c.state, orbit: c.state.orbit.map(() => [null, null]) } } : c)) }, a)!, /Shipyard/);
   // ordered for a system: the same drone, flying there
   const target = surveyable(e)[0];
   e = build(survey(e, a, target));
-  assert.ok(e.probes.some((x) => x.trip?.to === droneGoal(e, target)));
+  assert.ok(e.probes.some((x) => droneShip(e, x)?.dest === droneGoal(e, target)));
   assert.ok(e.fleet.every((f) => f.kind !== "survey"), "no survey ships any more");
   assert.ok(newGame(1, 12, "continental").drones === undefined);
 });

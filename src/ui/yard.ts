@@ -1,7 +1,7 @@
 // The shipyard panel: one place to build every ship a colony's orbit can make, and what its slipways are working on.
 // The planet view's Fleets tab and the system map (pick one of your colonies) show the same panel, and the system map
 // lists every yard in the system so a ship is two clicks away from anywhere you can see it.
-import { BELT, BODIES, COLONY_SHIP, FREIGHT, GATE, RING, SHIP_CLASS_IDS, SHIP_CLASSES, SURVEY_SHIP, TRAVEL } from "../rules/data.ts";
+import { BODIES, COLONY_SHIP, FREIGHT, GATE, RING, SHIP_CLASS_IDS, SHIP_CLASSES, SURVEY_SHIP, TRAVEL } from "../rules/data.ts";
 import type { ShipClass } from "../rules/data.ts";
 import { checkBuildDrone, checkBuildGate, checkBuildFreighter, checkBuildMiner, surveyCost, checkBuildRing, checkBuildShip, checkBuildWarship, colonyOn, holdOf, empireTechs, HULL_BY_ID, landed, newestHull, shipMonths, shipyardsAt, yardQueue, warshipMonths, yardCheck } from "../rules/empire.ts";
 import type { Yard } from "../rules/empire.ts";
@@ -34,7 +34,7 @@ function jobInfo(y: Yard): { art: string; name: string; months: number } {
   switch (y.kind) {
     case "warship": return { art: shipArt(y.cls ?? "frigate", 2), name: SHIP_CLASSES[y.cls ?? "frigate"].name, months: warshipMonths(e, y.cls) };
     case "freighter": { const h = HULL_BY_ID[y.hull ?? "freighter"]; return { art: shipArt(h.id, 2), name: h.name, months: h.buildMonths }; }
-    case "miner": return { art: minerSprite(2), name: "Mining ship", months: BELT.minerMonths };
+    case "miner": return { art: minerSprite(2), name: "Mining ship", months: SHIP_CLASSES.miner.buildMonths };
     case "ring": return { art: "💍", name: "Ring habitat", months: RING.buildMonths };
     case "survey": return { art: shipArt("probe", 2), name: y.target === undefined ? "Survey drone" : `Survey drone to ${e.galaxy.systems[y.target].name}`, months: SURVEY_SHIP.prepMonths };
     case "gate": return { art: gateIcon(), name: `Jump gate to ${sysName(y.target!)}`, months: GATE.months };
@@ -76,7 +76,7 @@ function cards(k: number): Card[] {
     tip: `${h.desc}. Hold ${h.hold} (${h.hold / FREIGHT.container} containers), ${h.perHop} mo a lane, ${h.perHop * TRAVEL.slow} without a gate` });
   out.push({ name: "Survey drone", art: shipArt("probe", 3), cost: surveyCost(e), months: SURVEY_SHIP.prepMonths, why: checkBuildDrone(e, k), attrs: `data-builddrone="${k}"`,
     tip: "A little survey ship: it flies round this world scanning (high orbit the surface, low orbit underground) on its battery, and can fly on to other worlds. To chart a new system, use Survey on the galaxy map" });
-  out.push({ name: "Mining ship", art: minerSprite(2), cost: BELT.miner, months: BELT.minerMonths, why: checkBuildMiner(e, k), attrs: `data-buildminer="${k}"`,
+  out.push({ name: "Mining ship", art: minerSprite(2), cost: SHIP_CLASSES.miner.cost, months: SHIP_CLASSES.miner.buildMonths, why: checkBuildMiner(e, k), attrs: `data-buildminer="${k}"`,
     tip: "Works an asteroid belt: assign it on the system map" });
   // a jump gate for each lane out of this system that has none yet (Tijmen 2026-12-24: "low-cost jumps from system to system, otherwise they travel very slowly")
   for (const n of laneNeighbours(e.galaxy, sysOf(k))) if (!gated(e.galaxy, sysOf(k), n))

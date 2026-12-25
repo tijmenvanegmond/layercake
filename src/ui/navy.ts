@@ -31,6 +31,7 @@ export function doing(f: Fleet) {
     : o.kind === "patrol" ? `patrol ${o.systems.map(sname).join(" ↔ ")}`
     : o.kind === "guard" ? `guarding ${sname(o.system)}`
     : o.kind === "blockade" ? `blockading ${pname(o.planet)}`
+    : o.kind === "escort" ? "escorting a ship"
     : o.kind === "attack" ? `hunting a ${RIVAL_BY_ID[o.side]?.name ?? "enemy"} fleet`
     : (f.route ?? []).length || lead.to !== undefined ? `moving${(f.route ?? []).length ? ` (${f.route!.length} more stop${f.route!.length > 1 ? "s" : ""})` : ""}`
     : "holding";

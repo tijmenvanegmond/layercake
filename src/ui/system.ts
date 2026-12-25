@@ -7,7 +7,7 @@ import { hostOf, quote } from "../rules/trade.ts";
 import { fleetsPanel, forcesPanel, systemPlan } from "./command.ts";
 import { jumpPoints, renderMovers } from "./movers.ts";
 import { shipTo } from "./fleet.ts";
-import { fleetTime, overPlanet } from "../rules/war.ts";
+import { fleetTime, isWorker, overPlanet } from "../rules/war.ts";
 import { FREIGHT, STARS, SYSTEM } from "../rules/data.ts";
 import { holderColor, sharedLine, systemFleets } from "./war.ts";
 import { idxOf, laneNeighbours, pid, planetOf, sysOf } from "../rules/galaxy.ts";
@@ -279,7 +279,7 @@ function whosHere() {
   const rows = allSides(ui.empire).map((x) => {
     const worlds = x.colonies.filter((c) => sysOf(c.planet) === ui.at).map((c) => idxOf(c.planet));
     const r = ui.empire.rivals.find((y) => y.id === x.id);
-    const ships = (x.id === "player" ? ui.empire.warships : r?.warships ?? []).filter((w) => w.to === undefined && w.at === ui.at).length;
+    const ships = (x.id === "player" ? ui.empire.warships : r?.warships ?? []).filter((w) => w.to === undefined && w.at === ui.at && !isWorker(w)).length;
     if (!worlds.length && !ships) return "";
     const name = x.id === "player" ? "You" : r?.met ? RIVAL_BY_ID[x.id].name : "Unknown faction";
     const war = r?.war ? ` <small class="neg">at war</small>` : "";
@@ -327,7 +327,7 @@ export function renderSystemSide() {
     else {
       const here = colonyOn(ui.empire, id), theirs = rivalOn(ui.empire, id);
       html += sharedLine(id);
-      if (!here && theirs) html += `<button data-goto class="big">Look at this planet${theirs.warships.some((w) => w.to === undefined && w.planet === id) || ui.empire.warships.some((w) => w.to === undefined && w.planet === id) ? " <small>⚔ fleets in orbit</small>" : ""}</button>`;
+      if (!here && theirs) html += `<button data-goto class="big">Look at this planet${[theirs, ui.empire].some((f) => f.warships.some((w) => w.to === undefined && w.planet === id && !isWorker(w))) ? " <small>⚔ fleets in orbit</small>" : ""}</button>`;
       if (here && landed(here)) {
         html += `<div style="margin-top:4px">${stockLine(here.state)}</div>`;
         html += `<button data-goto class="big">Go to this colony (month ${here.state.tick})</button>`;

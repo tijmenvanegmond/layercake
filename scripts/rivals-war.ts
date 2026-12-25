@@ -34,7 +34,7 @@ for (const seed of (process.env.SEEDS ?? "1,2,3,4").split(",").map(Number)) {
     seen.fights += (e.groundFights ?? []).length;
     seen.failed += e.news.filter((n) => n.tick === e.month && n.text.includes(TURN_FAILED)).length;
     if (process.env.V) {
-      for (const n of e.news) if (n.tick === e.month && /war|troop|blockad|took|peace|falls|fell|abandon|mass|invasion|gate|shot down/i.test(n.text)) console.log(`  ${m} ${n.text}`);
+      for (const n of e.news) if (n.tick === e.month && /war|raid|troop|blockad|took|peace|falls|fell|abandon|mass|invasion|gate|shot down/i.test(n.text)) console.log(`  ${m} ${n.text}`);
       if (m % 50 === 0) for (const r of e.rivals) console.log(`  ${m} [${r.id}] colonies ${r.colonies.length}, warships ${r.warships.filter(armed).length}, troop ships ${r.warships.filter(isTransport).map((w) => Math.round(aboard(w))).join("/") || 0}, yards ${r.yards.map((y) => y.cls ?? y.kind).join("/")}, ${JSON.stringify({ war: r.war, threat: r.threat, invasion: r.invasion, after: r.invadeAfter, rel: Math.round(r.relation) })}`);
     }
   }

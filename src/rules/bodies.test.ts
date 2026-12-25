@@ -4,12 +4,12 @@ import { BELT, BODIES, DEBRIS, RING, SHIP_CLASSES } from "./data.ts";
 import { beltYield, minerIncome, ringColony } from "./bodies.ts";
 import { addDebris, driftDebris, goodsIn, takeDebris, wreckOf } from "./debris.ts";
 import { apply, check, hoverOver, economy, extendCost, extendSlots, launchCapacity, mateOf, newGame, order, tick } from "./engine.ts";
-import { buildMiner, buildRing, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, checkSend, colonyOn, dropTargets, landersOf, minersAt, recallFromBelt, sendMiner, tickEmpire, withColony } from "./empire.ts";
+import { buildMiner, buildRing, checkMinerJob, checkBuildMiner, orderMinerShip, checkBuildRing, checkSend, colonyOn, dropTargets, landersOf, minersAt, minerShip, recallFromBelt, sendMiner, tickEmpire, withColony } from "./empire.ts";
 import type { Empire } from "./empire.ts";
 import { pid, planetOf, sysOf } from "./galaxy.ts";
 import { generateSystem } from "./system.ts";
 import { build, commandGround, dropAll, richColony, troopsOver, withShipyard, openEmpire } from "./testkit.ts";
-import { newWarship } from "./war.ts";
+import { jumping, newWarship, overPlanet } from "./war.ts";
 import type { GameState, SystemPlanet } from "./types.ts";
 
 test("moons and belts: seeded, listed after the planets, which stay exactly as before", () => {
@@ -54,7 +54,7 @@ test("mining ships: built at a shipyard (on auto), sent to a belt, they fill the
   assert.equal(checkBuildMiner(e, a), null);
   const before = colonyOn(e, a)!.state.orbitStock.alloys;
   e = buildMiner(e, a);
-  assert.equal(colonyOn(e, a)!.state.orbitStock.alloys, before - BELT.miner.alloys!);
+  assert.equal(colonyOn(e, a)!.state.orbitStock.alloys, before - SHIP_CLASSES.miner.cost.alloys!);
   e = build(e);
   assert.equal(e.miners.length, 1);
   assert.ok(e.miners[0].auto, "a new ship starts on auto");
@@ -65,18 +65,19 @@ test("mining ships: built at a shipyard (on auto), sent to a belt, they fill the
   const m = e.miners[0];
   assert.deepEqual(m.job, job);
   assert.equal(m.auto, undefined, "a picked job turns auto off");
-  assert.ok(m.to !== undefined && (m.arrive ?? 0) > e.month, "it has to fly (it finishes the trip it was on first)");
+  const ship = () => minerShip(e, m.id)!, over = () => (jumping(ship()) ? undefined : overPlanet(ship())), goal = () => (jumping(ship()) ? ship().dest : undefined);
+  assert.ok(goal() !== undefined && ship().arrive! > e.month, "it has to fly (it finishes the trip it was on first)");
   // it digs into its hold until full, then flies the load home and unloads it into the depot
   const y = beltYield(body), months = Math.ceil(BELT.hold / goodsIn(y));
-  while (!(e.miners[0].at === belt && e.miners[0].to === undefined) && e.month < 200) e = tickEmpire(e);
+  while (over() !== belt && e.month < 200) e = tickEmpire(e);
   let dug = 0;
-  for (let k = 0; k < months + 1 && e.miners[0].to === undefined; k++) { e = tickEmpire(e); dug++; }
-  assert.equal(e.miners[0].to, a, "full: it flies home");
+  for (let k = 0; k < months + 1 && goal() === undefined; k++) { e = tickEmpire(e); dug++; }
+  assert.equal(goal(), a, "full: it flies home");
   assert.ok(Math.abs(goodsIn(e.miners[0].hold) - BELT.hold) < 0.6, `hold ${goodsIn(e.miners[0].hold)}`);
   assert.ok(dug <= months + 1);
   const hold = e.miners[0].hold, m0 = colonyOn(e, a)!.state;
   const eco = economy(m0);
-  while (e.miners[0].to === a) e = tickEmpire(e);
+  while (goal() === a) e = tickEmpire(e);
   // unloaded: the depot's minerals went up by the load (give or take what the colony made and used meanwhile)
   assert.equal(goodsIn(e.miners[0].hold) < BELT.hold / 2, true, "unloaded, and digging again or on its way back");
   const m1 = colonyOn(e, a)!.state;
@@ -92,7 +93,7 @@ test("belt berths are shared by every faction", () => {
   let { e, a } = richColony();
   let belt: number;
   ({ e, belt } = addBelt(e, Math.floor(a / 100), 4, 5));
-  e = { ...e, miners: [{ id: 90, at: a, hold: {} }], rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, miners: [1, 2, 3, 4].map((id) => ({ id, at: belt, job: { kind: "belt" as const, at: belt }, hold: {} })) } : r)) };
+  e = { ...e, miners: [{ id: 90, hold: {} }], rivals: e.rivals.map((r, i) => (i === 0 ? { ...r, miners: [1, 2, 3, 4].map((id) => ({ id, job: { kind: "belt" as const, at: belt }, hold: {} })) } : r)) };
   assert.deepEqual(minersAt(e, belt), [{ by: e.rivals[0].id, n: 4 }]);
   assert.match(checkMinerJob(e, { kind: "belt", at: belt })!, /No berths/);
 });
@@ -125,7 +126,7 @@ test("battles leave debris; a mining ship salvages it and hauls it home (auto sh
   while (!(e.debris ?? []).length && k++ < 12) e = tickEmpire(e);
   assert.ok((e.debris ?? []).some((d) => d.planet === a), "a field over the planet");
   // end the war so nothing else is shot; an auto mining ship parked at the colony goes for the field
-  e = { ...e, warships: [], rivals: e.rivals.map((x) => ({ ...x, war: null, warships: [] })), miners: [{ id: 50, at: a, auto: true, hold: {} }] };
+  e = { ...e, warships: [newWarship(50, sysOf(a), a, 1, "miner")], rivals: e.rivals.map((x) => ({ ...x, war: null, warships: [] })), miners: [{ id: 50, auto: true, hold: {} }] };
   const field = goodsIn(e.debris!.find((d) => d.planet === a)!.goods);
   const before = colonyOn(e, a)!.state.orbitStock.alloys;
   e = tickEmpire(e);
@@ -134,17 +135,6 @@ test("battles leave debris; a mining ship salvages it and hauls it home (auto sh
   assert.ok(!(e.debris ?? []).some((d) => d.planet === a), `cleared (field was ${field})`);
   for (let m = 0; m < 3; m++) e = tickEmpire(e);
   assert.ok(colonyOn(e, a)!.state.orbitStock.alloys > before, "salvaged alloys landed in the depot");
-});
-
-test("mining ships in a system an enemy fleet holds are caught, and leave a little debris", () => {
-  let { e, a } = richColony();
-  e = { ...e, avoid: [sysOf(a)], miners: [{ id: 7, at: a, hold: { minerals: 10 } }] };
-  const news: { text: string }[] = [];
-  e = tickEmpire(e);
-  for (const n of e.news) news.push(n);
-  assert.equal(e.miners.length, 0);
-  assert.ok((e.debris ?? []).some((d) => d.planet === a));
-  assert.ok(news.some((n) => /mining ship/.test(n.text)));
 });
 
 test("rivals put mining ships on belts in systems they hold", () => {

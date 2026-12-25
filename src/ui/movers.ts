@@ -2,23 +2,24 @@
 // the jump point, along the lane, across each system on the way (jump point to jump point) and in to their planet.
 // The trips come from ../rules/nav.ts; this only places them. Jump points on the system map are drawn here too.
 import { LAYERS, NAV } from "../rules/data.ts";
-import { RIVAL_BY_ID } from "../rules/empire.ts";
+import { droneShip, minersWithShips, RIVAL_BY_ID } from "../rules/empire.ts";
 import type { Flight } from "../rules/empire.ts";
 import { gateAt, idxOf, laneNeighbours, planetOf, sysOf } from "../rules/galaxy.ts";
 import { holderColor } from "./war.ts";
 import { jumpAngle, navAt, navSegs } from "../rules/nav.ts";
 import type { NavPoint, Seg } from "../rules/nav.ts";
 import { GATE, TRAVEL } from "../rules/data.ts";
-import { armed, classOf, layerOf, maxHp, overPlanet, tripOf } from "../rules/war.ts";
+import { armed, classOf, isWorker, layerOf, maxHp, overPlanet, tripOf } from "../rules/war.ts";
 import { fleetPower } from "../rules/navy.ts";
 import type { Warship } from "../rules/war.ts";
 import { civKey, flightText, flights } from "./fleet.ts";
 import { systemXY } from "./galaxy.ts";
 import { clock, ui } from "./state.ts";
-import { planetPos } from "./system.ts";
+import { beltAngle } from "./bodies.ts";
+import { orbitR, planetPos } from "./system.ts";
 import { chargeGlow, fleetMarker, shipIcon } from "./fleetart.ts";
 import { refreshPlan } from "./command.ts";
-import { CX, CY } from "./util.ts";
+import { CX, CY, xy } from "./util.ts";
 import { goodsIn } from "../rules/debris.ts";
 import { minerArt, minerName, minerStatus } from "./mining.ts";
 import { haulerArt, haulers, haulerTitle, heavyFirst, inOrbit, legPath } from "./haulers.ts";
@@ -102,8 +103,8 @@ function civilians(items: Item[]) {
 }
 
 interface Side { id: string; k: number; color: string; name: string; ws: Warship[]; war: boolean }
-const sides = (): Side[] => [{ id: "player", k: 0, color: YOU, name: "You", ws: ui.empire.warships, war: false },
-  ...ui.empire.rivals.map((r, i) => ({ id: r.id, k: i + 1, color: RIVAL_BY_ID[r.id].color, name: r.met ? RIVAL_BY_ID[r.id].name : "Unknown faction", ws: r.warships, war: !!r.war }))];
+const sides = (): Side[] => [{ id: "player", k: 0, color: YOU, name: "You", ws: ui.empire.warships.filter((w) => !isWorker(w)), war: false },
+  ...ui.empire.rivals.map((r, i) => ({ id: r.id, k: i + 1, color: RIVAL_BY_ID[r.id].color, name: r.met ? RIVAL_BY_ID[r.id].name : "Unknown faction", ws: r.warships.filter((w) => !isWorker(w)), war: !!r.war }))];
 const fleetNames = (sd: Side, list: readonly Warship[]) => {
   if (sd.id !== "player") return [];
   const ids = new Set(list.map((w) => w.fleet));
@@ -127,7 +128,11 @@ const ownColonyIn = (s: number) => ui.empire.colonies.some((c) => sysOf(c.planet
 /** Where side k's fleets parked in system s sit on the galaxy map: a column of badges right of the star. */
 export const galaxySpot = (s: number, k: number): XY => { const [x, y] = systemXY(s); return [x + 30, y - 18 + k * 17]; };
 /** Where side k's fleets parked over planet p sit on its system map: yours up-left of the planet, rivals to the right. */
-export const systemSpot = (p: number, k: number): XY => { const [x, y] = planetPos(idxOf(p)); return k ? [x + 40, y - 34 + (k - 1) * 46] : [x - 40, y - 34]; };
+export const systemSpot = (p: number, k: number): XY => {
+  // over a belt: by the first ship digging there
+  const [x, y] = ui.sys.planets[idxOf(p)]?.kind === "belt" ? xy(orbitR(idxOf(p)), beltAngle(p)) : planetPos(idxOf(p));
+  return k ? [x + 40, y - 34 + (k - 1) * 46] : [x - 40, y - 34];
+};
 
 /** Your fleets' marker positions on the map in view (the command layer starts its paths there). */
 export const spots = new Map<number, XY>();
@@ -228,31 +233,34 @@ function warships(items: Item[]) {
   return lines;
 }
 
+/** Where a ship under way is on the map in view (null: not on it). */
+const whereNow = (w: Warship) => { const t = tripOf(w); return place(navSegs(ui.empire.galaxy, t.path, t.from, t.dest, [w]), t.depart, t.arrive); };
+/** The glow of a ship charging a jump. */
+const chargeMark = (w: Warship, color: string) => (w.jump ? chargeGlow(0, 0, 14, color, (w.arrive ?? 0) - ui.empire.month) : "");
+
 /** Mining ships: under way on their hauls (both maps), and at rest beside a planet on the system map (the ones working
  *  a belt are drawn on the belt, system.ts). Yours can be picked with a click. */
 function miners(items: Item[]) {
   let lines = "";
-  const g = ui.empire.galaxy, month = ui.empire.month;
+  const g = ui.empire.galaxy;
   for (const sd of sides()) {
-    const ms = sd.id === "player" ? ui.empire.miners : ui.empire.rivals.find((r) => r.id === sd.id)?.miners ?? [];
+    const f = sd.id === "player" ? ui.empire : ui.empire.rivals.find((r) => r.id === sd.id)!;
     const rest = new Map<number, number>();
-    for (const m of ms) {
+    for (const { m, w } of minersWithShips(f)) {
       const mine = sd.id === "player", sel = mine && ui.miner === m.id, loaded = goodsIn(m.hold) > 0;
       const attrs = mine ? `data-miner="${m.id}"` : "", title = `${sd.name === "You" ? "Your" : `${sd.name}:`} mining ship${mine ? ` (${minerName(m)}): ${minerStatus(m).label} ${minerStatus(m).where}. Click to pick` : ""}`;
-      if (m.to !== undefined && (m.arrive ?? 0) > month) {
-        if (!mine && !known(sysOf(m.at)) && !known(sysOf(m.to))) continue;
-        const path = m.path?.length ? m.path : [sysOf(m.at), sysOf(m.to)];
-        const at = place(navSegs(g, path, m.at, m.to, [], TRAVEL.perHop), m.depart ?? month, m.arrive ?? month);
-        if (!at) continue;
-        if (sel) lines += trail(path, at.seg, sd.color, at.a, "");
+      if (w.flying) {
+        const at = whereNow(w);
+        if (!at || (!mine && !(at.seg.sys === null ? at.seg.lane!.some(known) : known(at.seg.sys)))) continue;
+        if (sel) lines += trail(tripOf(w).path, at.seg, sd.color, at.a, "");
         items.push({ key: `m${sd.id}:${m.id}`, xy: at.xy, inner: minerArt(sd.color, at.heading, loaded, sel, attrs, title) });
         continue;
       }
-      const p = m.to ?? m.at;
+      const p = overPlanet(w);
       if (ui.view !== "system" || sysOf(p) !== ui.at || planetOf(g, p)?.kind === "belt") continue;
       const k = rest.get(p) ?? 0, a = -2.2 + k * 0.55, [x, y] = planetPos(idxOf(p)), r = 30 + (k % 2) * 8;
       rest.set(p, k + 1);
-      items.push({ key: `m${sd.id}:${m.id}`, xy: [x + Math.cos(a) * r, y + Math.sin(a) * r], inner: minerArt(sd.color, (a * 180) / Math.PI + 90, loaded, sel, attrs, title) });
+      items.push({ key: `m${sd.id}:${m.id}`, xy: [x + Math.cos(a) * r, y + Math.sin(a) * r], inner: chargeMark(w, sd.color) + minerArt(sd.color, (a * 180) / Math.PI + 90, loaded, sel, attrs, title) });
     }
   }
   return lines;
@@ -268,19 +276,19 @@ function orbiting(items: Item[]) {
     return `<g data-civ="${civ}" class="civ ${on ? "on" : ""}">${on ? `<circle class="civ-sel" r="13"/>` : ""}<circle class="civ-hit" r="12"/><g class="ship">${shipIcon("probe", YOU, heading, ui.view === "galaxy" ? 1.2 : 2)}<title>${title}</title></g></g>`;
   };
   for (const d of ui.empire.probes) {
-    const civ = `probe:${d.id}`;
-    if (d.trip && d.trip.arrive > month) {
-      const path = d.trip.path.length ? d.trip.path : [sysOf(d.planet)];
-      const at = place(navSegs(g, path, d.planet, d.trip.to, [], TRAVEL.perHop), d.trip.depart, d.trip.arrive);
+    const civ = `probe:${d.id}`, w = droneShip(ui.empire, d);
+    if (!w) continue;
+    if (w.flying) {
+      const at = whereNow(w);
       if (!at) continue;
-      if (ui.civ === civ) lines += trail(path, at.seg, YOU, at.a, "");
-      items.push({ key: `d${d.id}`, xy: at.xy, inner: mark(civ, at.heading, `Survey drone ${d.id} → ${planetOf(g, d.trip.to)?.name ?? "?"}, ${Math.max(0, d.trip.arrive - month)} months · click to pick`) });
+      if (ui.civ === civ) lines += trail(tripOf(w).path, at.seg, YOU, at.a, "");
+      items.push({ key: `d${d.id}`, xy: at.xy, inner: mark(civ, at.heading, `Survey drone ${d.id} → ${planetOf(g, w.dest ?? -1)?.name ?? "?"}, ${Math.max(0, (w.arrive ?? 0) - month)} months · click to pick`) });
       continue;
     }
     if (ui.view !== "system" || sysOf(d.planet) !== ui.at) continue;
     const k = rest.get(d.planet) ?? 0, a = 2.4 + k * 0.5, [x, y] = planetPos(idxOf(d.planet)), r = 34 + (k % 2) * 6;
     rest.set(d.planet, k + 1);
-    items.push({ key: `d${d.id}`, xy: [x + Math.cos(a) * r, y + Math.sin(a) * r], inner: mark(civ, (a * 180) / Math.PI + 90, `Survey drone ${d.id} over ${planetOf(g, d.planet)?.name ?? "?"}, battery ${Math.floor(d.ship.battery)} · click to pick, right-click a planet to send it`) });
+    items.push({ key: `d${d.id}`, xy: [x + Math.cos(a) * r, y + Math.sin(a) * r], inner: chargeMark(w, YOU) + mark(civ, (a * 180) / Math.PI + 90, `Survey drone ${d.id} over ${planetOf(g, d.planet)?.name ?? "?"}, battery ${Math.floor(d.ship.battery)} · click to pick, right-click a planet to send it`) });
   }
   return lines;
 }

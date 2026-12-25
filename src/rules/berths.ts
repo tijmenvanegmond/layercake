@@ -3,7 +3,8 @@
 // orbit covers the blocks near its slot (formations.ts): there it covers drops and meets the
 // pods of an enemy. It bombs only the block right under its slot (Tijmen), what its fleet's bombing order allows ("off",
 // "military": troops and defence buildings, "all": every building and district level too). Ground guns shoot back up at the slots they reach (skyFire).
-import { addDebris, wreckOf } from "./debris.ts";
+import { wreckage } from "./bodies.ts";
+import { addDebris } from "./debris.ts";
 import { BERTH, GROUND } from "./data.ts";
 import { BUILDING_BY_ID, buildingsOn, economy, levelOf, ringDist, bombShare, wound } from "./engine.ts";
 import { coverMask, coverRange, covers, highPosts, speedOf, stepToward } from "./formations.ts";
@@ -78,9 +79,9 @@ export function gunShots(e: Empire, by: string, planet: number): GunShot[] {
  *  orbit then takes a step toward its post (formations.ts: pincer, intercept or spread out). Orbitals don't take a slot from ships (Tijmen 2026-12-12): a ship parks
  *  in front of an orbital in the same slot, so only other ships count. A ship setting off keeps its slot until it is gone. */
 export function berth(e0: Empire, monthly = false): Empire {
-  // a colony ship scouting a world is where its flight has it (settlers.ts): it neither takes a berth nor needs one
+  // a colony ship scouting a world, and a survey drone, is where its flight has it (settlers.ts): it neither takes a berth nor needs one
   const e = followFlights(e0);
-  const all = sides(e).flatMap((id) => { const f = factionOf(e, id)!, busy = scouting(f); return f.warships.filter((w) => !busy(w) && !w.flying).map((w) => ({ id, w })); });
+  const all = sides(e).flatMap((id) => { const f = factionOf(e, id)!, busy = scouting(f); return f.warships.filter((w) => !busy(w) && !w.flying && w.cls !== "probe").map((w) => ({ id, w })); });
   const parked = all;
   const planets = [...new Set(parked.map(({ w }) => overPlanet(w)))];
   const placed = new Map<string, Map<number, Warship>>(); // side -> ship id -> ship after
@@ -229,11 +230,11 @@ export function skyFire(e: Empire, news: LogEntry[] = []): Empire {
     next = patchFaction(next, by, (f) => ({ warships: f.warships.flatMap((w) => {
       const d = hit.get(w.id);
       if (!d) return [w];
-      if (w.hp - d <= 0) { lost++; debris = addDebris(debris, overPlanet(w), wreckOf(w.cls ?? "frigate"), e.month); return []; }
+      if (w.hp - d <= 0) { lost++; debris = addDebris(debris, overPlanet(w), wreckage(f, w.id, w.cls ?? "frigate"), e.month); return []; }
       return [{ ...w, hp: w.hp - d }];
     }) }));
     if (lost) next = { ...next, debris };
-    if (lost && yours) news.push({ tick: e.month, text: by === "player" ? `Ground guns shot down ${lost} of your warship${lost > 1 ? "s" : ""}` : `Your ground guns shot down ${lost} ${sideName(by)} warship${lost > 1 ? "s" : ""}`, kind: by === "player" ? "bad" : "good" });
+    if (lost && yours) news.push({ tick: e.month, text: by === "player" ? `Ground guns shot down ${lost} of your ships` : `Your ground guns shot down ${lost} ${sideName(by)} ship${lost > 1 ? "s" : ""}`, kind: by === "player" ? "bad" : "good" });
   }
   return next;
 }

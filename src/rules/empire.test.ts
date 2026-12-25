@@ -115,12 +115,12 @@ test("survey drones sent from the yard reveal systems along FTL lanes, and ships
   assert.ok(!e.known.includes(target), "the survey ship has to get there first");
   assert.match(checkSurvey(e, a, target)!, /on its way/);
   e = build(e);
-  const sv = e.probes.find((d) => d.trip)!.trip!;
-  assert.equal(sv.to, droneGoal(e, target));
-  assert.equal(sv.arrive - sv.depart, travelTime(e.galaxy, a, sv.to), "readied at the yard, then flies");
+  const sv = e.warships.find((w) => w.cls === "probe" && w.to !== undefined)!;
+  assert.equal(sv.dest, droneGoal(e, target));
+  assert.equal(sv.arrive! - sv.depart!, travelTime(e.galaxy, a, sv.dest!), "readied at the yard, then flies");
   e = fly(e);
   assert.ok(e.known.includes(target));
-  assert.ok(e.probes.some((d) => d.planet === sv.to && !d.trip), "the drone stays there, sweeping the world");
+  assert.ok(e.probes.some((d) => d.planet === sv.dest), "the drone stays there, sweeping the world");
   assert.equal(checkSend(e, pid(target, rocky)), null);
   e = landFirst(fly(sendShip(e, pid(target, rocky))), pid(target, rocky));
   assert.equal(colonyOn(e, pid(target, rocky))!.state.phase, "colony", "settled in the surveyed system");

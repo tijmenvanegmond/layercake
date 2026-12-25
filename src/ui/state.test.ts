@@ -6,6 +6,7 @@ import { knownTechs } from "../rules/research.ts";
 import { FLIGHT } from "../rules/data.ts";
 import { migrate, SAVE_VERSION } from "./state.ts";
 import { landFirst, openEmpire, rockyPlanets, fly, withShip } from "../rules/testkit.ts";
+import { isWorker } from "../rules/war.ts";
 import { FACTION_KEYS, scoutAt, sendShip, spareShips, tickEmpire, withColony } from "../rules/empire.ts";
 
 test("a version 9 save gains an empty research queue and keeps its techs", () => {
@@ -42,7 +43,7 @@ test("a version 15 save groups its warships into fleets", () => {
   const s = migrate(JSON.parse(JSON.stringify({ version: 15, empire: { ...e, warships, rivals }, colony: a })))!;
   assert.equal(s.version, SAVE_VERSION);
   assert.equal(s.empire.navy.length, 1);
-  assert.ok(s.empire.warships.every((w) => w.fleet === s.empire.navy[0].id));
+  assert.ok(s.empire.warships.filter((w) => !isWorker(w)).every((w) => w.fleet === s.empire.navy[0].id));
   assert.equal(s.empire.rivals[0].navy[0].order.kind, "ai");
 });
 
@@ -144,7 +145,7 @@ test("a version 20 save loses mid orbit: stations move to a free low or high slo
   assert.equal(c.siege, 0, "a mid-orbit siege stopped the yards: low does that now");
   assert.deepEqual(c.queue.map((o) => [o.action.kind === "orbital" ? o.action.id : "", (o.action as { layer: number }).layer]),
     [["solar", 1], ["depot", 1], ["depot", 0]], "the zero-g order found no slot left and was refunded");
-  assert.deepEqual(s.empire.warships.map((w) => w.layer), [0, 1, 0]);
+  assert.deepEqual(s.empire.warships.filter((w) => !isWorker(w)).map((w) => w.layer), [0, 1, 0]);
   assert.deepEqual(s.empire.navy[0].route!.map((x) => x.layer), [1, 0]);
 });
 
@@ -277,15 +278,15 @@ test("a version 27 save loads: mining ships keep their belt as their job (rivals
   e = landFirst(fly(sendShip(e, a)), a);
   const belt = a + 50; // any id: the step only reshapes the ships
   const old = JSON.parse(JSON.stringify({ version: 27, empire: e, colony: a }));
+  Object.assign(old.empire, { warships: [], probes: [] });
   old.empire.miners = [{ id: 1, at: a }, { id: 2, at: a, belt, arrive: old.empire.month + 2 }, { id: 3, at: a, belt, arrive: 0 }];
   old.empire.rivals[0].miners = [{ id: 9, at: belt, belt, arrive: 0 }];
   const s = migrate(old)!;
   assert.equal(s.version, SAVE_VERSION);
-  const [idle, flying, working] = s.empire.miners;
-  assert.deepEqual(idle, { id: 1, at: a, hold: {} });
-  assert.equal(flying.to, belt);
+  const [idle, flying] = s.empire.miners, ship = (id: number) => s.empire.warships.find((w) => w.id === id)!;
+  assert.deepEqual(idle, { id: 1, hold: {} });
   assert.deepEqual(flying.job, { kind: "belt", at: belt });
-  assert.equal(working.at, belt);
+  assert.deepEqual([ship(1).planet, ship(2).dest, ship(3).planet], [a, belt, belt]);
   assert.equal(s.empire.rivals[0].miners[0].auto, true);
   assert.deepEqual(s.empire.debris, []);
 });
@@ -504,8 +505,8 @@ test("a version 41 save loads: colony ships waiting, in flight and in orbit beco
   const s = migrate(old)!, em = s.empire;
   assert.equal(s.version, SAVE_VERSION);
   assert.ok(!("ships" in em) && em.rivals.every((r) => !("ships" in r)));
-  assert.deepEqual([em.warships.length, spareShips(em).length, scoutAt(em, b)?.planet, em.fleet.length], [4, 2, b, 0]);
-  assert.ok(em.warships.every((w) => em.navy.some((f) => f.id === w.fleet)), "each in a fleet, to be given orders");
+  assert.deepEqual([em.warships.filter((w) => !isWorker(w)).length, spareShips(em).length, scoutAt(em, b)?.planet, em.fleet.length], [4, 2, b, 0]);
+  assert.ok(em.warships.every((w) => isWorker(w) || em.navy.some((f) => f.id === w.fleet)), "each in a fleet, to be given orders");
   assert.equal(em.rivals.flatMap((r) => r.warships).length, 0, "rivals had none to spare");
   let next = em;
   for (let k = 0; k < 3; k++) next = tickEmpire(next);
@@ -530,4 +531,31 @@ test("a version 42 save loads: no jump fuel yet anywhere, and what was on its wa
   let next = em;
   for (let k = 0; k < 3; k++) next = tickEmpire(next);
   assert.deepEqual([next.warships[0].at, next.warships[0].to], [to, undefined], "there on time");
+});
+
+test("a version 43 save loads: mining ships and drones become real ships, and those under way arrive when they would have", () => {
+  let e = openEmpire(6);
+  const [a, b] = rockyPlanets(e);
+  e = landFirst(fly(sendShip(e, a)), a);
+  const old: any = JSON.parse(JSON.stringify({ version: 43, empire: e, colony: a })), m = e.month, belt = b; // any body will do
+  const to = e.galaxy.lanes.find(([x, y]) => x === 0 || y === 0)!.find((s) => s !== 0)!, far = to * 100, drone = e.probes[0];
+  old.empire.miners = [{ id: 900, at: a, hold: { minerals: 12 }, home: a }, { id: 901, at: a, to: belt, depart: m - 1, arrive: m + 2, path: [0], job: { kind: "belt", at: belt }, hold: {} },
+    { id: 902, at: belt, to: a, depart: m - 3, arrive: m, path: [0], hold: {} }];
+  old.empire.probes = [{ ...drone, id: 901 }, { ...drone, id: 904, trip: { to: far, depart: m, arrive: m + 3, path: [0, to] } }];
+  Object.assign(old.empire, { warships: [], nextId: 950 });
+  old.empire.rivals[0].miners = [{ id: 7, at: old.empire.rivals[0].colonies[0].planet, auto: true, hold: {} }];
+  const s = migrate(old)!, em = s.empire, ship = (id: number) => em.warships.find((w) => w.id === id)!;
+  assert.equal(s.version, SAVE_VERSION);
+  assert.deepEqual(em.miners.map((x) => x.id), [900, 901, 902]);
+  assert.deepEqual(em.probes.map((x) => x.id), [950, 904], "a drone whose id was taken has a new one");
+  assert.deepEqual([ship(900).planet, ship(902).planet, ship(950).slot], [a, a, drone.ship.at]);
+  assert.deepEqual([ship(901).dest, ship(901).flying, ship(904).dest, ship(904).planet], [belt, true, far, drone.planet]);
+  assert.ok(em.warships.length === 5 && [...em.miners, ...em.probes].every((x) => !("at" in x) && !("trip" in x)));
+  assert.deepEqual(em.rivals[0].warships.filter((w) => w.cls === "miner").map((w) => w.id), [7]);
+  let next = em;
+  for (let k = 0; k < 2; k++) next = tickEmpire(next);
+  assert.equal(next.warships.find((w) => w.id === 901)!.planet, belt, "there on time");
+  next = tickEmpire(next);
+  assert.equal(next.probes[1].planet, far);
+  assert.ok(next.known.includes(to), "and the drone surveys the system it was sent to");
 });
