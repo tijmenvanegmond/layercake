@@ -25,9 +25,10 @@ import { borders } from "./shared.ts";
 import { arrivals, bodiesMonth, shipyards } from "./ships.ts";
 import { droneScans, probesMonth } from "./probes.ts";
 import { followFlights, startScouting } from "./settlers.ts";
+import { isPerson, setTie, tieOf } from "./ties.ts";
 import { settleTrades } from "./trade.ts";
 import type { GameState, LogEntry } from "./types.ts";
-import { armed, clampRel, newWarship, rivalWar, warMonth } from "./war.ts";
+import { armed, clampRel, newWarship, warMonth, warPlans } from "./war.ts";
 export { aboard, armed, isColonyShip, isTransport, checkDeclare, checkMove, checkPeace, checkStation, checkTribute, declareWar, payTribute, tributeOf, warReady, fleetTime, moveFleet, offerPeace, over, station, stationed } from "./war.ts";
 export { addRoute, available, checkRoute, HULL_BY_ID, newestHull, removeRoute, routeThroughput, setPriority, systemOrbit } from "./logistics.ts";
 export { hops, travelTime } from "./galaxy.ts";
@@ -40,6 +41,7 @@ export * from "./invasions.ts";
 export * from "./berths.ts";
 export * from "./zones.ts";
 export * from "./formations.ts";
+export { isPerson, setTie, tieOf } from "./ties.ts";
 export * from "./probes.ts";
 export { checkJump, fuelIn, jumpFleet, jumpFuel, knowsJump, lanesApart } from "./jump.ts";
 
@@ -99,7 +101,11 @@ export function tickEmpire(e: Empire): Empire {
   next = diplomacy(next, news);
   // your transports and colony ships don't count as a fleet to the rivals' war plans
   const unarmedOut = { ...next, warships: next.warships.filter(armed) };
-  next = { ...next, rivals: next.rivals.map((r) => (gone(r) ? r : isolated(r, month, news, () => besidesRepairs(r, (x) => rivalWar(unarmedOut, x, news))))) };
+  // (nor do another player's)
+  const armedOnly = { ...unarmedOut, rivals: next.rivals.map((r) => (r.person ? { ...r, warships: r.warships.filter(armed) } : r)) };
+  let plans: Empire = armedOnly;
+  for (const r of armedOnly.rivals) if (!gone(r)) plans = isolatedTurn(r, month, news, () => warPlans(plans, r.id, news, besidesRepairs)) ?? plans;
+  next = { ...next, ...(plans.ties ? { ties: plans.ties } : {}), rivals: next.rivals.map((r, i) => (r.person ? r : plans.rivals[i])) };
   next = warMonth(next, news);
   next = navyMonth(next, news);
   next = startScouting(followFlights(next), news);
@@ -159,8 +165,8 @@ export function gameOver(e: Empire): Outcome | null {
 function migration(e: Empire, news: LogEntry[]): Empire {
   let next = e;
   const before = new Map(e.colonies.map((c) => [c.planet, c.state.pops ?? 0]));
-  const lost = new Map<string, number>(); // rival id -> pops it lost to you this month
-  const tally = (moves: Move[]) => { for (const m of moves) if (m.to === "player" && m.from !== "player") lost.set(m.from, (lost.get(m.from) ?? 0) + m.pops); };
+  const lost = new Map<string, number>(); // "rival id|person" -> pops it lost to that person (you, mostly) this month
+  const tally = (moves: Move[]) => { for (const m of moves) if (m.to !== m.from && isPerson(e, m.to) && !isPerson(e, m.from)) lost.set(`${m.from}|${m.to}`, (lost.get(`${m.from}|${m.to}`) ?? 0) + m.pops); };
   const rose = new Set<number>();
   const ring = (planet: number) => sharedViews(next, planet).get(planet) ?? [];
   // revolts first: the city goes over with all its people
@@ -192,7 +198,7 @@ function migration(e: Empire, news: LogEntry[]): Empire {
     states.forEach((st, k) => { if (st !== cols[k].state) next = setColony(next, cols[k].by, cols[k].planet, st); });
     tally(moves);
   }
-  if (lost.size) next = { ...next, rivals: next.rivals.map((r) => (lost.has(r.id) ? { ...r, relation: clampRel(r.relation - HAPPY.poached * lost.get(r.id)!) } : r)) };
+  for (const [k, pops] of lost) { const [a, b] = k.split("|"), t = tieOf(next, a, b); next = setTie(next, a, b, { ...t, relation: clampRel(t.relation - HAPPY.poached * pops) }); }
   // news when a whole pop came or went (the player is told about their own people), one line a month for all colonies;
   // growth and starvation already ran in tick(): only report what migration did
   const came: string[] = [], left: string[] = [];
@@ -229,16 +235,16 @@ function borderLife(e: Empire): Empire {
   for (const [planet, views] of sharedViews(e)) {
     for (const [key, edges] of borders(views)) {
       const [a, b] = key.split("|");
-      const other = a === "player" ? b : b === "player" ? a : null;
-      if (!other) continue;
-      const r = next.rivals.find((x) => x.id === other);
-      if (!r || r.war) continue;
-      if (r.pact) {
-        for (const id of ["player", other]) {
+      const people = Number(isPerson(next, a)) + Number(isPerson(next, b));
+      if (!people) continue; // rivals share a border without a word
+      const t = tieOf(next, a, b);
+      if (t.war) continue;
+      if (t.pact) {
+        for (const id of a === "player" ? [a, b] : [b, a]) {
           const c = sideOf(next, id).find((x) => x.planet === planet);
           if (c) next = setColony(next, id, planet, { ...c.state, stock: { ...c.state.stock, research: c.state.stock.research + SHARED.exchange * edges } });
         }
-      } else next = { ...next, rivals: next.rivals.map((x) => (x.id === other ? { ...x, relation: clampRel(x.relation - SHARED.tension * edges) } : x)) };
+      } else if (people === 1) next = setTie(next, a, b, { ...t, relation: clampRel(t.relation - SHARED.tension * edges) });
     }
   }
   return next;
