@@ -112,15 +112,36 @@ export interface Empire extends Faction {
   research: Research;
   /** Recent deals between factions (yours, and rivals' you can see). */
   deals?: Deal[];
+  /** How two rivals stand with each other, by pairKey (ties.ts). Only pairs with something to say: a solo game has none. */
+  ties?: Record<string, Tie>;
 }
+/** How two sides stand with each other (ties.ts). */
+export interface Tie {
+  met: boolean;
+  metAt?: number;
+  relation: number;
+  pact: boolean;
+  /** One person offered the other a pact: who did. */
+  offer?: string;
+  /** At war since this month, who declared it, and who asks for peace. */
+  war: { since: number; by: string; suing?: string } | null;
+  /** `by` masses its fleet for war on the other (see Rival.threat). */
+  threat?: { by: string; at: number; staging: number; tribute: number };
+}
+/** The key of a pair of rivals in Empire.ties. */
+export const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 /** An AI faction: a side like yours, plus how it stands with you. */
 export interface Rival extends Faction {
   id: string;
+  /** A person plays this side (playing together): the AI makes no war plans for it, and its feelings don't drift. */
+  person?: boolean;
+  /** One of you offered the other a pact (between people both have to want it): who did. */
+  offer?: string;
   met: boolean;
   relation: number;
   pact: boolean;
   /** At war with you since this month (null: at peace). */
-  war: { since: number; suing?: boolean; /** It declared (not you): it besieges WAR.siege months before troops go in. */ theirs?: boolean } | null;
+  war: { since: number; suing?: boolean; /** Who asks for peace, if not this side. */ askedBy?: string; /** It declared (not you): it besieges WAR.siege months before troops go in. */ theirs?: boolean } | null;
   /** After a landing that was shot down or wiped out, no new troop ship before this month. */
   invadeAfter?: number;
   /** Its offensive against you (offensives.ts): your colony it goes for, its own where the fleet and the army gather, since
@@ -209,7 +230,7 @@ export const r2 = (x: number) => Math.round(x * 100) / 100;
 // ------------------------------------------------------------------ sides at war, and whose colony is whose
 /** Every side's colonies, labelled with who holds them ("player" or a rival id). */
 export const sideOf = (e: Empire, id: string) => factionOf(e, id)?.colonies ?? [];
-export const atWarWith = (e: Empire, a: string, b: string) => (a === b ? false : a === "player" ? !!e.rivals.find((r) => r.id === b)?.war : b === "player" ? !!e.rivals.find((r) => r.id === a)?.war : false);
+export const atWarWith = (e: Empire, a: string, b: string) => (a === b ? false : a === "player" ? !!e.rivals.find((r) => r.id === b)?.war : b === "player" ? !!e.rivals.find((r) => r.id === a)?.war : !!e.ties?.[pairKey(a, b)]?.war);
 export const sideName = (id: string) => (id === "player" ? "you" : `the ${RIVAL_BY_ID[id]?.name ?? id}`);
 export const sides = (e: Empire) => ["player", ...e.rivals.map((r) => r.id)];
 export const techsOf = (e: Empire, id: string) => [...new Set(sideOf(e, id).flatMap((c) => c.state.techs))];

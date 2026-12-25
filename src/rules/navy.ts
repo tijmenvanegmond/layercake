@@ -22,6 +22,8 @@
 // - Transports (Tijmen 2026-12-18: troop ships are real ships) are ships of the fleet like any other: an army flies
 //   with whatever fleet its transports are in (armies.ts). New transports form a fleet of their own where they are
 //   built (they don't join the fleet taking reinforcements).
+import { enemiesOf } from "./ties.ts";
+import { factionOf } from "./factions.ts";
 import { FLEET, WAR } from "./data.ts";
 import { pathBetween, planetOf, sysOf } from "./galaxy.ts";
 import type { Galaxy } from "./galaxy.ts";
@@ -552,7 +554,7 @@ export function navyMonth(e: Empire, news: LogEntry[]): Empire {
   if (!e.warships.length && !e.navy.length && !e.rivals.some((r) => r.warships.length || r.navy.length)) return e;
   const me = sideNavy(e.galaxy, e, false, enemyColonies(e), enemyShips(e), e.month, news, targetsOf(e));
   const rivals = e.rivals.map((r) => (!r.warships.length && !r.navy.length ? r
-    : sideNavy(e.galaxy, r, true, r.war ? e.colonies : [], r.war ? me.warships : [], e.month, null)));
+    : sideNavy(e.galaxy, r, true, enemiesOf(e, r.id).flatMap((x) => factionOf(e, x)!.colonies), enemiesOf(e, r.id).flatMap((x) => (x === "player" ? me : factionOf(e, x)!).warships), e.month, null)));
   return { ...me, rivals };
 }
 

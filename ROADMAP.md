@@ -655,3 +655,9 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Oil Rig: +6 power, +3 for a Power Plant next door (Fuel line), +1 alloy for industry next door (Petrochemicals). It slowly warms the planet, more than a Power Plant does.
 - Crystal Harvester: +3 research and +2 credits, +2 research for a Research Campus next door (Lens works).
 - My calls (reversible): no new goods (oil is power, crystals are research and credits), and fields don't run dry. The build menu only shows them on a mine whose deposit fits.
+
+## War rules between any two sides (2026-12-24)
+- First step toward playing together. Tijmen on multiplayer: team up and fight each other, "both", "but with the option to start on a shared planet"; picked: a link on our own small site, live with a shared pause, AI rivals from the start, and the war rules first.
+- Until now only you could be at war with a rival. Now any two sides can be at war, at peace or in a pact, so a rival can go to war with a second player, and two players can ally or fight.
+- Solo games play exactly as before: AI rivals still leave each other alone. Nothing goes online yet.
+- My calls (reversible): between two people a pact or a peace needs both, war needs one. A rival at odds with both of you sends its fleet at one of you at a time.
