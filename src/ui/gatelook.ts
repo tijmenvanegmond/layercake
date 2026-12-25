@@ -1,17 +1,17 @@
 // The jump gate as a thing you can see: a closed ringworld with nobody's buildings on it, drawn pixel by pixel in the style
 // of the ring habitats (pure: pixels in, no DOM but the last function), and the way ships take into it (Tijmen 2026-12-24:
 // "special building free ringworld?", "they can go over so from each orbit to the middle orbit"): from any spot on the
-// outside orbit over the ring to the middle orbit, and into the wormhole. Everything is in ring units: 1 is the ring's outer
+// outside orbit over the ring to the middle orbit, and into the cube. Everything is in ring units: 1 is the ring's outer
 // edge. The system map draws it small, the gate's own view (gates.ts) big.
 
 /** What stands at a jump point: a ring, a ring being built (`built` of it done), or only the small exit a gate at the far
  *  end opens here. */
 export type GateKind = "ring" | "exit";
-/** The wormhole in the middle, to pick from (Tijmen 2026-12-24: "maybe a wormhole instead?", and earlier "no swirl"): a
- *  tunnel you look down, a ball that bends the light of another sky, or a funnel in space. */
-export type GateHeart = "tunnel" | "lens" | "funnel";
-const HEART: GateHeart = "lens";
-/** Frames of the idle animation (the wormhole moves, lamps run round the ring). */
+/** The cube turning in the middle, to pick from (Tijmen 2026-12-25: "what about a rotating cube?"): a dark monolith with
+ *  glowing edges, a cube within a cube, or a block of small cubes round a hot core. */
+export type GateHeart = "monolith" | "tesseract" | "blocks";
+const HEART: GateHeart = "monolith";
+/** Frames of the idle animation (the cube makes a quarter turn, which looks like a whole one; lamps run round the ring). */
 export const GATE_FRAMES = 16;
 /** The orbit outside the ring where ships line up and the middle one inside it. */
 export const OUTSIDE = 1.35, INSIDE = 0.55;
@@ -21,7 +21,7 @@ const rgb = (hex: string): RGB => { const n = parseInt(hex.slice(1, 7), 16); ret
 const WHITE = rgb("#ffffff"), OFF = rgb("#2a2a3a");
 // the ring habitats' own hull colours (pixel.ts)
 const CRUST = rgb("#2a1c28"), DARK = rgb("#4a4e5c"), STEEL2 = rgb("#7c8090"), STEEL = rgb("#b8bcc8"), GREY = rgb("#a8acb8"), SOIL = rgb("#a8784e");
-const TUBE = ["#0a1030", "#142458", "#1e4a9a", "#2f86d8", "#6cc8f8", "#c8f0ff"].map(rgb), PINK = rgb("#e07ac8"), CLOUD = ["#1a1238", "#3a1e58", "#7a2e6a", "#c85868", "#f0a070"].map(rgb);
+const SLATE = ["#141828", "#222a44", "#36426a", "#5468a0"].map(rgb), GLOW = ["#15407a", "#2f86d8", "#6cc8f8", "#d8f6ff"].map(rgb), FIRE = ["#7a2a14", "#d8601c", "#ffae3a", "#fff0a8"].map(rgb);
 /** Land by segment: its ground, the shade under it, and what stands on it (trees, rocks, foam). */
 const LANDS = [["#6aa844", "#4a7a30", "#2a6a38"], ["#3a80c8", "#2a5c98", "#a8d8ff"], ["#6aa844", "#4a7a30", "#3a8a48"], ["#b8a060", "#8e7a48", "#d8c060"], ["#9a90a0", "#6e6678", "#e0e4ec"], ["#5aa858", "#3a7a38", "#246030"]].map((l) => l.map(rgb));
 const TAU = 2 * Math.PI;
@@ -46,72 +46,100 @@ function ring(row: number, x: number, seg: number, frame: number, own: RGB): RGB
   const h = sea ? 0 : rock ? Math.max(0, 5 - Math.abs(x - 5) * 0.9, 4 - Math.abs(x - 11)) : hash(half) < 0.45 ? 1 + Math.floor(hash(half + 40) * 3) : 0;
   return row - 9 < h ? (rock ? (row - 9 > h - 2 ? tall : top) : tall) : null;
 }
-type Dot = [RGB, number] | null;
-const solid = (c: RGB): Dot => [c, 255];
-const mod = (v: number, n: number) => ((v % n) + n) % n;
-/** The sky on the other side: banded clouds and stars, 64 rows round (so it can drift in a loop). */
-function farSky(u: number, v: number): RGB {
-  const w = (mod(u, 64) / 64) * TAU, c = Math.sin(w + v * 0.09) + 0.6 * Math.sin(2 * w - v * 0.16 + 1) + 0.35 * Math.sin(5 * w + v * 0.3);
-  if (Math.hypot(mod(u, 64) - 40, v + 5) < 6) return mod(u, 64) - 40 + v + 5 < 1 ? TUBE[4] : TUBE[2];
-  return hash(Math.floor(mod(u, 64)) * 17 + Math.floor(v) * 131) < 0.045 ? WHITE : CLOUD[Math.max(0, Math.min(4, Math.floor(c * 1.5 + 1.6)))];
+type Vec = [number, number, number];
+/** The cube's turn in frame `f`: round its own upright axis, which leans toward you and a little to the side. */
+function spin(f: number): (v: Vec) => Vec {
+  const t = (f / GATE_FRAMES) * (Math.PI / 2), [ct, st, ca, sa, cb, sb] = [Math.cos(t), Math.sin(t), Math.cos(0.6), -Math.sin(0.6), Math.cos(0.22), Math.sin(0.22)];
+  // screen to cube: undo the lean, then the turn
+  return ([x, y, z]) => { const x1 = x * cb + y * sb, y1 = y * cb - x * sb, y2 = y1 * ca - z * sa, z2 = y1 * sa + z * ca; return [x1 * ct - z2 * st, y2, x1 * st + z2 * ct]; };
 }
-/** The funnel's height on screen `r` rows out, seen from a little above: flat at its mouth, steep at its throat. */
-const sink = (r: number) => 27 * (1 - (r - 3) / 22) ** 2.4;
-/** One art pixel of the wormhole; x, y in rows from the centre (whole and a half), `f` the frame. */
-const HEARTS: Record<GateHeart, (x: number, y: number, f: number) => Dot> = {
-  tunnel(x, y, f) {
-    // rings one inside the other, each a little off to the side, so the tube bends away into the distance
-    const inside = (z: number) => Math.hypot(x - 8 * z * z, y + 6 * z * z) - (24 * (1 - z) + 2.5 * z);
-    if (inside(0) > 0) return null;
-    let z = 0;
-    while (z < 1 && inside(z + 0.02) <= 0) z += 0.02;
-    if (z >= 0.96) return solid(WHITE);
-    if (inside(0) > -1.3) return solid(TUBE[5]);
-    if (z > 0.86) return solid(TUBE[z > 0.92 ? 5 : 3]);
-    const a = Math.atan2(y + 6 * z * z, x - 8 * z * z), deep = -Math.log(1.06 - z), move = (f / GATE_FRAMES) * 2, wall = Math.floor((a / TAU + 0.5) * 48);
-    // light rushes in along the walls, between ribs that get darker the deeper they are
-    if (hash(wall + 9) < 0.22 && mod(deep * 2 - move + hash(wall) * 2, 2) < 0.8) return solid(hash(wall + 30) < 0.3 ? PINK : TUBE[z > 0.6 ? 4 : 5]);
-    const at = deep * 4 - move, dark = Math.floor(z * 3.2), lit = Math.cos(a - 0.9) > 0.1 ? 1 : 0;
-    return solid(mod(at, 1) < 0.22 ? TUBE[Math.max(1, 4 - dark)] : TUBE[Math.max(0, 2 + lit - dark)]);
+interface Hit { t: number; axis: 0 | 1 | 2; sign: number; u: number; v: number }
+/** Where the line of sight `o` + t `d` enters a cube `h` to each side round `c`, or null: how far, which face, and where on it. */
+function box(o: Vec, d: Vec, h: number, c: Vec = [0, 0, 0]): Hit | null {
+  let near = -1e9, far = 1e9, axis: 0 | 1 | 2 = 0;
+  for (const k of [0, 1, 2] as const) {
+    const a = (c[k] - h - o[k]) / d[k], b = (c[k] + h - o[k]) / d[k];
+    if (Math.min(a, b) > near) { near = Math.min(a, b); axis = k; }
+    far = Math.min(far, Math.max(a, b));
+  }
+  if (near > far) return null;
+  const at = (k: 0 | 1 | 2) => o[k] + d[k] * near - c[k];
+  return { t: near, axis, sign: Math.sign(at(axis)), u: at(axis === 0 ? 2 : 0), v: at(axis === 1 ? 2 : 1) };
+}
+/** How bright a face is, 0..3: the top brightest, the sides darker as they turn away from the light at the left. */
+function light(hit: Hit, turn: (v: Vec) => Vec): number {
+  if (hit.axis === 1) return 3;
+  const l = turn([-0.75, 0, -0.65]);
+  return l[hit.axis] * hit.sign > 0.62 ? 2 : l[hit.axis] * hit.sign > 0.1 ? 1 : 0;
+}
+type Dot = [RGB, number] | null;
+/** The cube's art pixels are finer than the ring's, so its edges stay straight. */
+const FINE = 1 / 75;
+/** One art pixel of the cube, `f` the frame: `o` and `d` are the line of sight there, in the cube's own frame, in FINE units. */
+const HEARTS: Record<GateHeart, (o: Vec, d: Vec, f: number, turn: (v: Vec) => Vec, own: RGB) => Dot> = {
+  monolith(o, d, f, turn, own) {
+    const h = 20, hit = box(o, d, h), beat = Math.floor(f / 2) % 8;
+    if (!hit) return box(o, d, h + 2) ? [GLOW[1], 170] : box(o, d, h + 5) ? [GLOW[1], 80] : box(o, d, h + 9) ? [GLOW[0], 70] : null;
+    const a = Math.abs(hit.u), b = Math.abs(hit.v), out = Math.max(a, b), lit = light(hit, turn), c = SLATE[lit];
+    if (out > h - 1.8) return [lit > 1 ? GLOW[3] : GLOW[2], 255];
+    // a sunken panel with lines of light running out from its heart
+    if (out < 5) return [out < 2.6 ? WHITE : own, 255];
+    if (out > 11 && out < 12.5) return [Math.min(a, b) < 4 ? c : beat === 5 || beat === 6 ? GLOW[2] : GLOW[1], 255];
+    if (Math.min(a, b) < 1 && out > 6.5) return [Math.floor(out / 3) - 1 === beat ? WHITE : GLOW[1], 255];
+    return [out > 12.5 ? c : SLATE[Math.max(0, lit - 1)], 255];
   },
-  lens(x, y, f) {
-    const r = Math.hypot(x, y), k = r / 20, a = Math.atan2(y, x);
-    if (k < 1) {
-      if (k > 0.95) return solid(WHITE);
-      if (k > 0.9) return solid(TUBE[4]);
-      // straight through in the middle, squeezed more and more toward the edge
-      const far = (Math.tan(k * 1.32) / 1.32) * 15, lit = farSky(Math.cos(a) * far + (f / GATE_FRAMES) * 64, Math.sin(a) * far);
-      return solid(k < 0.78 ? lit : (lit.map((v, i) => v * 0.6 + TUBE[2][i] * 0.4) as RGB));
+  tesseract(o, d, f, turn) {
+    const h = 21, k = 9 + Math.sin((f / GATE_FRAMES) * TAU) * 0.8, outer = box(o, d, h), core = box(o, d, k);
+    // how near the line of sight passes to the edge from `a` to `b`
+    const wire = (a: Vec, b: Vec) => {
+      const e: Vec = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w: Vec = [o[0] - a[0], o[1] - a[1], o[2] - a[2]], dot = (p: Vec, q: Vec) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+      const ee = dot(e, e), ed = dot(e, d), s = Math.max(0, Math.min(1, (dot(w, e) - dot(w, d) * ed) / (ee - ed * ed))), q: Vec = [w[0] - e[0] * s, w[1] - e[1] * s, w[2] - e[2] * s], z = dot(q, d);
+      return { d: Math.sqrt(Math.max(0, dot(q, q) - z * z)), z: -z };
+    };
+    let edge: { z: number; strut: boolean } | null = null;
+    if (outer || box(o, d, h + 1.2)) for (let i = 0; i < 8; i++) {
+      const at = (n: number, r: number): Vec => [n & 1 ? r : -r, n & 2 ? r : -r, n & 4 ? r : -r];
+      const lines: [number, boolean][] = [1, 2, 4].filter((q) => !(i & q)).map((q) => [i | q, false]);
+      for (const [j, strut] of [...lines, [i, true] as [number, boolean]]) {
+        const near = strut ? wire(at(i, h), at(i, k)) : wire(at(i, h), at(j, h));
+        if (near.d < (strut ? 0.6 : 1.15) && (!edge || near.z < edge.z)) edge = { z: near.z, strut };
+      }
     }
-    // starlight from behind, bent into arcs round it
-    const band = Math.floor((r - 20) / 1.5), arc = Math.floor((a / TAU + 0.5) * 26 + band * 0.4);
-    return r < 21.5 ? [TUBE[3], 150] : r < 28 && band % 2 === 0 && hash(arc * 3 + band * 71) < 0.3 ? [(f + arc) % 8 < 6 ? TUBE[5] : TUBE[3], 230 - band * 30] : null;
+    if (edge && (!core || edge.z < core.t)) return [edge.strut ? GLOW[1] : edge.z < 200 ? GLOW[3] : GLOW[1], 255];
+    if (core) { const lit = light(core, turn), out = Math.max(Math.abs(core.u), Math.abs(core.v)); return [out > k - 1.5 ? WHITE : FIRE[Math.min(3, lit + 1)], 255]; }
+    const halo = box(o, d, k + 2) ? 150 : box(o, d, k + 5) ? 80 : 0;
+    return halo ? [FIRE[1], halo] : outer ? [GLOW[outer.axis === 1 ? 1 : 0], outer.axis === 1 ? 85 : 70] : null;
   },
-  funnel(x, y, f) {
-    // from the mouth down: the first ring this pixel is still outside of below is the wall seen here
-    const Y = y + 7;
-    let hit: { r: number; a: number; near: boolean } | null = null;
-    for (let r = 25; r > 3; r -= 0.25) {
-      const v = (Y - sink(r)) / 0.42, d = Math.hypot(x, v);
-      if (Math.abs(d - r) < 0.6 + sink(r) * 0.05 && Math.abs(x) <= r) { const near = v > 0; if (!hit || (hit.near && !near)) hit = { r, a: Math.atan2(v, x), near }; if (!near) break; }
+  blocks(o, d, f, turn, own) {
+    // 27 small cubes that drift apart and close again; the heat inside shows in the gaps
+    const gap = 13.4 + 1.4 * Math.sin((f / GATE_FRAMES) * TAU), r = 5.4;
+    if (!box(o, d, gap + r + 6)) return null;
+    let hit: Hit | null = null, mid = false;
+    for (let i = 0; i < 27; i++) {
+      const c: Vec = [((i % 3) - 1) * gap, ((Math.floor(i / 3) % 3) - 1) * gap, (Math.floor(i / 9) - 1) * gap], h = box(o, d, r, c);
+      if (h && (!hit || h.t < hit.t)) { hit = h; mid = [0, 1, 2].filter((k) => c[k] !== 0).length === 1; }
     }
-    const throat = Math.hypot(x / 3.4, (Y - 26) / 1.8), halo = Math.hypot(x, (Y - 27) * 1.3);
-    if (throat < 1) return solid(WHITE);
-    if (!hit) return halo < 5 ? solid(TUBE[5]) : halo < 7.5 ? [TUBE[4], 170] : halo < 10 ? [TUBE[3], 90] : null;
-    const depth = 1 - (hit.r - 3) / 22, ring = mod(Math.log(hit.r) * 5 + (f / GATE_FRAMES) * 2, 1) < 0.24, line = Math.abs(mod((hit.a / TAU) * 18, 1) - 0.5) > 0.5 - Math.min(0.2, 0.55 / hit.r * 1.5);
-    if (hit.r > 24) return solid(TUBE[5]);
-    const k = Math.floor(1 + depth * 3.4);
-    return solid(ring || line ? TUBE[Math.min(5, k + (ring ? 2 : 1))] : TUBE[Math.max(0, k - (hit.near ? 1 : 0))]);
+    if (!hit) return box(o, d, gap + r * 0.4) ? [FIRE[box(o, d, gap * 0.75) ? 3 : 2], 255] : box(o, d, gap + r) ? [FIRE[1], 200] : [FIRE[1], box(o, d, gap + r + 3) ? 80 : 40];
+    const out = Math.max(Math.abs(hit.u), Math.abs(hit.v)), lit = light(hit, turn);
+    if (mid && out < 2.6) return [own, 255];
+    return [[CRUST, DARK, STEEL2, STEEL][Math.max(0, lit - (out > r - 1.2 ? 1 : 0))], 255];
   },
 };
+const turns = Array.from({ length: GATE_FRAMES }, (_, f) => { const turn = spin(f); return { turn, d: turn([0, 0, 1]) }; });
+/** The cube at a point (x, y) in ring units. */
+function cube(heart: GateHeart, x: number, y: number, frame: number, own: RGB): Dot {
+  if (Math.hypot(x, y) > 0.6) return null;
+  const { turn, d } = turns[frame % GATE_FRAMES];
+  return HEARTS[heart](turn([Math.floor(x / FINE) + 0.5, Math.floor(y / FINE) + 0.5, -200]), d, frame, turn, own);
+}
 /** One point of a gate: its colour and how solid it is, or null for open space. */
 function point(x: number, y: number, px: number, own: RGB, frame: number, kind: GateKind, built: number, heart: GateHeart): [RGB, number] | null {
   const r = Math.hypot(x, y), a = Math.atan2(y, x);
   if (kind === "exit") {
-    // four buoys round a smaller, fainter wormhole
+    // four buoys round a smaller, fainter cube
     const side = Math.abs(((a / TAU) * 4 + 4.5) % 1 - 0.5) * (TAU / 4) * r, lamp = Math.abs(r - 0.45), size = Math.max(0.06, px);
     if (lamp < size && side < size) return [lamp < 0.03 ? own : STEEL, 255];
-    const c = HEARTS[heart](Math.floor(x / 0.6 / ROW) + 0.5, Math.floor(y / 0.6 / ROW) + 0.5, frame);
+    const c = cube(heart, x / 0.6, y / 0.6, frame, own);
     return c && [c[0], c[1] * 0.7];
   }
   const turn = (((a + Math.PI) / TAU) * SEGS + SEGS) % SEGS, seg = Math.floor(turn), done = built >= 1 || seg < Math.floor(built * SEGS);
@@ -120,7 +148,7 @@ function point(x: number, y: number, px: number, own: RGB, frame: number, kind: 
   if (!done) return r <= 1 && r > 0.84 && (r > 0.985 || r < 0.855 || (Math.floor((turn - seg) * COLS) + Math.floor((1 - r) / ROW)) % 8 === 0) ? [DARK, 200] : null;
   if (c) return [c, 255];
   if (built < 1) return null;
-  return HEARTS[heart](Math.floor(x / ROW) + 0.5, Math.floor(y / ROW) + 0.5, frame);
+  return cube(heart, x, y, frame, own);
 }
 
 /** A gate's pixels: n×n RGBA, the ring's outer edge `R` pixels from the middle. Small ones mix the art pixels they cover. */

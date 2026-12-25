@@ -1,6 +1,6 @@
 // Jump gates on the screen: the ring at a jump point of the system map, and a view of its own (a click on the picked gate
 // opens it): the ring close up, the ships that line up outside it, fly over it to the middle orbit and leave through
-// the wormhole, or come out of it. How a gate looks and the way through it: gatelook.ts; the ships are placed by movers.ts.
+// the cube, or come out of it. How a gate looks and the way through it: gatelook.ts; the ships are placed by movers.ts.
 import { GATE, NAV } from "../rules/data.ts";
 import { RIVAL_BY_ID } from "../rules/empire.ts";
 import { gateAt, laneNeighbours, sysOf } from "../rules/galaxy.ts";
@@ -97,14 +97,14 @@ function stateText(s: number, n: number) {
 }
 
 // ------------------------------------------------------------------ the gate's own view
-/** The gate in view: the ring, its two orbits, and the way each side leads. Click the wormhole in the middle to go through. */
+/** The gate in view: the ring, its two orbits, and the way each side leads. Click the cube in the middle to go through. */
 export function gateScene(s: number, n: number): string {
   const a = jumpAngle(ui.empire.galaxy, s, n), at = standing(s, n);
   const spot = (r: number, t: number): XY => [CX + Math.cos(a + t) * r, CY + Math.sin(a + t) * r];
   const [hx, hy] = spot(485, Math.PI), [ox, oy] = spot(452, 0);
   const orbit = (r: number, name: string) => `<circle class="gate-orbit" cx="${CX}" cy="${CY}" r="${f1(r * VIEW_R)}"><title>${name}</title></circle>`;
   return `<g class="gate-view" data-jump="${n}"><rect class="jump-hit" x="-600" y="-600" width="2200" height="2200"/>`
-    + orbit(OUTSIDE, "Outside orbit: ships line up here") + (at?.kind === "ring" && at.built === 1 ? orbit(INSIDE, "Middle orbit: from here into the wormhole") : "")
+    + orbit(OUTSIDE, "Outside orbit: ships line up here") + (at?.kind === "ring" && at.built === 1 ? orbit(INSIDE, "Middle orbit: from here into the cube") : "")
     + (at ? gateImage(CX, CY, VIEW_R, VIEW_PX, at.color, at.kind, at.built) : "")
     + `<circle class="gate-door" data-gatethrough="${n}" cx="${CX}" cy="${CY}" r="96"><title>${known(n) ? `Look at the far end, in ${sname(n)}` : "It leads to an unsurveyed system"}</title></circle></g>`
     + `<text class="jump-name gate-to" x="${f1(ox)}" y="${f1(oy + 5)}">⇢ ${known(n) ? esc(sname(n)) : "?"}</text>`
