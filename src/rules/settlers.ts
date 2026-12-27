@@ -101,7 +101,7 @@ export function startScouting(e: Empire, news: LogEntry[]): Empire {
     if (colonyOn(next, planet) || f?.route?.length || f?.repairing) continue;
     const why = checkWorld(next, planet);
     if (!why) next = scout(alone(next, w.id), w, planet, news);
-    else if (w.came !== undefined) news.push({ tick: e.month, text: `Colony ship reached ${planetOf(e.galaxy, planet)?.name ?? "?"}: ${why[0].toLowerCase()}${why.slice(1)}. It waits for new orders`, kind: "bad" });
+    else if (w.came !== undefined) news.push({ tick: e.month, at: { ship: w.id, planet }, text: `Colony ship reached ${planetOf(e.galaxy, planet)?.name ?? "?"}: ${why[0].toLowerCase()}${why.slice(1)}. It waits for new orders`, kind: "bad" });
   }
   return next;
 }
@@ -113,12 +113,12 @@ function scout(e: Empire, w: Warship, planet: number, news: LogEntry[]): Empire 
   const ring = others.length ? syncRing([{ by: "self", state: sameWorld(fresh, others[0].state) }, ...others])[0] : fresh;
   const n = ring.blocks.length, at = w.slot !== undefined && w.slot >= 0 && w.slot < n ? w.slot : 0; // where it came in
   const state: GameState = { ...ring, ship: { ...ring.ship!, at, low: layerOf(w) === 0 } };
-  if (others.length) news.push({ tick: e.month, text: `${p.name} is shared: ${[...new Set(others.map((o) => o.by))].map(sideName).join(", ")} already hold${others.length === 1 && others[0].by !== "player" ? "s" : ""} land there`, kind: "info" });
+  if (others.length) news.push({ tick: e.month, at: { planet }, text: `${p.name} is shared: ${[...new Set(others.map((o) => o.by))].map(sideName).join(", ")} already hold${others.length === 1 && others[0].by !== "player" ? "s" : ""} land there`, kind: "info" });
   // settling a system a rival already holds sours relations
   const intruded = (r: Rival) => systemsOf(r.colonies).has(sysOf(planet)) && !e.colonies.some((c) => sysOf(c.planet) === sysOf(planet));
   const rivals = e.rivals.map((r) => (intruded(r) ? { ...r, relation: clampRel(r.relation - DIPLOMACY.intrusion) } : r));
-  for (const r of e.rivals) if (intruded(r) && r.met) news.push({ tick: e.month, text: `The ${rivalName(r)} resent you settling in their system (relation -${DIPLOMACY.intrusion})`, kind: "bad" });
-  news.push({ tick: e.month, text: `Colony ship arrived at ${p.name}: scan, then land`, kind: "good" });
+  for (const r of e.rivals) if (intruded(r) && r.met) news.push({ tick: e.month, at: { planet }, text: `The ${rivalName(r)} resent you settling in their system (relation -${DIPLOMACY.intrusion})`, kind: "bad" });
+  news.push({ tick: e.month, at: { planet }, text: `Colony ship arrived at ${p.name}: scan, then land`, kind: "good" });
   // the colony ship carries a freighter tender (more with Tender Fleets), which stays with the new colony
   const id = e.nextId, tenders = 1 + techSum(empireTechs(e), "tenders");
   const tenderHulls = Array.from({ length: tenders }, (_, k) => newHull(id + k, planet));

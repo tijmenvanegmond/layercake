@@ -10,7 +10,7 @@ import { surfaceRow, TILE, R0 } from "./pixel.ts";
 import { ringFace, svg } from "./util.ts";
 import { makeWarp, warpGeo } from "./warp.ts";
 import type { Warp } from "./warp.ts";
-import { sfx, shake } from "./fx.ts";
+import { sfx } from "./fx.ts";
 import { hideOverlay, makeOverlay } from "./overlay.ts";
 import { TROOPS } from "../rules/data.ts";
 import type { UnitId } from "../rules/types.ts";
@@ -253,7 +253,7 @@ function play(now: number) {
     for (const p of s.pods) if (!p.dead && !p.down && s.t >= podEnd(p)) {
       p.down = true;
       const y = surfaceRow(s.heights[s.target]) + 1;
-      if (p.kind === "mech") { slam(s, p.x1, y); shake(8); sfx.boom(); } else if (p.kind !== "commando") burst(s, p.x1, y, p.kind === "armor" ? 18 : 8, p.kind === "armor" ? 20 : 14, true);
+      if (p.kind === "mech") { slam(s, p.x1, y); sfx.boom(); } else if (p.kind !== "commando") burst(s, p.x1, y, p.kind === "armor" ? 18 : 8, p.kind === "armor" ? 20 : 14, true);
     }
   } else {
     for (const sh of s.shots) if (sh.hit && s.t >= sh.t1 && s.t - dt < sh.t1) burst(s, sh.x1, sh.y1, 6, 14);

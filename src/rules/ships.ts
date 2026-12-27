@@ -31,7 +31,7 @@ export function arrivals(e: Empire, news: LogEntry[]): Empire {
       const s = sysOf(f.to);
       if (!next.known.includes(s)) {
         next = { ...next, known: [...next.known, s] };
-        news.push({ tick: e.month, text: `Survey ship charted ${next.galaxy.systems[s].name}: ${next.galaxy.systems[s].planets.length} planets`, kind: "good" });
+        news.push({ tick: e.month, at: { sys: s }, text: `Survey ship charted ${next.galaxy.systems[s].name}: ${next.galaxy.systems[s].planets.length} planets`, kind: "good" });
       }
     } else if (f.cargo) next = deliver(next, f);
   }
@@ -184,35 +184,35 @@ export function shipyards(e: Empire, news: LogEntry[], drones = false, by = "pla
   let galaxy = e.galaxy;
   for (const y of done) {
     const name = planetOf(e.galaxy, y.planet)!.name;
-    if (y.kind === "freighter") { hulls.push(newHull(id++, y.planet, y.hull)); news.push({ tick: e.month, text: `New ${HULL_BY_ID[y.hull ?? "freighter"].name.toLowerCase()} at ${name}`, kind: "good" }); }
+    if (y.kind === "freighter") { hulls.push(newHull(id++, y.planet, y.hull)); news.push({ tick: e.month, at: { planet: y.planet }, text: `New ${HULL_BY_ID[y.hull ?? "freighter"].name.toLowerCase()} at ${name}`, kind: "good" }); }
     else if (y.kind === "ring") {
       // the ring joins the system as a new body round the yard's planet, and is lived in at once
       const body = ringBody(galaxy, y.planet, (e.galaxy.seed * 7919 + e.month * 104729 + id++) % 1e9), k = galaxy.systems[sysOf(y.planet)].planets.length;
       galaxy = { ...galaxy, systems: galaxy.systems.map((x, i) => (i === sysOf(y.planet) ? { ...x, planets: [...x.planets, body] } : x)) };
       colonies = [...colonies, { planet: pid(sysOf(y.planet), k), state: ringColony(body, empireTechs(e)) }];
-      news.push({ tick: e.month, text: `${body.name} is finished: its first settlers moved in`, kind: "good" });
+      news.push({ tick: e.month, at: { planet: pid(sysOf(y.planet), k) }, text: `${body.name} is finished: its first settlers moved in`, kind: "good" });
     }
     else if (y.kind === "gate") {
       const sys = sysOf(y.planet), toward = y.target!;
       if (!gateAt(galaxy, sys, toward)) galaxy = { ...galaxy, gates: [...galaxy.gates, { sys, toward, by }] };
-      news.push({ tick: e.month, text: `Jump gate to ${galaxy.systems[toward].name} is open: ships jump there in a month`, kind: "good" });
+      news.push({ tick: e.month, at: { sys }, text: `Jump gate to ${galaxy.systems[toward].name} is open: ships jump there in a month`, kind: "good" });
     }
-    else if (y.kind === "miner") { miners.push({ id: id++, at: y.planet, auto: true, hold: {} }); news.push({ tick: e.month, text: `Mining ship ready at ${name}: on auto it finds its own belt or debris. Pick it on the system map to give it orders`, kind: "good" }); }
-    else if (y.kind === "warship") { warships.push(newWarship(id++, sysOf(y.planet), y.planet, planetOf(galaxy, y.planet)?.kind === "ring" ? 0 : 1, y.cls)); news.push({ tick: e.month, text: `New ${SHIP_CLASSES[y.cls ?? "frigate"].name.toLowerCase()} at ${name}`, kind: "good" }); }
+    else if (y.kind === "miner") { miners.push({ id: id++, at: y.planet, auto: true, hold: {} }); news.push({ tick: e.month, at: { miner: id - 1, planet: y.planet }, text: `Mining ship ready at ${name}: on auto it finds its own belt or debris. Pick it on the system map to give it orders`, kind: "good" }); }
+    else if (y.kind === "warship") { warships.push(newWarship(id++, sysOf(y.planet), y.planet, planetOf(galaxy, y.planet)?.kind === "ring" ? 0 : 1, y.cls)); news.push({ tick: e.month, at: { ship: id - 1, planet: y.planet }, text: `New ${SHIP_CLASSES[y.cls ?? "frigate"].name.toLowerCase()} at ${name}`, kind: "good" }); }
     else if (y.kind === "survey" && drones) {
       // one survey order (Tijmen 2026-12-19: "merge the survey drone build orders"): a drone, sent on to the system
       // it was ordered for, if any (it charts it on arrival, then sweeps the first world there it can scan)
       const d = newProbe(e, id++, y.planet), to = y.target === undefined ? null : droneGoal(e, y.target);
       probes.push(to === null ? d : { ...d, trip: { to, depart: e.month, arrive: e.month + travelTime(e.galaxy, y.planet, to), path: pathBetween(e.galaxy, sysOf(y.planet), y.target!) } });
-      news.push({ tick: e.month, text: to === null ? `Survey drone ready at ${name}: pick it to fly it` : `Survey drone launched from ${name} to ${e.galaxy.systems[y.target!].name}`, kind: "good" });
+      news.push({ tick: e.month, at: { drone: d.id, planet: y.planet }, text: to === null ? `Survey drone ready at ${name}: pick it to fly it` : `Survey drone launched from ${name} to ${e.galaxy.systems[y.target!].name}`, kind: "good" });
     }
     else if (y.kind === "survey") {
       const to = pid(y.target!, 0);
       fleet.push({ kind: "survey", from: y.planet, to, depart: e.month, arrive: e.month + travelTime(e.galaxy, y.planet, to), path: pathBetween(e.galaxy, sysOf(y.planet), y.target!) });
-      news.push({ tick: e.month, text: `Survey ship launched from ${name}`, kind: "info" });
+      news.push({ tick: e.month, at: { planet: y.planet }, text: `Survey ship launched from ${name}`, kind: "info" });
     } else {
       warships.push(newWarship(id++, sysOf(y.planet), y.planet, planetOf(galaxy, y.planet)?.kind === "ring" ? 0 : 1, "colony"));
-      news.push({ tick: e.month, text: `Colony ship ready over ${name}: pick it and right-click a world, or pick the world and send it`, kind: "good" });
+      news.push({ tick: e.month, at: { ship: id - 1, planet: y.planet }, text: `Colony ship ready over ${name}: pick it and right-click a world, or pick the world and send it`, kind: "good" });
     }
   }
   return { ...e, galaxy, colonies, fleet, yards: yards.filter((y) => y.left > 0), hulls, warships, miners, probes, nextId: id };

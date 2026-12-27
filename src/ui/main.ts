@@ -26,7 +26,7 @@ import { initIcons } from "./icons.ts";
 initIcons();
 setClock(() => ui.empire.month);
 
-initFx($("fx") as unknown as SVGSVGElement, $("toasts"), $("stage"));
+initFx($("fx") as unknown as SVGSVGElement, $("toasts"));
 
 // ------------------------------------------------------------------ backdrop
 function starfield() {
@@ -46,7 +46,7 @@ function starfield() {
 function newsFromElsewhere(was: Empire) {
   for (const c of ui.empire.colonies) {
     if (ui.view === "planet" && c.planet === ui.colony) continue;
-    for (const e of fresh(colonyOn(was, c.planet)?.state.log, c.state.log)) toast(`${planetOf(ui.empire.galaxy, c.planet)!.name}: ${e.text}`, e.kind);
+    for (const e of fresh(colonyOn(was, c.planet)?.state.log, c.state.log)) toast(`${planetOf(ui.empire.galaxy, c.planet)!.name}: ${e.text}`, e.kind, { at: { planet: c.planet, ...e.at } });
   }
 }
 
@@ -77,7 +77,7 @@ function report(err: unknown, pause = true) {
   reported.add(msg);
   const stack = err instanceof Error && err.stack ? err.stack : "(no stack)";
   const where = `view ${ui.view}, colony ${ui.colony ?? "-"}, speed ${ui.speed}, ${navigator.userAgent}`;
-  toast(`⚠ Something broke (${msg}). The game is ${pause ? "paused; your save is the month before" : "still running"}. Click to copy it for a report.`, "bad", 20000, `${stack}\n${where}`);
+  toast(`⚠ Something broke (${msg}). The game is ${pause ? "paused; your save is the month before" : "still running"}. Click to copy it for a report.`, "bad", { ms: 20000, detail: `${stack}\n${where}` });
   try { render(); } catch { /* the toast is what counts */ }
 }
 // errors outside the loop (a click handler, a show's own animation) are shown too, without pausing
@@ -130,7 +130,7 @@ function step(now: number) {
       sfx.orbit(); setTimeout(sfx.scan, 250);
     }
     // news made by your own clicks was toasted already
-    for (const n of fresh(was.news, ui.empire.news)) afterShow(() => { toast(n.text.startsWith("Researched") ? `🔬 ${n.text}` : n.text, n.kind, 6000); if (n.kind === "bad") sfx.bad(); else if (n.text.startsWith("Researched")) sfx.research(); else sfx.good(); });
+    for (const n of fresh(was.news, ui.empire.news)) afterShow(() => { toast(n.text.startsWith("Researched") ? `🔬 ${n.text}` : n.text, n.kind, { ms: 6000, at: n.at }); if (n.kind === "bad") sfx.bad(); else if (n.text.startsWith("Researched")) sfx.research(); else sfx.good(); });
     timed("checks", checkWin);
     timed("checkpoint", () => checkpoint(was.month ?? 0));
     const end = gameOver(ui.empire);

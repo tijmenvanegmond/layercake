@@ -53,7 +53,7 @@ async function downloadInViewer(filename: string, code: string) {
   } catch (err) {
     const why = (err as { code?: string } | null)?.code;
     if (why === "declined") toast("Download cancelled", "info");
-    else if (why === "rate_limited") toast("A download is already waiting: answer that one, or try again in a moment", "info", 6000);
+    else if (why === "rate_limited") toast("A download is already waiting: answer that one, or try again in a moment", "info", { ms: 6000 });
     else await giveCode(code, "The download failed. ");
   }
 }
@@ -67,12 +67,12 @@ async function copy() {
 async function giveCode(code: string, why = "") {
   try {
     await navigator.clipboard.writeText(code);
-    sfx.good(); toast(`${why}Save code copied (${kb(code.length)}): paste it anywhere`, "good", why ? 6000 : undefined);
+    sfx.good(); toast(`${why}Save code copied (${kb(code.length)}): paste it anywhere`, "good", { ms: why ? 6000 : undefined });
   } catch {
     // no clipboard here (a sandboxed page): leave the code in the box, picked, for Ctrl+C
     const box = $("save-code") as HTMLInputElement;
     box.value = code; box.focus(); box.select();
-    toast(`${why}Copying was blocked: the code is in the box, press Ctrl+C`, "info", 6000);
+    toast(`${why}Copying was blocked: the code is in the box, press Ctrl+C`, "info", { ms: 6000 });
   }
 }
 
@@ -89,11 +89,11 @@ function pickFile() {
 /** Load a save over the game in play (kept aside first), paused. */
 async function load(input: Uint8Array | string, from: string) {
   let s: Save;
-  try { s = await readSave(input); } catch (err) { sfx.error(); toast(`⚠ ${err instanceof Error ? err.message : err}`, "bad", 6000); return; }
+  try { s = await readSave(input); } catch (err) { sfx.error(); toast(`⚠ ${err instanceof Error ? err.message : err}`, "bad", { ms: 6000 }); return; }
   try { localStorage.setItem(BEFORE_KEY, JSON.stringify({ version: SAVE_VERSION, empire: ui.empire, colony: ui.colony } satisfies Save)); } catch { /* storage full or blocked */ }
   importSave(s);
   ui.opts = false;
-  sfx.orbit(); toast(`Loaded ${from}: month ${s.empire.month ?? 0}. Paused: press ▶ when ready`, "good", 6000);
+  sfx.orbit(); toast(`Loaded ${from}: month ${s.empire.month ?? 0}. Paused: press ▶ when ready`, "good", { ms: 6000 });
   render();
 }
 

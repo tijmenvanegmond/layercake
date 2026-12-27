@@ -70,7 +70,7 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
   const built = shipyards(startScouting(arrivals(dispatch(withNearby(refitHulls(asEmpire(e, r), theirNews))), theirNews), theirNews), theirNews, false, r.id);
   if (built.galaxy !== e.galaxy) e = { ...e, galaxy: built.galaxy };
   r = backToRival(r, withNearby(built));
-  for (const c of r.colonies) if (!settled.has(c.planet) && e.known.includes(sysOf(c.planet))) news.push({ tick: month, text: `The ${rivalName(r)} settled ${planetOf(e.galaxy, c.planet)!.name}`, kind: "bad" });
+  for (const c of r.colonies) if (!settled.has(c.planet) && e.known.includes(sysOf(c.planet))) news.push({ tick: month, at: { planet: c.planet }, text: `The ${rivalName(r)} settled ${planetOf(e.galaxy, c.planet)!.name}`, kind: "bad" });
   // every month: play each planet, then let it grow
   // while it has no spare ship, the first colony saves up the ship's minerals instead of spending them
   const saving = !spareShips(r).length && !r.yards.length;
@@ -162,7 +162,7 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
       const to = targets[0].id;
       x = sendShip(x, to); // it flies like yours, and lands (aiLand) the month after it is there
       const w = x.warships.find((y) => isColonyShip(y) && y.dest === to);
-      if (r.war && w && (e.known.includes(w.at) || e.known.includes(sysOf(to)))) news.push({ tick: month, kind: "info",
+      if (r.war && w && (e.known.includes(w.at) || e.known.includes(sysOf(to)))) news.push({ tick: month, kind: "info", at: e.known.includes(sysOf(to)) ? { planet: to } : { planet: overPlanet(w) },
         text: `A colony ship of the ${rivalName(r)} is leaving ${e.known.includes(w.at) ? planetOf(x.galaxy, overPlanet(w))!.name : "a world beyond your charts"} for ${e.known.includes(sysOf(to)) ? planetOf(x.galaxy, to)!.name : "a world beyond your charts"}: there in ${w.arrive! - month} months` });
     }
   }
@@ -228,17 +228,17 @@ export function diplomacy(e: Empire, news: LogEntry[]): Empire {
     if (!met && ([...theirs].some((s) => e.known.includes(s)) || [...mine].some((s) => r.known.includes(s)))) {
       met = true;
       metAt = e.month;
-      news.push({ tick: e.month, text: `First contact: the ${rivalName(r)}`, kind: "info" });
+      news.push({ tick: e.month, at: { side: r.id }, text: `First contact: the ${rivalName(r)}`, kind: "info" });
     }
     if (!met) return r;
     relation = drift(e.galaxy, r, mine, theirs);
     if (pact && relation < DIPLOMACY.pactMin) {
       pact = false;
-      news.push({ tick: e.month, text: `The ${rivalName(r)} tore up the trade pact`, kind: "bad" });
+      news.push({ tick: e.month, at: { side: r.id }, text: `The ${rivalName(r)} tore up the trade pact`, kind: "bad" });
     }
     if (pact) colonies = pactResearch(colonies);
-    if (relation < WAR.aiArmBelow && r.relation >= WAR.aiArmBelow && !r.war) news.push({ tick: e.month, text: `The ${rivalName(r)} are building up their navy`, kind: "bad" });
-    if (relation < DIPLOMACY.hostile && r.relation >= DIPLOMACY.hostile) news.push({ tick: e.month, text: `The ${rivalName(r)} now count you as an enemy`, kind: "bad" });
+    if (relation < WAR.aiArmBelow && r.relation >= WAR.aiArmBelow && !r.war) news.push({ tick: e.month, at: { side: r.id }, text: `The ${rivalName(r)} are building up their navy`, kind: "bad" });
+    if (relation < DIPLOMACY.hostile && r.relation >= DIPLOMACY.hostile) news.push({ tick: e.month, at: { side: r.id }, text: `The ${rivalName(r)} now count you as an enemy`, kind: "bad" });
     return { ...r, met, metAt, relation, pact };
   });
   // rivals that have met each other trade under a pact of their own
@@ -248,7 +248,7 @@ export function diplomacy(e: Empire, news: LogEntry[]): Empire {
     if (![...holds(b)].some((s) => a.known.includes(s)) && ![...holds(a)].some((s) => b.known.includes(s))) continue;
     a.partners = [...a.partners, b.id];
     b.partners = [...b.partners, a.id];
-    if (a.met && b.met) news.push({ tick: e.month, text: `The ${rivalName(a)} and the ${rivalName(b)} signed a trade pact`, kind: "info" });
+    if (a.met && b.met) news.push({ tick: e.month, at: { side: a.id }, text: `The ${rivalName(a)} and the ${rivalName(b)} signed a trade pact`, kind: "info" });
   }
   return otherTies({ ...e, rivals, colonies });
 }
@@ -273,5 +273,5 @@ export function setPact(e: Empire, id: string, on: boolean, by = PLAYER): Empire
   const mine = by === PLAYER, them = sideName(mine ? id : by), They = them.replace(/^the/, "The");
   const text = offers ? (mine ? `You offered ${them} a trade pact` : `${They} offer you a trade pact`)
     : on ? `Trade pact signed with ${them}` : mine ? `You ended the trade pact with ${them}` : `${They} ended the trade pact with you`;
-  return { ...next, news: [...(e.news ?? []), { tick: e.month, text, kind: (on ? "good" : "bad") as LogEntry["kind"] }].slice(-30) };
+  return { ...next, news: [...(e.news ?? []), { tick: e.month, at: { side: mine ? id : by }, text, kind: (on ? "good" : "bad") as LogEntry["kind"] }].slice(-30) };
 }

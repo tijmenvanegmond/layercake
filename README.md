@@ -103,4 +103,4 @@ Each colony has a surface stockpile (districts, buildings, cities) and an orbita
 | `src/ui/input.ts` | Mouse, keyboard, buttons, tooltip |
 | `src/ui/util.ts` | DOM helpers, formatting, ring geometry |
 | `src/ui/main.ts` | Entry: starfield and the game clock |
-| `src/ui/fx.ts` | Juice: particles and floating text on an overlay SVG, toasts, shake, WebAudio blips (no assets) |
+| `src/ui/fx.ts` | Juice: particles and floating text on an overlay SVG, toasts, WebAudio blips (no assets) |

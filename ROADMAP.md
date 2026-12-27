@@ -174,7 +174,7 @@ Tijmen didn't describe the feel yet, so this follows the default plan: war grows
 - Fleets: a ship silhouette per faction colour, stacked up to 5 with a count badge, parked beside the star on the galaxy map and beside the planet in the system map. A held system gets a pulsing dashed blockade ring in the holder's colour.
 - Effects: warships lost and intercepted flights explode, raids throw sparks and a "-n raided" label off the depot, troop landings drop pods onto the beachhead block.
 - Planet ring: enemy blocks get a hatched overlay, active fronts a dashed line with muzzle flashes, the block being taken fills with progress, and garrison pips sit by each side's cities.
-- Turning points (war declared, peace, a city or colony taken or lost) get a banner, a horn and screen shake. Reduced-motion turns the animations off.
+- Turning points (war declared, peace, a city or colony taken or lost) get a banner and a horn (they shook the screen too until 2026-12-27). Reduced-motion turns the animations off.
 
 ## Two orbit layers (2026-12-10, Tijmen: "lets take out mid-orbit")
 
@@ -673,3 +673,9 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Rivals still open a gate road to you before they threaten war. Late, one that knows the Jump Drive and has the fuel can come without a road: you get the news a month ahead.
 - My calls (reversible): gates cost no fuel, a jump can't be intercepted (only shot at while it charges), jumping inside a system isn't a thing, stopping a charging jump loses the fuel.
 - Saves (v43): everything on its way arrives in the month it would have.
+
+## No more screen shake, notifications take you there (2026-12-27)
+- Tijmen: "lets take out screen-shake, and have notification be clickable to take you to the affected planet/fleet etc".
+- Screen shake is gone everywhere, not a setting.
+- Click a notification, or a line under Recent in the alerts tray, and you go to what it is about: the block, planet, fleet, ship, drone, system, faction list or research. A small arrow shows which ones do. If the fleet or ship is gone by then, you go where it happened.
+- My calls (reversible): notifications hold still while the mouse is on them, so a new one can't slide under your click; going there picks the fleet or ship too.

@@ -131,7 +131,7 @@ export function commandTo(s: number, planet: number | undefined, layer: Layer | 
     for (const x of fs) ui.empire = sendFleet(ui.empire, x.id, sysOf(to), to, 1);
     save(); sfx.click();
     const eta = Math.max(...fs.map((x) => etaTo(ui.empire, x.id, sysOf(to)) || 0));
-    toast(`🪖 Army aboard ${fs.map((x) => x.name).join(", ")} → ${pname(to)}${eta ? `, ${months(eta)}` : ""}`, "good");
+    toast(`🪖 Army aboard ${fs.map((x) => x.name).join(", ")} → ${pname(to)}${eta ? `, ${months(eta)}` : ""}`, "good", { at: { fleet: fs[0].id } });
     if (sysOf(to) === sysOf(from) && eta === 0) ui.army = to; else pickFleet(fs[0].id);
     return true;
   }
@@ -141,7 +141,7 @@ export function commandTo(s: number, planet: number | undefined, layer: Layer | 
     const no = checkJump(ui.empire, f.id, s);
     if (no) { sfx.error(); toast(no, "bad"); return true; }
     ui.empire = jumpFleet(ui.empire, f.id, s, planet); ui.jumping = false;
-    save(); sfx.orbit(); toast(`⛽ ${f.name} charges to jump to ${sname(s)}: there next month`, "info");
+    save(); sfx.orbit(); toast(`⛽ ${f.name} charges to jump to ${sname(s)}: there next month`, "info", { at: { fleet: f.id } });
     return true;
   }
   const why = checkSendFleet(ui.empire, f.id, s);
@@ -151,7 +151,7 @@ export function commandTo(s: number, planet: number | undefined, layer: Layer | 
   ui.empire = aimed ? aimFleet(ui.empire, f.id, planet, tile, layer) : queue ? queueFleet(ui.empire, f.id, s, planet, layer ?? 1) : sendFleet(ui.empire, f.id, s, planet, layer ?? 1);
   save(); planet !== undefined && sysOf(planet) === s && eta === 0 ? sfx.orbit() : sfx.click();
   const where = planet !== undefined ? `${pname(planet)}${layer !== undefined ? `, ${LAYERS[layer].short.toLowerCase()} orbit${aimed ? ` over block ${tile + 1}` : ""}` : ""}` : sname(s);
-  if (eta > 0 || queue) toast(`${queue ? "Waypoint" : "➤"} ${f.name} → ${where}${eta ? ` · ${months(eta)}` : ""}`, "info");
+  if (eta > 0 || queue) toast(`${queue ? "Waypoint" : "➤"} ${f.name} → ${where}${eta ? ` · ${months(eta)}` : ""}`, "info", { at: { fleet: f.id } });
   return true;
 }
 /** Right-click on an enemy fleet with a fleet picked: hunt it. */
@@ -168,7 +168,7 @@ export function attackFleet(side: string, fleet: number): boolean {
   if (why) { sfx.error(); toast(why, "bad"); return true; }
   ui.empire = orderFleet(ui.empire, f.id, o);
   save(); sfx.click();
-  toast(`⚔ ${f.name} hunts the ${RIVAL_BY_ID[side]?.name ?? "enemy"} fleet`, "info");
+  toast(`⚔ ${f.name} hunts the ${RIVAL_BY_ID[side]?.name ?? "enemy"} fleet`, "info", { at: { fleet: f.id } });
   return true;
 }
 

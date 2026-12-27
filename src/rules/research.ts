@@ -126,7 +126,7 @@ export function researchMonth(e: Empire, news: LogEntry[], month: number): Empir
     }
     return done.length ? { ...c, state: { ...state, techs } } : state === c.state ? c : { ...c, state };
   });
-  for (const id of done) news.push({ tick: month, text: `Researched ${TECH_BY_ID[id].name}: ${TECH_BY_ID[id].desc}`, kind: "good" });
+  for (const id of done) news.push({ tick: month, at: { research: true }, text: `Researched ${TECH_BY_ID[id].name}: ${TECH_BY_ID[id].desc}`, kind: "good" });
   r = { queue, progress };
   return { ...e, colonies, research: r };
 }

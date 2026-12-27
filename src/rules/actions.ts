@@ -54,8 +54,8 @@ export function build(s: GameState): GameState {
   // a ring extension moves blocks along, so it lands after whatever else finished this month
   for (const o of [...done.filter((x) => x.action.kind !== "extend"), ...done.filter((x) => x.action.kind === "extend")]) {
     const what = actionName(o.action), why = check(rich(s), o.action);
-    s = why ? logged(refund(s, o), { tick: s.tick, text: `${what} cancelled (${why}); costs refunded`, kind: "bad" })
-      : logged(effect(s, o.action), { tick: s.tick, text: `${what} finished${"block" in o.action && o.action.kind !== "extend" ? ` on block ${o.action.block + 1}` : ""}`, kind: "good" });
+    s = why ? logged(refund(s, o), { tick: s.tick, at: "block" in o.action && o.action.kind !== "extend" ? { block: o.action.block } : undefined, text: `${what} cancelled (${why}); costs refunded`, kind: "bad" })
+      : logged(effect(s, o.action), { tick: s.tick, at: "block" in o.action && o.action.kind !== "extend" ? { block: o.action.block } : undefined, text: `${what} finished${"block" in o.action && o.action.kind !== "extend" ? ` on block ${o.action.block + 1}` : ""}`, kind: "good" });
   }
   return s;
 }
@@ -413,7 +413,7 @@ export function effect(state: GameState, a: Action): GameState {
   if (a.kind === "fly") return fly(state, a.block, a.land);
   if (a.kind === "altitude") return altitude(state, a.low);
   if (a.kind === "research") {
-    return logged({ ...state, stock, techs: [...state.techs, a.id] }, { tick: state.tick, text: `Researched ${TECH_BY_ID[a.id].name}`, kind: "good" });
+    return logged({ ...state, stock, techs: [...state.techs, a.id] }, { tick: state.tick, at: { research: true }, text: `Researched ${TECH_BY_ID[a.id].name}`, kind: "good" });
   }
   if (a.kind === "orbital") {
     const o = ORBITAL_BY_ID[a.id];
@@ -444,7 +444,7 @@ export function effect(state: GameState, a: Action): GameState {
       // the ship itself stays standing on the block: a Landing Site (LANDER)
       b.district = "city"; b.level = 1; b.border = CITY.startBorder; b.growth = 0; b.lander = true;
       const { ship: _landed, ...down } = state;
-      return logged(settle({ ...down, blocks, phase: "colony", pops: Math.max(state.pops ?? 0, POP.landing) }), { tick: state.tick, text: `The colony ship touched down on block ${a.block + 1}: a Landing Site`, kind: "good" });
+      return logged(settle({ ...down, blocks, phase: "colony", pops: Math.max(state.pops ?? 0, POP.landing) }), { tick: state.tick, at: { block: a.block }, text: `The colony ship touched down on block ${a.block + 1}: a Landing Site`, kind: "good" });
     }
     case "upgrade": {
       const unpack = isLandingSite(b);
@@ -454,7 +454,7 @@ export function effect(state: GameState, a: Action): GameState {
       // a city's new reach is claimed at once (Tijmen 2026-12-11): only a newly founded city grows out month by month
       // and its bigger base garrison is drafted at once (Tijmen 2026-12-18: cities have base garrisons)
       if (b.district === "city") { b.border = reachOf(b); b.growth = 0; state = muster(state, GROUND.cap); }
-      if (unpack) return logged(settle({ ...state, stock, blocks }), { tick: state.tick, text: `The Landing Site on block ${a.block + 1} was unpacked into a city of level ${b.level}`, kind: "good" });
+      if (unpack) return logged(settle({ ...state, stock, blocks }), { tick: state.tick, at: { block: a.block }, text: `The Landing Site on block ${a.block + 1} was unpacked into a city of level ${b.level}`, kind: "good" });
       break;
     }
     case "district":
@@ -482,7 +482,7 @@ export function effect(state: GameState, a: Action): GameState {
       if (t.find) {
         const f = ruinFind(state.seed, a.block);
         for (const [k, v] of Object.entries(f.gain) as [Resource, number][]) stock[k] += v;
-        return logged(settle({ ...state, blocks, stock }), { tick: state.tick, text: `Excavation on block ${a.block + 1} found ${f.text}`, kind: "good" });
+        return logged(settle({ ...state, blocks, stock }), { tick: state.tick, at: { block: a.block }, text: `Excavation on block ${a.block + 1} found ${f.text}`, kind: "good" });
       }
       break;
     }

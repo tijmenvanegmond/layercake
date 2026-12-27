@@ -46,7 +46,7 @@ function report(kind: string, text: string, detail: string) {
   if (now < WARMUP || now - (said.get(kind) ?? -QUIET) < QUIET) return;
   said.set(kind, now);
   console.warn("[layercake]", text, "\n" + detail);
-  toast(`⏱ ${text}. Click to copy.`, "info", 6000, detail);
+  toast(`⏱ ${text}. Click to copy.`, "info", { ms: 6000, detail });
 }
 
 const breakdown = () => [...parts].filter(([, t]) => t >= 1).sort((a, b) => b[1] - a[1]).map(([p, t]) => `${p} ${ms(t)}`).join(", ") || "nothing timed";

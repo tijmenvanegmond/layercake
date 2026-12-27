@@ -75,7 +75,7 @@ export function exposeMonth(s: GameState, dark: ReadonlySet<number>): GameState 
     if (!seal?.power) continue;
     const pts = Math.min(harm, harmCap - damageOf(b));
     if (pts <= 0) { out = { ...out, blocks: out.blocks.map((x, k) => (k === i ? { ...x, hitAt: s.tick } : x)) }; continue; }
-    if (s.tick - (b.hitAt ?? -Infinity) > 1) out = logged(out, { tick: s.tick, text: `No power on block ${i + 1}: its ${seal.kind === "buried" ? "buried city" : "greenhouses"} ${seal.kind === "buried" ? "is" : "are"} ${seal.against === "heat" ? "overheating" : "freezing"}`, kind: "bad" });
+    if (s.tick - (b.hitAt ?? -Infinity) > 1) out = logged(out, { tick: s.tick, at: { block: i }, text: `No power on block ${i + 1}: its ${seal.kind === "buried" ? "buried city" : "greenhouses"} ${seal.kind === "buried" ? "is" : "are"} ${seal.against === "heat" ? "overheating" : "freezing"}`, kind: "bad" });
     out = wound(out, i, pts).s;
   }
   return out;

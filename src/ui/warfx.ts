@@ -5,7 +5,7 @@ import { idxOf, sysOf } from "../rules/galaxy.ts";
 import { LIFTABLE } from "../rules/engine.ts";
 import type { GameState } from "../rules/types.ts";
 import { centerOf, wholePath } from "./feedback.ts";
-import { banner, burst, flashPath, floatText, ring, sfx, shake } from "./fx.ts";
+import { banner, burst, flashPath, floatText, ring, sfx } from "./fx.ts";
 import { systemXY } from "./galaxy.ts";
 import { ui } from "./state.ts";
 import { planetPos } from "./system.ts";
@@ -61,7 +61,7 @@ export function warFeedback(was: Empire, now: Empire) {
       booms++;
     }
   });
-  if (booms) { sfx.boom(); shake(Math.min(10, 3 + booms * 2)); }
+  if (booms) sfx.boom();
   // depot raids: sparks over each blockaded depot that lost goods
   const raids = (cols: { planet: number; state: GameState }[], old: { planet: number; state: GameState }[]) => {
     for (const c of cols) {
@@ -96,7 +96,7 @@ export function warFeedback(was: Empire, now: Empire) {
     const big = /fell|wiped out|conquered|is yours|landed|declared war|Peace with|sue for peace/.test(n.text);
     if (!big) continue;
     afterShow(() => banner(n.text.split(/\. |: accept/)[0], n.kind === "good" ? "#7dffa8" : n.kind === "bad" ? "#ff8b8b" : YOU));
-    if (/declared war|fell/.test(n.text)) { sfx.horn(); shake(8); }
+    if (/declared war|fell/.test(n.text)) sfx.horn();
   }
 }
 
@@ -115,7 +115,7 @@ function ringFeedback(a: GameState, b: GameState, drops: Drop[], arrived: boolea
       const color = holderColor(x.holder);
       const fresh = landedAt.has(i);
       const [cx, cy] = centerOf(i);
-      effects.push(() => { flashPath(wholePath(i), color); explode([cx, cy], color, fresh ? 1.4 : 0.9); floatText(cx, cy - 22, fresh ? "landing!" : was.district === "city" ? "city lost!" : "lost", "#ff8b8b", { size: fresh ? 20 : 16 }); shake(fresh ? 9 : 4); if (!fresh) sfx.boom(); });
+      effects.push(() => { flashPath(wholePath(i), color); explode([cx, cy], color, fresh ? 1.4 : 0.9); floatText(cx, cy - 22, fresh ? "landing!" : was.district === "city" ? "city lost!" : "lost", "#ff8b8b", { size: fresh ? 20 : 16 }); if (!fresh) sfx.boom(); });
     } else if (!x.holder && was.holder && x.owned) {
       const [cx, cy] = centerOf(i);
       effects.push(() => { flashPath(wholePath(i), YOU); explode([cx, cy], YOU, 0.9); ring(cx, cy, YOU, 70, 4); floatText(cx, cy - 22, was.district === "city" ? "city taken!" : "taken!", YOU, { size: 18 }); sfx.good(); });
@@ -142,7 +142,7 @@ function ringFeedback(a: GameState, b: GameState, drops: Drop[], arrived: boolea
   playDrop({ target: d.block, pods, color, guns: gunsOf(b, d.owner), batteries: having("flak_battery"), domes: having("shield_dome"), mine, done: () => {
     const [cx, cy] = centerOf(d.block), made = sent - d.lost;
     if (made <= 0) { floatText(cx, cy - 30, mine ? "all shot down" : "invasion repelled!", mine ? "#ff8b8b" : YOU, { size: 22 }); if (!mine) sfx.good(); else sfx.bad(); }
-    else { explode([cx, cy], color, 1.2); floatText(cx, cy - 30, `${made} of ${sent} landed`, mine ? YOU : "#ff8b8b", { size: 18 }); shake(7); sfx.boom(); }
+    else { explode([cx, cy], color, 1.2); floatText(cx, cy - 30, `${made} of ${sent} landed`, mine ? YOU : "#ff8b8b", { size: 18 }); sfx.boom(); }
     rest();
   } });
 }
