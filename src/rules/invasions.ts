@@ -118,7 +118,7 @@ export function landings(e: Empire, news: LogEntry[]): Empire {
         if (home && (!mine || exposedAt(next, l.planet, by))) {
           const r = unloadFrom(next, by, l.planet);
           next = setColony(r.e, by, l.planet, landTroops(home.state, null, r.units, r.troops));
-          if (mine) news.push({ tick: e.month, at: { planet: l.planet }, text: `Enemy warships over ${planetOf(e.galaxy, l.planet)?.name ?? "?"}: your army there took cover on the ground and joined the garrison`, kind: "bad" });
+          if (mine) news.push({ tick: e.month, topic: "war", at: { planet: l.planet }, text: `Enemy warships over ${planetOf(e.galaxy, l.planet)?.name ?? "?"}: your army there took cover on the ground and joined the garrison`, kind: "bad" });
         }
         continue;
       }
@@ -157,7 +157,7 @@ function dropDown(e0: Empire, by: string, l: Lander, en: { owner: string; target
   const block = l.drop! < 0 ? bestDrop(e, l.planet, by) : l.drop!;
   const br = breaching(e, l.planet, by);
   if (block < 0 || !(ours(block) || dropSites(target.state, br).includes(block) || freeSites(target.state, br).includes(block))) {
-    if (mine) news.push({ tick: month, at: { planet: l.planet }, text: `Your troops over ${p.name} can't drop on block ${block + 1} any more: pick another`, kind: "bad" });
+    if (mine) news.push({ tick: month, topic: "war", at: { planet: l.planet }, text: `Your troops over ${p.name} can't drop on block ${block + 1} any more: pick another`, kind: "bad" });
     return setDrop(e, by, l.planet, undefined);
   }
   e = unloadFrom(e, by, l.planet, new Set(l.ships)).e;
@@ -169,7 +169,7 @@ function dropDown(e0: Empire, by: string, l: Lander, en: { owner: string; target
   let next = e;
   if (landed <= 0) {
     if (!mine) next = { ...next, rivals: next.rivals.map((r) => (r.id === by ? { ...r, invadeAfter: month + GROUND.retryMonths } : r)) };
-    if (mine || owner === "player") news.push({ tick: month, at: { planet: l.planet, block }, text: mine ? `${sent === 1 ? "Your only troop pod was" : `All ${sent} of your troop pods were`} shot down over ${p.name}` : `Your defences shot down all ${sent} of ${sideName(by)}'s troop pods over ${p.name}!`, kind: mine ? "bad" : "good" });
+    if (mine || owner === "player") news.push({ tick: month, topic: "war", at: { planet: l.planet, block }, text: mine ? `${sent === 1 ? "Your only troop pod was" : `All ${sent} of your troop pods were`} shot down over ${p.name}` : `Your defences shot down all ${sent} of ${sideName(by)}'s troop pods over ${p.name}!`, kind: mine ? "bad" : "good" });
     return next;
   }
   // one pod per unit: those that get through stand on the block as a stack, to be moved from there
@@ -181,7 +181,7 @@ function dropDown(e0: Empire, by: string, l: Lander, en: { owner: string; target
       const src = target.state.blocks[block], enemy = src.owned && !src.holder;
       next = setColony(next, by, l.planet, settleRing(addStack({ ...found.state,
         blocks: enemy ? found.state.blocks.map((b, i) => (i === block ? { ...b, ...structure(src), holder: undefined, taken: true, takenAt: found.state.tick } : b)) : found.state.blocks }, block, units, troops)));
-      if (!enemy) { next = syncPlanets(withRations(next, by, l.planet, units, troops), l.planet); if (mine || owner === "player") news.push({ tick: month, at: { planet: l.planet, block }, text: mine ? `${landed} of your troops landed on ${p.name}${lost ? ` (${lost} shot down)` : ""}` : `${sideName(by)} landed ${landed} troops on ${p.name}!`, kind: mine ? "good" : "bad" }); return next; }
+      if (!enemy) { next = syncPlanets(withRations(next, by, l.planet, units, troops), l.planet); if (mine || owner === "player") news.push({ tick: month, topic: "war", at: { planet: l.planet, block }, text: mine ? `${landed} of your troops landed on ${p.name}${lost ? ` (${lost} shot down)` : ""}` : `${sideName(by)} landed ${landed} troops on ${p.name}!`, kind: mine ? "good" : "bad" }); return next; }
     } else {
       const state = beachhead(newGame(p.seed, p.size, p.planetClass, p.sun), target.state, owner, block, units, techsOf(next, by), troops);
       next = addColony(next, by, { planet: l.planet, state });
@@ -192,7 +192,7 @@ function dropDown(e0: Empire, by: string, l: Lander, en: { owner: string; target
   next = withRations(next, by, l.planet, units, troops);
   next = syncPlanets(next, l.planet);
   const shot = lost ? ` (${lost} shot down)` : "";
-  if (mine || owner === "player") news.push({ tick: month, at: { planet: l.planet, block }, text: mine ? `${landed} of your troops landed on ${p.name}${shot}` : `${sideName(by)} landed ${landed} troops on ${p.name}!${shot}`, kind: mine ? "good" : "bad" });
+  if (mine || owner === "player") news.push({ tick: month, topic: "war", at: { planet: l.planet, block }, text: mine ? `${landed} of your troops landed on ${p.name}${shot}` : `${sideName(by)} landed ${landed} troops on ${p.name}!${shot}`, kind: mine ? "good" : "bad" });
   return next;
 }
 
@@ -238,7 +238,7 @@ export function bombardment(e: Empire, news: LogEntry[] = []): Empire {
       next = setColony(next, en.owner, planet, r.fell ? settleRing(hit) : hit);
       if (r.fell && (by === "player" || en.owner === "player")) {
         const name = planetOf(e.galaxy, planet)?.name ?? "?";
-        news.push({ tick: e.month, at: { planet }, text: by === "player" ? `Your bombs knocked down ${r.fell} structure${r.fell > 1 ? "s" : ""} on ${name}` : `${sideName(by)} bombs knocked down ${r.fell} structure${r.fell > 1 ? "s" : ""} on ${name}`, kind: by === "player" ? "good" : "bad" });
+        news.push({ tick: e.month, topic: "war", at: { planet }, text: by === "player" ? `Your bombs knocked down ${r.fell} structure${r.fell > 1 ? "s" : ""} on ${name}` : `${sideName(by)} bombs knocked down ${r.fell} structure${r.fell > 1 ? "s" : ""} on ${name}`, kind: by === "player" ? "good" : "bad" });
       }
     }
   }
@@ -270,7 +270,7 @@ export function groundWar(e: Empire, news: LogEntry[]): Empire {
       fights.push({ planet, ...ev });
       if (!ev.took || (ev.by !== "player" && ev.foe !== "player")) continue;
       const you = ev.by === "player";
-      news.push({ tick: e.month, at: { planet, block: ev.block }, text: `${name}: ${you ? "your troops took" : `${sideName(ev.by)} took`} ${ev.city ? "the city on " : ""}block ${ev.block + 1}`, kind: you ? "good" : "bad" });
+      news.push({ tick: e.month, topic: "war", at: { planet, block: ev.block }, text: `${name}: ${you ? "your troops took" : `${sideName(ev.by)} took`} ${ev.city ? "the city on " : ""}block ${ev.block + 1}`, kind: you ? "good" : "bad" });
     }
     // a colony with no city and no units falls: its land goes to the strongest side at war with it here
     for (const v of sharedViews(next, planet).get(planet) ?? []) {
@@ -294,8 +294,8 @@ export function groundWar(e: Empire, news: LogEntry[]): Empire {
       const landedNow = landing && news.some((n) => n.tick === e.month && n.text.includes(`on ${name}`) && /landed/.test(n.text));
       if (landedNow) for (let k = news.length - 1; k >= 0; k--) if (news[k].tick === e.month && (news[k].text.includes(`on ${name}`) && /landed/.test(news[k].text) || news[k].text.startsWith(`${name}: `) && /took/.test(news[k].text))) news.splice(k, 1);
       const now = landedNow ? " as soon as it touched down" : "";
-      if (v.by === "player") news.push({ tick: e.month, at: { planet }, text: landing ? `${name}: your landing force was wiped out by ${sideName(w.by)}${now}` : `${name}: your colony fell to ${sideName(w.by)}`, kind: "bad" });
-      else if (w.by === "player") news.push({ tick: e.month, at: { planet }, text: landing ? `${name}: the ${them} landing force was wiped out${now}. Their troops are gone from your planet` : `${name}: the ${them} colony was conquered. Its land is yours`, kind: "good" });
+      if (v.by === "player") news.push({ tick: e.month, topic: "war", at: { planet }, text: landing ? `${name}: your landing force was wiped out by ${sideName(w.by)}${now}` : `${name}: your colony fell to ${sideName(w.by)}`, kind: "bad" });
+      else if (w.by === "player") news.push({ tick: e.month, topic: "war", at: { planet }, text: landing ? `${name}: the ${them} landing force was wiped out${now}. Their troops are gone from your planet` : `${name}: the ${them} colony was conquered. Its land is yours`, kind: "good" });
     }
   }
   next = { ...next, groundFights: fights.length ? fights : undefined };

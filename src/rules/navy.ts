@@ -522,18 +522,18 @@ function sideNavy<S extends NavySide>(g: Galaxy, side: S, ai: boolean, enemyCols
     // a fleet that pulled back is mended once it is home and nearly whole again
     if (f.repairing && isParked(ms) && homes.has(ms[0].at) && hullShare(ms) >= FLEET.repairedAt) {
       f = { ...f, repairing: false };
-      if (news) news.push({ tick: month, at: { fleet: f.id, sys: ms[0]?.at }, text: `${f.name} is repaired${f.order.kind === "hold" || f.order.kind === "ai" ? "" : " and back on its orders"}`, kind: "info" });
+      if (news) news.push({ tick: month, topic: "war", at: { fleet: f.id, sys: ms[0]?.at }, text: `${f.name} is repaired${f.order.kind === "hold" || f.order.kind === "ai" ? "" : " and back on its orders"}`, kind: "info" });
     }
     const back = withdraw(g, ws, f, side.colonies, ownUnits, enemyUnits, enemyHomes, enemy, month);
     if (back) {
       ws = back;
       const where = members(ws, f.id)[0];
-      if (news) news.push({ tick: month, at: { fleet: f.id, sys: where?.at }, text: `${f.name} pulls back to ${g.systems[where?.to ?? where?.at ?? 0]?.name ?? "home"} to repair`, kind: "bad" });
+      if (news) news.push({ tick: month, topic: "war", at: { fleet: f.id, sys: where?.at }, text: `${f.name} pulls back to ${g.systems[where?.to ?? where?.at ?? 0]?.name ?? "home"} to repair`, kind: "bad" });
       return { ...f, repairing: true };
     }
     const r = steer(g, ws, f, side.colonies, enemyCols, enemy, month, targets);
     ws = r.ws;
-    if (news && f.order.kind === "attack" && r.order.kind === "hold") news.push({ tick: month, at: { fleet: f.id, sys: ms[0]?.at }, text: `${f.name}: the enemy fleet it was hunting is gone`, kind: "info" });
+    if (news && f.order.kind === "attack" && r.order.kind === "hold") news.push({ tick: month, topic: "war", at: { fleet: f.id, sys: ms[0]?.at }, text: `${f.name}: the enemy fleet it was hunting is gone`, kind: "info" });
     return r.order === f.order && r.route === f.route ? f : { ...f, order: r.order, route: r.route };
   });
   return { ...side, navy, warships: ws };

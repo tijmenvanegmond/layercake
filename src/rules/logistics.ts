@@ -302,8 +302,8 @@ export function refitHulls(e: Empire, news: LogEntry[]): Empire {
   if (!done.size) return e;
   const hulls = e.hulls.map((h) => { const to = done.get(h.id); return to ? { ...h, kind: to.id } : h; });
   for (const to of new Set(done.values())) {
-    if (!e.hulls.some((h) => hullDef(h) === to)) news.push({ tick: e.month, at: { planet: [...paid.keys()][0] }, text: `Your freighters are becoming ${to.name}s, one by one as they dock at home`, kind: "good" });
-    if (!hulls.some((h) => older(h, to))) news.push({ tick: e.month, at: { planet: [...paid.keys()][0] }, text: `All your freighters are ${to.name}s now`, kind: "good" });
+    if (!e.hulls.some((h) => hullDef(h) === to)) news.push({ tick: e.month, topic: "ships", at: { planet: [...paid.keys()][0] }, text: `Your freighters are becoming ${to.name}s, one by one as they dock at home`, kind: "good" });
+    if (!hulls.some((h) => older(h, to))) news.push({ tick: e.month, topic: "ships", at: { planet: [...paid.keys()][0] }, text: `All your freighters are ${to.name}s now`, kind: "good" });
   }
   const pay = (s: Stock, cost: Partial<Stock>) => { const out = { ...s }; for (const [k, v] of Object.entries(cost) as [Resource, number][]) out[k] = r2(out[k] - v); return out; };
   return { ...e, hulls, colonies: e.colonies.map((c) => { const cost = paid.get(c.planet); return cost ? { ...c, state: { ...c.state, orbitStock: pay(c.state.orbitStock, cost) } } : c; }) };

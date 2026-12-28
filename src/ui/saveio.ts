@@ -4,7 +4,7 @@ import { packSave, readSave, saveCode, saveName, FILE_EXT, TEXT_EXT } from "./sa
 import { importSave, save, SAVE_KEY, SAVE_VERSION, ui } from "./state.ts";
 import type { Save } from "./state.ts";
 import { render } from "./render.ts";
-import { sfx, toast } from "./fx.ts";
+import { resetNotes, sfx, toast } from "./fx.ts";
 import { $ } from "./util.ts";
 
 /** The game that was in play before the last import. */
@@ -91,7 +91,7 @@ async function load(input: Uint8Array | string, from: string) {
   let s: Save;
   try { s = await readSave(input); } catch (err) { sfx.error(); toast(`⚠ ${err instanceof Error ? err.message : err}`, "bad", { ms: 6000 }); return; }
   try { localStorage.setItem(BEFORE_KEY, JSON.stringify({ version: SAVE_VERSION, empire: ui.empire, colony: ui.colony } satisfies Save)); } catch { /* storage full or blocked */ }
-  importSave(s);
+  importSave(s); resetNotes(s.empire.news);
   ui.opts = false;
   sfx.orbit(); toast(`Loaded ${from}: month ${s.empire.month ?? 0}. Paused: press ▶ when ready`, "good", { ms: 6000 });
   render();

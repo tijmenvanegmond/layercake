@@ -70,7 +70,7 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
   const built = shipyards(startScouting(arrivals(dispatch(withNearby(refitHulls(asEmpire(e, r), theirNews))), theirNews), theirNews), theirNews, false, r.id);
   if (built.galaxy !== e.galaxy) e = { ...e, galaxy: built.galaxy };
   r = backToRival(r, withNearby(built));
-  for (const c of r.colonies) if (!settled.has(c.planet) && e.known.includes(sysOf(c.planet))) news.push({ tick: month, at: { planet: c.planet }, text: `The ${rivalName(r)} settled ${planetOf(e.galaxy, c.planet)!.name}`, kind: "bad" });
+  for (const c of r.colonies) if (!settled.has(c.planet) && e.known.includes(sysOf(c.planet))) news.push({ tick: month, topic: "factions", at: { planet: c.planet }, text: `The ${rivalName(r)} settled ${planetOf(e.galaxy, c.planet)!.name}`, kind: "bad" });
   // every month: play each planet, then let it grow
   // while it has no spare ship, the first colony saves up the ship's minerals instead of spending them
   const saving = !spareShips(r).length && !r.yards.length;
@@ -162,7 +162,7 @@ export function rivalTurn(e: Empire, r: Rival, i: number, month: number, news: L
       const to = targets[0].id;
       x = sendShip(x, to); // it flies like yours, and lands (aiLand) the month after it is there
       const w = x.warships.find((y) => isColonyShip(y) && y.dest === to);
-      if (r.war && w && (e.known.includes(w.at) || e.known.includes(sysOf(to)))) news.push({ tick: month, kind: "info", at: e.known.includes(sysOf(to)) ? { planet: to } : { planet: overPlanet(w) },
+      if (r.war && w && (e.known.includes(w.at) || e.known.includes(sysOf(to)))) news.push({ tick: month, kind: "info", topic: "factions", at: e.known.includes(sysOf(to)) ? { planet: to } : { planet: overPlanet(w) },
         text: `A colony ship of the ${rivalName(r)} is leaving ${e.known.includes(w.at) ? planetOf(x.galaxy, overPlanet(w))!.name : "a world beyond your charts"} for ${e.known.includes(sysOf(to)) ? planetOf(x.galaxy, to)!.name : "a world beyond your charts"}: there in ${w.arrive! - month} months` });
     }
   }

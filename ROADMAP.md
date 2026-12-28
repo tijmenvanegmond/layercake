@@ -678,4 +678,11 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - Tijmen: "lets take out screen-shake, and have notification be clickable to take you to the affected planet/fleet etc".
 - Screen shake is gone everywhere, not a setting.
 - Click a notification, or a line under Recent in the alerts tray, and you go to what it is about: the block, planet, fleet, ship, drone, system, faction list or research. A small arrow shows which ones do. If the fleet or ship is gone by then, you go where it happened.
-- My calls (reversible): notifications hold still while the mouse is on them, so a new one can't slide under your click; going there picks the fleet or ship too.
+- My calls (reversible): going there picks the fleet or ship too.
+
+## Notifications live in the alarm panel, with filters (2026-12-28)
+- Tijmen: "lets keep notifications behind the alarm panel, and give that a filter overhaul".
+- News no longer pops up over the map. The bell gets a dot when there is news you haven't seen, red if it is bad.
+- The panel filters by topic (War, Worlds, Ships, Factions, Research), to problems only, and to the place you are looking at. Pick several topics to see them together. Filters are remembered.
+- The same alert on three worlds or more is one row that unfolds into the worlds.
+- My calls (reversible): short answers to your own clicks still pop up (why something can't be done), and so do errors that pause the game and the big war banners. The bell's number counts everything urgent, also what you filter out. The panel holds still while the mouse is on it.

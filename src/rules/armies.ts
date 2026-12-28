@@ -228,7 +228,7 @@ export function embarkMonth(e: Empire, news: LogEntry[]): Empire {
     for (const x of stacksOf(c.state).filter((y) => y.embark)) {
       if (checkBoard(out, c.planet, x.id)) continue;
       out = board(out, c.planet, x.id);
-      news.push({ tick: e.month, at: { planet: c.planet, block: x.block }, text: `Your troops on block ${x.block + 1} boarded the transports over ${planetOf(e.galaxy, c.planet)?.name ?? "?"}`, kind: "info" });
+      news.push({ tick: e.month, topic: "war", at: { planet: c.planet, block: x.block }, text: `Your troops on block ${x.block + 1} boarded the transports over ${planetOf(e.galaxy, c.planet)?.name ?? "?"}`, kind: "info" });
     }
   }
   return out;

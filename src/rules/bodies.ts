@@ -213,7 +213,7 @@ export function mineMonth(g: Galaxy, sides: Side[], side: Side, debris: Debris[]
     const r = minerStep(g, sides, side, colonies, debris, m0, month);
     miners.push(r.m); colonies = r.colonies; debris = r.debris;
   }
-  if (caught && you) news.push({ tick: month, at: { sys: lostAt }, text: `${caught} mining ship${caught > 1 ? "s" : ""} caught by an enemy fleet and destroyed`, kind: "bad" });
+  if (caught && you) news.push({ tick: month, topic: "ships", at: { sys: lostAt }, text: `${caught} mining ship${caught > 1 ? "s" : ""} caught by an enemy fleet and destroyed`, kind: "bad" });
   return { colonies, miners, debris };
 }
 /** Goods a month a side's ships bring in, roughly: every ship with a job, its job's yield spread over its trips

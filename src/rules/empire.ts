@@ -148,7 +148,7 @@ function abandonment(e: Empire, news: LogEntry[]): Empire {
     const name = planetOf(e.galaxy, c.planet)!.name;
     const troops = Math.round(armyStrength(c.state));
     if (id === "player") news.push({ tick: e.month, at: { planet: c.planet }, text: `${name} is abandoned: no city and no pops left${troops ? ` (its ${troops} troops disband)` : ""}`, kind: "bad" });
-    else if (e.known.includes(sysOf(c.planet))) news.push({ tick: e.month, at: { planet: c.planet }, text: `The ${RIVAL_BY_ID[id]?.name ?? id} abandoned ${name}`, kind: "info" });
+    else if (e.known.includes(sysOf(c.planet))) news.push({ tick: e.month, topic: "factions", at: { planet: c.planet }, text: `The ${RIVAL_BY_ID[id]?.name ?? id} abandoned ${name}`, kind: "info" });
   }
   return next;
 }

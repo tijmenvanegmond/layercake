@@ -8,7 +8,7 @@ import { jumpFeedback } from "./jumpfx.ts";
 import { warFeedback } from "./warfx.ts";
 import { drawSiege, siegeFeedback } from "./siege.ts";
 import { glideColonyShip } from "./planet.ts";
-import { initFx, setClock, sfx, toast } from "./fx.ts";
+import { initFx, note, resetNotes, setClock, sfx, toast } from "./fx.ts";
 import { render, renderNewGame } from "./render.ts";
 import { autosave, checkpoint, clock, clockRuns, SAVE_KEY, ui } from "./state.ts";
 import { renderMovers } from "./movers.ts";
@@ -25,6 +25,7 @@ import { initIcons } from "./icons.ts";
 
 initIcons();
 setClock(() => ui.empire.month);
+resetNotes(ui.empire.news);
 
 initFx($("fx") as unknown as SVGSVGElement, $("toasts"));
 
@@ -42,11 +43,11 @@ function starfield() {
 }
 
 // ------------------------------------------------------------------ loop
-/** Toasts for what happened at colonies you aren't looking at. */
+/** News of what happened at colonies you aren't looking at. */
 function newsFromElsewhere(was: Empire) {
   for (const c of ui.empire.colonies) {
     if (ui.view === "planet" && c.planet === ui.colony) continue;
-    for (const e of fresh(colonyOn(was, c.planet)?.state.log, c.state.log)) toast(`${planetOf(ui.empire.galaxy, c.planet)!.name}: ${e.text}`, e.kind, { at: { planet: c.planet, ...e.at } });
+    for (const e of fresh(colonyOn(was, c.planet)?.state.log, c.state.log)) note(`${planetOf(ui.empire.galaxy, c.planet)!.name}: ${e.text}`, e.kind, { topic: e.topic, at: { planet: c.planet, ...e.at } });
   }
 }
 
@@ -129,8 +130,8 @@ function step(now: number) {
       Object.assign(ui, { colony: settled.planet, at: sysOf(settled.planet), selected: idxOf(settled.planet), view: "planet", tool: settled.state.phase === "orbit" ? { kind: "fly" } : null, pinned: null, menu: null });
       sfx.orbit(); setTimeout(sfx.scan, 250);
     }
-    // news made by your own clicks was toasted already
-    for (const n of fresh(was.news, ui.empire.news)) afterShow(() => { toast(n.text.startsWith("Researched") ? `🔬 ${n.text}` : n.text, n.kind, { ms: 6000, at: n.at }); if (n.kind === "bad") sfx.bad(); else if (n.text.startsWith("Researched")) sfx.research(); else sfx.good(); });
+    // into the alarm panel; news made by your own clicks was answered already
+    for (const n of fresh(was.news, ui.empire.news)) afterShow(() => { note(n.text, n.kind, { topic: n.topic, at: n.at }); if (n.kind === "bad") sfx.bad(); else if (n.text.startsWith("Researched")) sfx.research(); else sfx.good(); });
     timed("checks", checkWin);
     timed("checkpoint", () => checkpoint(was.month ?? 0));
     const end = gameOver(ui.empire);

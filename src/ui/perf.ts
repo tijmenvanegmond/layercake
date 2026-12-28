@@ -1,6 +1,6 @@
-// Slow frames and a slow clock, caught like errors: a copyable event (toast + the alerts tray's Recent) that says what
+// Slow frames and a slow clock, caught like errors: a copyable event (in the alarm panel) that says what
 // took the time, so a report can name the part. Throttled: one of each kind a minute at most.
-import { toast } from "./fx.ts";
+import { note } from "./fx.ts";
 import { ui } from "./state.ts";
 
 /** A frame (the game loop's own work) this long (ms) is slow; a gap this long between frames is a hang. */
@@ -46,7 +46,7 @@ function report(kind: string, text: string, detail: string) {
   if (now < WARMUP || now - (said.get(kind) ?? -QUIET) < QUIET) return;
   said.set(kind, now);
   console.warn("[layercake]", text, "\n" + detail);
-  toast(`⏱ ${text}. Click to copy.`, "info", { ms: 6000, detail });
+  note(`⏱ ${text}`, "info", { topic: "game", detail });
 }
 
 const breakdown = () => [...parts].filter(([, t]) => t >= 1).sort((a, b) => b[1] - a[1]).map(([p, t]) => `${p} ${ms(t)}`).join(", ") || "nothing timed";

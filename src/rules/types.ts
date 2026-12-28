@@ -405,7 +405,10 @@ export interface NewsAt {
   side?: string;
   research?: true;
 }
-export interface LogEntry { tick: number; text: string; kind: "good" | "bad" | "info"; at?: NewsAt }
+/** What a line of news is about, for the alarm panel's filters. Left out where its place says enough (notes.ts topicOf):
+ *  research, a faction, else a world. */
+export type NewsTopic = "war" | "worlds" | "ships" | "factions" | "research" | "game";
+export interface LogEntry { tick: number; text: string; kind: "good" | "bad" | "info"; at?: NewsAt; topic?: NewsTopic }
 
 export type Zone = "hot" | "temperate" | "cold";
 /** How thick a world's air is (climate.ts): it shifts the temperature and drives the wind. */

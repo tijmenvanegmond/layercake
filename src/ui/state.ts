@@ -651,7 +651,7 @@ export const ui = {
   opts: false,
   /** Which side-panel tab the galaxy view shows. */
   gtab: "fleets" as GalaxyTab,
-  /** The alerts tray is open. */
+  /** The alarm panel is open. */
   tray: false,
   /** The keys overlay is open. */
   help: false,

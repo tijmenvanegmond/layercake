@@ -25,7 +25,7 @@ import type { Action, Layer, Resource, UnitId } from "../rules/types.ts";
 import type { SplitHow } from "../rules/ground.ts";
 import { centerOf, checkWin, feedback, orderFeedback, reject, wholePath } from "./feedback.ts";
 import { closeMenu, damageLine, menuAction, menuClick, menuEl, openMenu } from "./menu.ts";
-import { copyLog, flashPath, ring, setVisit, sfx, toast, toastLog, toggleMute } from "./fx.ts";
+import { flashPath, resetNotes, ring, setVisit, sfx, toast, toggleMute } from "./fx.ts";
 import type { Place } from "./fx.ts";
 import { showing, skip } from "./arcade.ts";
 import { HOTKEYS, render, renderNewGame, TOOL_TEXT, toolKey } from "./render.ts";
@@ -38,7 +38,7 @@ import type { BlockTool, GalaxyTab, SideTab, Target, Tool } from "./state.ts";
 import type { Probe } from "../rules/probes.ts";
 import { className, planetColor, planetPos, drawnR, STAR_BY_ID } from "./system.ts";
 import { toggleNav } from "./nav.ts";
-import { alerts } from "./alerts.ts";
+import { trayClick } from "./tray.ts";
 import { tipProvider } from "./tip.ts";
 import { tileArt } from "./pixel.ts";
 import { blockLinkLines, linkChangeHtml, skyLinkLines, slotLinkLines } from "./links.ts";
@@ -455,10 +455,8 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.goyard !== undefined) { ui.tab = "fleets"; sfx.click(); }
   else if (el.dataset.gtab) { ui.gtab = el.dataset.gtab as GalaxyTab; sfx.click(); }
   else if (el.dataset.tray !== undefined) { ui.tray = !ui.tray; ui.opts = false; sfx.click(); }
-  else if (el.dataset.copylog) { const k = el.dataset.copylog; void copyLog(k === "all" ? toastLog.slice() : [toastLog[Number(k)]].filter(Boolean)); return; }
   else if (el.dataset.help !== undefined) { ui.help = !ui.help; sfx.click(); }
-  else if (el.dataset.alert) { const a = alerts(ui.empire)[Number(el.dataset.alert)]; if (a) goTo(a.go); sfx.click(); }
-  else if (el.dataset.golog) { const at = toastLog[Number(el.dataset.golog)]?.at; if (at) goTo(at); sfx.click(); }
+  else if (el.closest("#tray")) { const at = trayClick(el); if (at === "done") return; if (at) goTo(at); sfx.click(); }
   // picking a fleet or army only picks it: the camera stays (Tijmen 2026-12-16); its menu has Zoom to
   // outliner rows: a click opens the row in place, a click on the open row closes it
   else if (el.dataset.fleetcard) { const id = Number(el.dataset.fleetcard); closeMenu(); pickFleet(ui.fleet === id && ui.ship === null && el.classList.contains("orow") ? null : id); sfx.click(); }
@@ -751,7 +749,7 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.overNew !== undefined) { ui.over = null; newGame(Math.floor(Math.random() * 100000)); return; }
   else if (el.dataset.overRewind !== undefined) {
     const back = rewindPoint();
-    if (back) { rewind(back); sfx.orbit(); toast("Rewound. Paused: press ▶ when ready", "info", { ms: 6000 }); }
+    if (back) { rewind(back); resetNotes(ui.empire.news); sfx.orbit(); toast("Rewound. Paused: press ▶ when ready", "info", { ms: 6000 }); }
   }
   else if (el.dataset.overPlay !== undefined) { ui.empire = { ...ui.empire, playOn: true }; ui.over = null; save(); sfx.good(); }
   else if (el.id === "ng-go") { newGame(Number(($("ng-seed") as HTMLInputElement).value) || 1); return; } else return;
@@ -760,7 +758,7 @@ document.addEventListener("click", (e) => {
 
 function newGame(seed: number) {
   {
-    resetEmpire(seed);
+    resetEmpire(seed); resetNotes(ui.empire.news);
     save(); renderNewGame();
     sfx.scan(); ring(CX, CY, STAR_BY_ID[ui.sys.star].color, 480, 4, 1200);
     toast(`New galaxy. Home system: ${ui.sys.name}, ${ui.sys.planets.length} planets around a ${STAR_BY_ID[ui.sys.star].name.toLowerCase()}.`);
@@ -919,7 +917,7 @@ export function pickPlanet(k: number) {
   render();
 }
 
-/** Go where a note points (a toast, or a line of the alerts tray): the narrowest thing it names that is still there is
+/** Go where a note points (a toast, or a line of the alarm panel): the narrowest thing it names that is still there is
  *  picked and shown, else the place it happened. */
 function goTo(g: Place) {
   if (showing()) skip(); // a landing playing out would be left drawn over the next view

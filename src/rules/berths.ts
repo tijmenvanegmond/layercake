@@ -233,7 +233,7 @@ export function skyFire(e: Empire, news: LogEntry[] = []): Empire {
       return [{ ...w, hp: w.hp - d }];
     }) }));
     if (lost) next = { ...next, debris };
-    if (lost && yours) news.push({ tick: e.month, at: { planet: lostAt }, text: by === "player" ? `Ground guns shot down ${lost} of your warship${lost > 1 ? "s" : ""}` : `Your ground guns shot down ${lost} ${sideName(by)} warship${lost > 1 ? "s" : ""}`, kind: by === "player" ? "bad" : "good" });
+    if (lost && yours) news.push({ tick: e.month, topic: "war", at: { planet: lostAt }, text: by === "player" ? `Ground guns shot down ${lost} of your warship${lost > 1 ? "s" : ""}` : `Your ground guns shot down ${lost} ${sideName(by)} warship${lost > 1 ? "s" : ""}`, kind: by === "player" ? "bad" : "good" });
   }
   return next;
 }
