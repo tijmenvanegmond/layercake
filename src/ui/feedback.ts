@@ -1,5 +1,5 @@
 // Turns state changes into juice: bursts, floating numbers, toasts and sounds.
-import { activeSynergies, linkKey, orbitLinkKey, DEPOSIT_BY_ID, DISTRICT_BY_ID, economy, FOCUS_BY_ID, goalReached, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { activeSynergies, linkKey, orbitLinkKey, DEPOSIT_BY_ID, DISTRICT_BY_ID, economy, FOCUS_BY_ID, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
 import { planetOf } from "../rules/galaxy.ts";
 import { RESOURCES } from "../rules/types.ts";
 import type { Action, GameState } from "../rules/types.ts";
@@ -63,15 +63,12 @@ export function synergyFeedback(before: GameState, after: GameState) {
   if (k) setTimeout(() => (k && activeSynergies(after.blocks, after.techs).some((s) => s.synergy.bad && !was.has(linkKey(s))) ? sfx.bad() : sfx.synergy()), 220);
 }
 
-/** What a colony's log gained: the month's news goes to the alarm panel, with a sound; the answer to a click of yours pops up. */
+/** What a colony's log gained: the month's news goes to the alarm panel without a sound; the answer to a click of yours pops up. */
 export function logFeedback(before: GameState, after: GameState, month: boolean) {
   for (const e of fresh(before.log, after.log)) {
     const at = { planet: ui.colony ?? undefined, ...e.at };
     if (!month) { toast(e.text, e.kind, { at }); continue; }
     note(ui.colony === null ? e.text : `${planetOf(ui.empire.galaxy, ui.colony)!.name}: ${e.text}`, e.kind, { topic: e.topic, at });
-    if (e.kind === "good") sfx.good();
-    else if (e.kind === "bad") sfx.bad();
-    else sfx.border();
   }
 }
 
@@ -209,12 +206,4 @@ export function reject(t: Target, why: string) {
   const [x, y] = t.level !== undefined ? pipAt(t.block, t.level) : centerOf(t.block);
   floatText(x, y, `✗ ${why.split(/[:;]/)[0]}`, "#ff8b8b", { size: 17 });
   if (t.level === undefined) flashPath(wholePath(t.block), "#ff6b6b");
-}
-
-export function checkWin() {
-  if (ui.won || !goalReached(ui.state)) return;
-  ui.won = true;
-  sfx.win();
-  note(`🏆 Goal reached in month ${ui.state.tick}!`, "good", { at: { planet: ui.colony ?? undefined } });
-  for (let k = 0; k < 6; k++) setTimeout(() => { const a = Math.random() * 6.28; const [x, y] = xy(250 + Math.random() * 150, a); burst(x, y, ["#ffd36b", "#5fd38a", "#7fa8ff"][k % 3], 30, 120); ring(x, y, "#fff", 120); }, k * 260);
 }

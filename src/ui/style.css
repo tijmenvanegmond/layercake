@@ -48,7 +48,6 @@ h3:first-child { margin-top: 0; }
 .spacer { flex: 1; }
 .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .goal { font-size: 13px; color: var(--dim); }
-.win { color: var(--good); font-weight: 700; }
 .why { color: var(--bad); }
 
 /* ---- top bar: resource chips, clock, views */

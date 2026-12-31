@@ -686,3 +686,9 @@ Tijmen: "depots grow a total of which we can choose the percentages of each reso
 - The panel filters by topic (War, Worlds, Ships, Factions, Research), to problems only, and to the place you are looking at. Pick several topics to see them together. Filters are remembered.
 - The same alert on three worlds or more is one row that unfolds into the worlds.
 - My calls (reversible): short answers to your own clicks still pop up (why something can't be done), and so do errors that pause the game and the big war banners. The bell's number counts everything urgent, also what you filter out. The panel holds still while the mouse is on it.
+
+## No goal per colony, news is silent (2026-12-31)
+- Tijmen: "remove the whole goal reached, and no notification sounds".
+- The goal of holding every block with a structure in every orbit lane is gone: the counter in the top bar, "Goal reached!" and its fanfare.
+- News makes no sound when it arrives, war banners neither.
+- My calls (reversible): sounds stay for your own clicks and for what you see happen on the map (building finished, battles, landings). The end screen for losing your last colony or outlasting every rival stays, with its sound.

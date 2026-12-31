@@ -6,7 +6,7 @@ import { renderNav } from "./nav.ts";
 import { phoneAfterRender } from "./phone.ts";
 import { othersOn } from "../rules/empire.ts";
 import { shipTo } from "./fleet.ts";
-import { AUTO_LIFT, BASE_YIELD, HAPPY, POP, BUILD_TIME, BUILDERS, CITY, DIG, FLIGHT, GOAL, LAUNCH, RING, SCAN, TERRAIN_ACTIONS, DAMAGE } from "../rules/data.ts";
+import { AUTO_LIFT, BASE_YIELD, HAPPY, POP, BUILD_TIME, BUILDERS, CITY, DIG, FLIGHT, LAUNCH, RING, SCAN, TERRAIN_ACTIONS, DAMAGE } from "../rules/data.ts";
 import { buildingsOn, districtName, nextLevel, bodyOfClass, popGrowth, actionName, depotCapacity, depotTarget, depotUsed, drainLevel, feedReserve, planOf, shareOf, BUILDING_BY_ID, check, costOf, DEPOSIT_BY_ID, launchCapacity, DEPOT_GOODS, shownGoods, buildEtas, builders, DISTRICT_BY_ID, FOCUS_BY_ID, economy, growthNeeded, mateOf, ORBITAL_BY_ID, orbitalCost, preview, reachOf, TECH_BY_ID, TERRAIN_BY_ID, damageSummary, sweepOf } from "../rules/engine.ts";
 import type { Economy, Held } from "../rules/engine.ts";
 import { OUTPUTS, RESOURCES } from "../rules/types.ts";
@@ -132,11 +132,6 @@ export function renderBar(eco: Economy, st: GameState = ui.state) {
   const w = landedHere ? `<span class="res pops" data-tipk="pops">👥<span class="v"><span><b>${Math.floor(eco.pops)}/${eco.housing}</b> <span class="d ${g.change > 0 ? "pos" : g.change < 0 ? "neg" : "zero"}">${g.change ? signed(g.change) : ""}</span></span>`
     + `<span class="orb ${eco.staffing < 1 ? "short" : ""}">⚒${Math.round(eco.staffing * 100)}%</span></span></span>` + moodChip(st) : "";
   const sp = [0, 1, 3].map((s) => `<button data-speed="${s}" class="ib ${ui.speed === s ? "on" : ""}" title="${s === 0 ? "Pause (Space)" : s === 1 ? "Play" : "Fast"}">${s === 0 ? "⏸" : s === 1 ? "▶" : "⏩"}</button>`).join("");
-  const n = st.blocks.length;
-  const held = st.blocks.filter((b) => b.owned).length;
-  const lanes = st.orbit.slice(0, n / 2).filter((o, i) => [...o, ...st.orbit[mateOf(n, i)]].some(Boolean)).length;
-  const goal = ui.won ? `<span class="win">Goal reached!</span>`
-    : `<span class="goal" title="${GOAL}">${held}/${n} held · ${lanes}/${n / 2} lanes</span>`;
   const time = st.phase === "orbit" ? `<span class="goal">In orbit</span>` : `<span class="month">M${st.tick}</span><span class="speed">${sp}</span>`;
   const rs = ui.empire.research?.queue[0];
   const eta = rs ? queueEtas(ui.empire)[0] : 0;
@@ -157,7 +152,7 @@ export function renderBar(eco: Economy, st: GameState = ui.state) {
     setHtml("bar", `<span class="logo">LAYERCAKE</span><span class="goal">${msg}</span><span class="spacer"></span>${clockRuns() ? `<span class="speed">${sp}</span>` : ""}${nav}${research}${opts}`);
     return;
   }
-  setHtml("bar", `<span class="chips">${res}${w}${credits()}</span><span class="spacer"></span>${goal}${time}${nav}${research}${opts}`);
+  setHtml("bar", `<span class="chips">${res}${w}${credits()}</span><span class="spacer"></span>${time}${nav}${research}${opts}`);
 }
 
 const credits = () => `<span class="res" data-tipk="credits">💰<span class="v"><span><b>${fmt(ui.empire.credits)}</b></span></span></span>`;

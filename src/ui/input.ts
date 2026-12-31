@@ -1,7 +1,7 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
 import { blockClimate, sealName, sealOf } from "../rules/climate.ts";
 import { DEPOT, FLIGHT, SHIP_CLASS_IDS, SHIP_CLASSES, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { buildingsOn, districtName, mateOf, actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setShares, DEPOT_GOODS, BUILDING_BY_ID, check, picksSpec, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, speedOf, sweepCost, TECH_BY_ID, TERRAIN_BY_ID, setRepair } from "../rules/engine.ts";
+import { buildingsOn, districtName, mateOf, actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setShares, DEPOT_GOODS, BUILDING_BY_ID, check, picksSpec, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, speedOf, sweepCost, TECH_BY_ID, TERRAIN_BY_ID, setRepair } from "../rules/engine.ts";
 import { BOMBARDS } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
 import { checkDetach, checkScrap, checkTransfer, detachShip, scrapShip, shipName, transferShip, checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
@@ -23,7 +23,7 @@ import type { Route } from "../rules/logistics.ts";
 import { OUTPUTS } from "../rules/types.ts";
 import type { Action, Layer, Resource, UnitId } from "../rules/types.ts";
 import type { SplitHow } from "../rules/ground.ts";
-import { centerOf, checkWin, feedback, orderFeedback, reject, wholePath } from "./feedback.ts";
+import { centerOf, feedback, orderFeedback, reject, wholePath } from "./feedback.ts";
 import { closeMenu, damageLine, menuAction, menuClick, menuEl, openMenu } from "./menu.ts";
 import { flashPath, resetNotes, ring, setVisit, sfx, toast, toggleMute } from "./fx.ts";
 import type { Place } from "./fx.ts";
@@ -207,7 +207,6 @@ function act(a: Action) {
   // the battery can't take another satellite, or the ship is off to land: back to flying it
   if ((a.kind === "scan" && (ui.state.ship?.battery ?? 0) < FLIGHT.satellite) || (a.kind === "fly" && a.land)) ui.tool = { kind: "fly" };
   if (a.kind === "land" || a.kind === "extend") ui.tool = null;
-  checkWin();
 }
 /** What right-click flies on the planet in view: the picked survey drone over it, else the colony ship scouting it. */
 function flier(): { drone: Probe | null } | null {
@@ -1025,7 +1024,6 @@ export function viewColony(k: number) {
   closeMenu();
   ui.colony = k; ui.at = sysOf(k); ui.selected = idxOf(k); ui.view = "planet"; ui.pinned = null; ui.hover = null;
   ui.tool = ui.state.phase === "orbit" && !ui.foreign ? { kind: "fly" } : null;
-  ui.won = !ui.foreign && goalReached(ui.state);
 }
 /** Tab: each colony in turn → its system map → the galaxy → the first colony again. */
 function cycleView() {

@@ -3,7 +3,7 @@ import { afterShow, showing, skipShows } from "./arcade.ts";
 import { colonyOn, gameOver } from "../rules/empire.ts";
 import type { Empire } from "../rules/empire.ts";
 import { idxOf, planetOf, sysOf } from "../rules/galaxy.ts";
-import { checkWin, tickFeedback } from "./feedback.ts";
+import { tickFeedback } from "./feedback.ts";
 import { jumpFeedback } from "./jumpfx.ts";
 import { warFeedback } from "./warfx.ts";
 import { drawSiege, siegeFeedback } from "./siege.ts";
@@ -130,9 +130,8 @@ function step(now: number) {
       Object.assign(ui, { colony: settled.planet, at: sysOf(settled.planet), selected: idxOf(settled.planet), view: "planet", tool: settled.state.phase === "orbit" ? { kind: "fly" } : null, pinned: null, menu: null });
       sfx.orbit(); setTimeout(sfx.scan, 250);
     }
-    // into the alarm panel; news made by your own clicks was answered already
-    for (const n of fresh(was.news, ui.empire.news)) afterShow(() => { note(n.text, n.kind, { topic: n.topic, at: n.at }); if (n.kind === "bad") sfx.bad(); else if (n.text.startsWith("Researched")) sfx.research(); else sfx.good(); });
-    timed("checks", checkWin);
+    // into the alarm panel, without a sound; news made by your own clicks was answered already
+    for (const n of fresh(was.news, ui.empire.news)) afterShow(() => note(n.text, n.kind, { topic: n.topic, at: n.at }));
     timed("checkpoint", () => checkpoint(was.month ?? 0));
     const end = gameOver(ui.empire);
     if (end && !ui.over) { ui.over = end; ui.menu = null; ui.drop = null; if (end.kind === "won") sfx.win(); else sfx.bad(); }

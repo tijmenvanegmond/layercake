@@ -9,7 +9,7 @@ import { groupLoose } from "../rules/navy.ts";
 import { jumping } from "../rules/war.ts";
 import type { Empire } from "../rules/empire.ts";
 import { generateGalaxy, idxOf, pathBetween, planetOf, sysOf } from "../rules/galaxy.ts";
-import { batteryCapacity, CLASS_BY_ID, economy, goalReached, layerStacks, newGame, newShip, ORBITAL_BY_ID, orbitalSpent, refund } from "../rules/engine.ts";
+import { batteryCapacity, CLASS_BY_ID, economy, layerStacks, newGame, newShip, ORBITAL_BY_ID, orbitalSpent, refund } from "../rules/engine.ts";
 import { FLIGHT, FREIGHT, FREIGHTER, MARKET, SHIP_CLASSES, START_ORBIT } from "../rules/data.ts";
 import type { Action, GameState, Layer, StarSystem, SystemPlanet } from "../rules/types.ts";
 
@@ -637,7 +637,6 @@ export const ui = {
   garrison: null as number | null,
   /** ticks per second, 0 = paused */
   speed: 1,
-  won: false,
   /** The next move of the picked fleet is a jump on fuel (its Jump button). */
   jumping: false,
   /** The research window is open. */
@@ -674,14 +673,13 @@ ui.view = ui.colony === null ? "system" : "planet";
 ui.at = ui.colony === null ? 0 : sysOf(ui.colony);
 ui.selected = ui.colony === null ? null : idxOf(ui.colony);
 ui.tool = ui.state.phase === "orbit" ? { kind: "fly" } : null;
-ui.won = goalReached(ui.state);
 
 ui.over = gameOver(ui.empire);
 
 /** Start over in a fresh system. */
 export function resetEmpire(seed: number) {
   ui.empire = newEmpire(seed); spare = null;
-  Object.assign(ui, { menu: null, preview: null, colony: null, at: 0, selected: null, gsel: null, view: "system", won: false, pinned: null, tool: null, over: null, drop: null, fleet: null, miner: null, stack: null });
+  Object.assign(ui, { menu: null, preview: null, colony: null, at: 0, selected: null, gsel: null, view: "system", pinned: null, tool: null, over: null, drop: null, fleet: null, miner: null, stack: null });
   try { localStorage.removeItem(CHECK_KEY); localStorage.removeItem(BACK_KEY); } catch { /* storage blocked */ }
 }
 
@@ -726,7 +724,7 @@ function play(s: Save) {
   ui.empire = s.empire; spare = null; wild.clear();
   const c = s.colony !== null && colonyOn(s.empire, s.colony) ? s.colony : s.empire.colonies[0]?.planet ?? null;
   Object.assign(ui, { colony: c, menu: null, preview: null, pinned: null, tool: null, over: gameOver(s.empire), drop: null, fleet: null, miner: null, stack: null, speed: 0,
-    won: false, gsel: null, army: null, view: c === null ? "system" : "planet", at: c === null ? 0 : sysOf(c), selected: c === null ? null : idxOf(c) });
+    gsel: null, army: null, view: c === null ? "system" : "planet", at: c === null ? 0 : sysOf(c), selected: c === null ? null : idxOf(c) });
 }
 
 /** The galaxy clock runs once anything is happening: a landed colony, a ship in flight or spooling up, a ship on the slipway. */
