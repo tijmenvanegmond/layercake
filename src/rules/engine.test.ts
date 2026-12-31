@@ -4,7 +4,7 @@ import { droneScans } from "./probes.ts";
 import { flakShare, garrisonCap, stepCost } from "./ground.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildingsOn, districtName, isLandingSite, activeSynergies, linkChange, builders, buildEtas, moveOrder, popNews, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, siteOf, ruinFind, scanOf, scansOf, goalReached, hoverOver, descended, newShip, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, orbitLinkChange, preview, skyLinkChange, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
+import { buildingsOn, districtName, isLandingSite, activeSynergies, linkChange, builders, buildEtas, moveOrder, popNews, batteryCapacity, promised, apply, setPower, checkPower, buildTime, cancelOrder, check, economy, defenceOf, focusMult, levelOf, rawYields, slotsOf, siteOf, ruinFind, scanOf, scansOf, hoverOver, descended, newShip, launchCapacity, layerStacks, liftEnergy, newGame, order, orbitalCost, orbitLinkChange, preview, skyLinkChange, setLift, sprawl, techCost, tick, costOf } from "./engine.ts";
 import { BASE_YIELD, LANDER, POP, POWER, EVENTS, AUTO_LIFT, BUILD_TIME, BUILDERS, CITY_FOCI, LEVELS, LAUNCH, REFUND, BUILDINGS, CITY, DEPOSITS, ORBIT_COST_STEP, TETHER, ORBIT_SYNERGIES, ORBITALS, FLIGHT, DIG, DISTRICTS, MAX_BLOCKS, MAX_HEIGHT, MIN_BLOCKS, PLANET_CLASSES, RUIN_FINDS, SPRAWL, SYNERGIES, TERRAIN, TERRAIN_ACTIONS, TERRAIN_BONUSES, TECHS } from "./data.ts";
 import type { Block, GameState } from "./types.ts";
 
@@ -401,14 +401,6 @@ test("Survey Drones are no longer built in an orbit slot; one queued in an older
   assert.equal(r.drones, undefined);
   assert.deepEqual(seen(r, 1), [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   assert.deepEqual(seen(r, 2), [2, 3, 4]);
-});
-
-test("goal: every block held and a structure in every lane", () => {
-  const s = planet(Array(6).fill("plains"));
-  const o = (...ids: (string | null)[][]) => ids.map((x) => [...x, null, null].slice(0, 2));
-  assert.equal(goalReached(s), false);
-  assert.equal(goalReached({ ...s, orbit: o(["solar"], [], [], [], [null, "solar"], ["solar"]) }), true, "lanes 0, 1 (via block 4), 2 (via 5)");
-  assert.equal(goalReached({ ...s, orbit: o(["solar"], [], [], ["solar"], [], ["solar"]) }), false, "lane 1 empty");
 });
 
 test("old saves: stacks fit into the layers, the most constrained first; what can't fit is dropped", () => {

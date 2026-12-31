@@ -193,7 +193,7 @@ function train(s: GameState): GameState {
     const n = recruitSize(s, b, t.unit), pops = recruitPops(s, b, t.unit);
     if (draftable(s) < pops) { left.push({ ...t, left: 0 }); continue; }
     s = addStack(draft(s, pops), t.block, t.unit === "infantry" ? n : 0, t.unit === "infantry" ? {} : { [t.unit]: n });
-    s = logged(s, { tick: s.tick, text: `${n} ${TROOP_BY_ID[t.unit].name.toLowerCase()} ready on block ${t.block + 1}`, kind: "good" });
+    s = logged(s, { tick: s.tick, at: { block: t.block }, text: `${n} ${TROOP_BY_ID[t.unit].name.toLowerCase()} ready on block ${t.block + 1}`, kind: "good" });
   }
   return { ...s, training: left.length ? left : undefined };
 }

@@ -1,7 +1,7 @@
 // Mouse, keyboard and button input, plus the cursor tooltip.
 import { blockClimate, sealName, sealOf } from "../rules/climate.ts";
 import { DEPOT, FLIGHT, SHIP_CLASS_IDS, SHIP_CLASSES, TERRAIN_ACTIONS } from "../rules/data.ts";
-import { buildingsOn, districtName, mateOf, actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setShares, DEPOT_GOODS, BUILDING_BY_ID, check, picksSpec, goalReached, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, speedOf, sweepCost, TECH_BY_ID, TERRAIN_BY_ID, setRepair } from "../rules/engine.ts";
+import { buildingsOn, districtName, mateOf, actionName, cancelOrder, moveOrder, order, planOf, setLift, setPlan, setPower, setShares, DEPOT_GOODS, BUILDING_BY_ID, check, picksSpec, CLASS_BY_ID, DEPOSIT_BY_ID, DISTRICT_BY_ID, ORBITAL_BY_ID, preview, ringDist, siteOf, scanOf, speedOf, sweepCost, TECH_BY_ID, TERRAIN_BY_ID, setRepair } from "../rules/engine.ts";
 import { BOMBARDS } from "../rules/berths.ts";
 import type { Bombard } from "../rules/berths.ts";
 import { checkDetach, checkScrap, checkTransfer, detachShip, scrapShip, shipName, transferShip, checkMerge, checkOrder, checkReturn, checkSendFleet, checkSplit, leadOf, mergeFleets, mergeHere, orderFleet, renameFleet, returnToBase, sendFleet, setBombard, setReinforce, setStance, splitFleet, STANCES, stanceOf } from "../rules/navy.ts";
@@ -23,9 +23,11 @@ import type { Route } from "../rules/logistics.ts";
 import { OUTPUTS } from "../rules/types.ts";
 import type { Action, Layer, Resource, UnitId } from "../rules/types.ts";
 import type { SplitHow } from "../rules/ground.ts";
-import { checkWin, feedback, orderFeedback, reject } from "./feedback.ts";
+import { centerOf, feedback, orderFeedback, reject, wholePath } from "./feedback.ts";
 import { closeMenu, damageLine, menuAction, menuClick, menuEl, openMenu } from "./menu.ts";
-import { copyLog, ring, sfx, shake, toast, toastLog, toggleMute } from "./fx.ts";
+import { flashPath, resetNotes, ring, setVisit, sfx, toast, toggleMute } from "./fx.ts";
+import type { Place } from "./fx.ts";
+import { showing, skip } from "./arcade.ts";
 import { HOTKEYS, render, renderNewGame, TOOL_TEXT, toolKey } from "./render.ts";
 import { actionFor, clockRuns, resetEmpire, SIDE_TABS, rewind, rewindPoint, sameTarget, save, saveArt, ui, viewable } from "./state.ts";
 import { checkMove, checkRecruit, mergeStacks, muster, recruit, cancelRecruit, TROOP_BY_ID, musterSite, orderMove, setLevy, splitStack, standDown } from "../rules/ground.ts";
@@ -36,7 +38,7 @@ import type { BlockTool, GalaxyTab, SideTab, Target, Tool } from "./state.ts";
 import type { Probe } from "../rules/probes.ts";
 import { className, planetColor, planetPos, drawnR, STAR_BY_ID } from "./system.ts";
 import { toggleNav } from "./nav.ts";
-import { alerts } from "./alerts.ts";
+import { trayClick } from "./tray.ts";
 import { tipProvider } from "./tip.ts";
 import { tileArt } from "./pixel.ts";
 import { blockLinkLines, linkChangeHtml, skyLinkLines, slotLinkLines } from "./links.ts";
@@ -175,7 +177,7 @@ document.addEventListener("change", (ev) => {
   else if (t.dataset.shipto && t.value) {
     const ship = Number(t.dataset.shipto), into = Number(t.value), why = checkTransfer(ui.empire, ship, into);
     if (why) { sfx.error(); toast(why, "bad"); }
-    else { ui.empire = transferShip(ui.empire, ship, into); pickShip(ship); save(); sfx.click(); toast(`⇢ ${shipLabel(ship)} joined ${ui.empire.navy.find((f) => f.id === into)?.name ?? "the fleet"}`, "info"); }
+    else { ui.empire = transferShip(ui.empire, ship, into); pickShip(ship); save(); sfx.click(); toast(`⇢ ${shipLabel(ship)} joined ${ui.empire.navy.find((f) => f.id === into)?.name ?? "the fleet"}`, "info", { at: { ship } }); }
     t.blur(); render();
   }
 });
@@ -205,7 +207,6 @@ function act(a: Action) {
   // the battery can't take another satellite, or the ship is off to land: back to flying it
   if ((a.kind === "scan" && (ui.state.ship?.battery ?? 0) < FLIGHT.satellite) || (a.kind === "fly" && a.land)) ui.tool = { kind: "fly" };
   if (a.kind === "land" || a.kind === "extend") ui.tool = null;
-  checkWin();
 }
 /** What right-click flies on the planet in view: the picked survey drone over it, else the colony ship scouting it. */
 function flier(): { drone: Probe | null } | null {
@@ -453,9 +454,8 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.goyard !== undefined) { ui.tab = "fleets"; sfx.click(); }
   else if (el.dataset.gtab) { ui.gtab = el.dataset.gtab as GalaxyTab; sfx.click(); }
   else if (el.dataset.tray !== undefined) { ui.tray = !ui.tray; ui.opts = false; sfx.click(); }
-  else if (el.dataset.copylog) { const k = el.dataset.copylog; void copyLog(k === "all" ? toastLog.slice() : [toastLog[Number(k)]].filter(Boolean)); return; }
   else if (el.dataset.help !== undefined) { ui.help = !ui.help; sfx.click(); }
-  else if (el.dataset.alert) { goAlert(Number(el.dataset.alert)); sfx.click(); }
+  else if (el.closest("#tray")) { const at = trayClick(el); if (at === "done") return; if (at) goTo(at); sfx.click(); }
   // picking a fleet or army only picks it: the camera stays (Tijmen 2026-12-16); its menu has Zoom to
   // outliner rows: a click opens the row in place, a click on the open row closes it
   else if (el.dataset.fleetcard) { const id = Number(el.dataset.fleetcard); closeMenu(); pickFleet(ui.fleet === id && ui.ship === null && el.classList.contains("orow") ? null : id); sfx.click(); }
@@ -469,7 +469,7 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.shipdetach) {
     const id = Number(el.dataset.shipdetach), why = checkDetach(ui.empire, id);
     if (why) { sfx.error(); toast(why, "bad"); }
-    else { ui.empire = detachShip(ui.empire, id); pickShip(id); save(); sfx.click(); toast(`⇱ ${shipLabel(id)} left its fleet: it is ${ui.empire.navy.find((f) => f.id === ui.fleet)?.name ?? "a fleet"} now`, "info"); }
+    else { ui.empire = detachShip(ui.empire, id); pickShip(id); save(); sfx.click(); toast(`⇱ ${shipLabel(id)} left its fleet: it is ${ui.empire.navy.find((f) => f.id === ui.fleet)?.name ?? "a fleet"} now`, "info", { at: { ship: id } }); }
   }
   else if (el.dataset.shipscrap) {
     const id = Number(el.dataset.shipscrap), why = checkScrap(ui.empire, id);
@@ -504,7 +504,7 @@ document.addEventListener("click", (e) => {
     const [p, at, unit] = el.dataset.recruit.split(":"), k = Number(p), i = Number(at), u = unit as UnitId;
     const st = k === ui.colony ? ui.state : colonyOn(ui.empire, k)?.state, why = st ? checkRecruit(st, i, u) : "No colony";
     if (why || !st) { sfx.error(); toast(why ?? "No colony", "bad"); }
-    else { if (k === ui.colony) ui.state = recruit(st, i, u); else ui.empire = withColony(ui.empire, k, recruit(st, i, u)); save(); sfx.build(); toast(`🪖 ${TROOP_BY_ID[u].name} in training: they form up on block ${i + 1}`, "good"); }
+    else { if (k === ui.colony) ui.state = recruit(st, i, u); else ui.empire = withColony(ui.empire, k, recruit(st, i, u)); save(); sfx.build(); toast(`🪖 ${TROOP_BY_ID[u].name} in training: they form up on block ${i + 1}`, "good", { at: { planet: k, block: i } }); }
   }
   else if (el.dataset.unrecruit) {
     const [k, i, n] = el.dataset.unrecruit.split(":").map(Number), st = k === ui.colony ? ui.state : colonyOn(ui.empire, k)?.state;
@@ -532,14 +532,14 @@ document.addEventListener("click", (e) => {
   }
   else if (el.dataset.pact) {
     const on = el.dataset.on === "1", why = on ? checkPact(ui.empire, el.dataset.pact) : null;
-    if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = setPact(ui.empire, el.dataset.pact, on); save(); const n = ui.empire.news.at(-1)!; toast(n.text, n.kind); if (on) sfx.synergy(); else sfx.bad(); }
+    if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = setPact(ui.empire, el.dataset.pact, on); save(); const n = ui.empire.news.at(-1)!; toast(n.text, n.kind, { at: n.at }); if (on) sfx.synergy(); else sfx.bad(); }
   }
   else if (el.dataset.opensys) { showSystem(Number(el.dataset.opensys)); sfx.click(); }
   else if (el.dataset.survey) {
     const target = Number(el.dataset.survey), from = Number(($("sv-from") as HTMLSelectElement).value);
     const why = checkSurvey(ui.empire, from, target);
     if (why) { sfx.error(); toast(why, "bad"); }
-    else { ui.empire = survey(ui.empire, from, target); save(); sfx.scan(); toast(`🛰 Survey drone ${slipNote(from)}, then flies there (${travelTime(ui.empire.galaxy, from, droneGoal(ui.empire, target))} months)`, "good"); }
+    else { ui.empire = survey(ui.empire, from, target); save(); sfx.scan(); toast(`🛰 Survey drone ${slipNote(from)}, then flies there (${travelTime(ui.empire.galaxy, from, droneGoal(ui.empire, target))} months)`, "good", { at: { planet: from } }); }
   }
   else if (el.dataset.planet) { if (el.dataset.yardpick !== undefined) ui.tab = "fleets"; pickPlanet(Number(el.dataset.planet)); return; }
   else if (el.dataset.placeyard) { viewColony(Number(el.dataset.placeyard)); ui.tab = "colony"; pickTool({ kind: "orbital", id: "shipyard" }); }
@@ -548,17 +548,17 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.builddrone) {
     const k = Number(el.dataset.builddrone), why = checkBuildDrone(ui.empire, k);
     if (why) { sfx.error(); toast(why, "bad"); }
-    else { ui.empire = buildDrone(ui.empire, k); save(); sfx.click(); toast(`🛰 Survey drone ${slipNote(k)}`, "good"); }
+    else { ui.empire = buildDrone(ui.empire, k); save(); sfx.click(); toast(`🛰 Survey drone ${slipNote(k)}`, "good", { at: { planet: k } }); }
   }
   else if (el.dataset.buildgate) {
     const k = Number(el.dataset.buildgate), n = Number(el.dataset.toward), why = checkBuildGate(ui.empire, k, n);
     if (why) { sfx.error(); toast(why, "bad"); }
-    else { ui.empire = buildGate(ui.empire, k, n); save(); sfx.build(); toast(`Jump gate ${slipNote(k)}`, "good"); }
+    else { ui.empire = buildGate(ui.empire, k, n); save(); sfx.build(); toast(`Jump gate ${slipNote(k)}`, "good", { at: { planet: k } }); }
   }
   else if (el.dataset.buildminer) {
     const k = Number(el.dataset.buildminer), why = checkBuildMiner(ui.empire, k);
     if (why) { sfx.error(); toast(why, "bad"); }
-    else { ui.empire = buildMiner(ui.empire, k); save(); sfx.build(); toast(`⛏ Mining ship ${slipNote(k)}`, "good"); }
+    else { ui.empire = buildMiner(ui.empire, k); save(); sfx.build(); toast(`⛏ Mining ship ${slipNote(k)}`, "good", { at: { planet: k } }); }
   }
   else if (el.dataset.sendminer || el.dataset.salvage) {
     const job = el.dataset.sendminer ? { kind: "belt" as const, at: Number(el.dataset.sendminer) } : { kind: "salvage" as const, at: Number(el.dataset.salvage) };
@@ -568,7 +568,7 @@ document.addEventListener("click", (e) => {
       const idle = new Set(ui.empire.miners.filter((x) => !x.job && !x.auto).map((x) => x.id));
       ui.empire = sendMiner(ui.empire, job); save(); sfx.build();
       const m = ui.empire.miners.find((x) => idle.has(x.id) && x.job);
-      if (m) { ui.miner = m.id; toast(`⛏ ${minerName(m)} on its way: ${m.to !== undefined ? `there in ${Math.max(0, (m.arrive ?? 0) - ui.empire.month)} months` : "starts work now"}`, "good"); }
+      if (m) { ui.miner = m.id; toast(`⛏ ${minerName(m)} on its way: ${m.to !== undefined ? `there in ${Math.max(0, (m.arrive ?? 0) - ui.empire.month)} months` : "starts work now"}`, "good", { at: { miner: m.id } }); }
     }
   }
   else if (el.dataset.recallminer) { ui.empire = recallFromBelt(ui.empire, Number(el.dataset.recallminer)); save(); sfx.click(); }
@@ -587,15 +587,15 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.buildring) {
     const k = Number(el.dataset.buildring), why = checkBuildRing(ui.empire, k);
     if (why) { sfx.error(); toast(why, "bad"); }
-    else { ui.empire = buildRing(ui.empire, k); save(); sfx.land(); shake(4); toast(`💍 Ring habitat ${slipNote(k)}`, "good"); }
+    else { ui.empire = buildRing(ui.empire, k); save(); sfx.land(); toast(`💍 Ring habitat ${slipNote(k)}`, "good", { at: { planet: k } }); }
   }
   else if (el.dataset.buildship) {
     const k = Number(el.dataset.buildship), why = checkBuildShip(ui.empire, k);
     if (why) { sfx.error(); toast(why, "bad"); }
     else {
       ui.empire = buildShip(ui.empire, k); save();
-      sfx.land(); shake(4);
-      toast(`🚀 Colony ship ${slipNote(k)}`, "good");
+      sfx.land();
+      toast(`🚀 Colony ship ${slipNote(k)}`, "good", { at: { planet: k } });
     }
   }
   else if (el.dataset.addroute) {
@@ -634,7 +634,7 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.buildwarship) {
     const k = Number(el.dataset.buildwarship), cls = SHIP_CLASS_IDS.find((c) => c === el.dataset.cls) ?? "frigate", why = checkBuildWarship(ui.empire, k, cls);
     if (why) { sfx.error(); toast(why, "bad"); }
-    else { ui.empire = buildWarship(ui.empire, k, cls); save(); sfx.build(); toast(`⚔ ${SHIP_CLASSES[cls].name} ${slipNote(k)}`, "good"); }
+    else { ui.empire = buildWarship(ui.empire, k, cls); save(); sfx.build(); toast(`⚔ ${SHIP_CLASSES[cls].name} ${slipNote(k)}`, "good", { at: { planet: k } }); }
   }
   else if (el.dataset.fleetstance) {
     const id = Number(el.dataset.fleetstance), f = ui.empire.navy?.find((x) => x.id === id);
@@ -699,20 +699,20 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.dropcancel) { ui.empire = orderDrop(ui.empire, Number(el.dataset.dropcancel), null); save(); sfx.click(); toast("Drop called off: the troops wait in high orbit", "info"); }
   else if (el.dataset.war) {
     const why = checkDeclare(ui.empire, el.dataset.war);
-    if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = declareWar(ui.empire, el.dataset.war); save(); shake(6); sfx.bad(); const n = ui.empire.news.at(-1)!; toast(n.text, n.kind); }
+    if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = declareWar(ui.empire, el.dataset.war); save(); sfx.bad(); const n = ui.empire.news.at(-1)!; toast(n.text, n.kind, { at: n.at }); }
   }
   else if (el.dataset.tribute) {
     const why = checkTribute(ui.empire, el.dataset.tribute);
-    if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = payTribute(ui.empire, el.dataset.tribute); save(); sfx.synergy(); const n = ui.empire.news.at(-1)!; toast(n.text, n.kind); }
+    if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = payTribute(ui.empire, el.dataset.tribute); save(); sfx.synergy(); const n = ui.empire.news.at(-1)!; toast(n.text, n.kind, { at: n.at }); }
   }
   else if (el.dataset.peace) {
     const why = checkPeace(ui.empire, el.dataset.peace);
-    if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = offerPeace(ui.empire, el.dataset.peace); save(); sfx.synergy(); const n = ui.empire.news.at(-1)!; toast(n.text, n.kind); }
+    if (why) { sfx.error(); toast(why, "bad"); } else { ui.empire = offerPeace(ui.empire, el.dataset.peace); save(); sfx.synergy(); const n = ui.empire.news.at(-1)!; toast(n.text, n.kind, { at: n.at }); }
   }
   else if (el.dataset.buildfreighter) {
     const k = Number(el.dataset.buildfreighter), hull = el.dataset.hull ?? "freighter", why = checkBuildFreighter(ui.empire, k, hull);
     if (why) { sfx.error(); toast(why, "bad"); }
-    else { ui.empire = buildFreighter(ui.empire, k, hull); save(); sfx.build(); toast(`🚚 ${HULL_BY_ID[hull].name} ${slipNote(k)}`, "good"); }
+    else { ui.empire = buildFreighter(ui.empire, k, hull); save(); sfx.build(); toast(`🚚 ${HULL_BY_ID[hull].name} ${slipNote(k)}`, "good", { at: { planet: k } }); }
   }
   else if (el.dataset.openresearch !== undefined) openResearch(true);
   else if (el.dataset.mclose !== undefined) closeMenu();
@@ -748,7 +748,7 @@ document.addEventListener("click", (e) => {
   else if (el.dataset.overNew !== undefined) { ui.over = null; newGame(Math.floor(Math.random() * 100000)); return; }
   else if (el.dataset.overRewind !== undefined) {
     const back = rewindPoint();
-    if (back) { rewind(back); sfx.orbit(); toast("Rewound. Paused: press ▶ when ready", "info", 6000); }
+    if (back) { rewind(back); resetNotes(ui.empire.news); sfx.orbit(); toast("Rewound. Paused: press ▶ when ready", "info", { ms: 6000 }); }
   }
   else if (el.dataset.overPlay !== undefined) { ui.empire = { ...ui.empire, playOn: true }; ui.over = null; save(); sfx.good(); }
   else if (el.id === "ng-go") { newGame(Number(($("ng-seed") as HTMLInputElement).value) || 1); return; } else return;
@@ -757,7 +757,7 @@ document.addEventListener("click", (e) => {
 
 function newGame(seed: number) {
   {
-    resetEmpire(seed);
+    resetEmpire(seed); resetNotes(ui.empire.news);
     save(); renderNewGame();
     sfx.scan(); ring(CX, CY, STAR_BY_ID[ui.sys.star].color, 480, 4, 1200);
     toast(`New galaxy. Home system: ${ui.sys.name}, ${ui.sys.planets.length} planets around a ${STAR_BY_ID[ui.sys.star].name.toLowerCase()}.`);
@@ -778,7 +778,7 @@ export function colonize(k: number) {
   const w = shipTo(id), left = (w?.arrive ?? 0) - ui.empire.month;
   const [x, y] = planetPos(k);
   ring(x, y, CLASS_BY_ID[p.planetClass].color, 60, 3);
-  toast(w ? `🚀 Colony ship on its way to ${p.name} (${className(p)}, ${p.size} blocks): there in ${left} month${left === 1 ? "" : "s"}` : `🚀 Colony ship over ${p.name}: scan, then land`, "good");
+  toast(w ? `🚀 Colony ship on its way to ${p.name} (${className(p)}, ${p.size} blocks): there in ${left} month${left === 1 ? "" : "s"}` : `🚀 Colony ship over ${p.name}: scan, then land`, "good", { at: { ship: w?.id, planet: id } });
   if (!w) viewColony(id); // it was waiting right above
 }
 /** A jump point has no selection of its own: this is the one clicked last, so a second click goes through. */
@@ -863,7 +863,7 @@ function civRightClick(e: MouseEvent): boolean {
   const to = pid(ui.at, Number(g.getAttribute("data-planet"))), name = planetOf(ui.empire.galaxy, to)?.name ?? "?";
   const why = checkProbeTo(ui.empire, drone.id, to);
   if (why) { sfx.error(); toast(why, "bad"); render(); return true; }
-  ui.empire = sendProbe(ui.empire, drone.id, to); toast(`🛰 Survey drone ${drone.id} flies to ${name}`, "info");
+  ui.empire = sendProbe(ui.empire, drone.id, to); toast(`🛰 Survey drone ${drone.id} flies to ${name}`, "info", { at: { drone: drone.id } });
   save(); sfx.click(); render();
   return true;
 }
@@ -876,7 +876,7 @@ function minerRightClick(e: MouseEvent): boolean {
   const id = pid(ui.at, Number(g.getAttribute("data-planet"))), p = planetOf(ui.empire.galaxy, id);
   if (p?.kind === "belt") minerOrder(ui.miner!, { job: { kind: "belt", at: id } });
   else if ((ui.empire.debris ?? []).some((d) => d.planet === id)) minerOrder(ui.miner!, { job: { kind: "salvage", at: id } });
-  else if (ui.empire.colonies.some((c) => c.planet === id && landed(c))) { minerOrder(ui.miner!, { home: id }); toast(`⛏ It unloads at ${p?.name ?? "?"} from now on`, "info"); }
+  else if (ui.empire.colonies.some((c) => c.planet === id && landed(c))) { minerOrder(ui.miner!, { home: id }); toast(`⛏ It unloads at ${p?.name ?? "?"} from now on`, "info", { at: { miner: ui.miner!, planet: id } }); }
   else { sfx.error(); toast("Nothing to mine there: right-click a belt, a debris field or your colony", "bad"); }
   render();
   return true;
@@ -916,17 +916,37 @@ export function pickPlanet(k: number) {
   render();
 }
 
-/** Act on an alert from the tray: go where it points. */
-function goAlert(i: number) {
-  const a = alerts(ui.empire)[i];
-  if (!a) return;
+/** Go where a note points (a toast, or a line of the alarm panel): the narrowest thing it names that is still there is
+ *  picked and shown, else the place it happened. */
+function goTo(g: Place) {
+  if (showing()) skip(); // a landing playing out would be left drawn over the next view
   ui.tray = false;
-  const g = a.go;
+  const e = ui.empire, known = (s: number) => e.known.includes(s);
   if (g.research) { openResearch(true); return; }
-  if (g.colony !== undefined) { viewColony(g.colony); if (g.tab) ui.tab = g.tab; return; }
-  if (g.fleet !== undefined) { pickFleet(g.fleet); zoomTo(`fleet:${g.fleet}`); return; }
-  if (g.sys !== undefined) { closeMenu(); ui.view = "galaxy"; ui.gsel = g.sys; }
+  if (g.fleet !== undefined && leadOf(e.warships, g.fleet)) { closeMenu(); pickFleet(g.fleet); zoomTo(`fleet:${g.fleet}`); }
+  else if (g.ship !== undefined && e.warships.some((w) => w.id === g.ship)) { closeMenu(); pickShip(g.ship); zoomTo(`ship:${g.ship}`); }
+  else if (g.miner !== undefined && e.miners.some((m) => m.id === g.miner)) { closeMenu(); pickMiner(g.miner); zoomTo(`miner:${g.miner}`); }
+  else if (g.drone !== undefined && e.probes.some((d) => d.id === g.drone)) { closeMenu(); pickCiv(`probe:${g.drone}`); zoomTo(`civ:probe:${g.drone}`); }
+  else if (g.planet !== undefined && (known(sysOf(g.planet)) || colonyOn(e, g.planet))) {
+    const p = g.planet;
+    if (colonyOn(e, p) || viewable(planetOf(e.galaxy, p))) {
+      if (ui.view !== "planet" || ui.colony !== p) viewColony(p); else closeMenu();
+      if (g.tab) ui.tab = g.tab;
+      if (g.block !== undefined && g.block < ui.state.blocks.length) {
+        ui.pinned = { block: g.block };
+        const [x, y] = centerOf(g.block);
+        focusOn("planet", [x, y], 2);
+        flashPath(wholePath(g.block), "#ffd36b"); ring(x, y, "#ffd36b", 90, 4, 1100);
+      } else focusOn("planet", [CX, CY], 1);
+    } else lookAtPlanet(p);
+  }
+  else if (g.sys !== undefined || g.planet !== undefined) {
+    const s = g.sys ?? sysOf(g.planet!);
+    if (known(s)) { showSystem(s); focusOn("system", [CX, CY], 1); } else { closeMenu(); ui.view = "galaxy"; ui.gsel = s; }
+  }
+  else if (g.side !== undefined) { closeMenu(); ui.view = "galaxy"; ui.gtab = "factions"; }
 }
+setVisit((at) => { goTo(at); sfx.click(); render(); });
 const shipLabel = (id: number) => { const w = ui.empire.warships.find((x) => x.id === id); return w ? shipName(w) : "The ship"; };
 /** What Z zooms to: the ship, fleet or army picked. */
 function zoomTarget(): string | null {
@@ -1004,7 +1024,6 @@ export function viewColony(k: number) {
   closeMenu();
   ui.colony = k; ui.at = sysOf(k); ui.selected = idxOf(k); ui.view = "planet"; ui.pinned = null; ui.hover = null;
   ui.tool = ui.state.phase === "orbit" && !ui.foreign ? { kind: "fly" } : null;
-  ui.won = !ui.foreign && goalReached(ui.state);
 }
 /** Tab: each colony in turn → its system map → the galaxy → the first colony again. */
 function cycleView() {

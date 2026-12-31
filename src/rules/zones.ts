@@ -85,8 +85,8 @@ export function zonesMonth(e: Empire, news: LogEntry[] = []): Empire {
       if (occ.join() === had.join()) continue;
       const gained = occ.filter((k) => !had.includes(k)).length;
       next = setColony(next, id, c.planet, occ.length ? { ...c.state, occupied: occ } : (({ occupied: _o, ...rest }) => rest)(c.state));
-      if (gained && id === "player") news.push({ tick: e.month, text: `Enemy warships occupy ${gained} of your orbital${gained > 1 ? "s" : ""} over ${name(c.planet)}: switched off until they go`, kind: "bad" });
-      else if (gained && atWarWith(next, "player", id)) news.push({ tick: e.month, text: `Your warships occupy ${gained} enemy orbital${gained > 1 ? "s" : ""} over ${name(c.planet)}`, kind: "good" });
+      if (gained && id === "player") news.push({ tick: e.month, topic: "war", at: { planet: c.planet }, text: `Enemy warships occupy ${gained} of your orbital${gained > 1 ? "s" : ""} over ${name(c.planet)}: switched off until they go`, kind: "bad" });
+      else if (gained && atWarWith(next, "player", id)) news.push({ tick: e.month, topic: "war", at: { planet: c.planet }, text: `Your warships occupy ${gained} enemy orbital${gained > 1 ? "s" : ""} over ${name(c.planet)}`, kind: "good" });
     }
   }
   return capture(next, planets, news);
@@ -120,8 +120,8 @@ function capture(e: Empire, planets: Set<number>, news: LogEntry[]): Empire {
       theirs[block][layer] = what;
       next = setColony(next, by, c.planet, { ...home.state, orbit: theirs });
       const label = ORBITAL_BY_ID[what]?.name ?? "orbital";
-      if (id === "player") news.push({ tick: e.month, text: `Enemy warships captured your ${label} over ${name(c.planet)}`, kind: "bad" });
-      else if (by === "player") news.push({ tick: e.month, text: `Your warships captured an enemy ${label} over ${name(c.planet)}`, kind: "good" });
+      if (id === "player") news.push({ tick: e.month, topic: "war", at: { planet: c.planet, block }, text: `Enemy warships captured your ${label} over ${name(c.planet)}`, kind: "bad" });
+      else if (by === "player") news.push({ tick: e.month, topic: "war", at: { planet: c.planet, block }, text: `Your warships captured an enemy ${label} over ${name(c.planet)}`, kind: "good" });
     }
     const same = Object.keys(seized).join() === Object.keys(was).join() && state === c.state;
     if (same) continue;

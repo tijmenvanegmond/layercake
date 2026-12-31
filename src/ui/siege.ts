@@ -12,7 +12,7 @@ import type { GameState } from "../rules/types.ts";
 import { overPlanet } from "../rules/war.ts";
 import type { BattleRecord, Fighter, Warship } from "../rules/war.ts";
 import { showing } from "./arcade.ts";
-import { burst, floatText, ring, sfx, shake } from "./fx.ts";
+import { burst, floatText, ring, sfx } from "./fx.ts";
 import { ui } from "./state.ts";
 import { $, ang, bands, geo, orbitRadius, xy } from "./util.ts";
 import { holderColor } from "./war.ts";
@@ -297,5 +297,5 @@ export function siegeFeedback(was: Empire, now: Empire) {
       booms++;
     });
   }
-  if (booms) { sfx.boom(); shake(Math.min(8, 2 + booms * 2)); }
+  if (booms) sfx.boom();
 }

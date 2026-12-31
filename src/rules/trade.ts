@@ -154,7 +154,7 @@ export function settleTrades(e: Empire, news: LogEntry[]): Empire {
       let back = d.side === "sell" ? d.amount : 0;
       const turned = !host || host === v ? "their colony is gone" : !pact(v.id, host.id) ? "no trade pact" : d.side === "buy" && embargo(host.id).includes(d.resource) ? `${d.resource} is embargoed` : null;
       if (turned) {
-        if (v.id === PLAYER) news.push({ tick: e.month, text: `Trade freighter turned away (${turned}); it flies home${back ? " with its cargo" : ""}`, kind: "bad" });
+        if (v.id === PLAYER) news.push({ tick: e.month, topic: "ships", at: { planet: f.to }, text: `Trade freighter turned away (${turned}); it flies home${back ? " with its cargo" : ""}`, kind: "bad" });
       } else {
         const hc = host!.colonies.find((c) => c.planet === f.to)!;
         const before = deals.length;

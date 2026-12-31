@@ -1,6 +1,6 @@
 // The camera over the stage: zoom and pan per view, and the zoom-in / zoom-out between galaxy, system and planet.
 // It moves the whole stage (maps, pixel ring, effects, shows) with the CSS `scale` and `translate` properties, so
-// everything inside keeps its own 1000-unit view and hit testing still works; screen shake uses `transform`, apart.
+// everything inside keeps its own 1000-unit view and hit testing still works.
 import { planetOf, sysOf, idxOf } from "../rules/galaxy.ts";
 import { bodyOfClass } from "../rules/engine.ts";
 import { between, clampPan, inView, MAX_ZOOM, REST } from "./cam.ts";

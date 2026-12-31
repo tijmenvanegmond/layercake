@@ -259,10 +259,6 @@ export function settle(s: GameState): GameState {
   blocks.forEach((b, i) => { if (b.owned) see(blocks, i, 2); });
   return { ...s, blocks };
 }
-export function goalReached(s: GameState): boolean {
-  const n = s.blocks.length;
-  return s.blocks.every((b) => b.owned) && s.orbit.slice(0, n / 2).every((o, i) => [...o, ...s.orbit[mateOf(n, i)]].some(Boolean));
-}
 
 export const neighbours = (n: number, i: number): [number, number] => [(i - 1 + n) % n, (i + 1) % n];
 

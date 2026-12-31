@@ -139,7 +139,7 @@ export function offensive(e: Empire, r: Rival, month: number, news: LogEntry[]):
     if (!t) return r;
     v = { target: t.target, base: t.base, since: month };
     r = { ...r, invasion: v };
-    news.push({ tick: month, text: `The ${rivalName(r)} are gathering an invasion fleet ${where(t.base)}: troop ships and warships`, kind: "bad" });
+    news.push({ tick: month, topic: "war", at: e.known.includes(sysOf(t.base)) ? { planet: t.base } : { side: r.id }, text: `The ${rivalName(r)} are gathering an invasion fleet ${where(t.base)}: troop ships and warships`, kind: "bad" });
   }
   r = board(r, hold);
   const target = e.colonies.find((c) => c.planet === v!.target)!;
@@ -174,7 +174,7 @@ export function offensive(e: Empire, r: Rival, month: number, news: LogEntry[]):
   if (!jump && !gateRoad(g, a, b).length) return r;
   const { warships: ws, colonies } = jump ? charge(r, [...escort, ...army], v.target, month, g) : { warships: send(g, r.warships, [...escort, ...army], v.target, month), colonies: r.colonies };
   const arrive = ws.find((w) => w.id === army[0].id)!.arrive ?? month;
-  if (jump) news.push({ tick: month, text: `The ${rivalName(r)}'s invasion fleet is charging to jump to ${name(v.target)}: ${escort.length} warships and ${army.length} troop ship${army.length > 1 ? "s" : ""}, there next month`, kind: "bad" });
-  else news.push({ tick: month, text: `The ${rivalName(r)}'s invasion fleet is on its way to ${name(v.target)}: ${escort.length} warships and ${army.length} troop ship${army.length > 1 ? "s" : ""}, there in ${arrive - month} months`, kind: "bad" });
+  if (jump) news.push({ tick: month, topic: "war", at: { planet: v.target }, text: `The ${rivalName(r)}'s invasion fleet is charging to jump to ${name(v.target)}: ${escort.length} warships and ${army.length} troop ship${army.length > 1 ? "s" : ""}, there next month`, kind: "bad" });
+  else news.push({ tick: month, topic: "war", at: { planet: v.target }, text: `The ${rivalName(r)}'s invasion fleet is on its way to ${name(v.target)}: ${escort.length} warships and ${army.length} troop ship${army.length > 1 ? "s" : ""}, there in ${arrive - month} months`, kind: "bad" });
   return { ...r, warships: ws, colonies, invasion: { ...v, sent: arrive } };
 }

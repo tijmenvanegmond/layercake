@@ -1401,8 +1401,6 @@ export const MAX_BLOCKS = 64;
 export const SPRAWL = { free: 4, step: 0.12, orbitalFree: 3, orbitalStep: 0.1, tech: 0.03 };
 /** Fraction of the mineral cost returned on demolish. */
 export const REFUND = 0.5;
-/** Win: hold every block and have at least one structure in every lane (any layer). */
-export const GOAL = "Hold every block and put a structure in every orbit lane";
 
 /** Trade with other factions. Credits are a faction's treasury: a ledger, not cargo. Goods still only move by freighter.
  *  Each faction's market prices its orbital goods from supply (what its depots hold) and demand (what they keep back). */

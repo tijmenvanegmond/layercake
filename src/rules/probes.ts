@@ -97,12 +97,12 @@ export function probesMonth(e: Empire, news: LogEntry[]): Empire {
       if (d.trip.arrive > next.month) { probes.push(d); continue; }
       const fresh = newProbe(next, d.id, d.trip.to, 0, d.ship.low);
       d = { ...fresh, ship: { ...fresh.ship, battery: d.ship.battery } };
-      news.push({ tick: next.month, text: `Survey drone ${d.id} reached ${planetOf(next.galaxy, d.planet)?.name ?? "its world"}`, kind: "info" });
+      news.push({ tick: next.month, topic: "ships", at: { drone: d.id, planet: d.planet }, text: `Survey drone ${d.id} reached ${planetOf(next.galaxy, d.planet)?.name ?? "its world"}`, kind: "info" });
       // a drone sent to a system you didn't know charts it (what survey ships did)
       const s = sysOf(d.planet);
       if (!next.known.includes(s)) {
         next = { ...next, known: [...next.known, s] };
-        news.push({ tick: next.month, text: `Survey drone charted ${next.galaxy.systems[s].name}: ${next.galaxy.systems[s].planets.length} planets`, kind: "good" });
+        news.push({ tick: next.month, topic: "ships", at: { sys: s }, text: `Survey drone charted ${next.galaxy.systems[s].name}: ${next.galaxy.systems[s].planets.length} planets`, kind: "good" });
       }
     }
     const mine = colonyOn(next, d.planet);

@@ -1,18 +1,19 @@
 // Juice: particles and floating text on an overlay SVG (so re-rendering the planet never cuts an effect short),
-// toasts, screen shake and tiny synthesized sounds. Nothing here touches game state.
+// toasts and tiny synthesized sounds. Nothing here touches game state.
 
+import type { LogEntry, NewsAt, NewsTopic } from "../rules/types.ts";
 import { pxText } from "./icons.ts";
+import type { SideTab } from "./state.ts";
 
 const NS = "http://www.w3.org/2000/svg";
 const MUTE_KEY = "radial-planets-muted";
 
 let layer: SVGSVGElement | null = null;
 let toastBox: HTMLElement | null = null;
-let shakeTarget: HTMLElement | null = null;
 export const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export function initFx(fx: SVGSVGElement, toasts: HTMLElement, shake: HTMLElement) {
-  layer = fx; toastBox = toasts; shakeTarget = shake;
+export function initFx(fx: SVGSVGElement, toasts: HTMLElement) {
+  layer = fx; toastBox = toasts;
 }
 
 export function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>): SVGElementTagNameMap[K] {
@@ -96,31 +97,39 @@ export function pod(x0: number, y0: number, x1: number, y1: number, color: strin
   an.onfinish = () => { g.remove(); land(); };
 }
 
-export function shake(strength = 6) {
-  if (!shakeTarget || reduced) return;
-  const s = strength;
-  shakeTarget.animate(
-    [{ transform: "translate(0,0)" }, { transform: `translate(${-s}px,${s / 2}px)` }, { transform: `translate(${s}px,${-s / 2}px)` },
-      { transform: `translate(${-s / 2}px,0)` }, { transform: `translate(${s / 3}px,${s / 3}px)` }, { transform: "translate(0,0)" }],
-    { duration: 320, easing: "ease-out" });
-}
-
-/** Every toast, newest last, with the game month it came in: the alerts tray shows them as a log. An error also keeps
- *  its detail (stack, where you were) so it can be copied whole into a report. */
-export const toastLog: { text: string; kind: string; month: number; detail?: string }[] = [];
-let clock = () => 0;
+/** Where a note takes you when clicked: the place its news is about, and the side tab to open there. */
+export type Place = NewsAt & { tab?: SideTab };
+export type Kind = "good" | "bad" | "info" | "syn";
+export type Note = { id: number; text: string; kind: Kind; month: number; topic?: NewsTopic; detail?: string; at?: Place; old?: true };
+/** The news, newest last: what the alarm panel shows (tray.ts). News never pops up over the map (Tijmen 2026-12-28). An
+ *  error also keeps its detail (stack, where you were) so it can be copied whole into a report. */
+export let notes: Note[] = [];
+const KEEP = 200;
+let clock = () => 0, noteId = 0;
 export function setClock(f: () => number) { clock = f; }
+/** Put a line of news in the alarm panel. */
+export function note(text: string, kind: Kind, more: Partial<Pick<Note, "topic" | "detail" | "at" | "month" | "old">> = {}) {
+  notes = [...notes, { id: ++noteId, text, kind, month: clock(), ...more }].slice(-KEEP);
+}
+/** Another game is in play: its own galaxy news fills the panel (the old lines point into another galaxy), as already seen. */
+export function resetNotes(news: readonly LogEntry[]) {
+  notes = [];
+  for (const n of news) note(n.text, n.kind, { month: n.tick, topic: n.topic, at: n.at, old: true });
+}
+let visit: (at: Place) => void = () => {};
+/** What clicking a note with a place does (input.ts goes there). */
+export function setVisit(f: (at: Place) => void) { visit = f; }
 
-export function toast(text: string, kind: "good" | "bad" | "info" | "syn" = "info", ms = 4200, detail?: string) {
-  const entry = { text, kind, month: clock(), detail };
-  toastLog.push(entry);
-  if (toastLog.length > 40) toastLog.shift();
+/** A short answer to something you just did, over the map: done, or why not. News goes to the panel (note). */
+export function toast(text: string, kind: Kind = "info", { ms = 4200, detail, at }: { ms?: number; detail?: string; at?: Place } = {}) {
+  if (detail) note(text, kind, { topic: "game", detail });
   if (!toastBox) return;
   const d = document.createElement("div");
   d.className = `toast ${kind}`;
   d.innerHTML = pxText(text);
-  // an error toast is a button: click it to copy the whole report
-  if (detail) { d.classList.add("copy"); d.title = "Click to copy the error"; d.onclick = () => void copyLog([entry]); }
+  // an error is a button: click it to copy the whole report; one with a place is too: click it to go there
+  if (detail) { d.classList.add("copy"); d.title = "Click to copy the error"; const n = notes.at(-1)!; d.onclick = () => void copyLog([n]); }
+  else if (at) { d.classList.add("go"); d.title = "Click to go there"; d.onclick = () => { d.remove(); visit(at); }; }
   toastBox.prepend(d);
   while (toastBox.children.length > 5) toastBox.lastElementChild!.remove();
   d.animate([{ opacity: 0, transform: "translateY(-10px) scale(.96)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "ease-out" });
@@ -131,7 +140,7 @@ export function toast(text: string, kind: "good" | "bad" | "info" | "syn" = "inf
 }
 
 /** One log line as text for a bug report: month, what it said, then the detail if it has one. */
-export const logText = (t: (typeof toastLog)[number]) => `M${t.month} ${t.text}${t.detail ? `\n${t.detail}` : ""}`;
+export const logText = (t: Note) => `M${t.month} ${t.text}${t.detail ? `\n${t.detail}` : ""}`;
 
 /** Put text on the clipboard. The clipboard API can be blocked (a sandboxed page): then the old copy command. */
 export async function copyText(text: string): Promise<boolean> {
@@ -145,11 +154,11 @@ export async function copyText(text: string): Promise<boolean> {
   return ok;
 }
 
-/** Copy log lines (the tray's Recent, or one error toast) and say so. */
-export async function copyLog(lines: (typeof toastLog)[number][]) {
+/** Copy news lines (the alarm panel's, or one error toast) and say so. */
+export async function copyLog(lines: Note[]) {
   const ok = await copyText(lines.map(logText).join("\n"));
-  if (ok) { sfx.click(); toast(lines.length > 1 ? `Copied ${lines.length} events` : "Copied", "info", 1800); toastLog.pop(); } // (not an event)
-  else { sfx.error(); toast("Copying was blocked: open the alerts tray (N) and select the text", "bad", 6000); }
+  if (ok) { sfx.click(); toast(lines.length > 1 ? `Copied ${lines.length} events` : "Copied", "info", { ms: 1800 }); }
+  else { sfx.error(); toast("Copying was blocked: open the alarm panel (N) and select the text", "bad", { ms: 6000 }); }
 }
 
 /** Pulse an HTML element (e.g. a resource counter). */
@@ -219,11 +228,9 @@ export const sfx = {
   research: () => { [392, 523, 659, 784].forEach((f, k) => tone(f, 0.18, "triangle", 0.06, k * 0.06)); },
   good: () => { tone(587, 0.15, "sine", 0.06); tone(880, 0.25, "sine", 0.05, 0.1); },
   bad: () => { tone(220, 0.3, "sawtooth", 0.04, 0, 150); },
-  border: () => tone(660, 0.12, "sine", 0.035),
   boom: () => { noise(0.45, 0.13); tone(70, 0.4, "sawtooth", 0.06, 0, 35); },
   zap: () => { tone(1400, 0.12, "square", 0.03, 0, 300); noise(0.1, 0.05, 0.05); },
   pod: () => { tone(900, 0.5, "sine", 0.04, 0, 120); noise(0.35, 0.12, 0.5); tone(60, 0.3, "sawtooth", 0.07, 0.5, 30); },
   jump: () => { tone(140, 0.45, "sawtooth", 0.035, 0, 1500); noise(0.25, 0.09, 0.4); tone(1200, 0.35, "sine", 0.05, 0.4, 260); },
-  horn: () => { tone(196, 0.5, "sawtooth", 0.05); tone(147, 0.7, "sawtooth", 0.05, 0.25); },
   win: () => { [523, 659, 784, 1047, 784, 1047].forEach((f, k) => tone(f, 0.25, "triangle", 0.07, k * 0.12)); },
 };

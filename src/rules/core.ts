@@ -71,7 +71,7 @@ export function coreMonth(s: GameState, dark: ReadonlySet<number> = new Set()): 
         let shook: GameState = { ...s, blocks };
         for (const k of [i, (i + 1) % n, (i + n - 1) % n]) shook = wound(shook, k, k === i ? DAMAGE.quake : DAMAGE.quakeNear).s;
         blocks = shook.blocks;
-        log.push({ tick: t, text: `Quake! The cooling core shifted under block ${i + 1}: its ${BUILDING_BY_ID[lost].name} collapsed`, kind: "bad" });
+        log.push({ tick: t, at: { block: i }, text: `Quake! The cooling core shifted under block ${i + 1}: its ${BUILDING_BY_ID[lost].name} collapsed`, kind: "bad" });
       }
     }
   }

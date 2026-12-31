@@ -47,7 +47,7 @@ export function newGame(seed: number, size: number, planetClass: string, sun?: n
 /** The colony ship touching down where it flew to land, if it still can (else it holds there, with the reason logged). */
 function touchdown(s: GameState, block: number): GameState {
   const why = check(s, { kind: "land", block });
-  return why ? logged({ ...s, ship: { ...aloft(s.ship!), to: null, land: false } }, { tick: s.tick, text: `The colony ship can't land on block ${block + 1}: ${why}`, kind: "bad" })
+  return why ? logged({ ...s, ship: { ...aloft(s.ship!), to: null, land: false } }, { tick: s.tick, at: { block }, text: `The colony ship can't land on block ${block + 1}: ${why}`, kind: "bad" })
     : effect(s, { kind: "land", block });
 }
 
@@ -101,7 +101,7 @@ export function tick(state: GameState): GameState {
     const g = { ...b, growth: b.growth + 1 };
     if (g.growth >= growthNeeded(b)) {
       g.border += 1; g.growth = 0; changed = true;
-      log.push({ tick: t, text: `The city on block ${i + 1} grew its border to ${g.border}`, kind: "info" });
+      log.push({ tick: t, at: { block: i }, text: `The city on block ${i + 1} grew its border to ${g.border}`, kind: "info" });
     }
     return g;
   });
@@ -124,7 +124,7 @@ export function tick(state: GameState): GameState {
       if (pool.length) {
         const i = pool[Math.floor(r() * pool.length)];
         blocks = blocks.map((b, k) => (k !== i ? b : e.special === "new_deposit" ? { ...b, deposit: "minerals" } : { ...b, height: b.height + 1 }));
-        log.push({ tick: t, text: `${e.text} (block ${i + 1})`, kind: e.good ? "good" : "bad" });
+        log.push({ tick: t, at: { block: i }, text: `${e.text} (block ${i + 1})`, kind: e.good ? "good" : "bad" });
         changed = true;
       }
     } else log.push({ tick: t, text: e.text, kind: e.good ? "good" : "bad" });

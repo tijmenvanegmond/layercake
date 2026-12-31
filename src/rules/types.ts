@@ -395,7 +395,20 @@ export interface EventDef {
   good: boolean;
 }
 
-export interface LogEntry { tick: number; text: string; kind: "good" | "bad" | "info" }
+/** What a line of news is about, so that clicking it goes there (input.ts goTo). The narrowest thing still there wins:
+ *  your fleet, warship, mining ship or drone (by id), else the planet (a block on it), else the system. A colony's own
+ *  log only gives the block: the reader knows the planet. */
+export interface NewsAt {
+  fleet?: number; ship?: number; miner?: number; drone?: number;
+  planet?: number; block?: number; sys?: number;
+  /** A faction, for news about how you stand with it. */
+  side?: string;
+  research?: true;
+}
+/** What a line of news is about, for the alarm panel's filters. Left out where its place says enough (notes.ts topicOf):
+ *  research, a faction, else a world. */
+export type NewsTopic = "war" | "worlds" | "ships" | "factions" | "research" | "game";
+export interface LogEntry { tick: number; text: string; kind: "good" | "bad" | "info"; at?: NewsAt; topic?: NewsTopic }
 
 export type Zone = "hot" | "temperate" | "cold";
 /** How thick a world's air is (climate.ts): it shifts the temperature and drives the wind. */

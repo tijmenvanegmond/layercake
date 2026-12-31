@@ -121,7 +121,7 @@ export function tickEmpire(e: Empire): Empire {
   next = borderLife(next);
   const held = next.colonies.filter(landed), pops = Math.round(held.reduce((t, c) => t + (c.state.pops ?? 0), 0));
   if (held.length > (next.best?.colonies ?? 0) || pops > (next.best?.pops ?? 0)) next = { ...next, best: { colonies: Math.max(held.length, next.best?.colonies ?? 0), pops: Math.max(pops, next.best?.pops ?? 0) } };
-  for (const r of next.rivals) if (gone(r) && !gone(e.rivals.find((x) => x.id === r.id) ?? r) && r.met) news.push({ tick: month, text: `The ${rivalName(r)} are gone: their last colony is lost`, kind: "good" });
+  for (const r of next.rivals) if (gone(r) && !gone(e.rivals.find((x) => x.id === r.id) ?? r) && r.met) news.push({ tick: month, at: { side: r.id }, text: `The ${rivalName(r)} are gone: their last colony is lost`, kind: "good" });
   return news.length ? { ...next, news: [...(next.news ?? []), ...news].slice(-30) } : next;
 }
 
@@ -147,8 +147,8 @@ function abandonment(e: Empire, news: LogEntry[]): Empire {
     next = syncPlanets(dropColony(next, id, c.planet), c.planet);
     const name = planetOf(e.galaxy, c.planet)!.name;
     const troops = Math.round(armyStrength(c.state));
-    if (id === "player") news.push({ tick: e.month, text: `${name} is abandoned: no city and no pops left${troops ? ` (its ${troops} troops disband)` : ""}`, kind: "bad" });
-    else if (e.known.includes(sysOf(c.planet))) news.push({ tick: e.month, text: `The ${RIVAL_BY_ID[id]?.name ?? id} abandoned ${name}`, kind: "info" });
+    if (id === "player") news.push({ tick: e.month, at: { planet: c.planet }, text: `${name} is abandoned: no city and no pops left${troops ? ` (its ${troops} troops disband)` : ""}`, kind: "bad" });
+    else if (e.known.includes(sysOf(c.planet))) news.push({ tick: e.month, topic: "factions", at: { planet: c.planet }, text: `The ${RIVAL_BY_ID[id]?.name ?? id} abandoned ${name}`, kind: "info" });
   }
   return next;
 }
@@ -180,8 +180,8 @@ function migration(e: Empire, news: LogEntry[]): Empire {
       next = syncPlanets(next, planet);
       rose.add(planet);
       const name = planetOf(e.galaxy, planet)!.name;
-      if (loser.by === "player") news.push({ tick: e.month, text: `${name}: the city on block ${r.block + 1} revolted and went over to ${sideName(winner.by)}`, kind: "bad" });
-      else if (winner.by === "player") news.push({ tick: e.month, text: `${name}: the city on block ${r.block + 1} rose against ${sideName(loser.by)} and joined you`, kind: "good" });
+      if (loser.by === "player") news.push({ tick: e.month, at: { planet, block: r.block }, text: `${name}: the city on block ${r.block + 1} revolted and went over to ${sideName(winner.by)}`, kind: "bad" });
+      else if (winner.by === "player") news.push({ tick: e.month, at: { planet, block: r.block }, text: `${name}: the city on block ${r.block + 1} rose against ${sideName(loser.by)} and joined you`, kind: "good" });
     }
   }
   for (const planet of sharedViews(next).keys()) {
@@ -202,17 +202,18 @@ function migration(e: Empire, news: LogEntry[]): Empire {
   // news when a whole pop came or went (the player is told about their own people), one line a month for all colonies;
   // growth and starvation already ran in tick(): only report what migration did
   const came: string[] = [], left: string[] = [];
+  let cameTo: number | undefined, leftFrom: number | undefined; // where the news line goes: the first of them
   for (const c of next.colonies) {
     const was = before.get(c.planet), now = c.state.pops ?? 0;
     if (was === undefined || rose.has(c.planet) || Math.abs(now - was) < 0.01) continue;
     const note = popNews(c.state.popsShown, was, now);
     if (note.shown !== c.state.popsShown) next = setColony(next, "player", c.planet, { ...c.state, popsShown: note.shown });
     const name = planetOf(e.galaxy, c.planet)!.name;
-    if (note.dir > 0 && now > was) came.push(name);
-    else if (note.dir < 0 && now < was) left.push(name);
+    if (note.dir > 0 && now > was) { came.push(name); cameTo ??= c.planet; }
+    else if (note.dir < 0 && now < was) { left.push(name); leftFrom ??= c.planet; }
   }
-  if (came.length) news.push({ tick: e.month, text: `Settlers moved into your cities on ${came.join(", ")}`, kind: "good" });
-  if (left.length) news.push({ tick: e.month, text: `Your people are leaving ${left.join(", ")} for happier places`, kind: "bad" });
+  if (came.length) news.push({ tick: e.month, at: { planet: cameTo }, text: `Settlers moved into your cities on ${came.join(", ")}`, kind: "good" });
+  if (left.length) news.push({ tick: e.month, at: { planet: leftFrom }, text: `Your people are leaving ${left.join(", ")} for happier places`, kind: "bad" });
   return next;
 }
 

@@ -1,8 +1,9 @@
 // Turns state changes into juice: bursts, floating numbers, toasts and sounds.
-import { activeSynergies, linkKey, orbitLinkKey, DEPOSIT_BY_ID, DISTRICT_BY_ID, economy, FOCUS_BY_ID, goalReached, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { activeSynergies, linkKey, orbitLinkKey, DEPOSIT_BY_ID, DISTRICT_BY_ID, economy, FOCUS_BY_ID, ringDist, TECH_BY_ID, TERRAIN_BY_ID } from "../rules/engine.ts";
+import { planetOf } from "../rules/galaxy.ts";
 import { RESOURCES } from "../rules/types.ts";
 import type { Action, GameState } from "../rules/types.ts";
-import { burst, flashPath, floatText, pulse, ring, sfx, shake, toast } from "./fx.ts";
+import { burst, flashPath, floatText, note, pulse, ring, sfx, toast } from "./fx.ts";
 import { ui } from "./state.ts";
 import type { Target } from "./state.ts";
 import { ang, bands, DEPOSIT_BAND, fmt, fresh, orbitRadius, RES_COLOR, RES_SHORT, wedge, xy } from "./util.ts";
@@ -62,13 +63,12 @@ export function synergyFeedback(before: GameState, after: GameState) {
   if (k) setTimeout(() => (k && activeSynergies(after.blocks, after.techs).some((s) => s.synergy.bad && !was.has(linkKey(s))) ? sfx.bad() : sfx.synergy()), 220);
 }
 
-export function logFeedback(before: GameState, after: GameState, withSound: boolean) {
+/** What a colony's log gained: the month's news goes to the alarm panel without a sound; the answer to a click of yours pops up. */
+export function logFeedback(before: GameState, after: GameState, month: boolean) {
   for (const e of fresh(before.log, after.log)) {
-    toast(e.text, e.kind);
-    if (!withSound) continue;
-    if (e.kind === "good") sfx.good();
-    else if (e.kind === "bad") { sfx.bad(); shake(5); }
-    else sfx.border();
+    const at = { planet: ui.colony ?? undefined, ...e.at };
+    if (!month) { toast(e.text, e.kind, { at }); continue; }
+    note(ui.colony === null ? e.text : `${planetOf(ui.empire.galaxy, ui.colony)!.name}: ${e.text}`, e.kind, { topic: e.topic, at });
   }
 }
 
@@ -97,18 +97,18 @@ export function feedback(before: GameState, after: GameState, a: Action) {
   if (a.kind === "research") {
     sfx.research();
     pulse(document.querySelector(`[data-tech="${a.id}"]`), "#7dffa8");
-    toast(`🔬 ${TECH_BY_ID[a.id].name}: ${TECH_BY_ID[a.id].desc}`, "good");
+    toast(`🔬 ${TECH_BY_ID[a.id].name}: ${TECH_BY_ID[a.id].desc}`, "good", { at: { research: true } });
     synergyFeedback(before, after);
     return;
   }
   if (a.kind === "altitude") { sfx.orbit(); return; }
   if (a.kind === "fly") { const [x, y] = centerOf(a.block); ring(x, y, a.land ? "#ffd36b" : "#7fa8ff", 60, 3); sfx.click(); return; }
-  if (a.kind === "extend") { sfx.build(); toast(`💍 The ring grew to ${after.blocks.length} segments`, "good"); logFeedback(before, after, false); return; }
+  if (a.kind === "extend") { sfx.build(); toast(`💍 The ring grew to ${after.blocks.length} segments`, "good", { at: { planet: ui.colony ?? undefined } }); logFeedback(before, after, false); return; }
   const [x, y] = actionFx(before, after, a);
   moneyFloats(before, after, x, y);
   gainedFeedback(before, after, a.block);
   synergyFeedback(before, after);
-  logFeedback(before, after, false);
+  logFeedback(before, after, a.kind === "land");
 }
 
 /** The burst, flash and sound for an action taking effect (now, or when its construction finishes). */
@@ -134,7 +134,7 @@ function actionFx(before: GameState, after: GameState, a: Exclude<Action, { kind
       burst(x, y, "#b9cbff", 14, 45); ring(x, y, "#b9cbff", 50); sfx.orbit();
       break;
     case "demolish":
-      burst(x, y, "#8a90a8", 22, 70); shake(3); sfx.demolish();
+      burst(x, y, "#8a90a8", 22, 70); sfx.demolish();
       break;
     case "deorbit":
       [x, y] = pipAt(i, a.layer);
@@ -143,7 +143,7 @@ function actionFx(before: GameState, after: GameState, a: Exclude<Action, { kind
     case "dig": {
       [x, y] = centerOf(i, "deposit");
       const dep = before.blocks[i].deposit;
-      burst(x, y, "#a07a50", 26, 85); shake(6); sfx.dig();
+      burst(x, y, "#a07a50", 26, 85); sfx.dig();
       if (dep !== "none") { ring(x, y, DEPOSIT_BY_ID[dep].color, 90, 5); setTimeout(sfx.good, 200); }
       break;
     }
@@ -158,7 +158,7 @@ function actionFx(before: GameState, after: GameState, a: Exclude<Action, { kind
     }
     case "land":
       ring(x, y, "#fff", 160, 6, 900); setTimeout(() => ring(x, y, "#ffd36b", 220, 4, 1100), 150); setTimeout(() => ring(x, y, "#7fa8ff", 300, 3, 1300), 300);
-      burst(x, y, "#ffd36b", 34, 110); shake(10); sfx.land();
+      burst(x, y, "#ffd36b", 34, 110); sfx.land();
       break;
     case "focus": {
       const f = FOCUS_BY_ID[a.id];
@@ -202,16 +202,8 @@ export function tickFeedback(before: GameState, after: GameState) {
 }
 
 export function reject(t: Target, why: string) {
-  sfx.error(); shake(4);
+  sfx.error();
   const [x, y] = t.level !== undefined ? pipAt(t.block, t.level) : centerOf(t.block);
   floatText(x, y, `✗ ${why.split(/[:;]/)[0]}`, "#ff8b8b", { size: 17 });
   if (t.level === undefined) flashPath(wholePath(t.block), "#ff6b6b");
-}
-
-export function checkWin() {
-  if (ui.won || !goalReached(ui.state)) return;
-  ui.won = true;
-  sfx.win();
-  toast(`🏆 Goal reached in month ${ui.state.tick}!`, "good", 9000);
-  for (let k = 0; k < 6; k++) setTimeout(() => { const a = Math.random() * 6.28; const [x, y] = xy(250 + Math.random() * 150, a); burst(x, y, ["#ffd36b", "#5fd38a", "#7fa8ff"][k % 3], 30, 120); ring(x, y, "#fff", 120); }, k * 260);
 }

@@ -66,14 +66,14 @@ Needs Node 22.18 or newer (the tests run TypeScript directly).
 
 ## Rules in one paragraph
 
-Each colony has a surface stockpile (districts, buildings, cities) and an orbital stockpile (orbitals, ships, freight); launch orders move goods between them within the launch capacity. Every month each block yields its district + building + terrain bonus + synergies. Cities house pops; other districts give them jobs, and when there are too few pops, every job block runs at the staffing ratio. Every pop eats 0.4 food a month, and soldiers eat as the pops they were drafted from. When a stockpile would drop below zero, blocks that consume that resource run at half. Power is a flow, not a stockpile: each colony's generators supply its grid, everything else draws, and when draw beats supply (and the batteries are flat) the lowest-priority blocks go dark. The colony itself yields a little (2 minerals, 2 power, 2 food, 1 research) so a bad start can't softlock. Goal: hold every block and have a structure in every lane.
+Each colony has a surface stockpile (districts, buildings, cities) and an orbital stockpile (orbitals, ships, freight); launch orders move goods between them within the launch capacity. Every month each block yields its district + building + terrain bonus + synergies. Cities house pops; other districts give them jobs, and when there are too few pops, every job block runs at the staffing ratio. Every pop eats 0.4 food a month, and soldiers eat as the pops they were drafted from. When a stockpile would drop below zero, blocks that consume that resource run at half. Power is a flow, not a stockpile: each colony's generators supply its grid, everything else draws, and when draw beats supply (and the batteries are flat) the lowest-priority blocks go dark. The colony itself yields a little (2 minerals, 2 power, 2 food, 1 research) so a bad start can't softlock.
 
 ## Layout
 
 | Path | What |
 |---|---|
 | `src/rules/data.ts` | All content and balance: landing (scans), cities, events, orbit structures, terrain and features (heights, deposit odds, blockers, keep yields), troop types, deposits, dig, districts, buildings, ruin finds, terrain bonuses, synergies, techs, terrain actions, planet classes |
-| `src/rules/engine.ts` | Pure rules: `newGame`, `economy` (both stockpiles and launches), `tick`, `check`, `order`/`apply`, `setLift`, `preview`, `territory`, `goalReached` |
+| `src/rules/engine.ts` | Pure rules: `newGame`, `economy` (both stockpiles and launches), `tick`, `check`, `order`/`apply`, `setLift`, `preview`, `territory` |
 | `src/rules/system.ts` | Pure seeded star-system generator |
 | `src/rules/*.test.ts` | Rule tests (engine, system, empire) |
 | `src/rules/galaxy.ts` | Pure seeded galaxy: systems on a ring, FTL lanes, galaxy-wide planet ids |
@@ -103,4 +103,4 @@ Each colony has a surface stockpile (districts, buildings, cities) and an orbita
 | `src/ui/input.ts` | Mouse, keyboard, buttons, tooltip |
 | `src/ui/util.ts` | DOM helpers, formatting, ring geometry |
 | `src/ui/main.ts` | Entry: starfield and the game clock |
-| `src/ui/fx.ts` | Juice: particles and floating text on an overlay SVG, toasts, shake, WebAudio blips (no assets) |
+| `src/ui/fx.ts` | Juice: particles and floating text on an overlay SVG, toasts, WebAudio blips (no assets) |

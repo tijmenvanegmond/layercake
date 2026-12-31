@@ -198,7 +198,7 @@ export function mineMonth(g: Galaxy, sides: Side[], side: Side, debris: Debris[]
   { colonies: Colonyish[]; miners: Miner[]; debris: Debris[] } {
   let colonies = side.colonies;
   const miners: Miner[] = [];
-  let caught = 0;
+  let caught = 0, lostAt: number | undefined;
   for (const m0 of side.miners) {
     if (side.avoid?.includes(minerSystem(m0, month))) {
       const where = m0.to !== undefined && sysOf(m0.to) === minerSystem(m0, month) ? m0.to : sysOf(m0.at) === minerSystem(m0, month) ? m0.at : null;
@@ -207,13 +207,13 @@ export function mineMonth(g: Galaxy, sides: Side[], side: Side, debris: Debris[]
         for (const [k, v] of Object.entries(BELT.miner) as [Resource, number][]) wreck[k] = Math.round((wreck[k] ?? 0) + v * DEBRIS.minerShare);
         debris = addDebris(debris, where, wreck, month);
       }
-      caught++;
+      caught++; lostAt ??= minerSystem(m0, month);
       continue;
     }
     const r = minerStep(g, sides, side, colonies, debris, m0, month);
     miners.push(r.m); colonies = r.colonies; debris = r.debris;
   }
-  if (caught && you) news.push({ tick: month, text: `${caught} mining ship${caught > 1 ? "s" : ""} caught by an enemy fleet and destroyed`, kind: "bad" });
+  if (caught && you) news.push({ tick: month, topic: "ships", at: { sys: lostAt }, text: `${caught} mining ship${caught > 1 ? "s" : ""} caught by an enemy fleet and destroyed`, kind: "bad" });
   return { colonies, miners, debris };
 }
 /** Goods a month a side's ships bring in, roughly: every ship with a job, its job's yield spread over its trips
